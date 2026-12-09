@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oc-mirror-configuring-sparse-manifest">
+  <title>Configure architecture filtering for sparse manifests in oc-mirror plugin v2</title>
+  <shortdesc>To create sparse manifests that match cluster node architectures, add a <codeph>platforms</codeph> field to each section of the <codeph>ImageSetConfiguration</codeph> file. Filtering limits the mirror to the operating systems and architectures required in a disconnected environment.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have oc-mirror plugin v2 installed.</li>
+        <li>You have a pull secret or registry credentials file for the target registry.</li>
+        <li>You have created an <codeph>ImageSetConfiguration</codeph> file.</li>
+        <li>Your target registry supports sparse manifests, for example, Red Hat Quay with the <codeph>FEATURE_SPARSE_INDEX</codeph> value set to <codeph>true</codeph> in the <codeph>config.yaml</codeph> file.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Identify the architecture of each node in your disconnected cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.nodeInfo.architecture}{"\n"}{end}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add a <codeph>platforms</codeph> field to each section of your <codeph>ImageSetConfiguration</codeph> file to filter by architecture.
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>ImageSetConfiguration</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: mirror.openshift.io/v2alpha1
+kind: ImageSetConfiguration
+mirror:
+  platform:
+    channels:
+      - name: stable-&lt;product_version&gt;
+    platforms:
+      - os: linux
+        architecture: amd64
+      - os: linux
+        architecture: arm64
+  operators:
+    - catalog: registry.redhat.io/redhat/redhat-operator-index:v&lt;product_version&gt;
+      platforms:
+        - os: linux
+          architecture: amd64
+        - os: linux
+          architecture: arm64
+  helm:
+    repositories:
+      - name: &lt;repo_name&gt;
+        url: &lt;repo_url&gt;
+        charts:
+          - name: &lt;chart_name&gt;
+            version: "&lt;chart_version&gt;"
+            platforms:
+              - os: linux
+                architecture: amd64
+              - os: linux
+                architecture: arm64
+  additionalImages:
+    - name: registry.redhat.io/ubi9/ubi:latest
+      platforms:
+        - os: linux
+          architecture: amd64
+        - os: linux
+          architecture: arm64</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>mirror.platform.platforms</codeph>
+              </dt>
+              <dd>Specifies one or more target platforms by using <codeph>os</codeph> and <codeph>architecture</codeph> sub-fields. Supported architecture values are <codeph>amd64</codeph>, <codeph>arm64</codeph>, <codeph>s390x</codeph>, and <codeph>ppc64le</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>mirror.operators.platforms</codeph>
+              </dt>
+              <dd>Specifies the compute architectures to mirror for this catalog entry. If omitted, oc-mirror plugin v2 mirrors all architectures present in the source.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>mirror.helm.repositories.charts.platforms</codeph>
+              </dt>
+              <dd>Specifies the compute architectures to mirror for container images referenced in this Helm chart. If omitted, oc-mirror plugin v2 mirrors all architectures present in the source.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>mirror.additionalImages.platforms</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the compute architectures to mirror for this additional image. If omitted, oc-mirror plugin v2 mirrors all architectures present in the source.</p>
+                <note type="note">
+                  <p>The <codeph>platforms</codeph> field replaces the deprecated <codeph>architectures</codeph> field. Use <codeph>platforms</codeph> in new configurations.</p>
+                  <p>When you set <codeph>platforms</codeph> under <codeph>mirror.platform</codeph>, the filter does not automatically propagate to the <codeph>operators</codeph>, <codeph>helm</codeph>, or <codeph>additionalImages</codeph> fields. Set the <codeph>platforms</codeph> field explicitly in each section you want to filter.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the configuration file.</cmd>
+      </step>
+      <step>
+        <cmd>Run the oc-mirror plugin v2 with your updated configuration.
+</cmd>
+        <info>
+          <p>For more information, see "Mirroring an image set to a mirror registry".</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that only the expected platforms are present in the target registry by running the following command:
+<codeblock outputclass="language-terminal">$ oc image info --registry-config &lt;pull_secret&gt; docker://&lt;target_registry&gt;/&lt;image&gt;:&lt;tag&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">OS            DIGEST
+linux/amd64   sha256:b4c7a91802c09a5a748fe19ddd99a8ffab52d8a31db3a081a956a87f22a22ff8
+linux/arm64   sha256:7b046404572ac96202d82b6cb029b421dddd40e88c73bbf35f602ffc13017f21</codeblock><p>The output lists only the architectures specified in the <codeph>platforms</codeph> field of your <codeph>ImageSetConfiguration</codeph> file. If the output includes architectures you did not specify, verify that you set the <codeph>platforms</codeph> field correctly in each section of the file.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

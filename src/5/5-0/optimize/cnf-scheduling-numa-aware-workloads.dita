@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-scheduling-numa-aware-workloads">
+  <title>Schedule workloads with the NUMA-aware scheduler</title>
+  <shortdesc>To schedule workloads with the NUMA-aware scheduler, use deployment CRs that specify the minimum required resources. This ensures your cluster processes the workloads efficiently.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Before you schedule workloads with the NUMA-aware scheduler, ensure that you previouslu installed the <codeph>topo-aware-scheduler</codeph>, you applied the <codeph>NUMAResourcesOperator</codeph> and <codeph>NUMAResourcesScheduler</codeph> CRs, and that your cluster has a matching performance profile or <codeph>kubeletconfig</codeph>.</p>
+      <p>The example in the procedure uses NUMA-aware scheduling for a sample workload.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Get the name of the NUMA-aware scheduler that is deployed in the cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get numaresourcesschedulers.nodetopology.openshift.io numaresourcesscheduler -o json | jq '.status.schedulerName'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">"topo-aware-scheduler"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Deployment</codeph> CR that uses scheduler named <codeph>topo-aware-scheduler</codeph>, for example:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Save the following YAML in the <codeph>nro-deployment.yaml</codeph> file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: numa-deployment-1
+  namespace: openshift-numaresources
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: test
+  template:
+    metadata:
+      labels:
+        app: test
+    spec:
+      schedulerName: topo-aware-scheduler
+      containers:
+      - name: ctnr
+        image: quay.io/openshifttest/hello-openshift:openshift
+        imagePullPolicy: IfNotPresent
+        resources:
+          limits:
+            memory: "100Mi"
+            cpu: "10"
+          requests:
+            memory: "100Mi"
+            cpu: "10"
+      - name: ctnr2
+        image: registry.access.redhat.com/rhel:latest
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/sh", "-c"]
+        args: [ "while true; do sleep 1h; done;" ]
+        resources:
+          limits:
+            memory: "100Mi"
+            cpu: "8"
+          requests:
+            memory: "100Mi"
+            cpu: "8"</codeblock>
+              <p><codeph>spec.schedulerName</codeph>: Specifies the scheduler name that must match the name of the NUMA-aware scheduler that is deployed in your cluster, such as <codeph>topo-aware-scheduler</codeph>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>Deployment</codeph> CR by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f nro-deployment.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the deployment was successful:
+<codeblock outputclass="language-terminal">$ oc get pods -n openshift-numaresources</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                                READY   STATUS    RESTARTS   AGE
+numa-deployment-1-6c4f5bdb84-wgn6g                  2/2     Running   0          5m2s
+numaresources-controller-manager-7d9d84c58d-4v65j   1/1     Running   0          18m
+numaresourcesoperator-worker-7d96r                  2/2     Running   4          43m
+numaresourcesoperator-worker-crsht                  2/2     Running   2          43m
+numaresourcesoperator-worker-jp9mw                  2/2     Running   2          43m
+secondary-scheduler-847cb74f84-fpncj                1/1     Running   0          18m</codeblock></li>
+        <li>Verify that the <codeph>topo-aware-scheduler</codeph> is scheduling the deployed pod by running the following command:
+<codeblock outputclass="language-terminal">$ oc describe pod numa-deployment-1-6c4f5bdb84-wgn6g -n openshift-numaresources</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Events:
+  Type    Reason          Age    From                  Message
+  ----    ------          ----   ----                  -------
+  Normal  Scheduled       4m45s  topo-aware-scheduler  Successfully assigned openshift-numaresources/numa-deployment-1-6c4f5bdb84-wgn6g to worker-1</codeblock><note type="note"><p>Deployments that request more resources than is available for scheduling will fail with a <codeph>MinimumReplicasUnavailable</codeph> error. The deployment succeeds when the required resources become available. Pods remain in the <codeph>Pending</codeph> state until the required resources are available.</p></note></li>
+        <li>Verify that the expected allocated resources are listed for the node.
+<ol><li>Identify the node that is running the deployment pod by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -n openshift-numaresources -o wide</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                 READY   STATUS    RESTARTS   AGE   IP            NODE     NOMINATED NODE   READINESS GATES
+numa-deployment-1-6c4f5bdb84-wgn6g   0/2     Running   0          82m   10.128.2.50   worker-1   &lt;none&gt;  &lt;none&gt;</codeblock></li><li>Run the following command with the name of that node that is running the deployment pod.
+<codeblock outputclass="language-terminal">$ oc describe noderesourcetopologies.topology.node.k8s.io worker-1</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">...
+
+Zones:
+  Costs:
+    Name:   node-0
+    Value:  10
+    Name:   node-1
+    Value:  21
+  Name:     node-0
+  Resources:
+    Allocatable:  39
+    Available:    21
+    Capacity:     40
+    Name:         cpu
+    Allocatable:  6442450944
+    Available:    6442450944
+    Capacity:     6442450944
+    Name:         hugepages-1Gi
+    Allocatable:  134217728
+    Available:    134217728
+    Capacity:     134217728
+    Name:         hugepages-2Mi
+    Allocatable:  262415904768
+    Available:    262206189568
+    Capacity:     270146007040
+    Name:         memory
+  Type:           Node</codeblock><p><codeph>Resources.Available</codeph>: Specifies the <codeph>Available</codeph> capacity that is reduced because of the resources that have been allocated to the guaranteed pod. Resources consumed by guaranteed pods are subtracted from the available node resources listed under <codeph>noderesourcetopologies.topology.node.k8s.io</codeph>.</p></li></ol></li>
+        <li>Resource allocations for pods with a <codeph>Best-effort</codeph> or <codeph>Burstable</codeph> quality of service (<codeph>qosClass</codeph>) are not reflected in the NUMA node resources under <codeph>noderesourcetopologies.topology.node.k8s.io</codeph>. If a pod’s consumed resources are not reflected in the node resource calculation, verify that the pod has <codeph>qosClass</codeph> of <codeph>Guaranteed</codeph> and the CPU request is an integer value, not a decimal value. You can verify the that the pod has a  <codeph>qosClass</codeph> of <codeph>Guaranteed</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pod numa-deployment-1-6c4f5bdb84-wgn6g -n openshift-numaresources -o jsonpath="{ .status.qosClass }"</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Guaranteed</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

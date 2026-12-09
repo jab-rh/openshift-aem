@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nw-anp-audit-logging">
+  <title>AdminNetworkPolicy audit logging</title>
+  <shortdesc>You can enable audit logging for individual <codeph>AdminNetworkPolicy</codeph> custom resources in OpenShift Container Platform by annotating each policy with the <codeph>k8s.ovn.org/acl-logging</codeph> key. Use the resulting logs to verify how <codeph>Allow</codeph>, <codeph>Deny</codeph>, and <codeph>Pass</codeph> rules affect traffic between namespaces.</shortdesc>
+  <conbody>
+    <example>
+      <title>Example of annotation for <codeph>AdminNetworkPolicy</codeph> CR</title>
+      <codeblock outputclass="language-yaml">apiVersion: policy.networking.k8s.io/v1alpha1
+kind: AdminNetworkPolicy
+metadata:
+  annotations:
+    k8s.ovn.org/acl-logging: '{ "deny": "alert", "allow": "alert", "pass" : "warning" }'
+  name: anp-tenant-log
+spec:
+  priority: 5
+  subject:
+    namespaces:
+      matchLabels:
+        tenant: backend-storage # Selects all pods owned by storage tenant.
+  ingress:
+    - name: "allow-all-ingress-product-development-and-customer" # Product development and customer tenant ingress to backend storage.
+      action: "Allow"
+      from:
+      - pods:
+          namespaceSelector:
+            matchExpressions:
+            - key: tenant
+              operator: In
+              values:
+              - product-development
+              - customer
+          podSelector: {}
+    - name: "pass-all-ingress-product-security"
+      action: "Pass"
+      from:
+      - namespaces:
+          matchLabels:
+              tenant: product-security
+    - name: "deny-all-ingress" # Ingress to backend from all other pods in the cluster.
+      action: "Deny"
+      from:
+      - namespaces: {}
+  egress:
+    - name: "allow-all-egress-product-development"
+      action: "Allow"
+      to:
+      - pods:
+          namespaceSelector:
+            matchLabels:
+              tenant: product-development
+          podSelector: {}
+    - name: "pass-egress-product-security"
+      action: "Pass"
+      to:
+      - namespaces:
+           matchLabels:
+             tenant: product-security
+    - name: "deny-all-egress" # Egress from backend denied to all other pods.
+      action: "Deny"
+      to:
+      - namespaces: {}</codeblock>
+    </example>
+    <section>
+      <p>Logs are generated whenever a specific OVN ACL is hit and meets the action criteria set in your logging annotation. For example, an event in which any of the namespaces with the label <codeph>tenant: product-development</codeph> accesses the namespaces with the label <codeph>tenant: backend-storage</codeph>, a log is generated.</p>
+      <note type="note">
+        <p>ACL logging is limited to 60 characters. If your ANP <codeph>name</codeph> field is long, the rest of the log will be truncated.</p>
+      </note>
+      <p>The following is a direction index for the examples log entries that follow:</p>
+      <table>
+        <tgroup cols="2">
+          <colspec colname="col_1" colwidth="40*"/>
+          <colspec colname="col_2" colwidth="60*"/>
+          <thead>
+            <row>
+              <entry>Direction</entry>
+              <entry>Rule</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>Ingress</p>
+              </entry>
+              <entry>
+                <dl>
+                  <dlentry>
+                    <dt>Rule0</dt>
+                    <dd>Allow from tenant <codeph>product-development</codeph> and <codeph>customer</codeph> to tenant <codeph>backend-storage</codeph>; Ingress0: <codeph>Allow</codeph></dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>Rule1</dt>
+                    <dd>Pass from <codeph>product-security`to tenant `backend-storage</codeph>; Ingress1: <codeph>Pass</codeph></dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>Rule2</dt>
+                    <dd>Deny ingress from all pods; Ingress2: <codeph>Deny</codeph></dd>
+                  </dlentry>
+                </dl>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Egress</p>
+              </entry>
+              <entry>
+                <dl>
+                  <dlentry>
+                    <dt>Rule0</dt>
+                    <dd>Allow to <codeph>product-development</codeph>; Egress0: <codeph>Allow</codeph></dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>Rule1</dt>
+                    <dd>Pass to <codeph>product-security</codeph>; Egress1: <codeph>Pass</codeph></dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>Rule2</dt>
+                    <dd>Deny egress to all other pods; Egress2: <codeph>Deny</codeph></dd>
+                  </dlentry>
+                </dl>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+    </section>
+    <example>
+      <title>Example ACL log entry for <codeph>Allow</codeph> action of the <codeph>AdminNetworkPolicy</codeph> named <codeph>anp-tenant-log</codeph> with <codeph>Ingress:0</codeph> and <codeph>Egress:0</codeph></title>
+      <codeblock outputclass="language-text">2024-06-10T16:27:45.194Z|00052|acl_log(ovn_pinctrl0)|INFO|name="ANP:anp-tenant-log:Ingress:0", verdict=allow, severity=alert, direction=to-lport: tcp,vlan_tci=0x0000,dl_src=0a:58:0a:80:02:1a,dl_dst=0a:58:0a:80:02:19,nw_src=10.128.2.26,nw_dst=10.128.2.25,nw_tos=0,nw_ecn=0,nw_ttl=64,nw_frag=no,tp_src=57814,tp_dst=8080,tcp_flags=syn
+2024-06-10T16:28:23.130Z|00059|acl_log(ovn_pinctrl0)|INFO|name="ANP:anp-tenant-log:Ingress:0", verdict=allow, severity=alert, direction=to-lport: tcp,vlan_tci=0x0000,dl_src=0a:58:0a:80:02:18,dl_dst=0a:58:0a:80:02:19,nw_src=10.128.2.24,nw_dst=10.128.2.25,nw_tos=0,nw_ecn=0,nw_ttl=64,nw_frag=no,tp_src=38620,tp_dst=8080,tcp_flags=ack
+2024-06-10T16:28:38.293Z|00069|acl_log(ovn_pinctrl0)|INFO|name="ANP:anp-tenant-log:Egress:0", verdict=allow, severity=alert, direction=from-lport: tcp,vlan_tci=0x0000,dl_src=0a:58:0a:80:02:19,dl_dst=0a:58:0a:80:02:1a,nw_src=10.128.2.25,nw_dst=10.128.2.26,nw_tos=0,nw_ecn=0,nw_ttl=64,nw_frag=no,tp_src=47566,tp_dst=8080,tcp_flags=fin|ack=0,nw_ecn=0,nw_ttl=64,nw_frag=no,tp_src=55704,tp_dst=8080,tcp_flags=ack</codeblock>
+    </example>
+    <example>
+      <title>Example ACL log entry for <codeph>Pass</codeph> action of the <codeph>AdminNetworkPolicy</codeph> named <codeph>anp-tenant-log</codeph> with <codeph>Ingress:1</codeph> and <codeph>Egress:1</codeph></title>
+      <codeblock outputclass="language-text">2024-06-10T16:33:12.019Z|00075|acl_log(ovn_pinctrl0)|INFO|name="ANP:anp-tenant-log:Ingress:1", verdict=pass, severity=warning, direction=to-lport: tcp,vlan_tci=0x0000,dl_src=0a:58:0a:80:02:1b,dl_dst=0a:58:0a:80:02:19,nw_src=10.128.2.27,nw_dst=10.128.2.25,nw_tos=0,nw_ecn=0,nw_ttl=64,nw_frag=no,tp_src=37394,tp_dst=8080,tcp_flags=ack
+2024-06-10T16:35:04.209Z|00081|acl_log(ovn_pinctrl0)|INFO|name="ANP:anp-tenant-log:Egress:1", verdict=pass, severity=warning, direction=from-lport: tcp,vlan_tci=0x0000,dl_src=0a:58:0a:80:02:19,dl_dst=0a:58:0a:80:02:1b,nw_src=10.128.2.25,nw_dst=10.128.2.27,nw_tos=0,nw_ecn=0,nw_ttl=64,nw_frag=no,tp_src=34018,tp_dst=8080,tcp_flags=ack</codeblock>
+    </example>
+    <example>
+      <title>Example ACL log entry for <codeph>Deny</codeph> action of the <codeph>AdminNetworkPolicy</codeph> named <codeph>anp-tenant-log</codeph> with <codeph>Egress:2</codeph> and <codeph>Ingress2</codeph></title>
+      <codeblock outputclass="language-text">2024-06-10T16:43:05.287Z|00087|acl_log(ovn_pinctrl0)|INFO|name="ANP:anp-tenant-log:Egress:2", verdict=drop, severity=alert, direction=from-lport: tcp,vlan_tci=0x0000,dl_src=0a:58:0a:80:02:19,dl_dst=0a:58:0a:80:02:18,nw_src=10.128.2.25,nw_dst=10.128.2.24,nw_tos=0,nw_ecn=0,nw_ttl=64,nw_frag=no,tp_src=51598,tp_dst=8080,tcp_flags=syn
+2024-06-10T16:44:43.591Z|00090|acl_log(ovn_pinctrl0)|INFO|name="ANP:anp-tenant-log:Ingress:2", verdict=drop, severity=alert, direction=to-lport: tcp,vlan_tci=0x0000,dl_src=0a:58:0a:80:02:1c,dl_dst=0a:58:0a:80:02:19,nw_src=10.128.2.28,nw_dst=10.128.2.25,nw_tos=0,nw_ecn=0,nw_ttl=64,nw_frag=no,tp_src=33774,tp_dst=8080,tcp_flags=syn</codeblock>
+    </example>
+    <section>
+      <p>The following table describes ANP annotation:</p>
+      <table>
+        <title>Audit logging AdminNetworkPolicy annotation</title>
+        <tgroup cols="2">
+          <colspec colname="col_1" colwidth="40*"/>
+          <colspec colname="col_2" colwidth="60*"/>
+          <thead>
+            <row>
+              <entry>Annotation</entry>
+              <entry>Value</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>
+                  <codeph>k8s.ovn.org/acl-logging</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>You must specify at least one of <codeph>Allow</codeph>, <codeph>Deny</codeph>, or <codeph>Pass</codeph> to enable audit logging for a namespace.</p>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>Deny</codeph>
+                    </dt>
+                    <dd>Optional: Specify <codeph>alert</codeph>, <codeph>warning</codeph>, <codeph>notice</codeph>, <codeph>info</codeph>, or <codeph>debug</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>Allow</codeph>
+                    </dt>
+                    <dd>Optional: Specify <codeph>alert</codeph>, <codeph>warning</codeph>, <codeph>notice</codeph>, <codeph>info</codeph>, or <codeph>debug</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>Pass</codeph>
+                    </dt>
+                    <dd>Optional: Specify <codeph>alert</codeph>, <codeph>warning</codeph>, <codeph>notice</codeph>, <codeph>info</codeph>, or <codeph>debug</codeph>.</dd>
+                  </dlentry>
+                </dl>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+    </section>
+  </conbody>
+</concept>

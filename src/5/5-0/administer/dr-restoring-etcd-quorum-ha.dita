@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="dr-restoring-etcd-quorum-ha">
+  <title>Restoring etcd quorum for high availability clusters</title>
+  <shortdesc>You can restore etcd quorum on high availability (HA) clusters by running the <codeph>quorum-restore.sh</codeph> script on a recovery host. Restored quorum returns the OpenShift Container Platform API to read/write mode when quorum loss takes the cluster offline.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have SSH access to the node used to restore quorum.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The <codeph>quorum-restore.sh</codeph> script creates a new single-member etcd cluster from the local data directory on the recovery host. No prior backup is required.</p>
+      <p>For high availability (HA) clusters, a three-node HA cluster requires you to shut down etcd on two hosts to avoid a cluster split. On four-node and five-node HA clusters, you must shut down three hosts. Quorum requires a majority of nodes. The minimum number of nodes required for quorum on a three-node HA cluster is two. On four-node and five-node HA clusters, the minimum number of nodes required for quorum is three. If you start a new cluster from backup on your recovery host, the other etcd members might still be able to form quorum and continue service.</p>
+      <note type="warning">
+        <p>You might experience data loss if the host that runs the restoration does not have all data replicated to it.</p>
+      </note>
+      <note type="important">
+        <p>Quorum restoration should not be used to decrease the number of nodes outside of the restoration process. Decreasing the number of nodes results in an unsupported cluster configuration.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Select a control plane host to use as the recovery host. You run the restore operation on this host.</cmd>
+      </step>
+      <step>
+        <cmd>Using SSH, connect to the chosen recovery node and run the following command to restore etcd quorum:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo -E /usr/local/bin/quorum-restore.sh</codeblock>
+          <p>After a few minutes, the nodes that went down are automatically synchronized with the node that the recovery script was run on. Any remaining online nodes automatically rejoin the new etcd cluster created by the <codeph>quorum-restore.sh</codeph> script. This process takes a few minutes.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the local etcd container is running on the host by using the container runtime CLI:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo crictl ps --name '^etcd$'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Exit the SSH session.</cmd>
+      </step>
+      <step>
+        <cmd>Return to a three-node configuration if any nodes are offline. Repeat the following steps for each node that is offline to delete and re-create them. After the machines are re-created, a new revision is forced and etcd automatically scales up.
+</cmd>
+        <info>
+          <note type="warning">
+            <p>For installer-provisioned infrastructure and user-provisioned infrastructure, do not delete and re-create the machine for the recovery host.</p>
+          </note>
+          <ul>
+            <li>If you use a user-provisioned bare-metal installation, you can re-create a control plane machine by using the same method that you used to originally create it.
+<note type="important"><p>Before starting the newly provisioned node, you must delete the existing node object from the cluster by running the <codeph>oc delete node &lt;node_name&gt;</codeph> command. Failing to delete the node object before reinstallating the node can cause conflicts and issues during the reinstallation process.</p></note><p>For more information, see "Installing a user-provisioned cluster on bare metal".</p><ul><li>If you are running installer-provisioned infrastructure, or you used the Machine API to create your machines, follow these steps:
+<note type="important"><p>For bare-metal installations on installer-provisioned infrastructure, control plane machines are not re-created. For more information, see "Replacing a bare-metal control plane node".</p></note><ol><li>In a terminal that has access to the cluster as a <codeph>cluster-admin</codeph> user, obtain the machine for one of the offline nodes by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machines -n openshift-machine-api -o wide</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                        PHASE     TYPE        REGION      ZONE         AGE     NODE                           PROVIDERID                              STATE
+clustername-8qw5l-master-0                  Running   m4.xlarge   us-east-1   us-east-1a   3h37m   ip-10-0-131-183.ec2.internal   aws:///us-east-1a/i-0ec2782f8287dfb7e   stopped
+clustername-8qw5l-master-1                  Running   m4.xlarge   us-east-1   us-east-1b   3h37m   ip-10-0-143-125.ec2.internal   aws:///us-east-1b/i-096c349b700a19631   running
+clustername-8qw5l-master-2                  Running   m4.xlarge   us-east-1   us-east-1c   3h37m   ip-10-0-154-194.ec2.internal    aws:///us-east-1c/i-02626f1dba9ed5bba  running
+clustername-8qw5l-worker-us-east-1a-wbtgd   Running   m4.large    us-east-1   us-east-1a   3h28m   ip-10-0-129-226.ec2.internal   aws:///us-east-1a/i-010ef6279b4662ced   running
+clustername-8qw5l-worker-us-east-1b-lrdxb   Running   m4.large    us-east-1   us-east-1b   3h28m   ip-10-0-144-248.ec2.internal   aws:///us-east-1b/i-0cb45ac45a166173b   running
+clustername-8qw5l-worker-us-east-1c-pkg26   Running   m4.large    us-east-1   us-east-1c   3h28m   ip-10-0-170-181.ec2.internal   aws:///us-east-1c/i-06861c00007751b0a   running</codeblock><p>In the example output, <codeph>clustername-8qw5l-master-0</codeph> is the control plane machine for the offline node, <codeph>ip-10-0-131-183.ec2.internal</codeph>.</p></li><li>Delete the machine of the offline node by running the following command:
+<codeblock outputclass="language-terminal">$ oc delete machine -n openshift-machine-api clustername-8qw5l-master-0</codeblock><p>Specify the name of the control plane machine for the offline node.</p><p>A new machine is automatically provisioned after deleting the machine of the offline node.</p></li></ol></li></ul></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that a new machine has been created by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machines -n openshift-machine-api -o wide</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                        PHASE          TYPE        REGION      ZONE         AGE     NODE                           PROVIDERID                              STATE
+clustername-8qw5l-master-1                  Running        m4.xlarge   us-east-1   us-east-1b   3h37m   ip-10-0-143-125.ec2.internal   aws:///us-east-1b/i-096c349b700a19631   running
+clustername-8qw5l-master-2                  Running        m4.xlarge   us-east-1   us-east-1c   3h37m   ip-10-0-154-194.ec2.internal    aws:///us-east-1c/i-02626f1dba9ed5bba  running
+clustername-8qw5l-master-3                  Provisioning   m4.xlarge   us-east-1   us-east-1a   85s     ip-10-0-173-171.ec2.internal    aws:///us-east-1a/i-015b0888fe17bc2c8  running
+clustername-8qw5l-worker-us-east-1a-wbtgd   Running        m4.large    us-east-1   us-east-1a   3h28m   ip-10-0-129-226.ec2.internal   aws:///us-east-1a/i-010ef6279b4662ced   running
+clustername-8qw5l-worker-us-east-1b-lrdxb   Running        m4.large    us-east-1   us-east-1b   3h28m   ip-10-0-144-248.ec2.internal   aws:///us-east-1b/i-0cb45ac45a166173b   running
+clustername-8qw5l-worker-us-east-1c-pkg26   Running        m4.large    us-east-1   us-east-1c   3h28m   ip-10-0-170-181.ec2.internal   aws:///us-east-1c/i-06861c00007751b0a   running</codeblock>
+          <p>In the example output, <codeph>clustername-8qw5l-master-3</codeph> is being created and is ready after the phase changes from <codeph>Provisioning</codeph> to <codeph>Running</codeph>.</p>
+          <p>It might take a few minutes for the new machine to be created. The etcd cluster Operator automatically synchronizes when the machine or node returns to a healthy state.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>For each node that is offline, repeat the previous steps to delete and re-create the node.</cmd>
+      </step>
+      <step>
+        <cmd>Wait until the control plane recovers by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm wait-for-stable-cluster</codeblock>
+          <note type="note">
+            <p>It can take up to 15 minutes for the control plane to recover.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <tasktroubleshooting>
+      <ul>
+        <li>If you see no progress rolling out the etcd static pods, you can force redeployment from the etcd cluster Operator by running the following command:
+<codeblock outputclass="language-terminal">$ oc patch etcd cluster -p='{"spec": {"forceRedeploymentReason": "recovery-'"$(date --rfc-3339=ns )"'"}}' --type=merge</codeblock></li>
+      </ul>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

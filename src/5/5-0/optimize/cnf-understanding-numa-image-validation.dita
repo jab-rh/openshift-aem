@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="cnf-understanding-numa-image-validation">
+  <title>Understanding NUMA image validation</title>
+  <shortdesc>The NUMA Resources Operator validates scheduler images against a trusted digest list.
+By default, the Operator rejects a custom Resource Topology Exporter (RTE) image so that only the default RTE image runs on worker nodes.</shortdesc>
+  <conbody>
+    <section id="cnf-understanding-scheduler-image-validation">
+      <title>Scheduler image validation</title>
+      <p>The NUMA Resources Operator validates scheduler images to ensure that only trusted images run with scheduler privileges.</p>
+      <p>By default, the Operator enforces the following validation rules for images specified in the <codeph>NUMAResourcesScheduler</codeph> custom resource <codeph>spec.imageSpec</codeph> field:</p>
+      <dl>
+        <dlentry>
+          <dt>Digest-based references required</dt>
+          <dd>The image reference must use a SHA-256 digest format. For example, <codeph>registry.redhat.io/openshift4/noderesourcetopology-scheduler-rhel9@sha256:abc123…​</codeph> is valid, but <codeph>registry.redhat.io/openshift4/noderesourcetopology-scheduler-rhel9:v5.0</codeph> is rejected.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Trusted digest list</dt>
+          <dd>
+            <p>To be valid, the image digest must meet one of the following conditions:</p>
+            <ul>
+              <li>Included in the Operator’s trusted list of production scheduler images for the current release channel.</li>
+              <li>The final digest released in the previous release channel.</li>
+              <li>Added to the trusted list by setting the <codeph>SCHEDULER_IMAGE_DIGESTS</codeph> environment variable in the NUMA Resources Operator subscription. For more information, see "Extending the trusted scheduler image list".</li>
+            </ul>
+          </dd>
+        </dlentry>
+      </dl>
+      <p>If you specify an image that does not meet these requirements, the Operator sets the <codeph>NUMAResourcesScheduler</codeph> resource status to <codeph>Degraded</codeph> with reason <codeph>InvalidSchedulerImage</codeph>, and the scheduler pods are not created.
+When validation fails, the <codeph>Degraded</codeph> condition reports the reason. For example:</p>
+      <p>
+        <b>Example output</b>
+      </p>
+      <codeblock outputclass="language-terminal">True - InvalidSchedulerImage: image "registry.example.com/custom-scheduler:v1.0" must be referenced by digest, not by tag</codeblock>
+      <note type="note">
+        <p>The <codeph>spec.imageSpec</codeph> field is required.
+You must specify a scheduler image by using a digest-based reference.
+For standard deployments, use the production scheduler image for your OpenShift Container Platform release from <codeph>registry.redhat.io</codeph>.
+In disconnected environments, mirror this image to your registry and reference it by digest.
+If the digest changes from the original production digest, add the new digest to the trusted list by setting the <codeph>SCHEDULER_IMAGE_DIGESTS</codeph> environment variable in the NUMA Resources Operator subscription.</p>
+      </note>
+    </section>
+    <section id="cnf-understanding-rte-image-validation">
+      <title>RTE image validation</title>
+      <p>By default, the NUMA Resources Operator does not allow a custom Resource Topology Exporter (RTE) image.
+If you set the exporter image in the <codeph>NUMAResourcesOperator</codeph> custom resource <codeph>spec.imageSpec</codeph> field, the Operator sets the resource status to <codeph>Degraded</codeph> with reason <codeph>CustomUserImage</codeph> and does not reconcile the resource.
+When validation fails, the <codeph>Degraded</codeph> condition reports the reason. For example:</p>
+      <p>
+        <b>Example output</b>
+      </p>
+      <codeblock outputclass="language-terminal">True - CustomUserImage: custom operand image is not supported: registry.example.com/custom-rte:v1.0</codeblock>
+      <p>Leave <codeph>spec.imageSpec</codeph> unset so that the Operator uses the default RTE image for your OpenShift Container Platform release. The default RTE image is the same image as the Operator container. In a disconnected environment, the image mirroring configuration for the Operator container redirects that image to your internal registry.</p>
+      <p>A cluster administrator can temporarily restore the previous behavior, which allows a custom RTE image, by setting the <codeph>EXPORTER_IMAGE_RESTRICTION</codeph> environment variable to <codeph>false</codeph> in the NUMA Resources Operator subscription.</p>
+      <note type="warning">
+        <p>Setting <codeph>EXPORTER_IMAGE_RESTRICTION</codeph> to <codeph>false</codeph> allows a custom RTE image to run with RTE privileges on worker nodes. Use this override only when you must run a non-default RTE image.</p>
+      </note>
+    </section>
+  </conbody>
+</concept>

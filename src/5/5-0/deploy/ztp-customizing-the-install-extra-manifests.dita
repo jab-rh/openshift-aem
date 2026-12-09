@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-customizing-the-install-extra-manifests">
+  <title>Customizing extra installation manifests in the GitOps ZTP pipeline</title>
+  <shortdesc>You can define a set of extra manifests for inclusion in the installation phase of the GitOps Zero Touch Provisioning (ZTP) pipeline.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Create a Git repository where you manage your custom site configuration data. The repository must be accessible from the hub cluster and be defined as a source repository for the Argo CD application.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>These manifests are linked to the <codeph>ClusterInstance</codeph> custom resources (CRs) and are applied to the cluster during installation. Including <codeph>MachineConfig</codeph> CRs at install time makes the installation process more efficient.</p>
+      <p>Extra manifests must be packaged in <codeph>ConfigMap</codeph> resources and referenced in the <codeph>extraManifestsRefs</codeph> field of the <codeph>ClusterInstance</codeph> CR.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a set of extra manifest CRs that the GitOps ZTP pipeline uses to customize the cluster installs.</cmd>
+      </step>
+      <step>
+        <cmd>In your <codeph>/clusterinstance</codeph> directory, create a subdirectory with your extra manifests. The following example illustrates a sample folder structure:
+</cmd>
+        <info>
+          <codeblock outputclass="language-text">clusterinstance/
+├── site1-sno-du.yaml
+├── extra-manifest/
+│   ├── 01-example-machine-config.yaml
+│   ├── enable-crun-master.yaml
+│   └── enable-crun-worker.yaml
+└── kustomization.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create or update the <codeph>kustomization.yaml</codeph> file to use <codeph>configMapGenerator</codeph> to package your extra manifests into a <codeph>ConfigMap</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - site1-sno-du.yaml
+configMapGenerator:
+  - name: extra-manifests-cm
+    namespace: site1-sno-du
+    files:
+      - extra-manifest/01-example-machine-config.yaml
+      - extra-manifest/enable-crun-master.yaml
+      - extra-manifest/enable-crun-worker.yaml
+generatorOptions:
+  disableNameSuffixHash: true</codeblock>
+          <ul>
+            <li>The <codeph>configMapGenerator.namespace</codeph> value must match the <codeph>ClusterInstance</codeph> namespace.</li>
+            <li>Setting <codeph>generatorOptions.disableNameSuffixHash</codeph> to <codeph>true</codeph> disables the hash suffix so the <codeph>ConfigMap</codeph> name is predictable.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>In your <codeph>ClusterInstance</codeph> CR, reference the <codeph>ConfigMap</codeph> in the <codeph>extraManifestsRefs</codeph> field:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: siteconfig.open-cluster-management.io/v1alpha1
+kind: ClusterInstance
+metadata:
+  name: "site1-sno-du"
+  namespace: "site1-sno-du"
+spec:
+  clusterName: "site1-sno-du"
+  networkType: "OVNKubernetes"
+  extraManifestsRefs:
+    - name: extra-manifests-cm
+  # ...</codeblock>
+          <ul>
+            <li>The <codeph>extraManifestsRefs</codeph> field references the <codeph>ConfigMap</codeph> containing the extra manifests.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Commit the <codeph>ClusterInstance</codeph> CR, extra manifest files, and <codeph>kustomization.yaml</codeph> to your Git repository and push the changes.
+</cmd>
+        <info>
+          <p>During cluster provisioning, the SiteConfig Operator applies the CRs contained in the referenced <codeph>ConfigMap</codeph> resources as extra manifests.</p>
+          <note type="note">
+            <p>You can reference multiple <codeph>ConfigMap</codeph> resources in <codeph>extraManifestsRefs</codeph> to organize your manifests logically. For example, you might have separate <codeph>ConfigMap</codeph> resources for crun configuration, custom <codeph>MachineConfig</codeph> CRs, and other Day 0 configurations.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

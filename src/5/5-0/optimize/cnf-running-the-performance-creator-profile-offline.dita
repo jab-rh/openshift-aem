@@ -1,0 +1,261 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="running-the-performance-profile-creator-wrapper-script">
+  <title>Run the Performance Profile Creator wrapper script</title>
+  <shortdesc>The wrapper script simplifies the process of creating a performance profile with the Performance Profile Creator (PPC) tool.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>A cluster installed on bare-metal hardware.</li>
+        <li>You installed <codeph>podman</codeph> and the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Access to the Node Tuning Operator image.</li>
+        <li>You identified a machine config pool containing target nodes for configuration.</li>
+        <li>Access to the <codeph>must-gather</codeph> tarball.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The script handles tasks such as pulling and running the required container image, mounting directories into the container, and providing parameters directly to the container through Podman.</p>
+      <p>For more information about the Performance Profile Creator arguments, see the section "Performance Profile Creator arguments".</p>
+      <note type="important">
+        <p>The PPC uses the <codeph>must-gather</codeph> data from your cluster to create the performance profile. If you make any changes to your cluster, such as relabeling a node targeted for performance configuration, you must re-create the <codeph>must-gather</codeph> data before running PPC again.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a file on your local machine named, for example, <codeph>run-perf-profile-creator.sh</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ vi run-perf-profile-creator.sh</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Paste the following code into the file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-bash">#!/bin/bash
+
+readonly CONTAINER_RUNTIME=${CONTAINER_RUNTIME:-podman}
+readonly CURRENT_SCRIPT=$(basename "$0")
+readonly CMD="${CONTAINER_RUNTIME} run --entrypoint performance-profile-creator"
+readonly IMG_EXISTS_CMD="${CONTAINER_RUNTIME} image exists"
+readonly IMG_PULL_CMD="${CONTAINER_RUNTIME} image pull"
+readonly MUST_GATHER_VOL="/must-gather"
+
+NTO_IMG="registry.redhat.io/openshift4/ose-cluster-node-tuning-rhel9-operator:v5.0"
+MG_TARBALL=""
+DATA_DIR=""
+
+usage() {
+  print "Wrapper usage:"
+  print "  ${CURRENT_SCRIPT} [-h] [-p image][-t path] -- [performance-profile-creator flags]"
+  print ""
+  print "Options:"
+  print "   -h                 help for ${CURRENT_SCRIPT}"
+  print "   -p                 Node Tuning Operator image"
+  print "   -t                 path to a must-gather tarball"
+
+  ${IMG_EXISTS_CMD} "${NTO_IMG}" &amp;&amp; ${CMD} "${NTO_IMG}" -h
+}
+
+function cleanup {
+  [ -d "${DATA_DIR}" ] &amp;&amp; rm -rf "${DATA_DIR}"
+}
+trap cleanup EXIT
+
+exit_error() {
+  print "error: $*"
+  usage
+  exit 1
+}
+
+print() {
+  echo  "$*" &gt;&amp;2
+}
+
+check_requirements() {
+  ${IMG_EXISTS_CMD} "${NTO_IMG}" || ${IMG_PULL_CMD} "${NTO_IMG}" || \
+      exit_error "Node Tuning Operator image not found"
+
+  [ -n "${MG_TARBALL}" ] || exit_error "Must-gather tarball file path is mandatory"
+  [ -f "${MG_TARBALL}" ] || exit_error "Must-gather tarball file not found"
+
+  DATA_DIR=$(mktemp -d -t "${CURRENT_SCRIPT}XXXX") || exit_error "Cannot create the data directory"
+  tar -zxf "${MG_TARBALL}" --directory "${DATA_DIR}" || exit_error "Cannot decompress the must-gather tarball"
+  chmod a+rx "${DATA_DIR}"
+
+  return 0
+}
+
+main() {
+  while getopts ':hp:t:' OPT; do
+    case "${OPT}" in
+      h)
+        usage
+        exit 0
+        ;;
+      p)
+        NTO_IMG="${OPTARG}"
+        ;;
+      t)
+        MG_TARBALL="${OPTARG}"
+        ;;
+      ?)
+        exit_error "invalid argument: ${OPTARG}"
+        ;;
+    esac
+  done
+  shift $((OPTIND - 1))
+
+  check_requirements || exit 1
+
+  ${CMD} -v "${DATA_DIR}:${MUST_GATHER_VOL}:z" "${NTO_IMG}" "$@" --must-gather-dir-path "${MUST_GATHER_VOL}"
+  echo "" 1&gt;&amp;2
+}
+
+main "$@"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add execute permissions for everyone on this script:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ chmod a+x run-perf-profile-creator.sh</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Use Podman to authenticate to <codeph>registry.redhat.io</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ podman login registry.redhat.io</codeblock>
+          <codeblock outputclass="language-bash">Username: &lt;user_name&gt;
+Password: &lt;password&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Display help for the PPC tool by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./run-perf-profile-creator.sh -h</codeblock>
+          <codeblock outputclass="language-terminal">Wrapper usage:
+  run-perf-profile-creator.sh [-h] [-p image][-t path] -- [performance-profile-creator flags]
+
+Options:
+   -h                 help for run-perf-profile-creator.sh
+   -p                 Node Tuning Operator image
+   -t                 path to a must-gather tarball
+A tool that automates creation of Performance Profiles
+
+Available Commands:
+  completion  Generate the autocompletion script for the specified shell
+  help        Help about any command
+  info        requires --must-gather-dir-path, ignores other arguments. [Valid values: log,json]
+
+Usage:
+  performance-profile-creator [flags]
+  performance-profile-creator [command]
+
+Flags:
+      --disable-ht                        Disable Hyperthreading
+      --enable-hardware-tuning            Enable setting maximum cpu frequencies
+  -h, --help                              help for performance-profile-creator
+      --mcp-name string                   MCP name corresponding to the target machines (required)
+      --must-gather-dir-path string       Must gather directory path (default "must-gather")
+      --offlined-cpu-count int            Number of offlined CPUs
+      --ovs-dpdk-cpu-count int            Number of OVS-DPDK CPUs
+      --per-pod-power-management          Enable Per Pod Power Management
+      --power-consumption-mode string     The power consumption mode.  [Valid values: default, low-latency, ultra-low-latency] (default "default")
+      --profile-name string               Name of the performance profile to be created (default "performance")
+      --reserved-cpu-count int            Number of reserved CPUs (required)
+      --rt-kernel                         Enable Real Time Kernel (required)
+      --split-reserved-cpus-across-numa   Split the Reserved CPUs across NUMA nodes
+      --topology-manager-policy string    Kubelet Topology Manager Policy of the performance profile to be created. [Valid values: single-numa-node, best-effort, restricted] (default "restricted")
+      --user-level-networking             Run with User level Networking(DPDK) enabled
+
+Use "performance-profile-creator [command] --help" for more information about a command.</codeblock>
+          <note type="note">
+            <p>You can optionally set a path for the Node Tuning Operator image using the <codeph>-p</codeph> option. If you do not set a path, the wrapper script uses the default image: <codeph>registry.redhat.io/openshift4/ose-cluster-node-tuning-rhel9-operator:v5.0</codeph>.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>To display information about the cluster, run the PPC tool with the <codeph>info</codeph> command by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./run-perf-profile-creator.sh -t /&lt;path_to_must_gather_dir&gt;/must-gather.tar.gz -- info</codeblock>
+          <ul>
+            <li><codeph>-t /&lt;path_to_must_gather_dir&gt;/must-gather.tar.gz</codeph>: Specifies the path to directory containing the must-gather tarball. This is a required argument for the wrapper script.
+<p>The following example shows the cluster information output:</p><codeblock outputclass="language-terminal">PPC: Cluster info:
+MCP 'master' nodes:
+---
+MCP 'worker' nodes:
+Node: host.example.com (NUMA cells: 1, HT: true)
+NUMA cell 0 : [0 1 2 3]
+CPU(s): 4
+Node: host1.example.com (NUMA cells: 1, HT: true)
+NUMA cell 0 : [0 1 2 3]
+CPU(s): 4
+---
+MCP 'worker-cnf' nodes:
+Node: host2.example.com (NUMA cells: 1, HT: true)
+NUMA cell 0 : [0 1 2 3]
+CPU(s): 4
+---</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a performance profile by running the following command. The example command uses sample PPC arguments and values.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./run-perf-profile-creator.sh -t /path-to-must-gather/must-gather.tar.gz -- --mcp-name=worker-cnf --reserved-cpu-count=2 --rt-kernel=true --split-reserved-cpus-across-numa=false --power-consumption-mode=ultra-low-latency &gt; my-performance-profile.yaml</codeblock>
+          <ul>
+            <li><codeph>--mcp-name=worker-cnf</codeph> specifies the <codeph>worker-cnf</codeph> machine config pool.</li>
+            <li><codeph>--reserved-cpu-count=2</codeph> specifies two reserved CPUs.</li>
+            <li><codeph>--rt-kernel=true</codeph> enables the real-time kernel.</li>
+            <li><codeph>--split-reserved-cpus-across-numa=false</codeph> disables reserved CPUs splitting across NUMA nodes.</li>
+            <li><codeph>--power-consumption-mode=ultra-low-latency</codeph> specifies minimal latency at the cost of increased power consumption.
+<note type="note"><p>The <codeph>mcp-name</codeph> argument in this example is set to <codeph>worker-cnf</codeph> based on the output of the command <codeph>oc get mcp</codeph>. For single-node OpenShift use <codeph>--mcp-name=master</codeph>.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Review the created YAML file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat my-performance-profile.yaml</codeblock>
+          <p>The generated YAML file should contain the following output:</p>
+          <codeblock outputclass="language-yaml">apiVersion: performance.openshift.io/v2
+kind: PerformanceProfile
+metadata:
+  name: performance
+spec:
+  cpu:
+    isolated: 2-3
+    reserved: "0-1"
+  machineConfigPoolSelector:
+    machineconfiguration.openshift.io/role: worker-cnf
+  nodeSelector:
+    node-role.kubernetes.io/worker-cnf: ""
+  numa:
+    topologyPolicy: restricted
+  realTimeKernel:
+    enabled: true
+  workloadHints:
+    highPowerConsumption: true
+    perPodPowerManagement: false
+    realTime: true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the generated profile:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f my-performance-profile.yaml</codeblock>
+          <p>The performance profile is successfully applied and created as shown in the following output:</p>
+          <codeblock outputclass="language-terminal">performanceprofile.performance.openshift.io/performance created</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

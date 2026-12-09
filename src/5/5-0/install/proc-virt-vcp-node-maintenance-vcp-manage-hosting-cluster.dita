@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="proc_virt-vcp-node-maintenance_vcp-manage-hosting-cluster">
+  <title>Performing node maintenance on a hosting cluster</title>
+  <shortdesc>Perform maintenance on a hosting cluster node, such as applying operating system updates or hardware repairs, without disrupting the target clusters.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Control plane VMs are distributed across hosting cluster nodes by using anti-affinity rules.</li>
+        <li>A <codeph>PodDisruptionBudget</codeph> with <codeph>minAvailable: 2</codeph> is configured for each target cluster’s control plane VMs.</li>
+        <li>The VM eviction strategy is set to <codeph>None</codeph> for all control plane VMs.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>When you drain a hosting cluster node, the control plane VM on that node shuts down.
+If pod disruption budgets and anti-affinity rules are configured correctly, only one control plane VM for each target cluster is affected, and <codeph>etcd</codeph> quorum is preserved.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Identify which control plane VMs are running on the node you plan to maintain by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods --field-selector spec.nodeName=&lt;node_name&gt; -n &lt;vm_namespace&gt; -l vcp-cluster=&lt;cluster_name&gt;</codeblock>
+          <ul>
+            <li><codeph>&lt;node_name&gt;</codeph> is the name of the node you plan to maintain.</li>
+            <li><codeph>&lt;vm_namespace&gt;</codeph> is the namespace of the control plane VMs.</li>
+            <li><codeph>&lt;cluster_name&gt;</codeph> is the name of the target cluster.
+<note type="note"><p>Use <codeph>oc get pods</codeph> with the <codeph>spec.nodeName</codeph> field selector to filter by node.
+The <codeph>oc get vmi</codeph> command does not support the <codeph>status.nodeName</codeph> field selector.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that all target clusters affected by this node have healthy <codeph>etcd</codeph> quorum before proceeding by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig=&lt;target_cluster_kubeconfig&gt; get etcd -o=jsonpath='{range .items[0].status.conditions[?(@.type=="EtcdMembersAvailable")]}{.message}{end}'</codeblock>
+          <ul>
+            <li><codeph>target_cluster_kubeconfig</codeph> is the path to the target cluster’s kubeconfig file.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Cordon the node to prevent new workloads from being scheduled by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm cordon &lt;node_name&gt;</codeblock>
+          <ul>
+            <li><codeph>&lt;node_name&gt;</codeph> is the name of the node you plan to maintain.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Drain the node to evict all pods, including control plane VM pods, by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm drain &lt;node_name&gt; --ignore-daemonsets --delete-emptydir-data</codeblock>
+          <ul>
+            <li><codeph>&lt;node_name&gt;</codeph> is the name of the node you plan to maintain.
+<p>The <codeph>PodDisruptionBudget</codeph> ensures that only one control plane VM per target cluster is evicted.
+The drain operation blocks until the PDB allows eviction.</p></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the remaining control plane VMs maintain <codeph>etcd</codeph> quorum on each affected target cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig=&lt;target_cluster_kubeconfig&gt; get etcd -o=jsonpath='{range .items[0].status.conditions[?(@.type=="EtcdMembersAvailable")]}{.message}{end}'</codeblock>
+          <ul>
+            <li><codeph>target_cluster_kubeconfig</codeph> is the path to the target cluster’s kubeconfig file.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Perform the required maintenance on the physical node.</cmd>
+      </step>
+      <step>
+        <cmd>Uncordon the node to allow workloads to be scheduled again by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm uncordon &lt;node_name&gt;</codeblock>
+          <ul>
+            <li><codeph>&lt;node_name&gt;</codeph> is the name of the node you plan to maintain.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the control plane VM restarts on the node and rejoins the target cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get vmi -A -l &lt;vm_selector_label&gt;=&lt;value&gt;</codeblock>
+          <p>Replace <codeph>&lt;vm_selector_label&gt;=&lt;value&gt;</codeph> with the label you configured in your KubeVirt Redfish <codeph>vm_selector</codeph>, for example <codeph>redfish-enabled=true</codeph>.</p>
+          <p>All control plane VMs must show a <codeph>Running</codeph> phase.</p>
+          <note type="note">
+            <p>Use <codeph>oc get vmi</codeph> (VirtualMachineInstance) instead of <codeph>oc get vm</codeph> (VirtualMachine) to verify the actual runtime state.
+The <codeph>VirtualMachine</codeph> resource reflects the desired state, while the <codeph>VirtualMachineInstance</codeph> resource reflects whether the VM is currently running.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify <codeph>etcd</codeph> health on each affected target cluster by running the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig=&lt;target_cluster_kubeconfig&gt; get etcd -o=jsonpath='{range .items[0].status.conditions[?(@.type=="EtcdMembersAvailable")]}{.message}{end}'</codeblock><ul><li><codeph>target_cluster_kubeconfig</codeph> is the path to the target cluster’s kubeconfig file.</li></ul></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

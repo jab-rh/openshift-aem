@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="removing-etcd-member">
+  <title>Removing the unhealthy etcd member</title>
+  <shortdesc>Begin removing the failed control plane node by first disabling the quorum guard, then removing the unhealthy etcd member and its secrets.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Turn off the etcd quorum guard by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch etcd/cluster --type=merge -p '{"spec": {"unsupportedConfigOverrides": {"useUnsupportedUnsafeNonHANonProductionUnstableEtcd": true}}}'</codeblock>
+          <p>This command ensures that the cluster can temporarily operate with fewer etcd members and allows you to successfully re-create secrets and roll out the static pods.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>List etcd pods by running the following command and make note of a pod that is not on the affected node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-etcd get pods -l k8s-app=etcd -o wide</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">etcd-openshift-control-plane-0   5/5   Running   11   3h56m   192.168.10.9    openshift-control-plane-0  &lt;none&gt;           &lt;none&gt;
+etcd-openshift-control-plane-1   5/5   Running   0    3h54m   192.168.10.10   openshift-control-plane-1   &lt;none&gt;           &lt;none&gt;
+etcd-openshift-control-plane-2   5/5   Running   0    3h58m   192.168.10.11   openshift-control-plane-2   &lt;none&gt;           &lt;none&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Connect to a running etcd container by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc rsh -n openshift-etcd &lt;etcd_pod&gt;</codeblock>
+          <p>Replace <codeph>&lt;etcd_pod&gt;</codeph> with the name of an etcd pod associated with one of the healthy nodes.</p>
+          <p>
+            <b>Example command</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ oc rsh -n openshift-etcd etcd-openshift-control-plane-0</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the etcd member list by running the following command. Make note of the ID and the name of the unhealthy etcd member because these values are required later.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">sh-4.2# etcdctl member list -w table</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">+------------------+---------+------------------------------+---------------------------+---------------------------+
+|        ID        | STATUS  |             NAME             |        PEER ADDRS         |       CLIENT ADDRS        |
++------------------+---------+------------------------------+---------------------------+---------------------------+
+| 6fc1e7c9db35841d | started | openshift-control-plane-2    | https://10.0.131.183:2380 | https://10.0.131.183:2379 |
+| 757b6793e2408b6c | started | openshift-control-plane-1    | https://10.0.164.97:2380  | https://10.0.164.97:2379  |
+| ca8c2990a0aa29d1 | started | openshift-control-plane-0    | https://10.0.154.204:2380 | https://10.0.154.204:2379 |
++------------------+---------+------------------------------+---------------------------+---------------------------+</codeblock>
+          <note type="important">
+            <p>The <codeph>etcdctl endpoint health</codeph> command will list the removed member until the replacement is complete and the new member is added.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove the unhealthy etcd member by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">sh-4.2# etcdctl member remove &lt;unhealthy_member_id&gt;</codeblock>
+          <p>Replace <codeph>&lt;unhealthy_member_id&gt;</codeph> with the ID of the etcd member on the unhealthy node.</p>
+          <p>
+            <b>Example command</b>
+          </p>
+          <codeblock outputclass="language-terminal">sh-4.2# etcdctl member remove 6fc1e7c9db35841d</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Member 6fc1e7c9db35841d removed from cluster b23536c33f2cdd1b</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the member list again by running the following command and verify that the member was removed:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">sh-4.2# etcdctl member list -w table</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">+------------------+---------+------------------------------+---------------------------+---------------------------+
+|        ID        | STATUS  |             NAME             |        PEER ADDRS         |       CLIENT ADDRS        |
++------------------+---------+------------------------------+---------------------------+---------------------------+
+| 757b6793e2408b6c | started | openshift-control-plane-1    | https://10.0.164.97:2380  | https://10.0.164.97:2379  |
+| ca8c2990a0aa29d1 | started | openshift-control-plane-0    | https://10.0.154.204:2380 | https://10.0.154.204:2379 |
++------------------+---------+------------------------------+---------------------------+---------------------------+</codeblock>
+          <note type="important">
+            <p>After you remove the member, the cluster might be unreachable for a short time while the remaining etcd instances reboot.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Exit the rsh session into the etcd pod by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">sh-4.2# exit</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>List the secrets for the removed, unhealthy etcd member by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get secrets -n openshift-etcd | grep &lt;node_name&gt;</codeblock>
+          <p>Replace <codeph>&lt;node_name&gt;</codeph> with the name of the failed node whose etcd member you removed.</p>
+          <p>
+            <b>Example command</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ oc get secrets -n openshift-etcd | grep openshift-control-plane-2</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">etcd-peer-openshift-control-plane-2             kubernetes.io/tls   2   134m
+etcd-serving-metrics-openshift-control-plane-2  kubernetes.io/tls   2   134m
+etcd-serving-openshift-control-plane-2          kubernetes.io/tls   2   134m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the secrets associated with the affected node that was removed:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Delete the peer secret by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete secret -n openshift-etcd etcd-peer-&lt;node_name&gt;</codeblock>
+              <p>Replace <codeph>&lt;node_name&gt;</codeph> with the name of the affected node.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete the serving secret by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete secret -n openshift-etcd etcd-serving-&lt;node_name&gt;</codeblock>
+              <p>Replace <codeph>&lt;node_name&gt;</codeph> with the name of the affected node.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete the metrics secret by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete secret -n openshift-etcd etcd-serving-metrics-&lt;node_name&gt; <b outputclass="callout">①</b></codeblock>
+              <p>Replace <codeph>&lt;node_name&gt;</codeph> with the name of the affected node.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

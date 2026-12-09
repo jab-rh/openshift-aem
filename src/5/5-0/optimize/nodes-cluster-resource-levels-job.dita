@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-cluster-resource-levels-job">
+  <title>Run the OpenShift Cluster Capacity Tool as a job inside a pod</title>
+  <shortdesc>You can run the OpenShift Cluster Capacity Tool as a job inside of a pod by using a <codeph>ConfigMap</codeph> object. This allows you to run the tool multiple times without needing user intervention.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Download and install the OpenShift Cluster Capacity Tool from the <codeph>cluster-capacity</codeph> repository.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create the cluster role:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file similar to the following:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">kind: ClusterRole
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: cluster-capacity-role
+rules:
+- apiGroups: [""]
+  resources: ["pods", "nodes", "persistentvolumeclaims", "persistentvolumes", "services", "replicationcontrollers"]
+  verbs: ["get", "watch", "list"]
+- apiGroups: ["apps"]
+  resources: ["replicasets", "statefulsets"]
+  verbs: ["get", "watch", "list"]
+- apiGroups: ["policy"]
+  resources: ["poddisruptionbudgets"]
+  verbs: ["get", "watch", "list"]
+- apiGroups: ["storage.k8s.io"]
+  resources: ["storageclasses"]
+  verbs: ["get", "watch", "list"]</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the cluster role by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f &lt;file_name&gt;.yaml</codeblock>
+              <p>For example:</p>
+              <codeblock outputclass="language-terminal">$ oc create sa cluster-capacity-sa</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the service account:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create sa cluster-capacity-sa -n default</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the role to the service account:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm policy add-cluster-role-to-user cluster-capacity-role \
+    system:serviceaccount:&lt;namespace&gt;:cluster-capacity-sa</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace where the pod is located.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Define and create the pod spec:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file similar to the following:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: small-pod
+  labels:
+    app: guestbook
+    tier: frontend
+spec:
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: php-redis
+    image: gcr.io/google-samples/gb-frontend:v4
+    imagePullPolicy: Always
+    resources:
+      limits:
+        cpu: 150m
+        memory: 100Mi
+      requests:
+        cpu: 150m
+        memory: 100Mi
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the pod by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f &lt;file_name&gt;.yaml</codeblock>
+              <p>For example:</p>
+              <codeblock outputclass="language-terminal">$ oc create -f pod.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Created a config map object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create configmap cluster-capacity-configmap \
+    --from-file=pod.yaml=pod.yaml</codeblock>
+          <p>The cluster capacity analysis is mounted in a volume using a config map object named <codeph>cluster-capacity-configmap</codeph> to mount the input pod spec file <codeph>pod.yaml</codeph> into a volume <codeph>test-volume</codeph> at the path <codeph>/test-pod</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the job using the below example of a job specification file:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file similar to the following:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: batch/v1
+kind: Job
+metadata:
+  name: cluster-capacity-job
+spec:
+  parallelism: 1
+  completions: 1
+  template:
+    metadata:
+      name: cluster-capacity-pod
+    spec:
+        containers:
+        - name: cluster-capacity
+          image: openshift/origin-cluster-capacity
+          imagePullPolicy: "Always"
+          volumeMounts:
+          - mountPath: /test-pod
+            name: test-volume
+          env:
+          - name: CC_INCLUSTER
+            value: "true"
+          command:
+          - "/bin/sh"
+          - "-ec"
+          - |
+            /bin/cluster-capacity --podspec=/test-pod/pod.yaml --verbose
+        restartPolicy: "Never"
+        serviceAccountName: cluster-capacity-sa
+        volumes:
+        - name: test-volume
+          configMap:
+            name: cluster-capacity-configmap</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.template.spec.containers.env</codeph>
+                  </dt>
+                  <dd>
+                    <p>Specifies a required environment variable that indicates the Cluster Capacity Tool is running inside a cluster as a pod.</p>
+                    <p>The <codeph>pod.yaml</codeph> key of the <codeph>ConfigMap</codeph> object is the same as the <codeph>Pod</codeph> spec file name, though it is not required. By doing this, the input pod spec file can be accessed inside the pod as <codeph>/test-pod/pod.yaml</codeph>.</p>
+                  </dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Run the cluster capacity image as a job in a pod by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f cluster-capacity-job.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Check the job logs to find the number of pods that can be scheduled in the cluster:
+<codeblock outputclass="language-terminal">$ oc logs jobs/cluster-capacity-job</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">small-pod pod requirements:
+        - CPU: 150m
+        - Memory: 100Mi
+
+The cluster can schedule 52 instance(s) of the pod small-pod.
+
+Termination reason: Unschedulable: No nodes are available that match all of the
+following predicates:: Insufficient cpu (2).
+
+Pod distribution among nodes:
+small-pod
+        - 192.168.124.214: 26 instance(s)
+        - 192.168.124.120: 26 instance(s)</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

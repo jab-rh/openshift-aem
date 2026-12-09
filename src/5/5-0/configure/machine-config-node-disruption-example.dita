@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="machine-config-node-disruption-example">
+  <title>Example node disruption policies</title>
+  <shortdesc>The following example <codeph>MachineConfiguration</codeph> objects contain a node disruption policy.</shortdesc>
+  <refbody>
+    <section>
+      <note type="tip">
+        <p>A <codeph>MachineConfiguration</codeph> object and a <codeph>MachineConfig</codeph> object are different objects. A <codeph>MachineConfiguration</codeph> object is a singleton object in the MCO namespace that contains configuration parameters for the MCO operator. A <codeph>MachineConfig</codeph> object defines changes that are applied to a machine config pool.</p>
+      </note>
+      <p>The following example <codeph>MachineConfiguration</codeph> object shows no user defined policies. The default node disruption policy values are shown in the <codeph>status</codeph> stanza.</p>
+      <p>
+        <b>Default node disruption policy</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: MachineConfiguration
+metadata:
+  name: cluster
+spec:
+  logLevel: Normal
+  managementState: Managed
+  operatorLogLevel: Normal
+status:
+  nodeDisruptionPolicyStatus:
+    clusterPolicies:
+      files:
+      - actions:
+        - type: None
+        path: /etc/mco/internal-registry-pull-secret.json
+      - actions:
+        - type: None
+        path: /var/lib/kubelet/config.json
+      - actions:
+        - reload:
+            serviceName: crio.service
+          type: Reload
+        path: /etc/machine-config-daemon/no-reboot/containers-gpg.pub
+      - actions:
+        - reload:
+            serviceName: crio.service
+          type: Reload
+        path: /etc/containers/policy.json
+      - actions:
+        - type: Special
+        path: /etc/containers/registries.conf
+      - actions:
+        - reload:
+            serviceName: crio.service
+          type: Reload
+        path: /etc/containers/registries.d
+      - actions:
+        - type: None
+        path: /etc/nmstate/openshift
+      - actions:
+        - restart:
+            serviceName: coreos-update-ca-trust.service
+          type: Restart
+        - restart:
+            serviceName: crio.service
+          type: Restart
+        path: /etc/pki/ca-trust/source/anchors/openshift-config-user-ca-bundle.crt
+      sshkey:
+        actions:
+        - type: None
+  observedGeneration: 9</codeblock>
+      <p>The default node disruption policy does not contain a policy for changes to the <codeph>/etc/containers/registries.conf.d</codeph> file. This is because both OpenShift Container Platform and Red Hat Enterprise Linux (RHEL) use the <codeph>registries.conf.d</codeph> file to specify aliases for image short names. It is recommended that you always pull an image by its fully-qualified name. This is particularly important with public registries, because the image might not deploy if the public registry requires authentication. You can create a user-defined policy to use with the <codeph>/etc/containers/registries.conf.d</codeph> file, if you need to use image short names.</p>
+      <p>In the following example, when changes are made to the SSH keys, the MCO drains the cluster nodes, reloads the <codeph>crio.service</codeph>, reloads the systemd configuration, and restarts the <codeph>crio-service</codeph>.</p>
+      <p>
+        <b>Example node disruption policy for an SSH key change</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: MachineConfiguration
+metadata:
+  name: cluster
+# ...
+spec:
+  nodeDisruptionPolicy:
+    sshkey:
+      actions:
+      - type: Drain
+      - reload:
+          serviceName: crio.service
+        type: Reload
+      - type: DaemonReload
+      - restart:
+          serviceName: crio.service
+        type: Restart
+# ...</codeblock>
+      <p>In the following example, when changes are made to the <codeph>/etc/chrony.conf</codeph> file, the MCO restarts the <codeph>chronyd.service</codeph> on the cluster nodes. If files are added to or modified in the <codeph>/var/run</codeph> directory, the MCO applies the changes with no further action.</p>
+      <p>
+        <b>Example node disruption policy for a configuration file change</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: MachineConfiguration
+metadata:
+  name: cluster
+# ...
+spec:
+  nodeDisruptionPolicy:
+    files:
+    - actions:
+      - restart:
+          serviceName: chronyd.service
+        type: Restart
+      path: /etc/chrony.conf
+    - actions:
+      - type: None
+      path: /var/run</codeblock>
+      <p>In the following example, when changes are made to the <codeph>auditd.service</codeph>	systemd unit, the MCO drains the cluster nodes, reloads the <codeph>crio.service</codeph>, reloads the systemd manager configuration, and restarts the <codeph>crio.service</codeph>.</p>
+      <p>
+        <b>Example node disruption policy for a systemd unit change</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: MachineConfiguration
+metadata:
+  name: cluster
+# ...
+spec:
+  nodeDisruptionPolicy:
+    units:
+      - name: auditd.service
+        actions:
+          - type: Drain
+          - type: Reload
+            reload:
+              serviceName: crio.service
+          - type: DaemonReload
+          - type: Restart
+            restart:
+              serviceName: crio.service</codeblock>
+      <p>In the following example, when changes are made to the <codeph>registries.conf</codeph> file, such as by editing an <codeph>ImageContentSourcePolicy</codeph> (ICSP) object, the MCO does not drain or reboot the nodes and applies the changes with no further action.</p>
+      <p>
+        <b>Example node disruption policy for a registries.conf file change</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: MachineConfiguration
+metadata:
+  name: cluster
+# ...
+spec:
+  nodeDisruptionPolicy:
+    files:
+      - actions:
+        - type: None
+        path: /etc/containers/registries.conf</codeblock>
+    </section>
+  </refbody>
+</reference>

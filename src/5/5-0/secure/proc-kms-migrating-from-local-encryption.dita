@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="kms-migrating-from-local-encryption">
+  <title>Migrate from local encryption to KMS encryption</title>
+  <shortdesc>You can migrate from local etcd encryption to KMS encryption to centralize key management.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have enabled the <codeph>TechPreviewNoUpgrade</codeph> feature set to enable the <codeph>KMSEncryption</codeph> feature gate.</li>
+        <li>Your cluster is currently using <codeph>aescbc</codeph> or <codeph>aesgcm</codeph> encryption.</li>
+        <li>You have created the credential secret and optional CA bundle config map in the <codeph>openshift-config</codeph> namespace.</li>
+        <li>You have the fully qualified OCI image pull spec with SHA256 digest for the KMS plugin image.</li>
+      </ul>
+      <note type="important">
+        <p>Create an etcd backup before migrating.</p>
+      </note>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Back up the current etcd encryption configuration by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get apiserver cluster -o yaml &gt; apiserver-backup.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit the APIServer custom resource by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit apiserver cluster</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Change the encryption type from <codeph>aescbc</codeph> or <codeph>aesgcm</codeph> to <codeph>KMS</codeph> and add the inline Vault configuration by using the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: APIServer
+metadata:
+  name: cluster
+spec:
+  encryption:
+    type: KMS
+    kms:
+      type: Vault
+      vault:
+        kmsPluginImage: &lt;registry&gt;/&lt;repository&gt;@sha256:&lt;digest&gt;
+        vaultAddress: https://vault.example.com:8200
+        vaultKeyPath: transit/keys/kms-key
+        authentication:
+          type: AppRole
+          appRole:
+            secret:
+              name: vault-approle-secret</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Save and exit.
+</cmd>
+        <info>
+          <p>After configuration validation succeeds, migration starts.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify migration completion for the OpenShift API server by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get openshiftapiserver -o jsonpath='{range .items[0].status.conditions[?(@.type=="Encrypted")]}{.reason}{"\n"}{end}'</codeblock></li>
+        <li>Verify migration completion for the Kubernetes API server by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get kubeapiserver -o jsonpath='{range .items[0].status.conditions[?(@.type=="Encrypted")]}{.reason}{"\n"}{end}'</codeblock></li>
+        <li>Verify migration completion for the authentication Operator by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get authentication.operator.openshift.io -o jsonpath='{range .items[0].status.conditions[?(@.type=="Encrypted")]}{.reason}{"\n"}{end}'</codeblock><p>All outputs show <codeph>EncryptionCompleted</codeph>.</p></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

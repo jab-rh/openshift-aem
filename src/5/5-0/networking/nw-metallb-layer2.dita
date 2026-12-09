@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nw-metallb-layer2">
+  <title>MetalLB concepts for layer 2 mode</title>
+  <shortdesc>MetalLB in layer 2 mode announces the external IP for a LoadBalancer service from one node via ARP or NDP. All traffic for the service goes through that node, and failover to another node is automatic when the node becomes unavailable.</shortdesc>
+  <conbody>
+    <note type="note">
+      <p>In layer 2 mode, MetalLB relies on ARP and NDP. These protocols implement local address resolution within a specific subnet. In this context, the client must be able to reach the VIP assigned by MetalLB that exists on the same subnet as the nodes announcing the service in order for MetalLB to work.</p>
+    </note>
+    <p>The <codeph>speaker</codeph> pod responds to ARP requests for IPv4 services and NDP requests for IPv6.</p>
+    <p>In layer 2 mode, all traffic for a service IP address is routed through one node.
+After traffic enters the node, the service proxy for the CNI network provider distributes the traffic to all the pods for the service.</p>
+    <p>Because all traffic for a service enters through a single node in layer 2 mode, in a strict sense, MetalLB does not implement a load balancer for layer 2.
+Rather, MetalLB implements a failover mechanism for layer 2 so that when a <codeph>speaker</codeph> pod becomes unavailable, a <codeph>speaker</codeph> pod on a different node can announce the service IP address.</p>
+    <p>When a node becomes unavailable, failover is automatic.
+The <codeph>speaker</codeph> pods on the other nodes detect that a node is unavailable and a new <codeph>speaker</codeph> pod and node take ownership of the service IP address from the failed node.</p>
+    <image href="../images/nw-metallb-layer2.png" placement="break">
+      <alt>Conceptual diagram for MetalLB and layer 2 mode</alt>
+    </image>
+    <p>The preceding graphic shows the following concepts related to MetalLB:</p>
+    <ul>
+      <li>An application is available through a service that has a cluster IP on the <codeph>172.130.0.0/16</codeph> subnet.
+That IP address is accessible from inside the cluster.
+The service also has an external IP address that MetalLB assigned to the service, <codeph>192.168.100.200</codeph>.</li>
+      <li>Nodes 1 and 3 have a pod for the application.</li>
+      <li>The <codeph>speaker</codeph> daemon set runs a pod on each node.
+The MetalLB Operator starts these pods.</li>
+      <li>Each <codeph>speaker</codeph> pod is a host-networked pod.
+The IP address for the pod is identical to the IP address for the node on the host network.</li>
+      <li>The <codeph>speaker</codeph> pod on node 1 uses ARP to announce the external IP address for the service, <codeph>192.168.100.200</codeph>.
+The <codeph>speaker</codeph> pod that announces the external IP address must be on the same node as an endpoint for the service and the endpoint must be in the <codeph>Ready</codeph> condition.</li>
+      <li>Client traffic is routed to the host network and connects to the <codeph>192.168.100.200</codeph> IP address.
+After traffic enters the node, the service proxy sends the traffic to the application pod on the same node or another node according to the external traffic policy that you set for the service.
+<ul><li>If the external traffic policy for the service is set to <codeph>cluster</codeph>, the node that advertises the <codeph>192.168.100.200</codeph> load balancer IP address is selected from the nodes where a <codeph>speaker</codeph> pod is running. Only that node can receive traffic for the service.</li><li>If the external traffic policy for the service is set to <codeph>local</codeph>, the node that advertises the <codeph>192.168.100.200</codeph> load balancer IP address is selected from the nodes where a <codeph>speaker</codeph> pod is running and at least an endpoint of the service. Only that node can receive traffic for the service. In the preceding graphic, either node 1 or 3 would advertise <codeph>192.168.100.200</codeph>.</li></ul></li>
+      <li>If node 1 becomes unavailable, the external IP address fails over to another node.
+On another node that has an instance of the application pod and service endpoint, the <codeph>speaker</codeph> pod begins to announce the external IP address, <codeph>192.168.100.200</codeph> and the new node receives the client traffic.
+In the diagram, the only candidate is node 3.</li>
+    </ul>
+  </conbody>
+</concept>

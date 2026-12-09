@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-pods-autoscaling-creating-cpu-specific">
+  <title>Create a horizontal pod autoscaler for a specific CPU value</title>
+  <shortdesc>You can create a <codeph>HorizontalPodAutoscaler</codeph> object with a target CPU value and pod limits to automatically scale an existing object. The HPA scales the pods associated with that object to maintain the CPU usage that you specify.</shortdesc>
+  <taskbody>
+    <prereq>
+      <p>To use horizontal pod autoscalers, your cluster administrator must have properly configured cluster metrics.
+You can use the <codeph>oc describe PodMetrics &lt;pod-name&gt;</codeph> command to determine if metrics are configured. If metrics are
+configured, the output appears similar to the following, with <codeph>Cpu</codeph> and <codeph>Memory</codeph> displayed under <codeph>Usage</codeph>.</p>
+      <codeblock outputclass="language-terminal">$ oc describe PodMetrics openshift-kube-scheduler-ip-10-0-135-131.ec2.internal</codeblock>
+      <p>
+        <b>Example output</b>
+      </p>
+      <codeblock outputclass="language-text">Name:         openshift-kube-scheduler-ip-10-0-135-131.ec2.internal
+Namespace:    openshift-kube-scheduler
+Labels:       &lt;none&gt;
+Annotations:  &lt;none&gt;
+API Version:  metrics.k8s.io/v1beta1
+Containers:
+  Name:  wait-for-host-port
+  Usage:
+    Memory:  0
+  Name:      scheduler
+  Usage:
+    Cpu:     8m
+    Memory:  45440Ki
+Kind:        PodMetrics
+Metadata:
+  Creation Timestamp:  2019-05-23T18:47:56Z
+  Self Link:           /apis/metrics.k8s.io/v1beta1/namespaces/openshift-kube-scheduler/pods/openshift-kube-scheduler-ip-10-0-135-131.ec2.internal
+Timestamp:             2019-05-23T18:47:56Z
+Window:                1m0s
+Events:                &lt;none&gt;</codeblock>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>Use a <codeph>Deployment</codeph> object or <codeph>ReplicaSet</codeph> object unless you need a specific feature or behavior provided by other objects.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a YAML file similar to the following for an existing object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: cpu-autoscale
+  namespace: default
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: example
+  minReplicas: 1
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: AverageValue
+        averageValue: 500m</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>apiVersion</codeph>
+                </dt>
+                <dd>Specifies the <codeph>autoscaling/v2</codeph> API.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.name</codeph>
+                </dt>
+                <dd>Specifies a name for this horizontal pod autoscaler object.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.scaleTargetRef.apiVersion</codeph>
+                </dt>
+                <dd>
+                  <p>Specifies the API version of the object to scale:</p>
+                  <ul>
+                    <li>For a <codeph>Deployment</codeph>, <codeph>ReplicaSet</codeph>, <codeph>Statefulset</codeph> object, use <codeph>apps/v1</codeph>.</li>
+                    <li>For a <codeph>ReplicationController</codeph>, use <codeph>v1</codeph>.</li>
+                    <li>For a <codeph>DeploymentConfig</codeph>, use <codeph>apps.openshift.io/v1</codeph>.</li>
+                  </ul>
+                </dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.scaleTargetRef.kind</codeph>
+                </dt>
+                <dd>Specifies the type of object. The object must be a <codeph>Deployment</codeph>, <codeph>DeploymentConfig</codeph>/<codeph>dc</codeph>, <codeph>ReplicaSet</codeph>/<codeph>rs</codeph>, <codeph>ReplicationController</codeph>/<codeph>rc</codeph>, or <codeph>StatefulSet</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.scaleTargetRef.name</codeph>
+                </dt>
+                <dd>Specifies the name of the object to scale. The object must exist.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.minReplicas</codeph>
+                </dt>
+                <dd>Specifies the minimum number of replicas when scaling down.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.maxReplicas</codeph>
+                </dt>
+                <dd>Specifies the maximum number of replicas when scaling up.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.metrics</codeph>
+                </dt>
+                <dd>Specifies the parameters to calculate the desired replica count.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.metrics.resource.name</codeph>
+                </dt>
+                <dd>Specifies a name for the resource.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.metrics.resource.target.type</codeph>
+                </dt>
+                <dd>Specifies the type of target, here <codeph>AverageValue</codeph> for a specific CPU value.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.metrics.resource.target.averageValue</codeph>
+                </dt>
+                <dd>Specifies the targeted CPU value.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the horizontal pod autoscaler:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;file-name&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Check that the horizontal pod autoscaler was created:
+<codeblock outputclass="language-terminal">$ oc get hpa cpu-autoscale</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME            REFERENCE            TARGETS         MINPODS   MAXPODS   REPLICAS   AGE
+cpu-autoscale   Deployment/example   173m/500m       1         10        1          20m</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

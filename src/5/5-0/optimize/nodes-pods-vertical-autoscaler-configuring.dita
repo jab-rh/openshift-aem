@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-pods-vertical-autoscaler-configuring">
+  <title>Use the Vertical Pod Autoscaler Operator</title>
+  <shortdesc>You can use the Vertical Pod Autoscaler Operator (VPA) to help you maintain the optimal CPU and memory usage for your pods by creating a VPA custom resource (CR). The CR indicates the pods to analyze and determines the actions for the VPA to take with those pods.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Ensure the workload object that you want to autoscale exists.</li>
+        <li>Ensure that if you want to use an alternative recommender, a deployment including that recommender exists.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can use the VPA to scale built-in resources such as deployments or stateful sets, and custom resources that manage pods. For more information, see "About using the Vertical Pod Autoscaler Operator".</p>
+      <p>The following procedure creates a VPA CR for a specific workload object.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Change to the location of the project for the workload object you want to scale.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a VPA CR YAML file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: vpa-recommender
+spec:
+  targetRef:
+    apiVersion: "apps/v1"
+    kind:       Deployment
+    name:       frontend
+  updatePolicy:
+    updateMode: "InPlaceOrRecreate"
+  resourcePolicy:
+    containerPolicies:
+    - containerName: my-opt-sidecar
+      mode: "Off"
+  recommenders:
+    - name: my-recommender</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.targetRef.kind</codeph>
+                  </dt>
+                  <dd>Specifies the type of workload object you want this VPA to manage: <codeph>Deployment</codeph>, <codeph>StatefulSet</codeph>, <codeph>Job</codeph>, <codeph>DaemonSet</codeph>, <codeph>ReplicaSet</codeph>, or <codeph>ReplicationController</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.targetRef.name</codeph>
+                  </dt>
+                  <dd>Specifies the name of an existing workload object you want this VPA to manage.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.updatePolicy.updateMode</codeph>
+                  </dt>
+                  <dd>
+                    <p>Specifies the VPA mode:</p>
+                    <ul>
+                      <li><codeph>InPlaceOrRecreate</codeph> to automatically apply the recommended resources on pods associated with the workload object. The VPA attempts to update the workload object with the new resources without re-creating the pod. If the VPA is unable to update the object in place, the VPA re-creates it.</li>
+                      <li><codeph>Recreate</codeph> to automatically apply the recommended resources on pods associated with the workload object. The VPA terminates existing pods and creates new pods with the recommended resource limits and requests. Use the <codeph>Recreate</codeph> mode only if you need to ensure that the pods restart whenever the resource request changes.</li>
+                      <li><codeph>Initial</codeph> to automatically apply the recommended resources to newly-created pods associated with the workload object. The VPA does not update the pods as it learns new resource recommendations.</li>
+                      <li><codeph>Off</codeph> to only generate resource recommendations for the pods associated with the workload object. The VPA does not update the pods as it learns new resource recommendations and does not apply the recommendations to new pods.</li>
+                    </ul>
+                  </dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.resourcePolicy</codeph>
+                  </dt>
+                  <dd>Specifies the containers you want to opt-out and set the mode to <codeph>Off</codeph>. This parameter is optional.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.recommenders</codeph>
+                  </dt>
+                  <dd>Specifies an alternative recommender. This parameter is optional.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the VPA CR:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f &lt;file-name&gt;.yaml</codeblock>
+              <p>After a few moments, the VPA learns the resource usage of the containers in the pods associated with the workload object.</p>
+              <p>You can view the VPA recommendations by using the following command:</p>
+              <codeblock outputclass="language-terminal">$ oc get vpa &lt;vpa-name&gt; --output yaml</codeblock>
+              <p>The output shows the recommendations for CPU and memory requests, similar to the following:</p>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: vpa-recommender
+# ...
+status:
+# ...
+  recommendation:
+    containerRecommendations:
+    - containerName: frontend
+      lowerBound:
+        cpu: 25m
+        memory: 262144k
+      target:
+        cpu: 25m
+        memory: 262144k
+      uncappedTarget:
+        cpu: 25m
+        memory: 262144k
+      upperBound:
+        cpu: 262m
+        memory: "274357142"
+    - containerName: backend
+      lowerBound:
+        cpu: 12m
+        memory: 131072k
+      target:
+        cpu: 12m
+        memory: 131072k
+      uncappedTarget:
+        cpu: 12m
+        memory: 131072k
+      upperBound:
+        cpu: 476m
+        memory: "498558823"
+
+...</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>status.recommendation.containerRecommendations</codeph>
+                  </dt>
+                  <dd>
+                    <p>Specifies the minimum and maximum recommended resource levels for the container:</p>
+                    <ul>
+                      <li><codeph>containerName</codeph> is the container for the recommended resource levels.</li>
+                      <li><codeph>lowerBound</codeph> is the minimum recommended resource levels.</li>
+                      <li><codeph>target</codeph> is the recommended resource levels.</li>
+                      <li><codeph>upperBound</codeph> is the highest recommended resource levels.</li>
+                      <li><codeph>uncappedTarget</codeph> is the most recent resource recommendations.</li>
+                    </ul>
+                  </dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

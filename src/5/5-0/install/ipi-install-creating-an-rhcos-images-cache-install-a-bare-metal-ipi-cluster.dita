@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ipi-install-creating-an-rhcos-images-cache_install-a-bare-metal-ipi-cluster">
+  <title>Creating an RHCOS images cache</title>
+  <shortdesc>To employ image caching, you must download the Red Hat Enterprise Linux CoreOS (RHCOS) image used by the bootstrap VM to provision the cluster nodes. Image caching is optional, but it is especially useful when running the installation program on a network with limited bandwidth.</shortdesc>
+  <taskbody>
+    <context>
+      <note type="note">
+        <p>The installation program no longer needs the <codeph>clusterOSImage</codeph> RHCOS image because the correct image is in the release payload.</p>
+      </note>
+      <p>If you are running the installation program on a network with limited bandwidth and the RHCOS images download takes more than 15 to 20 minutes, the installation program will timeout. Caching images on a web server will help in such scenarios.</p>
+      <note type="warning">
+        <p>If you enable TLS for the HTTPD server, you must confirm the root certificate is signed by an authority trusted by the client and verify the trusted certificate chain between your OpenShift Container Platform hub and spoke clusters and the HTTPD server. Using a server configured with an untrusted certificate prevents the images from being downloaded to the image creation service. Using untrusted HTTPS servers is not supported.</p>
+      </note>
+      <p>Install a container that contains the images.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Install <codeph>podman</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo dnf install -y podman</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Open firewall port <codeph>8080</codeph> to be used for RHCOS image caching:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo firewall-cmd --add-port=8080/tcp --zone=public --permanent</codeblock>
+          <codeblock outputclass="language-terminal">$ sudo firewall-cmd --reload</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a directory to store the <codeph>bootstraposimage</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ mkdir /home/kni/rhcos_image_cache</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the appropriate SELinux context for the newly created directory:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo semanage fcontext -a -t httpd_sys_content_t "/home/kni/rhcos_image_cache(/.*)?"</codeblock>
+          <codeblock outputclass="language-terminal">$ sudo restorecon -Rv /home/kni/rhcos_image_cache/</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the URI for the RHCOS image that the installation program will deploy on the bootstrap VM:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export RHCOS_QEMU_URI=$(/usr/local/bin/openshift-baremetal-install coreos print-stream-json | jq -r --arg ARCH "$(arch)" '.architectures[$ARCH].artifacts.qemu.formats["qcow2.gz"].disk.location')</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the name of the image that the installation program will deploy on the bootstrap VM:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export RHCOS_QEMU_NAME=${RHCOS_QEMU_URI##*/}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the SHA hash for the RHCOS image that will be deployed on the bootstrap VM:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export RHCOS_QEMU_UNCOMPRESSED_SHA256=$(/usr/local/bin/openshift-baremetal-install coreos print-stream-json | jq -r --arg ARCH "$(arch)" '.architectures[$ARCH].artifacts.qemu.formats["qcow2.gz"].disk["uncompressed-sha256"]')</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Download the image and place it in the <codeph>/home/kni/rhcos_image_cache</codeph> directory:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -L ${RHCOS_QEMU_URI} -o /home/kni/rhcos_image_cache/${RHCOS_QEMU_NAME}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm SELinux type is of <codeph>httpd_sys_content_t</codeph> for the new file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ls -Z /home/kni/rhcos_image_cache</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the pod:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ podman run -d --name rhcos_image_cache \
+-v /home/kni/rhcos_image_cache:/var/www/html \
+-p 8080:8080/tcp \
+registry.access.redhat.com/ubi9/httpd-24</codeblock>
+          <p>This command creates a caching webserver with the name <codeph>rhcos_image_cache</codeph>. This pod serves the <codeph>bootstrapOSImage</codeph> image in the <codeph>install-config.yaml</codeph> file for deployment.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Generate the <codeph>bootstrapOSImage</codeph> configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export BAREMETAL_IP=$(ip addr show dev baremetal | awk '/inet /{print $2}' | cut -d"/" -f1)</codeblock>
+          <codeblock outputclass="language-terminal">$ export BOOTSTRAP_OS_IMAGE="http://${BAREMETAL_IP}:8080/${RHCOS_QEMU_NAME}?sha256=${RHCOS_QEMU_UNCOMPRESSED_SHA256}"</codeblock>
+          <codeblock outputclass="language-terminal">$ echo "    bootstrapOSImage=${BOOTSTRAP_OS_IMAGE}"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the required configuration to the <codeph>install-config.yaml</codeph> file under <codeph>platform.baremetal</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">platform:
+  baremetal:
+    bootstrapOSImage: &lt;bootstrap_os_image&gt;</codeblock>
+          <p>Replace <codeph>&lt;bootstrap_os_image&gt;</codeph> with the value of <codeph>$BOOTSTRAP_OS_IMAGE</codeph>.</p>
+          <p>See the "Configuring the install-config.yaml file" section for additional details.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

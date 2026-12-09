@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-configuring-shiftstack-single-ipv6_install-on-openstack-ipi">
+  <title>Configuring a cluster with single-stack IPv6 networking</title>
+  <shortdesc>Create API and Ingress VIP ports and configure the <codeph>install-config.yaml</codeph> file to deploy a cluster with IPv6-only networking on Red Hat OpenStack Platform (RHOSP).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Your RHOSP deployment has an existing network with a DHCPv6-stateful IPv6 subnet to use as the machine network.</li>
+        <li>DNS is configured for the existing IPv6 subnet.</li>
+        <li>The IPv6 subnet is added to a RHOSP router, and the router is configured to send router advertisements (RAs).</li>
+        <li>You added any additional IPv6 subnets that are used in the cluster to an RHOSP router to enable router advertisements.
+<note type="note">Using an IPv6 SLAAC subnet is not supported because any <codeph>dns_nameservers</codeph> addresses are not enforced by RHOSP Neutron.</note></li>
+        <li>You have a mirror registry with an IPv6 interface.</li>
+        <li>The RHOSP network accepts a minimum MTU size of 1442 bytes.</li>
+        <li>You created API and ingress virtual IP addresses (VIPs) as RHOSP ports on the machine network and included those addresses in the <codeph>install-config.yaml</codeph> file.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can create a single-stack IPv6 cluster on Red Hat OpenStack Platform (RHOSP) after you configure your RHOSP deployment.</p>
+      <note type="note">
+        <p>For RHOSP 17.1, you can also deploy a dual-stack OpenShift Container Platform cluster on a single-stack IPv6 RHOSP infrastructure. The OpenShift Container Platform cluster offers IPv4 connectivity internally, even when the underlying RHOSP network only has IPv6 subnets.</p>
+      </note>
+      <note type="important">You cannot convert a dual-stack cluster into a single-stack IPv6 cluster.</note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the API VIP port on the network by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-bash">$ openstack port create api --network &lt;v6_machine_network&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the Ingress VIP port on the network by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-bash">$ openstack port create ingress --network &lt;v6_machine_network&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>After the networking resources are pre-created, deploy a cluster by using an <codeph>install-config.yaml</codeph> file that reflects your IPv6 network configuration. As an example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+baseDomain: mydomain.test
+compute:
+- name: worker
+  platform:
+    openstack:
+      type: m1.xlarge
+  replicas: 3
+controlPlane:
+  name: master
+  platform:
+    openstack:
+      type: m1.xlarge
+  replicas: 3
+metadata:
+  name: mycluster
+networking:
+  machineNetwork:
+  - cidr: "fd2e:6f44:5dd8:c956::/64"
+  clusterNetwork:
+  - cidr: fd01::/48
+    hostPrefix: 64
+  serviceNetwork:
+  - fd02::/112
+platform:
+  openstack:
+    ingressVIPs: ['fd2e:6f44:5dd8:c956::383']
+    apiVIPs: ['fd2e:6f44:5dd8:c956::9a']
+    controlPlanePort:
+      fixedIPs:
+      - subnet:
+          name: subnet-v6
+      network:
+        name: v6-network
+imageContentSources:
+- mirrors:
+  - &lt;mirror&gt;
+  source: quay.io/openshift-release-dev/ocp-v4.0-art-dev
+- mirrors:
+  - &lt;mirror&gt;
+  source: registry.ci.openshift.org/ocp/release
+additionalTrustBundle: |
+&lt;certificate_of_the_mirror&gt;</codeblock>
+          <ul>
+            <li><codeph>networking.machineNetwork</codeph> specifies the CIDR of the subnet. The CIDR of the subnet specified in this field must match the CIDR of the subnet that is specified in the <codeph>controlPlanePort</codeph> section.</li>
+            <li><codeph>platform.openstack.ingressVIPs</codeph> and <codeph>platform.openstack.apiVIPs</codeph> specify the virtual IP addresses. Use the address from the ports you generated in the earlier steps as the values for these parameters.</li>
+            <li><codeph>platform.openstack.controlPlanePort.fixedIPs</codeph> and <codeph>platform.openstack.controlPlanePort.network</codeph> specify the control plane port configuration. Items under these keys can contain an ID, a name, or both.</li>
+            <li><codeph>imageContentSources</codeph> specifies the mirror details. For more information on configuring a local image registry, see "Creating a mirror registry with mirror registry for Red Hat OpenShift".</li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

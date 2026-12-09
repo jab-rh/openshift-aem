@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="troubleshooting-disabling-autoreboot-mco-cli">
+  <title>Disabling the Machine Config Operator from automatically rebooting by using the CLI</title>
+  <shortdesc>To avoid unwanted disruptions from changes made by the Machine Config Operator (MCO), you can modify the machine config pool (MCP) using the OpenShift CLI (oc) to prevent the MCO from making any changes to nodes in that pool.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li product="openshift-rosa openshift-dedicated">You have access to the cluster as a user with the <codeph>dedicated-admin</codeph> role.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>This prevents any reboots that would normally be part of the MCO update process.</p>
+      <note type="note">
+        <p>See second <codeph>NOTE</codeph> in <xref href="troubleshooting-disabling-autoreboot-mco.dita#troubleshooting-disabling-autoreboot-mco">Disabling the Machine Config Operator from automatically rebooting</xref>.</p>
+      </note>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>To pause or unpause automatic MCO update rebooting:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Update the <codeph>MachineConfigPool</codeph> custom resource to set the <codeph>spec.paused</codeph> field to <codeph>true</codeph>.
+</cmd>
+            <info>
+              <p>
+                <b>Control plane (master) nodes</b>
+              </p>
+              <codeblock outputclass="language-terminal">$ oc patch --type=merge --patch='{"spec":{"paused":true}}' machineconfigpool/master</codeblock>
+              <p>
+                <b>Worker nodes</b>
+              </p>
+              <codeblock outputclass="language-terminal">$ oc patch --type=merge --patch='{"spec":{"paused":true}}' machineconfigpool/worker</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the MCP is paused:
+</cmd>
+            <info>
+              <p>
+                <b>Control plane (master) nodes</b>
+              </p>
+              <codeblock outputclass="language-terminal">$ oc get machineconfigpool/master --template='{{.spec.paused}}'</codeblock>
+              <p>
+                <b>Worker nodes</b>
+              </p>
+              <codeblock outputclass="language-terminal">$ oc get machineconfigpool/worker --template='{{.spec.paused}}'</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">true</codeblock>
+              <p>The <codeph>spec.paused</codeph> field is <codeph>true</codeph> and the MCP is paused.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Determine if the MCP has pending changes:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal"># oc get machineconfigpool</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock>NAME     CONFIG                                             UPDATED   UPDATING
+master   rendered-master-33cf0a1254318755d7b48002c597bf91   True      False
+worker   rendered-worker-e405a5bdb0db1295acea08bcca33fa60   False     False</codeblock>
+              <p>If the <b>UPDATED</b> column is <b>False</b> and <b>UPDATING</b> is <b>False</b>, there are pending changes. When <b>UPDATED</b> is <b>True</b> and <b>UPDATING</b> is <b>False</b>, there are no pending changes. In the previous example, the worker node has pending changes. The control plane node does not have any pending changes.</p>
+              <note type="important">
+                <p>If there are pending changes (where both the <b>Updated</b> and <b>Updating</b> columns are <b>False</b>), it is recommended to schedule a maintenance window for a reboot as early as possible. Use the following steps for unpausing the autoreboot process to apply the changes that were queued since the last reboot.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Unpause the autoreboot process:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Update the <codeph>MachineConfigPool</codeph> custom resource to set the <codeph>spec.paused</codeph> field to <codeph>false</codeph>.
+</cmd>
+            <info>
+              <p>
+                <b>Control plane (master) nodes</b>
+              </p>
+              <codeblock outputclass="language-terminal">$ oc patch --type=merge --patch='{"spec":{"paused":false}}' machineconfigpool/master</codeblock>
+              <p>
+                <b>Worker nodes</b>
+              </p>
+              <codeblock outputclass="language-terminal">$ oc patch --type=merge --patch='{"spec":{"paused":false}}' machineconfigpool/worker</codeblock>
+              <note type="note">
+                <p>By unpausing an MCP, the MCO applies all paused changes and reboots Red Hat Enterprise Linux CoreOS (RHCOS) as needed.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the MCP is unpaused:
+</cmd>
+            <info>
+              <p>
+                <b>Control plane (master) nodes</b>
+              </p>
+              <codeblock outputclass="language-terminal">$ oc get machineconfigpool/master --template='{{.spec.paused}}'</codeblock>
+              <p>
+                <b>Worker nodes</b>
+              </p>
+              <codeblock outputclass="language-terminal">$ oc get machineconfigpool/worker --template='{{.spec.paused}}'</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">false</codeblock>
+              <p>The <codeph>spec.paused</codeph> field is <codeph>false</codeph> and the MCP is unpaused.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Determine if the MCP has pending changes:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get machineconfigpool</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock>NAME     CONFIG                                   UPDATED  UPDATING
+master   rendered-master-546383f80705bd5aeaba93   True     False
+worker   rendered-worker-b4c51bb33ccaae6fc4a6a5   False    True</codeblock>
+              <p>If the MCP is applying any pending changes, the <b>UPDATED</b> column is <b>False</b> and the <b>UPDATING</b> column is <b>True</b>. When <b>UPDATED</b> is <b>True</b> and <b>UPDATING</b> is <b>False</b>, there are no further changes being made. In the previous example, the MCO is updating the worker node.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps-unordered>
+  </taskbody>
+</task>

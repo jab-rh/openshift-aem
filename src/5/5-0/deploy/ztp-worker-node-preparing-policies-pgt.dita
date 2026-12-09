@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-additional-worker-policies-PolicyGenTemplate">
+  <title>Using PolicyGenTemplate CRs to apply worker node policies to the worker node</title>
+  <shortdesc>You can create policies for the additional worker node by using <codeph>PolicyGenTemplate</codeph> CRs.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Create the following <codeph>PolicyGenTemplate</codeph> CR:
+</cmd>
+        <info>
+          <div>
+            <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1
+kind: PolicyGenTemplate
+metadata:
+  name: "example-sno-workers"
+  namespace: "example-sno"
+spec:
+  bindingRules:
+    sites: "example-sno"
+  mcp: "worker"
+  sourceFiles:
+    - fileName: MachineConfigGeneric.yaml
+      policyName: "config-policy"
+      metadata:
+        labels:
+          machineconfiguration.openshift.io/role: worker
+        name: enable-workload-partitioning
+      spec:
+        config:
+          storage:
+            files:
+            - contents:
+                source: data:text/plain;charset=utf-8;base64,W2NyaW8ucnVudGltZS53b3JrbG9hZHMubWFuYWdlbWVudF0KYWN0aXZhdGlvbl9hbm5vdGF0aW9uID0gInRhcmdldC53b3JrbG9hZC5vcGVuc2hpZnQuaW8vbWFuYWdlbWVudCIKYW5ub3RhdGlvbl9wcmVmaXggPSAicmVzb3VyY2VzLndvcmtsb2FkLm9wZW5zaGlmdC5pbyIKcmVzb3VyY2VzID0geyAiY3B1c2hhcmVzIiA9IDAsICJjcHVzZXQiID0gIjAtMyIgfQo=
+              mode: 420
+              overwrite: true
+              path: /etc/crio/crio.conf.d/01-workload-partitioning
+              user:
+                name: root
+            - contents:
+                source: data:text/plain;charset=utf-8;base64,ewogICJtYW5hZ2VtZW50IjogewogICAgImNwdXNldCI6ICIwLTMiCiAgfQp9Cg==
+              mode: 420
+              overwrite: true
+              path: /etc/kubernetes/openshift-workload-pinning
+              user:
+                name: root
+    - fileName: PerformanceProfile.yaml
+      policyName: "config-policy"
+      metadata:
+        name: openshift-worker-node-performance-profile
+      spec:
+        cpu:
+          isolated: "4-47"
+          reserved: "0-3"
+        hugepages:
+          defaultHugepagesSize: 1G
+          pages:
+            - size: 1G
+              count: 32
+        realTimeKernel:
+          enabled: true
+    - fileName: TunedPerformancePatch.yaml
+      policyName: "config-policy"
+      metadata:
+        name: performance-patch-worker
+      spec:
+        profile:
+          - name: performance-patch-worker
+            data: |
+              [main]
+              summary=Configuration changes profile inherited from performance created tuned
+              include=openshift-node-performance-openshift-worker-node-performance-profile
+              [bootloader]
+              cmdline_crash=nohz_full=4-47
+              [sysctl]
+              kernel.timer_migration=1
+              [scheduler]
+              group.ice-ptp=0:f:10:*:ice-ptp.*
+              [service]
+              service.stalld=start,enable
+              service.chronyd=stop,disable
+        recommend:
+        - profile: performance-patch-worker</codeblock>
+            <ul>
+              <li><codeph>spec.bindingRules.sites</codeph> — The policies are applied to all clusters with this label.</li>
+              <li><codeph>spec.mcp</codeph> — The <codeph>MCP</codeph> field must be set to <codeph>worker</codeph>.</li>
+              <li><codeph>MachineConfigGeneric.yaml</codeph> in <codeph>spec.sourceFiles</codeph> — This generic <codeph>MachineConfig</codeph> CR is used to configure workload partitioning on the worker node.</li>
+              <li><codeph>spec.cpu.isolated</codeph> and <codeph>spec.cpu.reserved</codeph> in the <codeph>PerformanceProfile.yaml</codeph> manifest — These fields must be configured for each particular hardware platform.</li>
+              <li><codeph>cmdline_crash</codeph> in the <codeph>TunedPerformancePatch.yaml</codeph> manifest — The <codeph>nohz_full</codeph> CPU set must match the <codeph>cpu.isolated</codeph> set in the <codeph>PerformanceProfile</codeph> section.</li>
+            </ul>
+            <p>You can generate the content of <codeph>crio</codeph> and <codeph>kubelet</codeph> configuration files.</p>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the created policy template to the Git repository monitored by the ArgoCD <codeph>policies</codeph> application.</cmd>
+      </step>
+      <step>
+        <cmd>Add the policy in the <codeph>kustomization.yaml</codeph> file.</cmd>
+      </step>
+      <step>
+        <cmd>Commit the changes in Git, and then push to the Git repository being monitored by the GitOps ZTP ArgoCD application.</cmd>
+      </step>
+      <step>
+        <cmd>To remediate the new policies to your spoke cluster, create a TALM custom resource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat &lt;&lt;EOF | oc apply -f -
+apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: example-sno-worker-policies
+  namespace: default
+spec:
+  backup: false
+  clusters:
+  - example-sno
+  enable: true
+  managedPolicies:
+  - group-du-sno-config-policy
+  - example-sno-workers-config-policy
+  - example-sno-config-policy
+  preCaching: false
+  remediationStrategy:
+    maxConcurrency: 1
+EOF</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

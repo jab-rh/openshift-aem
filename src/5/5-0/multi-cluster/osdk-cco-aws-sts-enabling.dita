@@ -1,0 +1,311 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="osdk-cco-aws-sts-enabling">
+  <title>Enable Operators to support CCO-based workflows with AWS STS</title>
+  <shortdesc>As an Operator author designing your project to run on Operator Lifecycle Manager (OLM), you can enable your Operator to authenticate against AWS on STS-enabled OpenShift Container Platform clusters by customizing your project to support the Cloud Credential Operator (CCO).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>OpenShift Container Platform 4.14 or later</li>
+        <li>Cluster in STS mode</li>
+        <li>OLM-based Operator project</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>With this method, the Operator is responsible for and requires RBAC permissions for creating the <codeph>CredentialsRequest</codeph> object and reading the resulting <codeph>Secret</codeph> object.</p>
+      <note type="note">
+        <p>By default, pods related to the Operator deployment mount a <codeph>serviceAccountToken</codeph> volume so that the service account token can be referenced in the resulting <codeph>Secret</codeph> object.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Update your Operator project’s <codeph>ClusterServiceVersion</codeph> (CSV) object:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Ensure your Operator has RBAC permission to create <codeph>CredentialsRequests</codeph> objects:
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>clusterPermissions</codeph> list</b>
+              </p>
+              <codeblock outputclass="language-yaml"># ...
+install:
+  spec:
+    clusterPermissions:
+    - rules:
+      - apiGroups:
+        - "cloudcredential.openshift.io"
+        resources:
+        - credentialsrequests
+        verbs:
+        - create
+        - delete
+        - get
+        - list
+        - patch
+        - update
+        - watch</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add the following annotation to claim support for this method of CCO-based workflow with AWS STS:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml"># ...
+metadata:
+ annotations:
+   features.operators.openshift.io/token-auth-aws: "true"</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Update your Operator project code:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Get the role ARN from the environment variable set on the pod by the <codeph>Subscription</codeph> object. For example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-go">// Get ENV var
+roleARN := os.Getenv("ROLEARN")
+setupLog.Info("getting role ARN", "role ARN = ", roleARN)
+webIdentityTokenPath := "/var/run/secrets/openshift/serviceaccount/token"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Ensure you have a <codeph>CredentialsRequest</codeph> object ready to be patched and applied. For example:
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>CredentialsRequest</codeph> object creation</b>
+              </p>
+              <codeblock outputclass="language-go">import (
+   minterv1 "github.com/openshift/cloud-credential-operator/pkg/apis/cloudcredential/v1"
+   corev1 "k8s.io/api/core/v1"
+   metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+var in = minterv1.AWSProviderSpec{
+   StatementEntries: []minterv1.StatementEntry{
+      {
+         Action: []string{
+            "s3:*",
+         },
+         Effect:   "Allow",
+         Resource: "arn:aws:s3:*:*:*",
+      },
+   },
+	STSIAMRoleARN: "&lt;role_arn&gt;",
+}
+
+var codec = minterv1.Codec
+var ProviderSpec, _ = codec.EncodeProviderSpec(in.DeepCopyObject())
+
+const (
+   name      = "&lt;credential_request_name&gt;"
+   namespace = "&lt;namespace_name&gt;"
+)
+
+var CredentialsRequestTemplate = &amp;minterv1.CredentialsRequest{
+   ObjectMeta: metav1.ObjectMeta{
+       Name:      name,
+       Namespace: "openshift-cloud-credential-operator",
+   },
+   Spec: minterv1.CredentialsRequestSpec{
+      ProviderSpec: ProviderSpec,
+      SecretRef: corev1.ObjectReference{
+         Name:      "&lt;secret_name&gt;",
+         Namespace: namespace,
+      },
+      ServiceAccountNames: []string{
+         "&lt;service_account_name&gt;",
+      },
+      CloudTokenPath:   "",
+   },
+}</codeblock>
+              <p>Alternatively, if you are starting from a <codeph>CredentialsRequest</codeph> object in YAML form (for example, as part of your Operator project code), you can handle it differently:</p>
+              <p>
+                <b>Example <codeph>CredentialsRequest</codeph> object creation in YAML form</b>
+              </p>
+              <codeblock outputclass="language-go">// CredentialsRequest is a struct that represents a request for credentials
+type CredentialsRequest struct {
+  APIVersion string `yaml:"apiVersion"`
+  Kind       string `yaml:"kind"`
+  Metadata   struct {
+     Name      string `yaml:"name"`
+     Namespace string `yaml:"namespace"`
+  } `yaml:"metadata"`
+  Spec struct {
+     SecretRef struct {
+        Name      string `yaml:"name"`
+        Namespace string `yaml:"namespace"`
+     } `yaml:"secretRef"`
+     ProviderSpec struct {
+        APIVersion     string `yaml:"apiVersion"`
+        Kind           string `yaml:"kind"`
+        StatementEntries []struct {
+           Effect   string   `yaml:"effect"`
+           Action   []string `yaml:"action"`
+           Resource string   `yaml:"resource"`
+        } `yaml:"statementEntries"`
+        STSIAMRoleARN   string `yaml:"stsIAMRoleARN"`
+     } `yaml:"providerSpec"`
+
+     // added new field
+      CloudTokenPath   string `yaml:"cloudTokenPath"`
+  } `yaml:"spec"`
+}
+
+// ConsumeCredsRequestAddingTokenInfo is a function that takes a YAML filename and two strings as arguments
+// It unmarshals the YAML file to a CredentialsRequest object and adds the token information.
+func ConsumeCredsRequestAddingTokenInfo(fileName, tokenString, tokenPath string) (*CredentialsRequest, error) {
+  // open a file containing YAML form of a CredentialsRequest
+  file, err := os.Open(fileName)
+  if err != nil {
+     return nil, err
+  }
+  defer file.Close()
+
+  // create a new CredentialsRequest object
+  cr := &amp;CredentialsRequest{}
+
+  // decode the yaml file to the object
+  decoder := yaml.NewDecoder(file)
+  err = decoder.Decode(cr)
+  if err != nil {
+     return nil, err
+  }
+
+  // assign the string to the existing field in the object
+  cr.Spec.CloudTokenPath = tokenPath
+
+  // return the modified object
+  return cr, nil
+}</codeblock>
+              <note type="note">
+                <p>Adding a <codeph>CredentialsRequest</codeph> object to the Operator bundle is not currently supported.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add the role ARN and web identity token path to the credentials request and apply it during Operator initialization:
+</cmd>
+            <info>
+              <p>
+                <b>Example applying <codeph>CredentialsRequest</codeph> object during Operator initialization</b>
+              </p>
+              <codeblock outputclass="language-go">// apply CredentialsRequest on install
+credReq := credreq.CredentialsRequestTemplate
+credReq.Spec.CloudTokenPath = webIdentityTokenPath
+
+c := mgr.GetClient()
+if err := c.Create(context.TODO(), credReq); err != nil {
+   if !errors.IsAlreadyExists(err) {
+      setupLog.Error(err, "unable to create CredRequest")
+      os.Exit(1)
+   }
+}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Ensure your Operator can wait for a <codeph>Secret</codeph> object to show up from the CCO, as shown in the following example, which is called along with the other items you are reconciling in your Operator:
+</cmd>
+            <info>
+              <p>
+                <b>Example wait for <codeph>Secret</codeph> object</b>
+              </p>
+              <codeblock outputclass="language-go">// WaitForSecret is a function that takes a Kubernetes client, a namespace, and a v1 "k8s.io/api/core/v1" name as arguments
+// It waits until the secret object with the given name exists in the given namespace
+// It returns the secret object or an error if the timeout is exceeded
+func WaitForSecret(client kubernetes.Interface, namespace, name string) (*v1.Secret, error) {
+  // set a timeout of 10 minutes
+  timeout := time.After(10 * time.Minute)
+
+  // set a polling interval of 10 seconds
+  ticker := time.NewTicker(10 * time.Second)
+
+  // loop until the timeout or the secret is found
+  for {
+     select {
+     case &lt;-timeout:
+        // timeout is exceeded, return an error
+        return nil, fmt.Errorf("timed out waiting for secret %s in namespace %s", name, namespace)
+           // add to this error with a pointer to instructions for following a manual path to a Secret that will work on STS
+     case &lt;-ticker.C:
+        // polling interval is reached, try to get the secret
+        secret, err := client.CoreV1().Secrets(namespace).Get(context.Background(), name, metav1.GetOptions{})
+        if err != nil {
+           if errors.IsNotFound(err) {
+              // secret does not exist yet, continue waiting
+              continue
+           } else {
+              // some other error occurred, return it
+              return nil, err
+           }
+        } else {
+           // secret is found, return it
+           return secret, nil
+        }
+     }
+  }
+}</codeblock>
+              <p>The <codeph>timeout</codeph> value is based on an estimate of how fast the CCO might detect an added <codeph>CredentialsRequest</codeph> object and generate a <codeph>Secret</codeph> object. You might consider lowering the time or creating custom feedback for cluster administrators that could be wondering why the Operator is not yet accessing the cloud resources.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Set up the AWS configuration by reading the secret created by the CCO from the credentials request and creating the AWS config file containing the data from that secret:
+</cmd>
+            <info>
+              <p>
+                <b>Example AWS configuration creation</b>
+              </p>
+              <codeblock outputclass="language-go">func SharedCredentialsFileFromSecret(secret *corev1.Secret) (string, error) {
+   var data []byte
+   switch {
+   case len(secret.Data["credentials"]) &gt; 0:
+       data = secret.Data["credentials"]
+   default:
+       return "", errors.New("invalid secret for aws credentials")
+   }
+
+
+   f, err := ioutil.TempFile("", "aws-shared-credentials")
+   if err != nil {
+       return "", errors.Wrap(err, "failed to create file for shared credentials")
+   }
+   defer f.Close()
+   if _, err := f.Write(data); err != nil {
+       return "", errors.Wrapf(err, "failed to write credentials to %s", f.Name())
+   }
+   return f.Name(), nil
+}</codeblock>
+              <note type="important">
+                <p>The secret is assumed to exist, but your Operator code should wait and retry when using this secret to give time to the CCO to create the secret.</p>
+                <p>Additionally, the wait period should eventually time out and warn users that the OpenShift Container Platform cluster version, and therefore the CCO, might be an earlier version that does not support the <codeph>CredentialsRequest</codeph> object workflow with STS detection. In such cases, instruct users that they must add a secret by using another method.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Configure the AWS SDK session, for example:
+</cmd>
+            <info>
+              <p>
+                <b>Example AWS SDK session configuration</b>
+              </p>
+              <codeblock outputclass="language-go">sharedCredentialsFile, err := SharedCredentialsFileFromSecret(secret)
+if err != nil {
+   // handle error
+}
+options := session.Options{
+   SharedConfigState: session.SharedConfigEnable,
+   SharedConfigFiles: []string{sharedCredentialsFile},
+}</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="lvms-replace-failed-disk-raid-array">
+  <title>Replacing a failed disk in a RAID array</title>
+  <shortdesc>You can replace a failed disk in an LVM Storage software RAID array to restore data redundancy. LVM Storage uses LVM RAID <codeph>device-mapper</codeph>, which allows data to remain readable and writable while the array is in a degraded state.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have a running LVM Storage software RAID array with redundancy (RAID level greater than 0).</li>
+        <li>A failed disk is identified in the array.</li>
+        <li>A replacement physical disk is available and installed on the node.</li>
+        <li>The RAID array still has redundancy and is operational. Not all disks in the array have failed.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Manual repair steps on the node are required before updating the <codeph>LVMCluster</codeph> CR.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Check the <codeph>LVMCluster</codeph> status for the affected device class by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-lvm-storage get lvmcluster -o jsonpath='{.status.state}'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Degraded</codeblock>
+          <p>Data remains readable and writable while the RAID array is in a degraded state.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Access the node for debugging by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Change to the host root by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">sh-4.4# chroot /host</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>List available block devices by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">sh-4.4# lsblk</codeblock>
+          <p>Note the replacement device path, such as <codeph>/dev/sde</codeph>. Ensure that the disk is unused and has capacity equal to or greater than the failed disk.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Perform the manual LVM repair on the node:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Prepare the replacement disk:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.4# pvcreate &lt;replacement&gt;</codeblock>
+              <p>Replace <codeph>&lt;replacement&gt;</codeph> with the replacement disk path.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Extend the volume group with the replacement disk:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.4# vgextend &lt;vg&gt; &lt;replacement&gt;</codeblock>
+              <p>Replace <codeph>&lt;vg&gt;</codeph> with the volume group name and <codeph>&lt;replacement&gt;</codeph> with the replacement disk path.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Repair the RAID logical volume:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.4# lvconvert --repair -y &lt;vg&gt;/&lt;lv&gt; &lt;replacement&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Remove the missing disk from the volume group:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.4# vgreduce --removemissing &lt;vg&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Exit the debug session:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.4# exit
+sh-4.4# exit</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Patch the <codeph>deviceSelector.paths</codeph> to swap the failed disk path with the replacement disk path by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-lvm-storage patch lvmcluster &lt;lvmcluster_name&gt; --type='json' -p='[
+  {"op": "replace", "path": "/spec/storage/deviceClasses/0/deviceSelector/paths", "value": ["/dev/sdc", "/dev/sdd"]}
+]'</codeblock>
+          <p>Replace the array index and device paths with your specific configuration.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the device class to return to the <codeph>Ready</codeph> state:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-lvm-storage get lvmcluster -o jsonpath='{.status.deviceClassStatuses[].nodeStatus[].status}'</codeblock>
+          <p>Optionally you can use the following command:</p>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-lvm-storage get lvmcluster -o jsonpath='{.nodeStatus[].raidStatus.status}'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Ready</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the RAID resync to complete:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Access the node again:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Change to the host root and check the sync percentage:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.4# chroot /host
+sh-4.4# lvs -o lv_name,sync_percent --select 'segtype=~raid' &lt;vg&gt;</codeblock>
+              <p>
+                <b>Example output showing resync in progress</b>
+              </p>
+              <codeblock outputclass="language-terminal">  LV       Cpy%Sync
+  raid1-lv 45.67</codeblock>
+              <p>Wait until the <codeph>Cpy%Sync</codeph> column shows <codeph>100.00</codeph>. Redundancy is not fully restored until the resync reaches 100%.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the device class status is <codeph>Ready</codeph> in the <codeph>LVMCluster</codeph>:
+<codeblock outputclass="language-terminal">$ oc -n openshift-lvm-storage get lvmcluster -o json | jq '.status.deviceClassStatuses'</codeblock></li>
+        <li>Verify that the RAID logical volume shows all disks as active with 100% sync:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;
+sh-4.4# chroot /host
+sh-4.4# lvs -a -o lv_name,segtype,sync_percent,devices &lt;vg&gt;</codeblock><p><b>Example output showing fully synced RAID1</b></p><codeblock outputclass="language-terminal">  LV             Type   Cpy%Sync Devices
+  raid1-lv       raid1  100.00   raid1-lv_rimage_0(0),raid1-lv_rimage_1(0)
+  [raid1-lv_rimage_0] linear       /dev/sdc(0)
+  [raid1-lv_rimage_1] linear       /dev/sde(0)</codeblock></li>
+        <li>Check the LVMS Operator logs for errors:
+<codeblock outputclass="language-terminal">$ oc logs -n openshift-lvm-storage</codeblock></li>
+        <li>Verify that running persistent volume claims (PVCs) continue to function without interruption.</li>
+      </ol>
+      <note type="important">
+        <ul>
+          <li>The RAID resync process can take a significant amount of time depending on disk size and I/O load on the system.</li>
+          <li>Do not perform multiple disk replacements simultaneously. Wait for the resync to complete before replacing another disk.</li>
+          <li>Ensure that the replacement disk has equal or greater capacity than the failed disk to maintain the same storage capacity.</li>
+          <li>Do not edit <codeph>deviceSelector.paths</codeph> before performing the manual LVM repair on the node. The Operator does not automatically rebuild the RAID array from a CR edit.</li>
+        </ul>
+      </note>
+    </result>
+  </taskbody>
+</task>

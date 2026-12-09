@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-secondary-scheduler-configuring-console">
+  <title>Deploy a secondary scheduler</title>
+  <shortdesc>After you have installed the Secondary Scheduler Operator, you can deploy a secondary scheduler to apply custom placement logic for specific pods.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">You are logged in to OpenShift Container Platform as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li product="openshift-dedicated openshift-rosa">You are logged in to OpenShift Container Platform as a user with the <codeph>dedicated-admin</codeph> role.</li>
+        <li>You have access to the OpenShift Container Platform web console.</li>
+        <li>The Secondary Scheduler Operator for Red Hat OpenShift is installed.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Log in to the OpenShift Container Platform web console.</cmd>
+      </step>
+      <step>
+        <cmd>Create config map to hold the configuration for the secondary scheduler.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Navigate to <b>Workloads</b> → <b>ConfigMaps</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Click <b>Create ConfigMap</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>In the YAML editor, enter the config map definition that contains the necessary <codeph>KubeSchedulerConfiguration</codeph> configuration. For example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: "secondary-scheduler-config"
+  namespace: "openshift-secondary-scheduler-operator"
+data:
+  "config.yaml": |
+    apiVersion: kubescheduler.config.k8s.io/v1
+    kind: KubeSchedulerConfiguration
+    leaderElection:
+      leaderElect: false
+    profiles:
+      - schedulerName: secondary-scheduler
+        plugins:
+          score:
+            disabled:
+              - name: NodeResourcesBalancedAllocation
+              - name: NodeResourcesLeastAllocated</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>metadata.name</codeph>
+                  </dt>
+                  <dd>Specifies the name of the config map. This is used in the <b>Scheduler Config</b> field when creating the <codeph>SecondaryScheduler</codeph> CR.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>metadata.namespace</codeph>
+                  </dt>
+                  <dd>Specifies the namespace to create the config map in. The namespace must be <codeph>openshift-secondary-scheduler-operator</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>data."config.yaml".kind</codeph>
+                  </dt>
+                  <dd>Specifies the <codeph>KubeSchedulerConfiguration</codeph> resource for the secondary scheduler. For more information, see <xref format="html" href="https://kubernetes.io/docs/reference/config-api/kube-scheduler-config.v1/#kubescheduler-config-k8s-io-v1-KubeSchedulerConfiguration" scope="external"><codeph>KubeSchedulerConfiguration</codeph></xref> in the Kubernetes API documentation.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>data."config.yaml".profiles.schedulerName</codeph>
+                  </dt>
+                  <dd>Specifies the name of the secondary scheduler. Pods that set their <codeph>spec.schedulerName</codeph> field to this value are scheduled with this secondary scheduler.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>data."config.yaml".profiles.plugins</codeph>
+                  </dt>
+                  <dd>Specifies the plugins to enable or disable for the secondary scheduler. For a list default scheduling plugins, see <xref format="html" href="https://kubernetes.io/docs/reference/scheduling/config/#scheduling-plugins" scope="external">Scheduling plugins</xref> in the Kubernetes documentation.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Click <b>Create</b>.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SecondaryScheduler</codeph> CR:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Navigate to <b>Ecosystem</b> → <b>Installed Operators</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Select <b>Secondary Scheduler Operator for Red Hat OpenShift</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Select the <b>Secondary Scheduler</b> tab and click <b>Create SecondaryScheduler</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>The <b>Name</b> field defaults to <codeph>cluster</codeph>; do not change this name.</cmd>
+          </substep>
+          <substep>
+            <cmd>The <b>schedulerConfig</b> field defaults to <codeph>secondary-scheduler-config</codeph>. Ensure that this value matches the name of the config map created earlier in this procedure.</cmd>
+          </substep>
+          <substep>
+            <cmd>In the <b>schedulerImage</b> field, enter the image name for your custom scheduler.
+</cmd>
+            <info>
+              <note type="important">
+                <p>Red Hat does not directly support the functionality of your custom secondary scheduler.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Optional: To enable high availability for the secondary scheduler, configure the following settings:
+</cmd>
+            <info>
+              <div>
+                <ol>
+                  <li>Expand the <b>topology</b> section.</li>
+                  <li>In the <b>mode</b> field, select <b>HighlyAvailable</b>.</li>
+                  <li>In the <b>maxReplicas</b> field, enter the maximum number of secondary scheduler replicas to deploy. If unset, the maximum number of replicas is <codeph>3</codeph>.</li>
+                  <li>In the <b>tolerations</b> field, enter tolerations to allow scheduler replicas on tainted nodes. If unset, no taints are tolerated.</li>
+                </ol>
+              </div>
+              <note type="note">
+                <p>To configure node selectors, use the <b>YAML view</b> option. Add the <codeph>spec.topology.highlyAvailableTopology.nodeSelector</codeph> field and enter the necessary node labels to target a specific group of nodes for scheduler replica placement. If unset, all nodes are considered.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Click <b>Create</b>.</cmd>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

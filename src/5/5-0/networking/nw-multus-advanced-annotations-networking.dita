@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-multus-advanced-annotations">
+  <title>Specify pod-specific addressing and routing options</title>
+  <shortdesc>To set static IP addresses, MAC addresses, and default routes for a pod, you can configure pod-specific addressing and routing options using JSON-formatted annotations. With these annotations, you can customize network behavior for individual pods on secondary networks.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The pod must be in the same namespace as the secondary network.</li>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You must log in to the cluster.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Edit the <codeph>Pod</codeph> resource definition. If you are editing an existing <codeph>Pod</codeph> resource, run the
+following command to edit its definition in the default editor. Replace <codeph>&lt;name&gt;</codeph>
+with the name of the <codeph>Pod</codeph> resource to edit.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit pod &lt;name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>In the <codeph>Pod</codeph> resource definition, add the <codeph>k8s.v1.cni.cncf.io/networks</codeph> parameter to the pod <codeph>metadata</codeph> mapping. The <codeph>k8s.v1.cni.cncf.io/networks</codeph> accepts a JSON string of a list of objects that reference the name of <codeph>NetworkAttachmentDefinition</codeph> custom resource (CR) names in addition to specifying additional properties.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">metadata:
+  annotations:
+    k8s.v1.cni.cncf.io/networks: '[&lt;network&gt;[,&lt;network&gt;,...]]'
+# ...</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;network&gt;</codeph>
+                </dt>
+                <dd>Replace with a JSON object as shown in the following examples. The single quotes are required.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>In the following example the annotation specifies which network attachment will have the default route, using the <codeph>default-route</codeph> parameter.</p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: example-pod
+  annotations:
+    k8s.v1.cni.cncf.io/networks: '[
+    {
+      "name": "net1"
+    },
+    {
+      "name": "net2",
+      "default-route": ["192.0.2.1"]
+    }]'
+spec:
+  containers:
+  - name: example-pod
+    command: ["/bin/bash", "-c", "sleep 2000000000000"]
+    image: centos/tools</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt><codeph>net1</codeph>, <codeph>net2</codeph></dt>
+                <dd>Specifies the name of the <codeph>NetworkAttachmentDefinition</codeph> resource that defines the secondary network to associate with the pod.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>192.0.2.1</codeph>
+                </dt>
+                <dd>Specifies a value of a gateway for traffic to be routed over if no other routing entry is present in the routing table. If more than one <codeph>default-route</codeph> key is specified, this will cause the pod to fail to become active.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>The default route will cause any traffic that is not specified in other routes to be routed to the gateway.</p>
+          <note type="important">
+            <p>Setting the default route to an interface other than the default network interface for OpenShift Container Platform
+may cause traffic that is anticipated for pod-to-pod traffic to be routed over another interface.</p>
+          </note>
+          <p>To verify the routing properties of a pod, the <codeph>oc</codeph> command may be used to execute the <codeph>ip</codeph> command within a pod.</p>
+          <codeblock outputclass="language-terminal">$ oc exec -it &lt;pod_name&gt; -- ip route</codeblock>
+          <note type="note">
+            <p>You may also reference the pod’s <codeph>k8s.v1.cni.cncf.io/network-status</codeph> to see which secondary network has been
+assigned the default route, by the presence of the <codeph>default-route</codeph> key in the JSON-formatted list of objects.</p>
+          </note>
+          <p>To set a static IP address or MAC address for a pod you can use the JSON formatted annotations. This requires you create networks that specifically allow for this functionality. This can be specified in a rawCNIConfig for the CNO.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit the CNO CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit networks.operator.openshift.io cluster</codeblock>
+          <p>The following YAML describes the configuration parameters for the CNO:</p>
+          <p>
+            <b>Cluster Network Operator YAML configuration</b>
+          </p>
+          <codeblock outputclass="language-terminal">name: &lt;name&gt;
+namespace: &lt;namespace&gt;
+rawCNIConfig: '{
+  ...
+}'
+type: Raw</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>name</codeph>
+                </dt>
+                <dd>Specifies a name for the secondary network attachment that you are creating. The name must be unique within the specified <codeph>namespace</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>namespace</codeph>
+                </dt>
+                <dd>Specifies the namespace to create the network attachment in. If you do not specify a value, then the <codeph>default</codeph> namespace is used.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>rawCNIConfig</codeph>
+                </dt>
+                <dd>Specifies the CNI plugin configuration in JSON format, which is based on the following template.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>The following object describes the configuration parameters for utilizing static MAC address and IP address using the macvlan CNI plugin:</p>
+          <p>
+            <b>macvlan CNI plugin JSON configuration object using static IP and MAC address</b>
+          </p>
+          <codeblock outputclass="language-json">{
+  "cniVersion": "0.3.1",
+  "name": "&lt;name&gt;",
+  "plugins": [{
+      "type": "macvlan",
+      "capabilities": { "ips": true },
+      "master": "eth0",
+      "mode": "bridge",
+      "ipam": {
+        "type": "static"
+      }
+    }, {
+      "capabilities": { "mac": true },
+      "type": "tuning"
+    }]
+}</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>name</codeph>
+                </dt>
+                <dd>Specifies the name for the secondary network attachment to create. The name must be unique within the specified <codeph>namespace</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>plugins</codeph>
+                </dt>
+                <dd>Specifies an array of CNI plugin configurations. The first object specifies a macvlan plugin configuration and the second object specifies a tuning plugin configuration.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>ips</codeph>
+                </dt>
+                <dd>Specifies that a request is made to enable the static IP address functionality of the CNI plugin runtime configuration capabilities.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>master</codeph>
+                </dt>
+                <dd>Specifies the interface that the macvlan plugin uses.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>mac</codeph>
+                </dt>
+                <dd>Specifies that a request is made to enable the static MAC address functionality of a CNI plugin.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>The above network attachment can be referenced in a JSON formatted annotation, along with keys to specify which static IP and MAC address will be assigned to a given pod.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit the pod by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit pod &lt;name&gt;</codeblock>
+          <p>
+            <b>macvlan CNI plugin JSON configuration object using static IP and MAC address</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: example-pod
+  annotations:
+    k8s.v1.cni.cncf.io/networks: '[
+      {
+        "name": "&lt;name&gt;",
+        "ips": [ "192.0.2.205/24" ],
+        "mac": "CA:FE:C0:FF:EE:00"
+      }
+    ]'</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.name</codeph>
+                </dt>
+                <dd>Specifies the name for the secondary network attachment to create. The name must be unique within the specified <codeph>namespace</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.annotations.k8s.v1.cni.cncf.io/ips</codeph>
+                </dt>
+                <dd>Specifies an IP address including the subnet mask.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.annotations.k8s.v1.cni.cncf.io/mac</codeph>
+                </dt>
+                <dd>Specifies the MAC address.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <note type="note">
+            <p>Static IP addresses and MAC addresses do not have to be used at the same time. You can use them individually, or together.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

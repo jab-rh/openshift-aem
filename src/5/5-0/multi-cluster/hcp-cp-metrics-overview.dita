@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="hcp-cp-metrics-overview">
+  <title>Control plane metrics for hosted control planes</title>
+  <shortdesc>You can observe hosted control plane health from the hosted cluster monitoring stack when metrics forwarding is enabled.</shortdesc>
+  <conbody>
+    <p>With propagated metrics, you can diagnose API server, etcd, Operator, and scheduling issues from the hosted cluster web console and CLI without management cluster credentials. Selected control plane metrics are propagated from the management cluster into the hosted cluster platform Prometheus.</p>
+    <p>After you enable forwarding on the <codeph>HostedCluster</codeph> resource, you can use familiar PromQL queries, alerts, and dashboards.</p>
+    <note type="important">
+      <p>For OpenShift Container Platform 4.22.7 and earlier, the <codeph>hypershift.openshift.io/enable-metrics-forwarding</codeph> annotation was the mechanism for enabling metrics forwarding. As of OpenShift Container Platform 4.22.8, this annotation is deprecated. When the <codeph>spec.monitoring.metricsForwarding</codeph> field is set on a <codeph>HostedCluster</codeph> object, the spec field takes precedence over the annotation. The annotation continues to be honored for clusters that have not yet set the <codeph>spec.monitoring</codeph> field.</p>
+      <p>For information about migrating from the annotation to the new API, see "Migrating from annotation-based to API-based metrics forwarding".</p>
+    </note>
+    <section id="hcp-cp-metrics-architecture">
+      <title>Metrics forwarding architecture</title>
+      <p>When you enable metrics forwarding, hosted control planes deploys components on both the management cluster and the hosted cluster.</p>
+      <p>On the management cluster, in the hosted control plane namespace, the following steps take place:</p>
+      <ul>
+        <li>The <codeph>endpoint-resolver</codeph> deployment discovers pod IP addresses for control plane components.</li>
+        <li>The <codeph>metrics-proxy</codeph> deployment scrapes control plane pods, applies per-component metric filters, injects OpenShift Container Platform-compatible labels, and serves aggregated metrics at paths, such as <codeph>/metrics/kube-apiserver</codeph> and <codeph>/metrics/etcd</codeph>, behind a TLS-passthrough Route.</li>
+      </ul>
+      <p>On the hosted cluster, in the <codeph>openshift-monitoring</codeph> namespace, the following steps take place:</p>
+      <ul>
+        <li>The <codeph>control-plane-metrics-forwarder</codeph> deployment runs HAProxy and TCP-proxies scrape requests to the management cluster <codeph>metrics-proxy</codeph> Route.</li>
+        <li>A <codeph>PodMonitor</codeph> named <codeph>control-plane-metrics-forwarder</codeph> configures platform Prometheus to scrape the forwarder using mutual TLS (mTLS).</li>
+      </ul>
+      <p>The data path is as follows:</p>
+      <ol>
+        <li>Platform Prometheus in the hosted cluster discovers the <codeph>PodMonitor</codeph> and scrapes the metrics-forwarder.</li>
+        <li>The metrics-forwarder forwards the scrape over mTLS to the management cluster <codeph>metrics-proxy</codeph> Route.</li>
+        <li>The metrics-proxy scrapes control plane pods through the endpoint-resolver and returns filtered, relabeled metrics.</li>
+      </ol>
+    </section>
+  </conbody>
+</concept>

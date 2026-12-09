@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-ovn-kubernetes-mcp-server-configure-rbac">
+  <title>Configure role based access control (RBAC) for OVN-Kubernetes and CNI diagnostics toolsets</title>
+  <shortdesc>Apply <codeph>ClusterRole</codeph> and <codeph>ClusterRoleBinding</codeph> resources so the MCP server for Red Hat OpenShift can list <codeph>ovnkube-node</codeph> pods, run OVN and OVS commands in them, and create privileged debug pods with host network access.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed and configured the MCP server for Red Hat OpenShift.</li>
+        <li>You have configured the MCP server with base RBAC.</li>
+        <li>You have cluster administrator permissions.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="important">
+        <p>The <codeph>ovn-kubernetes</codeph> tool uses <codeph>pods/exec</codeph> permissions on privileged <codeph>ovnkube-node</codeph> pods. The <codeph>cni-diagnostics</codeph> tool creates privileged debug pods with host network access. Grant these permissions only to trusted users, and monitor Kubernetes audit logs for unexpected tool usage.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create <codeph>ClusterRole</codeph> and <codeph>ClusterRoleBinding</codeph> resources that grant the MCP server permissions to list <codeph>ovnkube-node</codeph> pods and execute OVN and OVS commands inside them:
+</cmd>
+        <info>
+          <p>
+            <b>Example of RBAC for the <codeph>ovn-kubernetes</codeph> toolset</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ovn-kubernetes-mcp-user
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ovn-kubernetes-mcp-user-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ovn-kubernetes-mcp-user
+subjects:
+  - kind: ServiceAccount
+    name: &lt;mcp_server_service_account&gt;
+    namespace: &lt;mcp_server_namespace&gt;</codeblock>
+          <p>where:
+<codeph>&lt;mcp_server_service_account&gt;</codeph>:: Specifies the service account name used by the MCP server.
+<codeph>&lt;mcp_server_namespace&gt;</codeph>:: Specifies the namespace where the MCP server service account exists.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create <codeph>ClusterRole</codeph> and <codeph>ClusterRoleBinding</codeph> resources that grant the MCP server permissions for CNI diagnostics by using the following example:
+</cmd>
+        <info>
+          <p>
+            <b>Example RBAC for the <codeph>cni-diagnostics</codeph> toolset</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cni-diagnostics-mcp-user
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cni-diagnostics-mcp-user-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cni-diagnostics-mcp-user
+subjects:
+  - kind: ServiceAccount
+    name: &lt;mcp_server_service_account&gt;
+    namespace: &lt;mcp_server_namespace&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;mcp_server_service_account&gt;</codeph>
+              </dt>
+              <dd>Specifies the service account name used by the MCP server.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;mcp_server_namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace where the MCP server service account exists.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: If your MCP server uses OAuth or token exchange, update the <codeph>subjects</codeph> field in each <codeph>ClusterRoleBinding</codeph> to reference the user or group that requires access by using the following example:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>ClusterRoleBinding</codeph> subjects for OAuth or token exchange mode</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: &lt;binding_name&gt;
+subjects:
+  - kind: User
+    name: &lt;user_name&gt;
+    apiGroup: rbac.authorization.k8s.io</codeblock>
+          <codeblock outputclass="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: &lt;binding_name&gt;
+subjects:
+  - kind: Group
+    name: &lt;group_name&gt;
+    apiGroup: rbac.authorization.k8s.io</codeblock>
+          <p>where:
+<codeph>&lt;binding_name&gt;</codeph>:: Specifies the name of the <codeph>ClusterRoleBinding</codeph> resource, for example <codeph>ovn-kubernetes-mcp-user-binding</codeph>.
+<codeph>&lt;user_name&gt;</codeph>:: Specifies that the <codeph>ClusterRole</codeph> is bound to an individual user. Replace <codeph>&lt;user_name&gt;</codeph> with the user’s username.
+<codeph>&lt;group_name&gt;</codeph>:: Specifies that the <codeph>ClusterRole</codeph> is bound to all members of a group. Replace <codeph>&lt;group_name&gt;</codeph> with the group name.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>ovn-kubernetes-mcp-rbac.yaml</codeph> manifests by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f ovn-kubernetes-mcp-rbac.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>cni-diagnostics-mcp-rbac.yaml</codeph> manifests by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f cni-diagnostics-mcp-rbac.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

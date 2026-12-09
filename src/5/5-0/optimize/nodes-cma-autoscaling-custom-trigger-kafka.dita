@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="nodes-cma-autoscaling-custom-trigger-kafka">
+  <title>Understanding the Kafka trigger</title>
+  <shortdesc>You can scale pods based on an Apache Kafka topic or other services that support the Kafka protocol. The custom metrics autoscaler does not scale higher than the number of Kafka partitions, unless you set the <codeph>allowIdleConsumers</codeph> parameter to <codeph>true</codeph> in the scaled object or scaled job.</shortdesc>
+  <refbody>
+    <section>
+      <note type="note">
+        <p>If the number of consumer groups exceeds the number of partitions in a topic, the extra consumer groups remain idle. To avoid this, by default the number of replicas does not exceed:</p>
+        <ul>
+          <li>The number of partitions on a topic, if a topic is specified</li>
+          <li>The number of partitions of all topics in the consumer group, if no topic is specified</li>
+          <li>The <codeph>maxReplicaCount</codeph> specified in scaled object or scaled job CR</li>
+        </ul>
+        <p>You can use the <codeph>allowIdleConsumers</codeph> parameter to disable these default behaviors.</p>
+      </note>
+      <p>The following example scales the pods associated with this scaled object to maintain the Kafka topic offset lag at 10 messages:</p>
+      <codeblock outputclass="language-yaml">apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: kafka-scaledobject
+  namespace: my-namespace
+spec:
+# ...
+  triggers:
+  - type: kafka
+    metadata:
+      topic: my-topic
+      bootstrapServers: my-cluster-kafka-bootstrap.openshift-operators.svc:9092
+      consumerGroup: my-group
+      lagThreshold: '10'
+      activationLagThreshold: '5'
+      offsetResetPolicy: latest
+      allowIdleConsumers: true
+      scaleToZeroOnInvalidOffset: false
+      excludePersistentLag: false
+      version: '1.0.0'
+      partitionLimitation: '1,2,10-20,31'
+      tls: enable</codeblock>
+      <p>where:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>spec.triggers[].type</codeph>
+          </dt>
+          <dd>Specifies Kafka as the trigger type.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.triggers[].metadata.topic</codeph>
+          </dt>
+          <dd>Specifies the name of the Kafka topic on which Kafka is processing the offset lag.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.triggers[].metadata.bootstrapServers</codeph>
+          </dt>
+          <dd>Specifies a comma-separated list of Kafka brokers to connect to.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.triggers[].metadata.consumerGroup</codeph>
+          </dt>
+          <dd>Specifies the name of the Kafka consumer group used for checking the offset on the topic and processing the related lag.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.triggers[].metadata.lagThreshold</codeph>
+          </dt>
+          <dd>Specifies the average target value that triggers scaling. Must be specified as a quoted string value. The default is <codeph>5</codeph>. This parameter is optional.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.triggers[].metadata.activationLagThreshold</codeph>
+          </dt>
+          <dd>Specifies the target value for the activation phase. Must be specified as a quoted string value. This parameter is optional.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.triggers[].metadata.offsetResetPolicy</codeph>
+          </dt>
+          <dd>Specifies the Kafka offset reset policy for the Kafka consumer. The available values are: <codeph>latest</codeph> and <codeph>earliest</codeph>. The default is <codeph>latest</codeph>. This parameter is optional.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.triggers[].metadata.allowIdleConsumers</codeph>
+          </dt>
+          <dd>
+            <p>Specifies whether the number of Kafka replicas can exceed the number of partitions on a topic. This parameter is optional.</p>
+            <ul>
+              <li>If <codeph>true</codeph>, the number of Kafka replicas can exceed the number of partitions on a topic. This allows for idle Kafka consumers.</li>
+              <li>If <codeph>false</codeph>, the number of Kafka replicas cannot exceed the number of partitions on a topic. This is the default.</li>
+            </ul>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.triggers[].metadata.scaleToZeroOnInvalidOffset</codeph>
+          </dt>
+          <dd>
+            <p>Specifies how the trigger behaves when a Kafka partition does not have a valid offset.</p>
+            <ul>
+              <li>If <codeph>true</codeph>, the consumers are scaled to zero for that partition.</li>
+              <li>If <codeph>false</codeph>, the scaler keeps a single consumer for that partition. This is the default.</li>
+            </ul>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.triggers[].metadata.excludePersistentLag</codeph>
+          </dt>
+          <dd>
+            <p>Specifies whether the trigger includes or excludes partition lag for partitions whose current offset is the same as the current offset of the previous polling cycle. This parameter is optional.</p>
+            <ul>
+              <li>If <codeph>true</codeph>, the scaler excludes partition lag in these partitions.</li>
+              <li>If <codeph>false</codeph>, the trigger includes all consumer lag in all partitions. This is the default.</li>
+            </ul>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.triggers[].metadata.version</codeph>
+          </dt>
+          <dd>Specifies the version of your Kafka brokers. Must be specified as a quoted string value. The default is <codeph>1.0.0</codeph>. This parameter is optional.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.triggers[].metadata.partitionLimitation</codeph>
+          </dt>
+          <dd>Specifies a comma-separated list of partition IDs to scope the scaling on. If set, only the listed IDs are considered when calculating lag. Must be specified as a quoted string value. The default is to consider all partitions. This parameter is optional.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.triggers[].metadata.tls</codeph>
+          </dt>
+          <dd>Specifies whether to use TSL client authentication for Kafka. The default is <codeph>disable</codeph>. For information on configuring TLS, see "Understanding custom metrics autoscaler trigger authentications". This parameter is optional.</dd>
+        </dlentry>
+      </dl>
+    </section>
+  </refbody>
+</reference>

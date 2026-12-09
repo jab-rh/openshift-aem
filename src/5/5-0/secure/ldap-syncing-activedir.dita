@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ldap-syncing-activedir">
+  <title>Sync groups using the Active Directory schema</title>
+  <shortdesc>You can sync LDAP groups for your OpenShift Container Platform cluster using the Active Directory schema by running <codeph>oc adm groups sync</codeph> with an LDAP sync configuration file. In this schema, group membership is stored in attributes on user entries, such as <codeph>memberOf</codeph>.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>An LDAP sync configuration file exists. This procedure uses an example file named <codeph>active_directory_config.yaml</codeph>.</li>
+        <li product="openshift-enterprise openshift-origin microshift">You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li product="openshift-dedicated openshift-rosa openshift-rosa-hcp">You have access to the cluster as a user with the <codeph>dedicated-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>In the Active Directory schema, users exist on the LDAP server as first-class entries, and group membership is stored in attributes on the user. The following snippet of <codeph>ldif</codeph> defines the users and group for this
+schema:</p>
+      <codeblock outputclass="language-ldif">dn: ou=users,dc=example,dc=com
+objectClass: organizationalUnit
+ou: users
+
+dn: cn=Jane,ou=users,dc=example,dc=com
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+objectClass: testPerson
+cn: Jane
+sn: Smith
+displayName: Jane Smith
+mail: jane.smith@example.com
+memberOf: admins <b outputclass="callout">①</b>
+
+dn: cn=Jim,ou=users,dc=example,dc=com
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+objectClass: testPerson
+cn: Jim
+sn: Adams
+displayName: Jim Adams
+mail: jim.adams@example.com
+memberOf: admins</codeblock>
+      <p>where:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>memberOf</codeph>
+          </dt>
+          <dd>Specifies that the group memberships of the user are listed as attributes on the user, and the group does not exist as an entry on the server. The <codeph>memberOf</codeph> attribute does not have to be a literal attribute on the user; in some LDAP servers, the attribute is created during search and returned to the client, but not committed to the database.</dd>
+        </dlentry>
+      </dl>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>Sync with the <codeph>active_directory_config.yaml</codeph> file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm groups sync --sync-config=active_directory_config.yaml --confirm</codeblock>
+          <p>OpenShift Container Platform creates the following group record as a result of the previous sync operation:</p>
+          <codeblock outputclass="language-yaml">apiVersion: user.openshift.io/v1
+kind: Group
+metadata:
+  annotations:
+    openshift.io/ldap.sync-time: 2015-10-13T10:08:38-0400
+    openshift.io/ldap.uid: admins
+    openshift.io/ldap.url: LDAP_SERVER_IP:389
+  creationTimestamp:
+  name: admins
+users:
+- jane.smith@example.com
+- jim.adams@example.com</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.annotations.openshift.io/ldap.sync-time</codeph>
+              </dt>
+              <dd>Specifies the last time this OpenShift Container Platform group was synchronized with the LDAP server, in ISO 8601 format.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.annotations.openshift.io/ldap.uid</codeph>
+              </dt>
+              <dd>Specifies the unique identifier for the group on the LDAP server.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.annotations.openshift.io/ldap.url</codeph>
+              </dt>
+              <dd>Specifies the IP address and host of the LDAP server where the record of the group is stored.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies the name of the group as listed in the LDAP server.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>users</codeph>
+              </dt>
+              <dd>Specifies the users that are members of the group, named as specified by the sync file.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps-unordered>
+  </taskbody>
+</task>

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="kmm-2-6-RN">
+  <title>Release notes for Kernel Module Management Operator 2.6</title>
+  <shortdesc>Review what is new, changed, or fixed in Kernel Module Management Operator 2.6 on OpenShift Container Platform.</shortdesc>
+  <refbody>
+    <section>
+      <p>The following new features and enhancements are included in this release:</p>
+      <ul>
+        <li>In this release, wildcard and glob pattern support for the <codeph>filesToSign</codeph> field has been added for signing kernel modules in a specific folder. Previously, you had to specify the exact path to each <codeph>.ko</codeph> file you wanted to sign. Now, you can add the full path to explicit files, as previously required, or any glob patterns supported by the <codeph>Ash</codeph> shell.
+          <p>The <codeph>DirName</codeph> value from <codeph>moduleLoader.container.modprobe</codeph> is propagated into the sign image. The validation webhook also verifies that all <codeph>filesToSign</codeph> entries fall under the configured <codeph>DirName</codeph>.</p>
+          <p><!-- For more information, see <xref href="GUID-a8a77ffe-3b2d-4fc6-bf6e-1640e797da88.dita#kmm-specifying-files-to-sign_kernel-module-management-operator">Specifying files to sign</xref>.--> </p>
+        </li>
+      </ul>
+      <ul>
+        <li>In this release, you can use the <codeph>AutomountServiceAccountToken</codeph> parameter to disable the auto-mounting of the projected volume. You can set <codeph>AutomountServiceAccountToken</codeph> to <codeph>false</codeph> to disable auto-mounting and mount the configmaps and tokens necessary for the <codeph>DevicePlugin</codeph> application.
+          <p>Kubernetes automatically mounts the service account token and root Certificate Authoritys (CAs) into the <codeph>/var/run/secrets/kubernetes.io/serviceaccount</codeph> of the device-plugin pods using projected volumes. In some cases, you may want to use additional custom CAs or tokens for the device-plugin but Kubernetes does not allow mounting them to the same path unless the auto-mount is disabled.</p>
+        </li>
+      </ul>
+      <ul>
+        <li>In this release, new security settings have been added to prevent filesystem tampering and remove privileged kernel operations. The new settings enhance container security by restricting system capabilities and enabling read-only root filesystems across manager, webhook-server, and Operator components to strengthen security posture and reduce attack surface. For more information, see <xref format="html" href="https://redhat.atlassian.net/browse/MGMT-20929" scope="external">KMM RapiDAST "Root file system is not read-only" while checking DAST</xref>.</li>
+      </ul>
+      <ul>
+        <li>In this release, when installing KMM using OLM, you can add additional tolerations to the Operator where worker nodes have custom taints or no accessible control-plane nodes.
+          <p>By default, the KMM Operator is installed on control plane nodes when possible and includes tolerations that allow for the KMM Operator to be scheduled on the nodes. In environments where the control plane is not accessible, the KMM Operator is installed on worker nodes.</p>
+        </li>
+      </ul>
+      <ul>
+        <li>In this release, a new optional <codeph>imageRebuildTriggerGeneration</codeph> counter field has been added in the <codeph>Module</codeph>, <codeph>ManagedClusterModule</codeph>, and <codeph>ModuleImagesConfig</codeph> CRDs that allows you to force Kernel Module Management (KMM) to reverify and rebuild module images when using ephemeral image registries. When this counter’s value changes, the system automatically clears cached image statuses and reverifies the image existence, potentially triggering rebuilds.</li>
+      </ul>
+      <p>The following bug fixes are included in this release:</p>
+      <ul>
+        <li>Unwarranted kernel module removal due to memory and disk limitations.
+          <ul>
+            <li><b>Cause</b>: Memory and disk limitations can cause the removal of kernel modules.</li>
+            <li><b>Consequence</b>: The kernel module is removed.</li>
+            <li><b>Fix</b>: This release contains a new set of internal tolerations such as <codeph>DiskPressure</codeph>, <codeph>MemoryPressure</codeph>, and <codeph>PIDPressure</codeph> that are propagated through the module loader data flow and node selection process. These internal tolerations are appended to module-specific tolerations when handling module scheduling.</li>
+            <li><b>Result</b>: The internal tolerations improve module scheduling to account for additional system resource pressure conditions. Modules can now be deployed across a broader range of cluster nodes, enhancing resource utilization and deployment flexibility.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>Kernel Module Management (KMM) cannot delete module names that contain a <codeph>.</codeph>.
+          <ul>
+            <li><b>Cause</b>: The Kernel Module Management (KMM) Operator cannot delete modules that contain a <codeph>.</codeph> in their name.</li>
+            <li><b>Consequence</b>: The module intended for deletion hangs indefinitely.</li>
+            <li><b>Fix</b>: The finalizer <codeph>regexp</codeph> used to remove the node label has been modified to complete deletion.</li>
+            <li><b>Result</b>: When the node label has been correctly deleted, the module deletes successfully.
+              <p>For more information, see <xref format="html" href="https://redhat.atlassian.net/browse/MGMT-19647" scope="external">MGMT-19647</xref>.</p>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>Build and sign pods do not inherit Module tolerations.
+          <ul>
+            <li><b>Cause</b>: Build and sign pods created through the <codeph>ModuleImagesConfig</codeph> (MIC) and <codeph>ModuleBuildSignConfig</codeph> (MBSC) flows do not inherit tolerations from the parent Module.</li>
+            <li><b>Consequence</b>: Build pods fail scheduling on nodes with custom taints. Build pods should have the same tolerations as defined in the <codeph>Module.spec.tolerations</codeph> parameter, allowing them to schedule on tainted nodes where kernel headers are available.</li>
+            <li><b>Fix</b>: Added a <codeph>Tolerations</codeph> field to module build and image configurations that specifies the tolerations for build and sign pods.</li>
+            <li><b>Result</b>: You can now specify tolerations for build and sign pods, enabling control over pod scheduling on nodes with taints. This fix supports standard toleration properties including effect, key, operator, and duration settings.</li>
+          </ul>
+        </li>
+      </ul>
+      <p>The following known issues apply to this release:</p>
+      <ul>
+        <li>Issues have been encountered when loading out-of-tree (OOT) drivers for QDU x100 DU PCIe cards from v4.14. For more information, see <xref format="html" href="https://access.redhat.com/support/cases/#/case/04245147" scope="external">Case 04245147</xref>.</li>
+      </ul>
+    </section>
+  </refbody>
+</reference>

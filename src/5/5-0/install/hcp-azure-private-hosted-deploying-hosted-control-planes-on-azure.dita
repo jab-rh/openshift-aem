@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-azure-private-hosted_deploying-hosted-control-planes-on-azure">
+  <title>Creating a private Azure hosted cluster</title>
+  <shortdesc>Create a private hosted cluster to ensure that the communication between compute nodes and the hosted control plane occurs over Azure Private Link.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You configured a subnet, as described in "Preparing a subnet for a private hosted cluster on Azure".</li>
+        <li>You installed the HyperShift Operator on an OpenShift Container Platform management cluster on Azure, as described in "Installing the HyperShift Operator with private platform support".</li>
+        <li>You created Identity and Access Management (IAM) resources, as described in "Configuring IAM resources for a private hosted cluster".</li>
+        <li>You created infrastructure, as described in "Creating infrastructure for a private hosted cluster".</li>
+        <li>This procedure relies on environment variables that you created in the prerequisite procedures. Be sure to complete this procedure in the same terminal where you already defined the environment variables.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create the private hosted cluster by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ hcp create cluster azure \
+  --name "$CLUSTER_NAME" \
+  --namespace "clusters" \
+  --azure-creds ${AZURE_CREDS} \
+  --location ${LOCATION} \
+  --node-pool-replicas 2 \
+  --base-domain ${PARENT_DNS_ZONE} \
+  --pull-secret ${PULL_SECRET} \
+  --generate-ssh \
+  --release-image ${RELEASE_IMAGE} \
+  --resource-group-name "${MANAGED_RG_NAME}" \
+  --vnet-id "${VNET_ID}" \
+  --subnet-id "${SUBNET_ID}" \
+  --network-security-group-id "${NSG_ID}" \
+  --sa-token-issuer-private-key-path "${SA_TOKEN_ISSUER_PRIVATE_KEY_PATH}" \
+  --oidc-issuer-url "${OIDC_ISSUER_URL}" \
+  --dns-zone-rg-name ${DNS_ZONE_RG_NAME} \
+  --assign-service-principal-roles \
+  --workload-identities-file ${WORKLOAD_IDENTITIES_FILE} \
+  --external-dns-domain ${DNS_ZONE_NAME} \
+  --endpoint-access Private \
+  --endpoint-access-private-nat-subnet-id "${NAT_SUBNET_ID}"</codeblock>
+          <ul>
+            <li>When you choose a value for the <codeph>--external-dns-domain</codeph> flag, ensure that the value does not match <codeph>{cluster-name}.{base-domain}</codeph>. If you use <codeph>{cluster-name}.{base-domain}</codeph> for the value, the Control Plane Operator creates a private DNS zone that can shadow the <codeph>*.apps</codeph> domain, which causes the console and ingress to become unreachable.</li>
+            <li><codeph>--endpoint-access</codeph> accepts 3 values:
+<ul><li><codeph>Public</codeph>, which is the default value. When you specify <codeph>Public</codeph>, the API server is accessible through public endpoint only.</li><li><codeph>PublicAndPrivate</codeph>, where the API server is accessible through both public and private endpoints.</li><li><codeph>Private</codeph>, where the API server is accessible only through Private Link.
+<p>After you create a cluster, you cannot change it between <codeph>Public</codeph> endpoint and non-public (<codeph>PublicAndPrivate</codeph> or <codeph>Private</codeph>) endpoint access.</p><p>If you need to allow <codeph>Private</codeph> endpoint connections from Azure subscriptions other than the hosted cluster’s subscription, use the following flag: <codeph>--endpoint-access-private-additional-allowed-subscriptions "sub-id-1, sub-id-2"</codeph>.</p></li></ul></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Check the Private Link resources by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get azureprivatelinkservices -n clusters-${CLUSTER_NAME}</codeblock></li>
+        <li>Check the status and connections by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get azureprivatelinkservices -n clusters-${CLUSTER_NAME} -o yaml</codeblock><table><title>Setup progress conditions</title><tgroup cols="2"><colspec colname="col_1" colwidth="50*"/><colspec colname="col_2" colwidth="50*"/><thead><row><entry>Condition</entry><entry>Description</entry></row></thead><tbody><row><entry><p><codeph>AzureInternalLoadBalancerAvailable</codeph></p></entry><entry><p>The internal load balancer has a front-end IP address.</p></entry></row><row><entry><p><codeph>AzurePLSCreated</codeph></p></entry><entry><p>Private Link is created in the management cluster.</p></entry></row><row><entry><p><codeph>AzurePrivateEndpointAvailable</codeph></p></entry><entry><p>Private endpoint is created in the hosted cluster VNet.</p></entry></row><row><entry><p><codeph>AzurePrivateDNSAvailable</codeph></p></entry><entry><p>Private DNS zones and A records are created.</p></entry></row><row><entry><p><codeph>AzurePrivateLinkServiceAvailable</codeph></p></entry><entry><p>All components are ready and private connectivity is available.</p></entry></row></tbody></tgroup></table></li>
+        <li>Check the overall cluster status by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get hostedcluster ${CLUSTER_NAME} -n clusters</codeblock></li>
+        <li>Wait for the status by entering the following command:
+<codeblock outputclass="language-terminal">$ oc wait --for=condition=Available hostedcluster/${CLUSTER_NAME} -n clusters --timeout=30m</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

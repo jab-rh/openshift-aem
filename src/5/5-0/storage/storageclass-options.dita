@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="storageclass-options">
+  <title>StorageClass options for LVMS device classes</title>
+  <shortdesc>You can configure custom StorageClass behaviors for each device class, including reclaim policy, volume binding mode, and custom parameters and labels, by defining the storageClassOptions field in the LVMCluster custom resource.</shortdesc>
+  <conbody>
+    <p>If you set an empty configuration (storageClassOptions: {}) or omit the field entirely, the Operator uses the following default settings:</p>
+    <table>
+      <title>StorageClass Options Reference</title>
+      <tgroup cols="5">
+        <colspec colname="col_1" colwidth="12.5*"/>
+        <colspec colname="col_2" colwidth="12.5*"/>
+        <colspec colname="col_3" colwidth="12.5*"/>
+        <colspec colname="col_4" colwidth="37.5*"/>
+        <colspec colname="col_5" colwidth="25*"/>
+        <thead>
+          <row>
+            <entry>Field</entry>
+            <entry>Type</entry>
+            <entry>Immutable</entry>
+            <entry>Description</entry>
+            <entry>Example</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>
+              <p>
+                <codeph>reclaimPolicy</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <codeph>string</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Yes</p>
+            </entry>
+            <entry>
+              <p>Controls what happens to the PersistentVolume (PV) and its underlying logical volume when the PersistentVolumeClaim (PVC) is deleted.</p>
+              <p>Allowed values: <codeph>Delete</codeph> (default), <codeph>Retain</codeph></p>
+              <p>When set to <codeph>Retain</codeph>, deleting a PVC does not delete the PV or the underlying logical volume on disk. Data is preserved, useful for data protection scenarios where accidental PVC deletion must not cause data loss. Manual cleanup is required before you can delete the <codeph>LVMCluster</codeph>.</p>
+              <p>When set to <codeph>Delete</codeph>, both the PV and the on-disk logical volume are removed when the PVC is deleted.</p>
+            </entry>
+            <entry>
+              <codeblock outputclass="language-yaml">storageClassOptions:
+  reclaimPolicy: Retain</codeblock>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>volumeBindingMode</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <codeph>string</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Yes</p>
+            </entry>
+            <entry>
+              <p>Controls when volume binding and dynamic provisioning occur.</p>
+              <p>Allowed values: <codeph>WaitForFirstConsumer</codeph> (default), <codeph>Immediate</codeph></p>
+              <p><codeph>WaitForFirstConsumer</codeph> delays PV provisioning until a pod that uses the PVC is scheduled, enabling topology-aware scheduling where LVMS creates the PV on the node where the pod will run.</p>
+              <p><codeph>Immediate</codeph> provisions and binds the PV as soon as the PVC is created, without waiting for a consumer pod. On multi-node clusters, PVs might be provisioned on nodes where the consuming pod cannot run. Use <codeph>Immediate</codeph> only on single-node clusters or when node affinity is managed externally.</p>
+            </entry>
+            <entry>
+              <codeblock outputclass="language-yaml">storageClassOptions:
+  volumeBindingMode: Immediate</codeblock>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>additionalParameters</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <codeph>map[string]string</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Yes</p>
+            </entry>
+            <entry>
+              <p>Adds custom key-value pairs to the <codeph>StorageClass .parameters</codeph> map.</p>
+              <p>Default: <codeph>{}</codeph> (empty). Maximum entries: 16.</p>
+              <p>StorageClass parameters are passed to the CSI driver (TopoLVM) during volume provisioning. TopoLVM recognizes only <codeph>topolvm.io/device-class</codeph> and <codeph>csi.storage.k8s.io/fstype</codeph>. Use <codeph>additionalParameters</codeph> for forward-compatibility or for parameters consumed by other Kubernetes components.</p>
+              <p>The following keys are managed by LVMS and are rejected at admission:</p>
+              <ul>
+                <li><codeph>topolvm.io/device-class</codeph> — automatically set to the device class name</li>
+                <li><codeph>csi.storage.k8s.io/fstype</codeph> — automatically set from the <codeph>fstype</codeph> field on the device class</li>
+              </ul>
+              <note type="important">
+                <p>To change the filesystem type, use the <codeph>fstype</codeph> field on the device class directly. Do not use <codeph>additionalParameters</codeph>.</p>
+              </note>
+            </entry>
+            <entry>
+              <codeblock outputclass="language-yaml">storageClassOptions:
+  additionalParameters:
+    custom-param-key: custom-param-value</codeblock>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>additionalLabels</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <codeph>map[string]string</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>No</p>
+            </entry>
+            <entry>
+              <p>Adds custom labels to the StorageClass metadata.</p>
+              <p>Default: none. Maximum entries: 16.</p>
+              <p>Use for organizational tagging, cluster policy integration, or monitoring. When you remove a label from <codeph>additionalLabels</codeph>, the operator removes it from the StorageClass during the next reconciliation. Labels added directly by other tools are not affected.</p>
+              <p>The following label keys are reserved and cannot be set through <codeph>additionalLabels</codeph>:</p>
+              <ul>
+                <li>
+                  <codeph>app.kubernetes.io/managed-by</codeph>
+                </li>
+                <li>
+                  <codeph>app.kubernetes.io/part-of</codeph>
+                </li>
+                <li>
+                  <codeph>app.kubernetes.io/name</codeph>
+                </li>
+                <li>
+                  <codeph>app.kubernetes.io/component</codeph>
+                </li>
+                <li>Any key with the prefix <codeph>owned-by.topolvm.io/</codeph></li>
+              </ul>
+            </entry>
+            <entry>
+              <codeblock outputclass="language-yaml">storageClassOptions:
+  additionalLabels:
+    environment: production
+    team: storage</codeblock>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+  </conbody>
+</concept>

@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-hostprefix-increase-procedure">
+  <title>Increase the per-node subnet size</title>
+  <shortdesc>To increase the number of pod IP addresses available per node, enlarge each node’s OVN-Kubernetes pod subnet by updating the <codeph>k8s.ovn.org/node-subnets</codeph> annotation on the node while the Cluster Version Operator (CVO) and Cluster Network Operator (CNO) are scaled down.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in with a user that has <codeph>cluster-admin</codeph> privileges.</li>
+        <li>Your cluster uses the OVN-Kubernetes network plugin.</li>
+        <li>You have verified that the target per-node prefix and cluster CIDR provide sufficient address capacity for your node count.</li>
+        <li>You have reviewed workload disruption risks and validated node maintenance windows.</li>
+        <li>If you intend to schedule a higher pod density after the subnet change, you have planned a <codeph>KubeletConfig</codeph> that sets appropriate <codeph>maxPods</codeph> and <codeph>podPidsLimit</codeph> values for the target machine config pool.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="important">
+        <ul>
+          <li>This workflow increases per-node subnets only. Complete this workflow in a representative non-production environment before you apply it to production.</li>
+          <li>On OpenShift Container Platform 4.22 and later, including 5.0, scaling the network operator to <codeph>0</codeph> replicas is not enough. The CVO reconciles the network operator deployment back to <codeph>1</codeph> replica unless you also scale the CVO to <codeph>0</codeph> first.</li>
+          <li>Choose target subnets that do not overlap. Enlarging a <codeph>/23</codeph> to a <codeph>/21</codeph> can collide with another node’s existing allocation; if that happens, select a non-overlapping <codeph>/21</codeph> block from the cluster network CIDR.</li>
+          <li>If your workloads require modified drain behavior, adjust the <codeph>oc adm drain</codeph> options. Review the "Node drain options for hostPrefix changes" reference before you execute node maintenance.</li>
+        </ul>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Record the current per-node subnet annotations by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes -o custom-columns='NAME:.metadata.name,SUBNET:.metadata.annotations.k8s\.ovn\.org/node-subnets'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                         SUBNET
+ip-10-0-26-42.us-west-2.compute.internal     {"default":["10.131.0.0/23"]}
+ip-10-0-42-58.us-west-2.compute.internal     {"default":["10.128.2.0/23"]}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Scale the CVO to <codeph>0</codeph> replicas so that it cannot reconcile the network operator during the change:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-cluster-version scale deployment/cluster-version-operator --replicas=0</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Scale the network operator to <codeph>0</codeph> replicas and wait until it is no longer available:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-network-operator scale deployment/network-operator --replicas=0</codeblock>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-network-operator wait deployment/network-operator --for=condition=Available=false --timeout=60s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>For each node that requires a larger per-node subnet, complete the following steps one node at a time:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Drain the node by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm drain &lt;node_name&gt; --ignore-daemonsets --delete-emptydir-data --force</codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;node_name&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the name of the node to update.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Display the current <codeph>k8s.ovn.org/node-subnets</codeph> annotation for the node by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get node &lt;node_name&gt; -o jsonpath='{.metadata.annotations.k8s\.ovn\.org/node-subnets}{"\n"}'</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">{"default":["10.131.0.0/23"]}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Update the annotation to the target prefix length by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc annotate node &lt;node_name&gt; --overwrite \
+  k8s.ovn.org/node-subnets='{"default":["10.131.0.0/21"]}'</codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;node_name&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the name of the node to update.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>10.131.0.0/21</codeph>
+                    </dt>
+                    <dd>Specifies the enlarged per-node subnet for this node. Replace this value with the correct subnet for the node you are updating. Keep the same network address unless that <codeph>/21</codeph> block would overlap another node; in that case, choose a non-overlapping block from the cluster network CIDR.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Identify the <codeph>ovnkube-node</codeph> pod on the node by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ OVN_POD=$(oc -n openshift-ovn-kubernetes get pods \
+  --field-selector spec.nodeName=&lt;node_name&gt; \
+  -l app=ovnkube-node -o jsonpath='{.items[0].metadata.name}')</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete the <codeph>ovnkube-node</codeph> pod so that OVN-Kubernetes reloads the updated subnet by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc -n openshift-ovn-kubernetes delete pod ${OVN_POD}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>After the pod restarts, verify that the OVN northbound logical switch uses the enlarged subnet by entering the following commands:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ OVN_POD=$(oc -n openshift-ovn-kubernetes get pods \
+  --field-selector spec.nodeName=&lt;node_name&gt; \
+  -l app=ovnkube-node -o jsonpath='{.items[0].metadata.name}')</codeblock>
+              <codeblock outputclass="language-terminal">$ oc -n openshift-ovn-kubernetes get pod ${OVN_POD}</codeblock>
+              <codeblock outputclass="language-terminal">$ oc rsh -n openshift-ovn-kubernetes ${OVN_POD} \
+  ovn-nbctl find logical_switch name=&lt;node_name&gt;</codeblock>
+              <p>Confirm that the logical switch subnet matches the annotated <codeph>/21</codeph> or your custom value before you continue.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Uncordon the node by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm uncordon &lt;node_name&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Confirm that the node is <codeph>Ready</codeph> and that critical workloads can schedule before you process the next node.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>After every required node is updated, scale the network operator back to <codeph>1</codeph> replica:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-network-operator scale deployment/network-operator --replicas=1</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Scale the CVO back to <codeph>1</codeph> replica:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-cluster-version scale deployment/cluster-version-operator --replicas=1</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: If you need higher pod density after enlarging the per-node subnets, apply a <codeph>KubeletConfig</codeph> to the target machine config pool and wait for the pool to update. The following example configures worker nodes:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label machineconfigpool worker custom-kubelet=config-worker --overwrite</codeblock>
+          <codeblock outputclass="language-terminal">$ oc apply -f - &lt;&lt;EOF
+apiVersion: machineconfiguration.openshift.io/v1
+kind: KubeletConfig
+metadata:
+  name: set-allocatable-worker
+spec:
+  autoSizingReserved: true
+  kubeletConfig:
+    containerLogMaxFiles: 7
+    podPidsLimit: 8192
+    containerLogMaxSize: 100Mi
+    maxPods: 2500
+  machineConfigPoolSelector:
+    matchLabels:
+      custom-kubelet: config-worker
+EOF</codeblock>
+          <p>Adjust <codeph>maxPods</codeph>, <codeph>podPidsLimit</codeph>, and the machine config pool selector for your environment. Wait until the selected nodes reboot and the machine config pool reports an updated state before you continue.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Confirm that each updated node still has the enlarged subnet annotation:
+<codeblock outputclass="language-terminal">$ oc get nodes -o custom-columns='NAME:.metadata.name,SUBNET:.metadata.annotations.k8s\.ovn\.org/node-subnets'</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                         SUBNET
+ip-10-0-26-42.us-west-2.compute.internal     {"default":["10.131.0.0/21"]}
+ip-10-0-42-58.us-west-2.compute.internal     {"default":["10.128.2.0/21"]}</codeblock></li>
+        <li>Confirm that the network operator and CVO are available again:
+<codeblock outputclass="language-terminal">$ oc get co network cluster-version</codeblock></li>
+        <li>Verify critical workloads and pod scheduling behavior. If you completed the optional <codeph>KubeletConfig</codeph> step, confirm that new pods receive addresses from the enlarged per-node subnets.
+<note type="note"><p>The cluster <codeph>Network.config.openshift.io</codeph> object might continue to report the original <codeph>hostPrefix</codeph> value. That is expected for this workflow. The effective per-node subnet size is the value in the <codeph>k8s.ovn.org/node-subnets</codeph> annotation and in the OVN northbound logical switch, not a patched <codeph>spec.clusterNetwork[].hostPrefix</codeph> field.</p></note></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

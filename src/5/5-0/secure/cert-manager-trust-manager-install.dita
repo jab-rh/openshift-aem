@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cert-manager-trust-manager-install">
+  <title>Install the trust-manager operand</title>
+  <shortdesc>You can install the trust-manager operand to enable the automated distribution of trust bundles across your cluster namespaces. The trust-manager operand is not installed by default.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have installed cert-manager Operator for Red Hat OpenShift.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Distributing certificates by using trust manager is a Technology Preview feature only.</p>
+      <note type="important">
+        <p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p>
+        <p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Enable the trust manager add-on feature in the Operator subscription by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">oc -n cert-manager-operator patch subscription cert-manager-operator \
+  --type='merge' \
+  -p '{"spec":{"config":{"env":[{"name":"UNSUPPORTED_ADDON_FEATURES","value":"TrustManager=true"}]}}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file, for example, <codeph>trust-manager.yaml</codeph>, that defines the <codeph>TrustManager</codeph> custom resource (CR) as shown in the following example:
+</cmd>
+        <info>
+          <p>
+            <b>Example trust-manager.yaml</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: TrustManager
+metadata:
+  name: cluster
+spec:
+  trustManagerConfig:
+    logLevel: 2
+    logFormat: "text"
+    trustNamespace: "cert-manager"
+    filterExpiredCertificates: "Enabled"
+    secretTargets:
+      policy: "Custom"
+      authorizedSecrets:
+        - "my-trust-bundle"
+        - "app-ca-bundle"
+    defaultCAPackage:
+      policy: "Enabled"
+    resources: {}
+    affinity: {}
+    tolerations: []
+    nodeSelector: {}
+  controllerConfig:
+    labels:
+      environment: "production"
+      team: "platform"
+    annotations:
+      example.com/managed-by: "cert-manager-operator"</codeblock>
+          <note type="note">
+            <p>Because you can create only one instance of <codeph>TrustManager</codeph> CR per cluster, the <codeph>metadata.name</codeph> field must be set to <codeph>cluster</codeph>.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>TrustManager</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f trust-manager.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the <codeph>trust-manager</codeph> operand is running successfully by running the following command:
+<codeblock outputclass="language-terminal">$ oc get TrustManager cluster -o jsonpath='{.status.conditions}' | jq</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">[
+  {
+    "lastTransitionTime": "2026-03-27T11:54:50Z",
+    "message": "",
+    "reason": "Ready",
+    "status": "False",
+    "type": "Degraded"
+  },
+  {
+    "lastTransitionTime": "2026-03-27T11:54:50Z",
+    "message": "reconciliation successful",
+    "reason": "Ready",
+    "status": "True",
+    "type": "Ready"
+  }
+]</codeblock><p>The <codeph>message</codeph> field in the output must have the value <codeph>reconciliation successful</codeph>.</p></li>
+        <li>Verify that the <codeph>trust-manager</codeph> deployment is running successfully in the <codeph>cert-manager</codeph> namespace:
+<codeblock outputclass="language-terminal">$ oc get Deployments -l "app.kubernetes.io/name=cert-manager-trust-manager" -n cert-manager</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME            READY   UP-TO-DATE   AVAILABLE   AGE
+trust-manager   1/1     1            1           109s</codeblock></li>
+        <li>Verify that the status of the pod is <codeph>Running</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -l "app.kubernetes.io/name=cert-manager-trust-manager" -n cert-manager</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                             READY   STATUS    RESTARTS   AGE
+trust-manager-547bb59b4b-hd6mv    1/1     Running   0          24s</codeblock></li>
+      </ul>
+    </result>
+    <postreq>
+      <ul>
+        <li>Configuring trust bundle</li>
+      </ul>
+    </postreq>
+  </taskbody>
+</task>

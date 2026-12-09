@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-osp-api-scaling">
+  <title>Scaling clusters by using Octavia</title>
+  <shortdesc>If you want to use multiple API load balancers, create an Octavia load balancer and then configure your cluster to use it.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Octavia is available on your Red Hat OpenStack Platform (RHOSP) deployment.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>From the command-line interface (CLI), create an Octavia load balancer that uses the Amphora driver:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openstack loadbalancer create --name API_OCP_CLUSTER --vip-subnet-id &lt;id_of_worker_vms_subnet&gt;</codeblock>
+          <p>You can use a name of your choice instead of <codeph>API_OCP_CLUSTER</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>After the load balancer becomes active, create listeners:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openstack loadbalancer listener create --name API_OCP_CLUSTER_6443 --protocol HTTPS--protocol-port 6443 API_OCP_CLUSTER</codeblock>
+          <note type="note">
+            <p>To view the status of the load balancer, enter <codeph>openstack loadbalancer list</codeph>.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a pool that uses the round-robin algorithm and has session persistence enabled:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openstack loadbalancer pool create --name API_OCP_CLUSTER_pool_6443 --lb-algorithm ROUND_ROBIN --session-persistence type=&lt;source_IP_address&gt; --listener API_OCP_CLUSTER_6443 --protocol HTTPS</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To ensure that control-plane machines are available, create a health monitor:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openstack loadbalancer healthmonitor create --delay 5 --max-retries 4 --timeout 10 --type TCP API_OCP_CLUSTER_pool_6443</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the control plane machines as members of the load balancer pool:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ for SERVER in $(MASTER-0-IP MASTER-1-IP MASTER-2-IP)
+do
+  openstack loadbalancer member create --address $SERVER  --protocol-port 6443 API_OCP_CLUSTER_pool_6443
+done</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: To reuse the cluster API floating IP address, unset it:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openstack floating ip unset $API_FIP</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add either the unset <codeph>API_FIP</codeph> or a new address to the created load balancer VIP:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openstack floating ip set  --port $(openstack loadbalancer show -c &lt;vip_port_id&gt; -f value API_OCP_CLUSTER) $API_FIP</codeblock>
+          <p>Your cluster now uses Octavia for load balancing.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

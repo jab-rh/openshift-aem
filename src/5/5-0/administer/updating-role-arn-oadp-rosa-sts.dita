@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="updating-role-arn-oadp-rosa-sts">
+  <title>Update the IAM role ARN in the OADP Operator subscription</title>
+  <shortdesc>Update the OADP Operator subscription to fix an installation error due to incorrect IAM role Amazon Resource Name (ARN).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li product="openshift-rosa openshift-rosa-hcp">You have a Red Hat OpenShift Service on AWS STS cluster with the required access and tokens.</li>
+        <li product="openshift-rosa openshift-rosa-hcp">You have installed OADP on the ROSA STS cluster.</li>
+        <li product="openshift-enterprise openshift-origin openshift-dedicated microshift">You have a OpenShift Container Platform cluster with the required access and tokens.</li>
+        <li product="openshift-enterprise openshift-origin openshift-dedicated microshift">You have installed OADP on the OpenShift Container Platform cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>While installing the OADP Operator on a
+<ph product="openshift-enterprise openshift-origin openshift-dedicated microshift">OpenShift Container Platform</ph><ph product="openshift-rosa openshift-rosa-hcp">ROSA Security Token Service (STS)</ph>
+cluster, if you provide an incorrect IAM role Amazon Resource Name (ARN), the <codeph>openshift-adp-controller</codeph> pod gives an error. The credential requests that are generated contain the wrong IAM role ARN. To update the credential requests object with the correct IAM role ARN, you can edit the OADP Operator subscription and patch the IAM role ARN with the correct value. By editing the OADP Operator subscription, you do not have to uninstall and reinstall OADP to update the IAM role ARN.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>To verify that the OADP subscription has the wrong IAM role ARN environment variable set, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get sub -o yaml redhat-oadp-operator</codeblock>
+          <p>
+            <b>Example subscription</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  annotations:
+  creationTimestamp: "2025-01-15T07:18:31Z"
+  generation: 1
+  labels:
+    operators.coreos.com/redhat-oadp-operator.openshift-adp: ""
+  name: redhat-oadp-operator
+  namespace: openshift-adp
+  resourceVersion: "77363"
+  uid: 5ba00906-5ad2-4476-ae7b-ffa90986283d
+spec:
+  channel: stable-1.4
+  config:
+    env:
+    - name: ROLEARN
+      value: arn:aws:iam::11111111:role/wrong-role-arn
+  installPlanApproval: Manual
+  name: redhat-oadp-operator
+  source: prestage-operators
+  sourceNamespace: openshift-marketplace
+  startingCSV: oadp-operator.v1.4.2</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>ROLEARN</codeph>
+              </dt>
+              <dd>Verify the value of <codeph>ROLEARN</codeph> you want to update.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the <codeph>ROLEARN</codeph> field of the subscription with the correct role ARN by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch subscription redhat-oadp-operator -p '{"spec": {"config": {"env": [{"name": "ROLEARN", "value": "&lt;role_arn&gt;"}]}}}' --type='merge'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;role_arn&gt;</codeph>
+              </dt>
+              <dd>Specifies the IAM role ARN to be updated. For example, <codeph>arn:aws:iam::160…​..6956:role/oadprosa…​..8wlf</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>secret</codeph> object is updated with correct role ARN value by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get secret cloud-credentials -o jsonpath='{.data.credentials}' | base64 -d</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">[default]
+sts_regional_endpoints = regional
+role_arn = arn:aws:iam::160.....6956:role/oadprosa.....8wlf
+web_identity_token_file = /var/run/secrets/openshift/serviceaccount/token</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the <codeph>DataProtectionApplication</codeph> custom resource (CR) manifest file as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+metadata:
+  name: test-rosa-dpa
+  namespace: openshift-adp
+spec:
+  backupLocations:
+  - bucket:
+      config:
+        region: us-east-1
+      cloudStorageRef:
+        name: &lt;cloud_storage&gt;
+      credential:
+        name: cloud-credentials
+        key: credentials
+      prefix: velero
+      default: true
+  configuration:
+    velero:
+      defaultPlugins:
+      - aws
+      - openshift</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;cloud_storage&gt;</codeph>
+              </dt>
+              <dd>Specifies the <codeph>CloudStorage</codeph> CR.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>DataProtectionApplication</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;dpa_manifest_file&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>DataProtectionApplication</codeph> CR is reconciled and the <codeph>status</codeph> is set to <codeph>"True"</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$  oc get dpa -n openshift-adp -o yaml</codeblock>
+          <p>
+            <b>Example <codeph>DataProtectionApplication</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+...
+status:
+    conditions:
+    - lastTransitionTime: "2023-07-31T04:48:12Z"
+      message: Reconcile complete
+      reason: Complete
+      status: "True"
+      type: Reconciled</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>BackupStorageLocation</codeph> CR is in an available state by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get backupstoragelocations.velero.io -n openshift-adp</codeblock>
+          <p>
+            <b>Example <codeph>BackupStorageLocation</codeph></b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME       PHASE       LAST VALIDATED   AGE   DEFAULT
+ts-dpa-1   Available   3s               6s    true</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-no-overlay-enable-default-network">
+  <title>Enable underlay routing for the default cluster network</title>
+  <shortdesc>To steer east-west traffic over the underlay network instead of Geneve, configure the Cluster Network Operator (CNO) for <codeph>NoOverlay</codeph> transport and set SNAT and routing.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have cluster-admin privileges.</li>
+        <li>Your cluster is installed on bare-metal infrastructure with single-node zone interconnect mode.</li>
+        <li>You have enabled Border Gateway Protocol (BGP) routing for the cluster. See "About BGP routing" and "Enabling BGP routing" for more information.</li>
+        <li>You deployed FRR-K8s on cluster nodes installed with the BGP prerequisite.</li>
+      </ul>
+      <note type="important">
+        <ul>
+          <li>Choose <codeph>spec.defaultNetwork.ovnKubernetesConfig.noOverlayConfig.outboundSNAT</codeph> based on whether pod IPs are routable on your external network. You can set to <codeph>Enabled</codeph> when they are not, and <codeph>Disabled</codeph> when the underlay can route pod IP addressess directly.</li>
+          <li>For <codeph>unmanaged</codeph> mode you must set <codeph>outboundSNAT</codeph> to <codeph>Enabled</codeph> or cluster deployment will fail.</li>
+        </ul>
+      </note>
+    </prereq>
+    <context>
+      <p>If you use unmanaged routing, apply <codeph>FRRConfiguration</codeph> and <codeph>RouteAdvertisements</codeph> CRs so your routers exchange pod routes.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Enable no-overlay for the default network in the Cluster Network Operator (CNO) custom resource (CR).
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>At installation time (day 0), set the BGP manifest in your installation <codeph>manifests/</codeph> directory to configure the <codeph>noOverlayConfig</codeph> object such as in the following managed and unmanaged routing examples.
+</cmd>
+            <info>
+              <p>
+                <b>Example CNO CR using no-overlay with unmanaged routing</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: Network
+metadata:
+  name: cluster
+spec:
+  additionalRoutingCapabilities:
+    providers:
+    - FRR
+  defaultNetwork:
+    ovnKubernetesConfig:
+      routeAdvertisements: Enabled
+      transport: NoOverlay
+      noOverlayConfig:
+        outboundSNAT: Enabled
+        routing: Unmanaged
+    type: OVNKubernetes</codeblock>
+              <p>
+                <b>Example CNO CR using no-overlay with managed routing</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: Network
+metadata:
+  name: cluster
+spec:
+  additionalRoutingCapabilities:
+    providers:
+    - FRR
+  defaultNetwork:
+    ovnKubernetesConfig:
+      routeAdvertisements: Enabled
+      transport: NoOverlay
+      noOverlayConfig:
+        outboundSNAT: Enabled
+        routing: Managed
+        bgpTopology: FullMesh
+        asNumber: 64512
+    type: OVNKubernetes</codeblock>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.defaultNetwork.ovnKubernetesConfig.noOverlayConfig.bgpTopology</codeph>
+                    </dt>
+                    <dd>Specifies <codeph>FullMesh</codeph> for a full-mesh BGP fabric between nodes.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.defaultNetwork.ovnKubernetesConfig.noOverlayConfig.asNumber</codeph>
+                    </dt>
+                    <dd>Optional: specifies the BGP autonomous system number used in the default VRF. When omitted, <codeph>64512</codeph> is used.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>On a running cluster (day 2), configure the <codeph>noOverlayConfig</codeph> object in CNO using the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc patch network.operator.openshift.io cluster --type merge --patch '{"spec":{"defaultNetwork":{"ovnKubernetesConfig":{"noOverlayConfig":{"outboundSNAT":"Enabled"}}}}}'</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>For managed routing, proceed to the verification step. Do not create <codeph>RouteAdvertisements</codeph> or <codeph>FRRConfiguration</codeph> objects. OVN-Kubernetes can reconcile the managed BGP fabric</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If you use unmanaged routing, add manifests to the installation <codeph>manifests/</codeph> directory (day 0) for the following custom resources (CRs):
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Add the following <codeph>FRRConfiguration</codeph> CR:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: external-bgp
+  namespace: openshift-frr-k8s
+  labels:
+    network: default
+spec:
+  bgp:
+    routers:
+    - asn: 64512
+      neighbors:
+      - address: 192.168.111.1
+        asn: 64512
+        disableMP: true
+        toReceive:
+          allowed:
+            mode: filtered</codeblock>
+              <p>Replace <codeph>spec.bgp.routers[].neighbors[].address</codeph>, ASN values, and <codeph>toReceive</codeph> filters so they match your external BGP design.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add the following <codeph>RouteAdvertisements</codeph> CR:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: k8s.ovn.org/v1
+kind: RouteAdvertisements
+metadata:
+  name: default
+spec:
+  advertisements:
+  - PodNetwork
+  frrConfigurationSelector:
+    matchLabels:
+      network: default</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Optional: Alternatively, you can create or apply the following CRs with <codeph>oc apply</codeph> (day 2):
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create an <codeph>FRRConfiguration</codeph> CR that defines BGP peering toward your external router.
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>FRRConfiguration</codeph> CR for unmanaged routing</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: external-bgp
+  namespace: openshift-frr-k8s
+  labels:
+    network: default
+spec:
+  bgp:
+    routers:
+    - asn: 64512
+      neighbors:
+      - address: 192.168.111.1
+        asn: 64512
+        disableMP: true
+        toReceive:
+          allowed:
+            mode: filtered</codeblock>
+              <p>Replace <codeph>spec.bgp.routers[].neighbors[].address</codeph>, ASN values, and <codeph>toReceive</codeph> filters so they match your external BGP design.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>FRRConfiguration</codeph> CR using the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f &lt;frrconfiguration_file&gt;.yaml</codeblock>
+              <p>Replace <codeph>&lt;frrconfiguration_file&gt;.yaml</codeph> with your manifest file name.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a <codeph>RouteAdvertisements</codeph> CR that advertises the pod network.
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>RouteAdvertisements</codeph> CR for unmanaged routing</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: k8s.ovn.org/v1
+kind: RouteAdvertisements
+metadata:
+  name: default
+spec:
+  advertisements:
+  - PodNetwork
+  frrConfigurationSelector:
+    matchLabels:
+      network: default
+  networkSelectors:
+  - networkSelectionType: DefaultNetwork
+  nodeSelector: {}</codeblock>
+              <note type="note">
+                <p>For unmanaged routing on the default network, at least one <codeph>RouteAdvertisements</codeph> object must select the default network. In the example, the <codeph>spec.networkSelectors</codeph> entry with <codeph>networkSelectionType: DefaultNetwork</codeph> selects the default network, <codeph>spec.advertisements</codeph> includes <codeph>PodNetwork</codeph>, and the <codeph>RouteAdvertisements</codeph> CR reaches <codeph>Accepted=True</codeph> in status. OVN-Kubernetes uses this configuration when advertising pod subnets to your BGP infrastructure.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>RouteAdvertisements</codeph> CR using the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f &lt;routeadvertisements_file&gt;.yaml</codeblock>
+              <p>Replace <codeph>&lt;routeadvertisements_file&gt;.yaml</codeph> with your file name.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the OVN-Kubernetes pods are running:
+<codeblock outputclass="language-terminal">$ oc get pods -n openshift-ovn-kubernetes</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

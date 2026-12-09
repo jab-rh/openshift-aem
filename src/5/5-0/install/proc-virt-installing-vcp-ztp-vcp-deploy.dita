@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="proc_virt-installing-vcp-ztp_vcp-deploy">
+  <title>Deploying a virtualized control plane with GitOps ZTP</title>
+  <shortdesc>Use GitOps Zero Touch Provisioning (ZTP) to deploy virtualized control plane clusters at scale.
+GitOps Zero Touch Provisioning (ZTP) uses GitOps to manage cluster deployments declaratively through Red Hat Advanced Cluster Management (RHACM).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>RHACM is installed on a hub cluster.</li>
+        <li>KubeVirt Redfish is installed and configured on the hosting cluster.</li>
+        <li>Control plane VMs are created and powered off.</li>
+        <li>A Git repository is configured for GitOps ZTP manifests.</li>
+        <li>A pull secret is available for the cluster.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create <codeph>Secret</codeph> custom resources (CRs) that contain the BMC credentials for each node. The following example shows a secret for a control plane node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Secret
+metadata:
+  name: master-0-bmc-secret
+  namespace: my-vcp-cluster
+type: Opaque
+data:
+  username: &lt;base64_encoded_username&gt;
+  password: &lt;base64_encoded_password&gt;</codeblock>
+          <p>Create similar <codeph>Secret</codeph> CRs for each node, for example <codeph>master-1-bmc-secret</codeph>, <codeph>worker-0-bmc-secret</codeph> and so on. For virtualized control plane nodes, use the KubeVirt Redfish credentials. For baremetal worker nodes, use the physical server’s BMC credentials.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>ClusterInstance</codeph> custom resource (CR) that defines the cluster. Specify BMC addresses pointing to KubeVirt Redfish for the virtualized control plane nodes and real Redfish endpoints for the baremetal worker nodes:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: siteconfig.open-cluster-management.io/v1alpha1
+kind: ClusterInstance
+metadata:
+  name: my-vcp-cluster
+  namespace: my-vcp-cluster
+spec:
+  baseDomain: example.com
+  clusterImageSetNameRef: "openshift-5.0"
+  clusterName: my-vcp-cluster
+  clusterType: HighlyAvailable
+  platformType: BareMetal
+  networkType: OVNKubernetes
+  clusterNetwork:
+    - cidr: 10.128.0.0/14
+      hostPrefix: 23
+  serviceNetwork:
+    - cidr: 172.30.0.0/16
+  machineNetwork:
+    - cidr: 10.0.0.0/24
+  apiVIPs:
+    - 10.0.0.10
+  ingressVIPs:
+    - 10.0.0.11
+  pullSecretRef:
+    name: assisted-deployment-pull-secret
+  sshPublicKey: "&lt;ssh_public_key&gt;"
+  extraLabels:
+    ManagedCluster:
+      common: "true"
+      sites: "my-vcp-cluster"
+  templateRefs:
+    - name: ai-cluster-templates-v1
+      namespace: open-cluster-management
+  nodes:
+    - hostName: master-0.my-vcp-cluster.example.com
+      role: master
+      bmcAddress: redfish-virtualmedia+https://&lt;kubevirt_redfish_route&gt;/redfish/v1/Systems/&lt;vm_namespace&gt;.control-plane-0
+      bmcCredentialsName:
+        name: master-0-bmc-secret
+      bootMACAddress: 52:54:00:00:00:01
+      bootMode: UEFI
+      automatedCleaningMode: disabled
+      rootDeviceHints:
+        deviceName: /dev/vda
+      templateRefs:
+        - name: ai-node-templates-v1
+          namespace: open-cluster-management
+    - hostName: master-1.my-vcp-cluster.example.com
+      role: master
+      bmcAddress: redfish-virtualmedia+https://&lt;kubevirt_redfish_route&gt;/redfish/v1/Systems/&lt;vm_namespace&gt;.control-plane-1
+      bmcCredentialsName:
+        name: master-1-bmc-secret
+      bootMACAddress: 52:54:00:00:00:02
+      bootMode: UEFI
+      automatedCleaningMode: disabled
+      rootDeviceHints:
+        deviceName: /dev/vda
+      templateRefs:
+        - name: ai-node-templates-v1
+          namespace: open-cluster-management
+    - hostName: master-2.my-vcp-cluster.example.com
+      role: master
+      bmcAddress: redfish-virtualmedia+https://&lt;kubevirt_redfish_route&gt;/redfish/v1/Systems/&lt;vm_namespace&gt;.control-plane-2
+      bmcCredentialsName:
+        name: master-2-bmc-secret
+      bootMACAddress: 52:54:00:00:00:03
+      bootMode: UEFI
+      automatedCleaningMode: disabled
+      rootDeviceHints:
+        deviceName: /dev/vda
+      templateRefs:
+        - name: ai-node-templates-v1
+          namespace: open-cluster-management
+    - hostName: worker-0.my-vcp-cluster.example.com
+      role: worker
+      bmcAddress: redfish-virtualmedia+https://&lt;worker_0_bmc_ip&gt;/redfish/v1/Systems/System.Embedded.1
+      bmcCredentialsName:
+        name: worker-0-bmc-secret
+      bootMACAddress: e4:43:4b:00:00:01
+      bootMode: UEFI
+      automatedCleaningMode: disabled
+      rootDeviceHints:
+        deviceName: /dev/nvme0n1
+      templateRefs:
+        - name: ai-node-templates-v1
+          namespace: open-cluster-management
+    - hostName: worker-1.my-vcp-cluster.example.com
+      role: worker
+      bmcAddress: redfish-virtualmedia+https://&lt;worker_1_bmc_ip&gt;/redfish/v1/Systems/System.Embedded.1
+      bmcCredentialsName:
+        name: worker-1-bmc-secret
+      bootMACAddress: e4:43:4b:00:00:02
+      bootMode: UEFI
+      automatedCleaningMode: disabled
+      rootDeviceHints:
+        deviceName: /dev/nvme0n1
+      templateRefs:
+        - name: ai-node-templates-v1
+          namespace: open-cluster-management</codeblock>
+          <p>where:</p>
+          <ul>
+            <li><codeph>platformType: BareMetal</codeph> enables the installer to manage the control plane VMs through KubeVirt Redfish endpoints.</li>
+            <li><codeph>apiVIPs</codeph> and <codeph>ingressVIPs</codeph> specifies the virtual IP addresses that must be allocated from the machine network. The <codeph>apiVIPs</codeph> must reside on the same L2 network segment as the control plane VMs, and the <codeph>ingressVIPs</codeph> must reside on the same L2 network segment as the worker nodes.</li>
+            <li><codeph>bmcAddress</codeph> for control plane nodes specifies the KubeVirt Redfish route. The <codeph>&lt;vm_namespace&gt;.&lt;vm_name&gt;</codeph> format corresponds to the enhanced system ID convention configured in KubeVirt Redfish. Replace <codeph>&lt;kubevirt_redfish_route&gt;</codeph> with your route hostname and <codeph>&lt;vm_namespace&gt;</codeph> with the namespace containing your VMs.</li>
+            <li><codeph>bootMACAddress</codeph> must match the MAC address assigned to the network interface on the corresponding control plane VM. When using DHCP, ensure this MAC has a reserved IP address configured in your DHCP server.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Commit the manifests to your Git repository.</cmd>
+      </step>
+      <step>
+        <cmd>Apply the configuration through ArgoCD or your GitOps tooling.
+</cmd>
+        <info>
+          <p>ZTP generates the required resources and uses KubeVirt Redfish to provision the VMs automatically.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Monitor the cluster deployment from the hub cluster:
+<codeblock outputclass="language-terminal">$ oc get managedcluster my-vcp-cluster
+$ oc get agentclusterinstall my-vcp-cluster -n my-vcp-cluster -o jsonpath='{.status.debugInfo.stateInfo}'</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="multi-architecture-enabling-64k-pages">
+  <title>Enabling 64k pages on the Red Hat Enterprise Linux CoreOS (RHCOS) kernel</title>
+  <shortdesc>You can enable the 64k memory page in the Red Hat Enterprise Linux CoreOS (RHCOS) kernel on the 64-bit ARM compute machines in your cluster. The 64k page size kernel specification can be used for large GPU or high memory workloads.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You created a cluster with compute nodes of different architecture on one of the supported platforms.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>This configuration is possible by using the Machine Config Operator (MCO), which uses a machine config pool to update the kernel. To enable 64k page sizes on ARM64, create a dedicated <codeph>MachineConfigPool</codeph> and apply the 64k kernel configuration to it.</p>
+      <note type="important">
+        <p>Using 64k pages is exclusive to 64-bit ARM architecture compute nodes or clusters installed on 64-bit ARM machines. If you configure the 64k pages kernel on a machine config pool using 64-bit x86 machines, the machine config pool and the MCO degrades.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Label the nodes where you want to run the 64k page size kernel:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label node &lt;node_name&gt; &lt;label&gt;</codeblock>
+          <p>
+            <b>Example command</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ oc label node worker-arm64-01 node-role.kubernetes.io/worker-64k-pages=</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a machine config pool that contains the worker role that uses the ARM64 architecture and the <codeph>worker-64k-pages</codeph> role:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfigPool
+metadata:
+  name: worker-64k-pages
+spec:
+  machineConfigSelector:
+    matchExpressions:
+      - key: machineconfiguration.openshift.io/role
+        operator: In
+        values:
+        - worker
+        - worker-64k-pages
+  nodeSelector:
+    matchLabels:
+      node-role.kubernetes.io/worker-64k-pages: ""
+      kubernetes.io/arch: arm64</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a machine config on your compute node to enable <codeph>64k-pages</codeph> with the <codeph>64k-pages</codeph> parameter.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;filename&gt;.yaml</codeblock>
+          <p>
+            <b>Example MachineConfig</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: "worker-64k-pages"
+  name: 99-worker-64kpages
+spec:
+  kernelType: 64k-pages</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.labels.machineconfiguration.openshift.io/role</codeph>
+              </dt>
+              <dd>Specifies the value of the <codeph>machineconfiguration.openshift.io/role</codeph> label in the custom machine config pool. The example MachineConfig uses the <codeph>worker-64k-pages</codeph> label to enable 64k pages in the <codeph>worker-64k-pages</codeph> pool.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.kernelType</codeph>
+              </dt>
+              <dd>
+                <p>Specifies your desired kernel type. Valid values are <codeph>64k-pages</codeph> and <codeph>default</codeph>.</p>
+                <note type="note">
+                  <p>The <codeph>64k-pages</codeph> type is supported on only 64-bit ARM architecture based compute nodes. The <codeph>realtime</codeph> type is supported on only 64-bit x86 architecture based compute nodes.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>To view your new <codeph>worker-64k-pages</codeph> machine config pool, run the following command:
+<codeblock outputclass="language-terminal">$ oc get mcp</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME     CONFIG                                                                UPDATED   UPDATING   DEGRADED   MACHINECOUNT   READYMACHINECOUNT   UPDATEDMACHINECOUNT   DEGRADEDMACHINECOUNT   AGE
+master   rendered-master-9d55ac9a91127c36314e1efe7d77fbf8                      True      False      False      3              3                   3                     0                      361d
+worker   rendered-worker-e7b61751c4a5b7ff995d64b967c421ff                      True      False      False      7              7                   7                     0                      361d
+worker-64k-pages  rendered-worker-64k-pages-e7b61751c4a5b7ff995d64b967c421ff   True      False      False      2              2                   2                     0                      35m</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,287 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installing-sno-on-ibm-z-lpar_prepare-to-install-single-node-openshift">
+  <title>Installing single-node OpenShift in an LPAR on IBM Z and IBM LinuxONE</title>
+  <shortdesc>You can install single-node OpenShift in an LPAR on IBM Z and IBM LinuxONE.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>If you are deploying a single-node cluster there are zero compute nodes, the Ingress Controller pods run on the control plane nodes. In single-node cluster deployments, you must configure your application ingress load balancer to route HTTP and HTTPS traffic to the control plane nodes. See the <i>Load balancing requirements for user-provisioned infrastructure</i> section for more information.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Set the OpenShift Container Platform version by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ OCP_VERSION=&lt;ocp_version&gt;</codeblock>
+          <p>Replace <codeph>&lt;ocp_version&gt;</codeph> with the current version. For example, <codeph>latest-5.0</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the host architecture by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ARCH=&lt;architecture&gt;</codeblock>
+          <p>Replace <codeph>&lt;architecture&gt;</codeph> with the target host architecture <codeph>s390x</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Download the OpenShift Container Platform client (<codeph>oc</codeph>) and make it available for use by entering the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -k https://mirror.openshift.com/pub/openshift-v4/${ARCH}/clients/ocp/${OCP_VERSION}/openshift-client-linux.tar.gz -o oc.tar.gz</codeblock>
+          <codeblock outputclass="language-terminal">$ tar zxvf oc.tar.gz</codeblock>
+          <codeblock outputclass="language-terminal">$ chmod +x oc</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Download the OpenShift Container Platform installer and make it available for use by entering the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -k https://mirror.openshift.com/pub/openshift-v4/${ARCH}/clients/ocp/${OCP_VERSION}/openshift-install-linux.tar.gz -o openshift-install-linux.tar.gz</codeblock>
+          <codeblock outputclass="language-terminal">$ tar zxvf openshift-install-linux.tar.gz</codeblock>
+          <codeblock outputclass="language-terminal">$ chmod +x openshift-install</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Prepare the <codeph>install-config.yaml</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+baseDomain: &lt;domain&gt;
+compute:
+- name: worker
+  replicas: 0
+controlPlane:
+  name: master
+  replicas: 1
+metadata:
+  name: &lt;name&gt;
+networking:
+  clusterNetwork:
+  - cidr: 10.128.0.0/14
+    hostPrefix: 23
+  machineNetwork:
+  - cidr: 10.0.0.0/16
+  networkType: OVNKubernetes
+  serviceNetwork:
+  - 172.30.0.0/16
+platform:
+  none: {}
+pullSecret: '&lt;pull_secret&gt;'
+sshKey: |
+  &lt;ssh_key&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>baseDomain</codeph>
+              </dt>
+              <dd>Specifies the cluster domain name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>compute.replicas</codeph>
+              </dt>
+              <dd>Specifies the <codeph>compute</codeph> replicas to <codeph>0</codeph>. This makes the control plane node schedulable.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>controlPlane.replicas</codeph>
+              </dt>
+              <dd>Specifies the <codeph>controlPlane</codeph> replicas to <codeph>1</codeph>. In conjunction with the previous <codeph>compute</codeph> setting, this setting ensures the cluster runs on a single node.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies the cluster name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>networking</codeph>
+              </dt>
+              <dd>Specifies the <codeph>networking</codeph> details. OVN-Kubernetes is the only allowed network plugin type for single-node clusters.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>machineNetwork.cidr</codeph>
+              </dt>
+              <dd>Specifies the <codeph>cidr</codeph> value to match the subnet of the single-node OpenShift cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>pullSecret</codeph>
+              </dt>
+              <dd>Specifies the <codeph>pullSecret</codeph> parameter. Copy the pull secret from Red Hat OpenShift Cluster Manager (https://console.redhat.com/openshift/install/pull-secret) and add the contents to this configuration setting.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>sshKey</codeph>
+              </dt>
+              <dd>Specifies the <codeph>sshKey</codeph> parameter. Add the public SSH key from the administration host so that you can log in to the cluster after installation.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Generate OpenShift Container Platform assets by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ mkdir ocp</codeblock>
+          <codeblock outputclass="language-terminal">$ cp install-config.yaml ocp</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Change to the directory that contains the OpenShift Container Platform installation program and generate the Kubernetes manifests for the cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./openshift-install create manifests --dir &lt;installation_directory&gt;</codeblock>
+          <p>Replace <codeph>&lt;installation_directory&gt;</codeph> with the installation directory that contains the <codeph>install-config.yaml</codeph> file you created.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check that the <codeph>mastersSchedulable</codeph> parameter in the <codeph>&lt;installation_directory&gt;/manifests/cluster-scheduler-02-config.yml</codeph> Kubernetes manifest file is set to <codeph>true</codeph>.
+</cmd>
+        <info>
+          <div>
+            <ol>
+              <li>Open the <codeph>&lt;installation_directory&gt;/manifests/cluster-scheduler-02-config.yml</codeph> file.</li>
+              <li>Locate the <codeph>mastersSchedulable</codeph> parameter and ensure that it is set to <codeph>true</codeph> as shown in the following <codeph>spec</codeph> stanza:
+<codeblock outputclass="language-yaml">spec:
+  mastersSchedulable: true
+status: {}</codeblock></li>
+              <li>Save and exit the file.</li>
+            </ol>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the Ignition configuration files by running the following command from the directory that contains the installation program:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./openshift-install create ignition-configs --dir &lt;installation_directory&gt;</codeblock>
+          <p>Replace <codeph>&lt;installation_directory&gt;</codeph> with the same installation directory.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Obtain the RHEL <codeph>kernel</codeph>, <codeph>initramfs</codeph>, and <codeph>rootfs</codeph>  artifacts from the <xref format="html" href="https://access.redhat.com/downloads/content/290" scope="external">Product Downloads</xref> page on the Red Hat Customer Portal or from the <xref format="html" href="https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/latest/" scope="external">RHCOS image mirror</xref> page.
+</cmd>
+        <info>
+          <note type="important">
+            <p>The RHCOS images might not change with every release of OpenShift Container Platform. You must download images with the highest version that is less than or equal to the OpenShift Container Platform version that you install. Only use the appropriate <codeph>kernel</codeph>, <codeph>initramfs</codeph>, and <codeph>rootfs</codeph> artifacts described in the following procedure.</p>
+          </note>
+          <p>The file names contain the OpenShift Container Platform version number. They resemble the following examples:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>kernel</codeph>
+              </dt>
+              <dd>
+                <codeph>rhcos-&lt;version&gt;-live-kernel-&lt;architecture&gt;</codeph>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>initramfs</codeph>
+              </dt>
+              <dd>
+                <codeph>rhcos-&lt;version&gt;-live-initramfs.&lt;architecture&gt;.img</codeph>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>rootfs</codeph>
+              </dt>
+              <dd>
+                <p>
+                  <codeph>rhcos-&lt;version&gt;-live-rootfs.&lt;architecture&gt;.img</codeph>
+                </p>
+                <note type="note">
+                  <p>The <codeph>rootfs</codeph> image is the same for FCP and DASD.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Move the following artifacts and files to an HTTP or HTTPS server:
+</cmd>
+        <info>
+          <ul>
+            <li>Downloaded RHEL live <codeph>kernel</codeph>, <codeph>initramfs</codeph>, and <codeph>rootfs</codeph> artifacts</li>
+            <li>Ignition files</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a parameter file for the bootstrap in an LPAR:
+</cmd>
+        <info>
+          <p>
+            <b>Example parameter file for the bootstrap machine</b>
+          </p>
+          <codeblock outputclass="language-terminal">cio_ignore=all,!condev rd.neednet=1 \
+console=ttysclp0 \
+coreos.inst.install_dev=/dev/&lt;block_device&gt; \
+coreos.inst.ignition_url=http://&lt;http_server&gt;/bootstrap.ign \
+coreos.live.rootfs_url=http://&lt;http_server&gt;/rhcos-&lt;version&gt;-live-rootfs.&lt;architecture&gt;.img \
+ip=&lt;ip&gt;::&lt;gateway&gt;:&lt;netmask&gt;:&lt;hostname&gt;::none nameserver=&lt;dns&gt; \
+rd.znet=qeth,0.0.1140,0.0.1141,0.0.1142,layer2=1,portno=0 \
+rd.dasd=0.0.4411 \
+rd.zfcp=0.0.8001,0x50050763040051e3,0x4000406300000000 \
+zfcp.allow_lun_scan=0</codeblock>
+          <ul>
+            <li>For the <codeph>coreos.inst.install_dev=</codeph> artifact, specify the block device on the system to install to. For installations on DASD-type disk use <codeph>dasda</codeph>, for installations on FCP-type disks use <codeph>sda</codeph>.</li>
+            <li>For the <codeph>coreos.inst.ignition_url=</codeph> artifact, specify the location of the <codeph>bootstrap.ign</codeph> config file. Only HTTP and HTTPS protocols are supported.</li>
+            <li>For the <codeph>coreos.live.rootfs_url=</codeph> artifact, specify the matching <codeph>rootfs</codeph> artifact for the <codeph>kernel`and `initramfs</codeph> you are booting. Only HTTP and HTTPS protocols are supported.</li>
+            <li>For the <codeph>ip=</codeph> parameter, assign the IP address manually as described in "Installing a cluster in an LPAR on IBM Z® and IBM® LinuxONE".</li>
+            <li>For installations on DASD-type disks, use <codeph>rd.dasd=</codeph> to specify the DASD where RHCOS is to be installed. Omit this entry for FCP-type disks.</li>
+            <li>For installations on FCP-type disks, use <codeph>rd.zfcp=&lt;adapter&gt;,&lt;wwpn&gt;,&lt;lun&gt;</codeph> to specify the FCP disk where RHCOS is to be installed. Omit this entry for DASD-type disks.
+<p>You can adjust further parameters if required.</p></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a parameter file for the control plane in an LPAR:
+</cmd>
+        <info>
+          <p>
+            <b>Example parameter file for the control plane machine</b>
+          </p>
+          <codeblock outputclass="language-terminal">cio_ignore=all,!condev rd.neednet=1 \
+console=ttysclp0 \
+coreos.inst.install_dev=/dev/&lt;block_device&gt; \
+coreos.inst.ignition_url=http://&lt;http_server&gt;/master.ign \
+coreos.live.rootfs_url=http://&lt;http_server&gt;/rhcos-&lt;version&gt;-live-rootfs.&lt;architecture&gt;.img \
+ip=&lt;ip&gt;::&lt;gateway&gt;:&lt;netmask&gt;:&lt;hostname&gt;::none nameserver=&lt;dns&gt; \
+rd.znet=qeth,0.0.1140,0.0.1141,0.0.1142,layer2=1,portno=0 \
+rd.dasd=0.0.4411 \
+rd.zfcp=0.0.8001,0x50050763040051e3,0x4000406300000000 \
+zfcp.allow_lun_scan=0</codeblock>
+          <p>For the <codeph>coreos.inst.ignition_url=</codeph> artifact, specify the location of the <codeph>master.ign</codeph> config file. Only HTTP and HTTPS protocols are supported.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Transfer the following artifacts, files, and images to the LPAR. For example by using FTP:
+</cmd>
+        <info>
+          <ul>
+            <li><codeph>kernel</codeph> and <codeph>initramfs</codeph> artifacts</li>
+            <li>Parameter files</li>
+            <li>RHCOS images
+<p>For details about how to transfer the files with FTP and boot, see <xref format="html" href="https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/performing_a_standard_rhel_9_installation/assembly_installing-on-64-bit-ibm-z_installing-rhel#installing-in-an-lpar_installing-in-an-lpar" scope="external">Installing in an LPAR</xref>.</p></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Boot the bootstrap machine.</cmd>
+      </step>
+      <step>
+        <cmd>Boot the control plane machine.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

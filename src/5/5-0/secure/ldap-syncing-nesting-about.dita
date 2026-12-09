@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="ldap-syncing-nesting-about">
+  <title>LDAP nested membership sync</title>
+  <shortdesc>Understand how nested LDAP group membership is flattened during sync so you can configure allowlisted sync jobs that include members of nested Active Directory groups.</shortdesc>
+  <conbody>
+    <p>Groups in OpenShift Container Platform do not nest. The LDAP server must flatten group membership before the data can be consumed. The Microsoft Active Directory Server supports this feature via the <codeph>LDAP_MATCHING_RULE_IN_CHAIN</codeph> rule, which has the OID <codeph>1.2.840.113556.1.4.1941</codeph>. Furthermore, only explicitly allowlisted groups can be synced when using this matching rule.</p>
+    <p>The following example synchronizes a group named <codeph>admins</codeph> that has one user member, <codeph>Jane</codeph>, and one nested group member, <codeph>otheradmins</codeph>, which contains <codeph>Jim</codeph>.</p>
+    <p>This example explains:</p>
+    <ul>
+      <li>How the group and users are added to the LDAP server.</li>
+      <li>What the LDAP sync configuration file looks like.</li>
+      <li>What the resulting group record in OpenShift Container Platform is after synchronization.</li>
+    </ul>
+    <section id="example-ldap-entries">
+      <title>Example LDAP entries</title>
+      <p>In the augmented Active Directory schema, both users and groups exist in the LDAP server as first-class entries, and group membership is stored in attributes on the user or the group. The following <codeph>ldif</codeph> snippet defines the users and groups for this schema:</p>
+      <codeblock outputclass="language-ldif">dn: ou=users,dc=example,dc=com
+objectClass: organizationalUnit
+ou: users
+
+dn: cn=Jane,ou=users,dc=example,dc=com
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+objectClass: testPerson
+cn: Jane
+sn: Smith
+displayName: Jane Smith
+mail: jane.smith@example.com
+memberOf: cn=admins,ou=groups,dc=example,dc=com <b outputclass="callout">①</b>
+
+dn: cn=Jim,ou=users,dc=example,dc=com
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+objectClass: testPerson
+cn: Jim
+sn: Adams
+displayName: Jim Adams
+mail: jim.adams@example.com
+memberOf: cn=otheradmins,ou=groups,dc=example,dc=com
+
+dn: ou=groups,dc=example,dc=com
+objectClass: organizationalUnit
+ou: groups
+
+dn: cn=admins,ou=groups,dc=example,dc=com
+objectClass: group
+cn: admins
+owner: cn=admin,dc=example,dc=com
+description: System Administrators
+member: cn=Jane,ou=users,dc=example,dc=com
+member: cn=otheradmins,ou=groups,dc=example,dc=com
+
+dn: cn=otheradmins,ou=groups,dc=example,dc=com
+objectClass: group
+cn: otheradmins
+owner: cn=admin,dc=example,dc=com
+description: Other System Administrators
+memberOf: cn=admins,ou=groups,dc=example,dc=com
+member: cn=Jim,ou=users,dc=example,dc=com</codeblock>
+      <p>where:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>memberOf</codeph>
+          </dt>
+          <dd>Specifies that the memberships of the user and group are listed as attributes on the object.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>dn: cn=admins,ou=groups,dc=example,dc=com</codeph>
+          </dt>
+          <dd>Specifies that groups are first-class entries on the LDAP server.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>member: cn=otheradmins,ou=groups,dc=example,dc=com</codeph>
+          </dt>
+          <dd>Specifies that the <codeph>otheradmins</codeph> group is a member of the <codeph>admins</codeph> group.</dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="configuration-requirements">
+      <title>Configuration requirements</title>
+      <p>When syncing nested groups with Active Directory, you must provide an LDAP query definition for both user entries and group entries, as well as the attributes with which to represent them in the internal OpenShift Container Platform group records.
+Furthermore, certain changes are required in this configuration:</p>
+      <ul>
+        <li>The <codeph>oc adm groups sync</codeph> command requires you to explicitly allowlist groups.</li>
+        <li>The <codeph>groupMembershipAttributes</codeph> field must include <codeph>"memberOf:1.2.840.113556.1.4.1941:"</codeph> to comply with the <codeph>LDAP_MATCHING_RULE_IN_CHAIN</codeph> rule.</li>
+        <li>The <codeph>groupUIDAttribute</codeph> must be set to <codeph>dn</codeph>.</li>
+        <li>The <codeph>groupsQuery</codeph>:
+<ul><li>Must not set <codeph>filter</codeph>.</li><li>Must set a valid <codeph>derefAliases</codeph>.</li><li>Should not set <codeph>baseDN</codeph> as that value is ignored.</li><li>Should not set <codeph>scope</codeph> as that value is ignored.</li></ul></li>
+      </ul>
+      <p>For clarity, the group you create in OpenShift Container Platform should use attributes other than the distinguished name whenever possible for user-facing or administrator-facing fields. For example, identify the users of an OpenShift Container Platform group by their e-mail, and use the name of the group as the common name.</p>
+    </section>
+    <section id="example-sync-configuration">
+      <title>Example sync configuration</title>
+      <p>The following configuration file creates these relationships. Save it as <codeph>augmented_active_directory_config_nested.yaml</codeph>:</p>
+      <codeblock outputclass="language-yaml">kind: LDAPSyncConfig
+apiVersion: v1
+url: ldap://LDAP_SERVICE_IP:389
+augmentedActiveDirectory:
+    groupsQuery:
+        derefAliases: never
+        pageSize: 0
+    groupUIDAttribute: dn
+    groupNameAttributes: [ cn ]
+    usersQuery:
+        baseDN: "ou=users,dc=example,dc=com"
+        scope: sub
+        derefAliases: never
+        filter: (objectclass=person)
+        pageSize: 0
+    userNameAttributes: [ mail ]
+    groupMembershipAttributes: [ "memberOf:1.2.840.113556.1.4.1941:" ]</codeblock>
+      <p>where:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>augmentedActiveDirectory.groupsQuery</codeph>
+          </dt>
+          <dd>Specifies that the <codeph>groupsQuery</codeph> filters cannot be specified. The <codeph>groupsQuery</codeph> base DN and scope values are ignored. <codeph>groupsQuery</codeph> must set a valid <codeph>derefAliases</codeph>.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>augmentedActiveDirectory.groupUIDAttribute</codeph>
+          </dt>
+          <dd>Specifies the attribute that uniquely identifies a group on the LDAP server. It must be set to <codeph>dn</codeph>.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>augmentedActiveDirectory.groupNameAttributes</codeph>
+          </dt>
+          <dd>Specifies the attribute to use as the name of the group.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>augmentedActiveDirectory.userNameAttributes</codeph>
+          </dt>
+          <dd>Specifies the attribute to use as the username of the user in the OpenShift Container Platform group record.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>augmentedActiveDirectory.groupMembershipAttributes</codeph>
+          </dt>
+          <dd>
+            <p>Specifies the attribute on the user that stores the membership information. Note the use of <codeph>LDAP_MATCHING_RULE_IN_CHAIN</codeph>.</p>
+            <note type="note">
+              <p><codeph>mail</codeph> or <codeph>sAMAccountName</codeph> are preferred choices in most installations.</p>
+            </note>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+  </conbody>
+</concept>

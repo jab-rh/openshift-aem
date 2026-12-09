@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="mco-update-boot-images-vsphere">
+  <title>Manually updating the boot image on a vSphere cluster</title>
+  <shortdesc>You can manually update the boot image for your VMware vSphere cluster by configuring your machine sets to use the latest OpenShift Container Platform image as the boot image to ensure that new nodes can scale up properly.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have completed the general boot image prerequisites as described in the "Prerequisites" section of the <xref format="html" href="https://access.redhat.com/articles/7053165#prerequisites-2" scope="external">OpenShift Container Platform Boot Image Updates knowledgebase article</xref>.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have set boot image skew enforcement to the manual or none mode. For more information, see "Configuring boot image skew enforcement".</li>
+        <li>You have disabled boot image management for the cluster. For more information, see "Disabling boot image management".</li>
+        <li>You have downloaded the latest version of the OpenShift Container Platform installation program from the <xref format="html" href="https://console.redhat.com/openshift" scope="external">OpenShift Cluster Manager</xref>. For more information, see "Obtaining the installation program."</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>vSphere boot images use a template that you create by uploading a Red Hat Enterprise Linux CoreOS (RHCOS) OVA image to the vSphere vCenter. The template image is used by all machine sets as the boot image. Use the following procedure to identify the correct boot image to use as the new boot image, create the template from the image in vCenter, and modify your compute machine sets to use that template image.</p>
+      <note type="note">
+        <p>For clusters that use a default RHCOS image, you can configure the cluster to automatically update the boot image each time the cluster is updated. If you are using the following procedure, ensure that automatic boot image updates are disabled and skew enforcement is in manual mode. For more information, see "Boot image management" and "Boot image skew enforcement".</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Obtain the latest boot image to use as the new boot image:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Obtain the name of the new boot image by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ openshift-install coreos print-stream-json | jq '.architectures.x86_64.artifacts.vmware'</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">{
+  "release": "9.6.20251023-0",
+  "formats": {
+    "ova": {
+      "disk": {
+        "location": "https://rhcos.mirror.openshift.com/art/storage/prod/streams/rhel-9.6/builds/9.6.20251023-0/x86_64/rhcos-9.6.20251023-0-vmware.x86_64.ova",
+        "sha256": "14fa549bb83b2e730de22312419b503bc1ce85adf72269582f0af60e366d87ff"
+      }
+    }
+  }
+}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Use the URL in the <codeph>location</codeph> field to download the image.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>In the vSphere Client, create a template for the OVA image:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>From the <b>Hosts and Clusters</b> tab, right-click your cluster name and select <b>Deploy OVF Template</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>On the <b>Select an OVF</b> tab, specify the name of the RHCOS OVA file that you downloaded.</cmd>
+          </substep>
+          <substep>
+            <cmd>On the <b>Select a name and folder</b> tab, set a <b>Virtual machine name</b> for your template, such as using the RHCOS version number in the image name. Click the name of your vSphere cluster and select the folder.</cmd>
+          </substep>
+          <substep>
+            <cmd>On the <b>Select a compute resource</b> tab, click the name of your vSphere cluster.</cmd>
+          </substep>
+          <substep>
+            <cmd>On the <b>Select storage</b> tab, configure the storage options for your VM.
+</cmd>
+            <info>
+              <ul>
+                <li>Select <b>Thin Provision</b> or <b>Thick Provision</b>, based on your storage preferences.</li>
+                <li>Select the data store that you specified in your <codeph>install-config.yaml</codeph> file.</li>
+                <li>If you want to encrypt your virtual machines, select <b>Encrypt this virtual machine</b>. See "Requirements for encrypting virtual machines" for more information.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>On the <b>Select network</b> tab, specify the network that you configured for the cluster, if available.</cmd>
+          </substep>
+          <substep>
+            <cmd>When creating the OVF template, do not specify values on the <b>Customize template</b> tab or configure the template any further.</cmd>
+          </substep>
+          <substep>
+            <cmd>On the <b>Ready to complete</b> tab, verify your settings and click <b>Finish</b>.
+</cmd>
+            <info>
+              <p>The vSphere Client uploads the boot image to create the OVF template. This can take a few minutes depending on network speeds. You can keep track of this process in the task tab under <i>Deploy OVF template</i>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>After the upload is complete, click the new virtual machine and click <b>Template</b> → <b>Convert to template</b> → <b>Yes</b>.
+</cmd>
+            <info>
+              <p>You now have a VM template based on the new boot image, which you can use to update the machine set objects.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Update each of your compute machine sets to include the new boot image:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Obtain the name of your machine sets for use in the following step by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get machineset -n openshift-machine-api</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                                 DESIRED   CURRENT   READY   AVAILABLE   AGE
+ci-ln-xw7zmyt-72292-x7nqv-worker-a   1         1         1       1           53m</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Edit a machine set to update the <codeph>image</codeph> field in the <codeph>providerSpec</codeph> stanza to add your boot image by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc patch machineset &lt;machineset-name&gt; -n openshift-machine-api --type json \
+  -p '[{"op": "replace", "path": "/spec/template/spec/providerSpec/value/template", "value": "ci-ln-6vjqx8t-c1627-bwxkr-rhcos-generated-region-generated-zone"}]'</codeblock>
+              <p>Replace <codeph>&lt;machineset_name&gt;</codeph> with the name of your machine set.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If boot image skew enforcement in your cluster is set to the manual mode, update the version of the new boot image in the <codeph>MachineConfiguration</codeph> object as described in "Updating the boot image skew enforcement version".</cmd>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Scale up a machine set to check that the new node is using the new boot image:
+<ol><li>Increase the machine set replicas by one to trigger a new machine by running the following command:
+<codeblock outputclass="language-terminal">$ oc scale --replicas=&lt;count&gt; machineset &lt;machineset_name&gt; -n openshift-machine-api</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;count&gt;</codeph></dt><dd>Specifies the total number of replicas, including any existing replicas, that you want for this machine set.</dd></dlentry><dlentry><dt><codeph>&lt;machineset_name&gt;</codeph></dt><dd>Specifies the name of the machine set to scale.</dd></dlentry></dl></li><li>Optional: View the status of the machine set as it provisions by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machines.machine.openshift.io -n openshift-machine-api -w</codeblock><p>It can take several minutes for the machine set to achieve the <codeph>Running</codeph> state.</p></li><li>Verify that the new node has been created and is in the <codeph>Ready</codeph> state by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nodes</codeblock></li></ol></li>
+        <li>Verify that the new node is using the new boot image by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;new_node&gt; -- chroot /host cat /sysroot/.coreos-aleph-version.json</codeblock><p>Replace <codeph>&lt;new_node&gt;</codeph> with the name of your new node.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">{
+# ...
+    "ref": "docker://ostree-image-signed:oci-archive:/rhcos-9.6.20251212-1-ostree.x86_64.ociarchive",
+    "version": "9.6.20251212-1"
+}</codeblock><p>where:</p><dl><dlentry><dt><codeph>version</codeph></dt><dd>Specifies the boot image version.</dd></dlentry></dl></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

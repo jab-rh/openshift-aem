@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-configuring-mtls-for-o2ims-api">
+  <title>Configure mTLS for API access</title>
+  <shortdesc>You can configure mutual TLS (mTLS) to require client certificate authentication for all incoming connections to the O-Cloud Manager REST API. This secures API access for any external client, including SMO frameworks, automation platforms, and custom integrations.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The O-Cloud Manager Operator is installed and running on the hub cluster.</li>
+        <li>You have a TLS certificate and private key for the O-Cloud Manager ingress. The certificate must include <codeph>server auth</codeph> and <codeph>client auth</codeph> extended key usage.</li>
+        <li>You have the CA certificate used to validate incoming client certificates.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a TLS <codeph>Secret</codeph> containing the O-Cloud Manager certificate and private key. The <codeph>tls.crt</codeph> field must contain the full certificate chain with the device certificate first, intermediate certificates next, and the root certificate last.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>To create the <codeph>Secret</codeph> using cert-manager, create a <codeph>Certificate</codeph> CR such as the following:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: oran-o2ims-tls-certificate
+  namespace: oran-o2ims
+spec:
+  secretName: oran-o2ims-tls-certificate
+  subject:
+    organizations:
+      - ORAN
+  commonName: o2ims.apps.&lt;cluster_domain&gt;
+  usages:
+    - server auth
+    - client auth
+  dnsNames:
+    - o2ims.apps.&lt;cluster_domain&gt;
+  issuerRef:
+    name: &lt;issuer_name&gt;
+    kind: ClusterIssuer
+    group: cert-manager.io</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;cluster_domain&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the hub cluster domain name, for example <codeph>hub.example.com</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;issuer_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of your cert-manager <codeph>ClusterIssuer</codeph> resource.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Alternatively, to create the <codeph>Secret</codeph> manually from existing certificate files, run the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create secret tls -n oran-o2ims oran-o2ims-tls-certificate \
+  --cert &lt;path_to_cert&gt; \
+  --key &lt;path_to_key&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;path_to_cert&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the path to the full certificate chain file.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;path_to_key&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the path to the private key file.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a <codeph>ConfigMap</codeph> containing the CA certificates used to validate incoming client certificates by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create configmap -n openshift-config ingress-client-ca-certs \
+  --from-file=ca-bundle.pem=&lt;path_to_client_ca&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;path_to_client_ca&gt;</codeph>
+              </dt>
+              <dd>Specifies the path to the CA certificate file that validates incoming client certificates.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the <codeph>IngressController</codeph> to require mTLS for incoming connections by applying the following YAML:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: IngressController
+metadata:
+  name: default
+  namespace: openshift-ingress-operator
+spec:
+  clientTLS:
+    allowedSubjectPatterns:
+      - "&lt;subject_pattern&gt;"
+    clientCA:
+      name: ingress-client-ca-certs
+    clientCertificatePolicy: Required</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;subject_pattern&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Optional. A regular expression that restricts access to specific certificate subjects, for example <codeph>^/O=ORAN/OU=SMO/</codeph>. Remove the <codeph>allowedSubjectPatterns</codeph> field to accept any valid client certificate signed by the configured CA.</p>
+                <note type="warning">
+                  <p>If the ingress controller is shared with other applications, setting <codeph>clientCertificatePolicy: Required</codeph> enforces client certificates on all incoming connections. Consider creating a secondary ingress controller for the O-Cloud Manager domain to avoid impacting other applications. Set <codeph>clientCertificatePolicy: Optional</codeph> if you cannot enforce mTLS globally but have OAuth enabled.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the <codeph>Inventory</codeph> CR to reference the TLS certificate by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch inventory default -n oran-o2ims --type merge \
+  -p '{"spec":{"ingress":{"tls":{"secretName":"oran-o2ims-tls-certificate"}}}}'</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the ingress controller is configured for mTLS by running the following command:
+<codeblock outputclass="language-terminal">$ oc get ingresscontroller default -n openshift-ingress-operator \
+  -o jsonpath='{.spec.clientTLS}'</codeblock><p>The output shows the configured <codeph>clientCertificatePolicy</codeph>, <codeph>clientCA</codeph>, and any <codeph>allowedSubjectPatterns</codeph>.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

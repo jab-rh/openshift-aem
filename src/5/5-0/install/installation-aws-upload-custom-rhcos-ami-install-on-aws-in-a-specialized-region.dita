@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-aws-upload-custom-rhcos-ami_install-on-aws-in-a-specialized-region">
+  <title>Uploading a custom RHCOS AMI in AWS</title>
+  <shortdesc>If you are deploying to a custom AWS region, you must
+upload a custom Red Hat Enterprise Linux CoreOS (RHCOS) Amazon Machine Image (AMI) that belongs to
+that region.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You configured an AWS account.</li>
+        <li>You created an Amazon S3 bucket with the required IAM
+<xref format="html" href="https://docs.aws.amazon.com/vm-import/latest/userguide/vmie_prereqs.html#vmimport-role" scope="external">service role</xref>.</li>
+        <li>You uploaded your RHCOS VMDK file to Amazon S3.
+The RHCOS VMDK file must be the highest version that is less than or equal to the OpenShift Container Platform version you are installing.</li>
+        <li>You downloaded the AWS CLI and installed it on your computer. See
+<xref format="html" href="https://docs.aws.amazon.com/cli/latest/userguide/install-bundle.html" scope="external">Install the AWS CLI Using the Bundled Installer</xref>.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Export your AWS profile as an environment variable by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export AWS_PROFILE=&lt;aws_profile&gt;</codeblock>
+          <p>Replace <codeph>&lt;aws_profile&gt;</codeph> with the AWS profile name that holds your AWS credentials, such as <codeph>govcloud</codeph> or <codeph>beijingadmin</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Export the region to associate with your custom AMI as an environment
+variable by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export AWS_DEFAULT_REGION=&lt;aws_region&gt;</codeblock>
+          <p>Replace <codeph>&lt;aws_region&gt;</codeph> with the AWS region, such as <codeph>us-gov-east-1</codeph> or <codeph>cn-north-1</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Export the version of RHCOS you uploaded to Amazon S3 as an environment variable by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export RHCOS_VERSION=&lt;version&gt;</codeblock>
+          <p>Replace <codeph>&lt;version&gt;</codeph> with the RHCOS VMDK version, such as <codeph>5.0.0</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Export the Amazon S3 bucket name as an environment variable by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export VMIMPORT_BUCKET_NAME=&lt;s3_bucket_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>containers.json</codeph> file and define your RHCOS VMDK file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat &lt;&lt;EOF &gt; containers.json
+{
+   "Description": "rhcos-${RHCOS_VERSION}-x86_64-aws.x86_64",
+   "Format": "vmdk",
+   "UserBucket": {
+      "S3Bucket": "${VMIMPORT_BUCKET_NAME}",
+      "S3Key": "rhcos-${RHCOS_VERSION}-x86_64-aws.x86_64.vmdk"
+   }
+}
+EOF</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Import the RHCOS disk as an Amazon EBS snapshot by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws ec2 import-snapshot --region ${AWS_DEFAULT_REGION} \
+     --description "&lt;description&gt;" \
+     --disk-container "file://&lt;file_path&gt;/containers.json"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>--description</codeph>
+              </dt>
+              <dd>Specifies the description of your RHCOS disk being imported, like <codeph>rhcos-${RHCOS_VERSION}-x86_64-aws.x86_64</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>--disk-container</codeph>
+              </dt>
+              <dd>Specifies the file path to the JSON file describing your RHCOS disk. The JSON file should contain your Amazon S3 bucket name and key.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the status of the image import by running the following command::
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ watch -n 5 aws ec2 describe-import-snapshot-tasks --region ${AWS_DEFAULT_REGION}</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">{
+    "ImportSnapshotTasks": [
+        {
+            "Description": "rhcos-4.7.0-x86_64-aws.x86_64",
+            "ImportTaskId": "import-snap-fh6i8uil",
+            "SnapshotTaskDetail": {
+                "Description": "rhcos-4.7.0-x86_64-aws.x86_64",
+                "DiskImageSize": 819056640.0,
+                "Format": "VMDK",
+                "SnapshotId": "snap-06331325870076318",
+                "Status": "completed",
+                "UserBucket": {
+                    "S3Bucket": "external-images",
+                    "S3Key": "rhcos-4.7.0-x86_64-aws.x86_64.vmdk"
+                }
+            }
+        }
+    ]
+}</codeblock>
+          <p>Copy the <codeph>SnapshotId</codeph> to register the image.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a custom RHCOS AMI from the RHCOS snapshot by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws ec2 register-image \
+   --region ${AWS_DEFAULT_REGION} \
+   --architecture x86_64 \
+   --description "rhcos-${RHCOS_VERSION}-x86_64-aws.x86_64" \
+   --ena-support \
+   --name "rhcos-${RHCOS_VERSION}-x86_64-aws.x86_64" \
+   --virtualization-type hvm \
+   --root-device-name '/dev/xvda' \
+   --block-device-mappings 'DeviceName=/dev/xvda,Ebs={DeleteOnTermination=true,SnapshotId=&lt;snapshot_ID&gt;}'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>--architecture</codeph>
+              </dt>
+              <dd>Specifies the RHCOS VMDK architecture type, such as <codeph>x86_64</codeph>,
+<codeph>aarch64</codeph>,
+<codeph>s390x</codeph>, or <codeph>ppc64le</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>--description</codeph>
+              </dt>
+              <dd>Specifies the <codeph>Description</codeph> from the imported snapshot.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>--name</codeph>
+              </dt>
+              <dd>Specifies the name of the RHCOS AMI.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>--block-device-mappings</codeph>
+              </dt>
+              <dd>Specifies the <codeph>SnapshotID</codeph> from the imported snapshot.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

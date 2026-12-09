@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-custom-cert">
+  <title>Configure a custom API server certificate in a hosted cluster</title>
+  <shortdesc>To configure a custom certificate for the API server, specify the certificate details in the <codeph>spec.configuration.apiServer</codeph> section of your <codeph>HostedCluster</codeph> configuration.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You created a Kubernetes secret that contains your custom certificate in the management cluster. The secret contains the following keys:
+<ul><li><codeph>tls.crt</codeph>: The certificate</li><li><codeph>tls.key</codeph>: The private key</li></ul></li>
+        <li>If your <codeph>HostedCluster</codeph> configuration includes custom serving certificates via the <codeph>spec.configuration.apiServer.servingCerts.namedCertificates</codeph> specification, ensure that the Subject Alternative Names (SANs) of the certificate do not conflict with the external API server address. For example, depending on the hostname pattern used in your environment, the address might be in the following format: <codeph>api.&lt;cluster_name&gt;.&lt;domain&gt;</codeph>.
+<p>The <codeph>HostedCluster</codeph> resource automatically includes the external API address in the default Kubernetes API server certificate SANs. If the same hostname is in both the custom certificate and the automatically generated Kubernetes API server certificate, the configuration is rejected to prevent TLS serving ambiguity.</p><p>This validation applies to all service publishing strategies, including <codeph>LoadBalancer</codeph> and <codeph>NodePort</codeph>. The only exception is when you use Amazon Web Services (AWS) as the provider with <codeph>Private</codeph> or <codeph>PublicAndPrivate</codeph> endpoint access configurations, where the platform manages the SAN conflict.</p></li>
+        <li>The certificate must be valid for the external API endpoint.</li>
+        <li>The validity period of the certificate aligns with your cluster’s expected life cycle.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can configure a custom certificate during either Day 1 or Day 2 operations. However, because the service publishing strategy is immutable after you set it during hosted cluster creation, you must know what the hostname is for the Kubernetes API server that you plan to configure.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a secret with your custom certificate by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create secret tls sample-hosted-kas-custom-cert \
+  --cert=path/to/cert.crt \
+  --key=path/to/key.key \
+  -n &lt;hosted_cluster_namespace&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Update your <codeph>HostedCluster</codeph> configuration with the custom certificate details, as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">spec:
+  configuration:
+    apiServer:
+      servingCerts:
+        namedCertificates:
+        - names:
+          - api-custom-cert-sample-hosted.sample-hosted.example.com
+          servingCertificate:
+            name: sample-hosted-kas-custom-cert</codeblock>
+          <ul>
+            <li><codeph>spec.configuration.apiServer.servingCerts.namedCertificates.names</codeph> specifies the list of DNS names that the certificate is valid for.</li>
+            <li><codeph>spec.configuration.apiServer.servingCerts.namedCertificates.servingCertificate</codeph> specifies the name of the secret that contains the custom certificate.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the changes to your <codeph>HostedCluster</codeph> configuration by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;hosted_cluster_config&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Check the API server pods to ensure that the new certificate is mounted.</li>
+        <li>Test the connection to the API server by using the custom domain name.</li>
+        <li>Verify the certificate details in your browser or by using tools such as <codeph>openssl</codeph>.</li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

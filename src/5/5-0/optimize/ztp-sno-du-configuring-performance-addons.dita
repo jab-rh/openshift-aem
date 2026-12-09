@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="ztp-sno-du-configuring-performance-addons">
+  <title>Performance profile</title>
+  <shortdesc>Single-node OpenShift clusters that run DU workloads require a Node Tuning Operator performance profile to use real-time host capabilities and services.</shortdesc>
+  <conbody>
+    <note type="note">
+      <p>In earlier versions of OpenShift Container Platform, the Performance Addon Operator was used to implement automatic tuning to achieve low latency performance for OpenShift applications. In OpenShift Container Platform 4.11 and later, this functionality is part of the Node Tuning Operator.</p>
+    </note>
+    <p>The following example <codeph>PerformanceProfile</codeph> CR illustrates the required single-node OpenShift cluster configuration.</p>
+    <p>
+      <b>Recommended performance profile configuration (<codeph>PerformanceProfile.yaml</codeph>)</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: performance.openshift.io/v2
+kind: PerformanceProfile
+metadata:
+  # if you change this name make sure the 'include' line in TunedPerformancePatch.yaml
+  # matches this name: include=openshift-node-performance-${PerformanceProfile.metadata.name}
+  # Also in file 'validatorCRs/informDuValidator.yaml': 
+  # name: 50-performance-${PerformanceProfile.metadata.name}
+  name: openshift-node-performance-profile
+  annotations:
+    ran.openshift.io/reference-configuration: "ran-du.redhat.com"
+spec:
+  additionalKernelArgs:
+    - "rcupdate.rcu_normal_after_boot=0"
+    - "efi=runtime"
+    - "vfio_pci.enable_sriov=1"
+    - "vfio_pci.disable_idle_d3=1"
+    - "module_blacklist=irdma"
+  cpu:
+    isolated: $isolated
+    reserved: $reserved
+  hugepages:
+    defaultHugepagesSize: $defaultHugepagesSize
+    pages:
+      - size: $size
+        count: $count
+        node: $node
+  machineConfigPoolSelector:
+    pools.operator.machineconfiguration.openshift.io/$mcp: ""
+  nodeSelector:
+    node-role.kubernetes.io/$mcp: ''
+  numa:
+    topologyPolicy: "restricted"
+  # To use the standard (non-realtime) kernel, set enabled to false
+  realTimeKernel:
+    enabled: true
+  workloadHints:
+    # WorkloadHints defines the set of upper level flags for different type of workloads.
+    # See https://github.com/openshift/cluster-node-tuning-operator/blob/master/docs/performanceprofile/performance_profile.md#workloadhints
+    # for detailed descriptions of each item.
+    # The configuration below is set for a low latency, performance mode.
+    realTime: true
+    highPowerConsumption: false
+    perPodPowerManagement: false</codeblock>
+    <table>
+      <title>PerformanceProfile CR options for single-node OpenShift clusters</title>
+      <tgroup cols="2">
+        <colspec colname="col_1" colwidth="*"/>
+        <colspec colname="col_2" colwidth="*"/>
+        <thead>
+          <row>
+            <entry>PerformanceProfile CR field</entry>
+            <entry>Description</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>
+              <p>
+                <codeph>metadata.name</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Ensure that <codeph>name</codeph> matches the following fields set in related GitOps ZTP custom resources (CRs):</p>
+              <ul>
+                <li><codeph>include=openshift-node-performance-${PerformanceProfile.metadata.name}</codeph> in <codeph>TunedPerformancePatch.yaml</codeph></li>
+                <li><codeph>name: 50-performance-${PerformanceProfile.metadata.name}</codeph> in <codeph>validatorCRs/informDuValidator.yaml</codeph></li>
+              </ul>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>spec.additionalKernelArgs</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p><codeph>"efi=runtime"</codeph> Configures UEFI secure boot for the cluster host.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>spec.cpu.isolated</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Set the isolated CPUs. Ensure all of the Hyper-Threading pairs match.</p>
+              <note type="important">
+                <p>The reserved and isolated CPU pools must not overlap and together must span all available cores. CPU cores that are not accounted for cause an undefined behaviour in the system.</p>
+              </note>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>spec.cpu.reserved</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Set the reserved CPUs. When workload partitioning is enabled, system processes, kernel threads, and system container threads are restricted to these CPUs. All CPUs that are not isolated should be reserved.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>spec.hugepages.pages</codeph>
+              </p>
+            </entry>
+            <entry>
+              <ul>
+                <li>Set the number of huge pages (<codeph>count</codeph>)</li>
+                <li>Set the huge pages size (<codeph>size</codeph>).</li>
+                <li>Set <codeph>node</codeph> to the NUMA node where the <codeph>hugepages</codeph> are allocated (<codeph>node</codeph>)</li>
+              </ul>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>spec.realTimeKernel</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Set <codeph>enabled</codeph> to <codeph>true</codeph> to use the realtime kernel.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>spec.workloadHints</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Use <codeph>workloadHints</codeph> to define the set of top level flags for different type of workloads.
+The example configuration configures the cluster for low latency and high performance.</p>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+  </conbody>
+</concept>

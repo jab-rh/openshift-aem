@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="improving-network-traffic-performance-using-vf">
+  <title>Improve network traffic performance using a virtual function</title>
+  <shortdesc>Follow this procedure to assign a virtual function to the OVN-Kubernetes management port and increase its network traffic performance.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>This procedure results in the creation of two pools: the first has a virtual function used by OVN-Kubernetes, and the second comprises the remaining virtual functions.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Add the <codeph>network.operator.openshift.io/smart-nic</codeph> label to each worker node with a SmartNIC present by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label node &lt;node-name&gt; network.operator.openshift.io/smart-nic=</codeblock>
+          <p>Use the <codeph>oc get nodes</codeph> command to get a list of the available nodes.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a policy named <codeph>sriov-node-mgmt-vf-policy.yaml</codeph> for the management port with content such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetworkNodePolicy
+metadata:
+  name: sriov-node-mgmt-vf-policy
+  namespace: openshift-sriov-network-operator
+spec:
+  deviceType: netdevice
+  eSwitchMode: "switchdev"
+  nicSelector:
+    deviceID: "1019"
+    rootDevices:
+    - 0000:d8:00.0
+    vendor: "15b3"
+    pfNames:
+    - &lt;pf_name&gt;#0-0
+  nodeSelector:
+    network.operator.openshift.io/smart-nic: ""
+  numVfs: &lt;num_vfs&gt;
+  priority: 5
+  resourceName: mgmtvf</codeblock>
+          <div>
+            <ul>
+              <li><codeph>&lt;pf_name&gt;</codeph> specifies the network device for your use case. The <codeph>#0-0</codeph> part of the <codeph>pfNames</codeph> value reserves a single virtual function used by OVN-Kubernetes.</li>
+              <li><codeph>&lt;num_vfs&gt;</codeph> specifies the number of virtual functions. Replace this value with one that meets your requirements. For more information, see <i>SR-IOV network node configuration object</i> in the <i>Additional resources</i> section.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a policy named <codeph>sriov-node-policy.yaml</codeph> with content such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetworkNodePolicy
+metadata:
+  name: sriov-node-policy
+  namespace: openshift-sriov-network-operator
+spec:
+  deviceType: netdevice
+  eSwitchMode: "switchdev"
+  nicSelector:
+    deviceID: "1019"
+    rootDevices:
+    - 0000:d8:00.0
+    vendor: "15b3"
+    pfNames:
+    - &lt;pf_name&gt;#1-5
+  nodeSelector:
+    network.operator.openshift.io/smart-nic: ""
+  numVfs: &lt;num_vfs&gt;
+  priority: 5
+  resourceName: mlxnics</codeblock>
+          <div>
+            <ul>
+              <li><codeph>&lt;pf_name&gt;</codeph> specifies the network device for your use case.</li>
+              <li><codeph>&lt;num_vfs&gt;</codeph> specifies the number of virtual functions. Replace this value with the value specified in the <codeph>sriov-node-mgmt-vf-policy.yaml</codeph> file. For more information, see <i>SR-IOV network node configuration object</i> in the <i>Additional resources</i> section.</li>
+            </ul>
+          </div>
+          <note type="note">
+            <p>The <codeph>sriov-node-mgmt-vf-policy.yaml</codeph> file has different values for the <codeph>pfNames</codeph> and <codeph>resourceName</codeph> keys than the <codeph>sriov-node-policy.yaml</codeph> file.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the configuration for both policies:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f sriov-node-policy.yaml</codeblock>
+          <codeblock outputclass="language-terminal">$ oc create -f sriov-node-mgmt-vf-policy.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a Cluster Network Operator (CNO) ConfigMap in the cluster for the management configuration:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a ConfigMap named <codeph>hardware-offload-config.yaml</codeph> with the following contents:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+    name: hardware-offload-config
+    namespace: openshift-network-operator
+data:
+    mgmt-port-resource-name: openshift.io/mgmtvf</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration for the ConfigMap:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f hardware-offload-config.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

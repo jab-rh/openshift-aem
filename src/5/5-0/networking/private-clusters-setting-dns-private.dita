@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="private-clusters-setting-dns-private">
+  <title>Configure DNS records to be published in a private zone</title>
+  <shortdesc>You can remove the public zone from the cluster DNS configuration so that new DNS records are published only to the private zone and remain available to internal clients.</shortdesc>
+  <taskbody>
+    <context>
+      <p>For all OpenShift Container Platform clusters, whether public or private, DNS records are published in a public zone by default.</p>
+      <p>You can remove the public zone from the cluster DNS configuration to avoid exposing DNS records to the public. You might want to avoid exposing sensitive information, such as internal domain names, internal IP addresses, or the number of clusters at an organization, or you might simply have no need to publish records publicly. If all the clients that should be able to connect to services within the cluster use a private DNS service that has the DNS records from the private zone, then there is no need to have a public DNS record for the cluster.</p>
+      <p>After you deploy a cluster, you can modify its DNS to use only a private zone by modifying the <codeph>DNS</codeph> custom resource (CR).
+Modifying the <codeph>DNS</codeph> CR in this way means that any DNS records that are subsequently created are not published to public DNS servers, which keeps knowledge of the DNS records isolated to internal users. This can be done when you configure the cluster to be private, or if you never want DNS records to be publicly resolvable.</p>
+      <p>Alternatively, even in a private cluster, you might keep the public zone for DNS records because it allows clients to resolve DNS names for applications running on that cluster. For example, an organization can have machines that connect to the public internet and then establish VPN connections for certain private IP ranges in order to connect to private IP addresses. The DNS lookups from these machines use the public DNS to determine the private addresses of those services, and then connect to the private addresses over the VPN.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Review the <codeph>DNS</codeph> CR for your cluster by running the following command and observing the output:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get dnses.config.openshift.io/cluster -o yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: DNS
+metadata:
+  creationTimestamp: "2019-10-25T18:27:09Z"
+  generation: 2
+  name: cluster
+  resourceVersion: "37966"
+  selfLink: /apis/config.openshift.io/v1/dnses/cluster
+  uid: 0e714746-f755-11f9-9cb1-02ff55d8f976
+spec:
+  baseDomain: &lt;base_domain&gt;
+  privateZone:
+    tags:
+      Name: &lt;infrastructure_id&gt;-int
+      kubernetes.io/cluster/&lt;infrastructure_id&gt;: owned
+  publicZone:
+    id: Z2XXXXXXXXXXA4
+status: {}</codeblock>
+          <p>Note that the <codeph>spec</codeph> section contains both a private and a public zone.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Patch the <codeph>DNS</codeph> CR to remove the public zone by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch dnses.config.openshift.io/cluster --type=merge --patch='{"spec": {"publicZone": null}}'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-yaml">dns.config.openshift.io/cluster patched</codeblock>
+          <p>The Ingress Operator consults the <codeph>DNS</codeph> CR definition when it creates DNS records for <codeph>IngressController</codeph> objects. If only private zones are specified, only private records are created.</p>
+          <note type="important">
+            <p>Existing DNS records are not modified when you remove the public zone. You must manually delete previously published public DNS records if you no longer want them to be published publicly.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Review the <codeph>DNS</codeph> CR for your cluster and confirm that the public zone was removed, by running the following command and observing the output:
+<codeblock outputclass="language-terminal">$ oc get dnses.config.openshift.io/cluster -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: DNS
+metadata:
+  creationTimestamp: "2019-10-25T18:27:09Z"
+  generation: 2
+  name: cluster
+  resourceVersion: "37966"
+  selfLink: /apis/config.openshift.io/v1/dnses/cluster
+  uid: 0e714746-f755-11f9-9cb1-02ff55d8f976
+spec:
+  baseDomain: &lt;base_domain&gt;
+  privateZone:
+    tags:
+      Name: &lt;infrastructure_id&gt;-int
+      kubernetes.io/cluster/&lt;infrastructure_id&gt;-wfpg4: owned
+status: {}</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

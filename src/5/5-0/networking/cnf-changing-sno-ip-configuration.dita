@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-changing-sno-ip-configuration">
+  <title>Perform a single-node OpenShift network reconfiguration</title>
+  <shortdesc>You can change the network configuration of a single-node OpenShift cluster by editing the <codeph>IPConfig</codeph> custom resource (CR) and transitioning through the configuration stages.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have a single-node OpenShift cluster.</li>
+        <li>You have installed the Lifecycle Agent.</li>
+        <li>You have the new network configuration details, including IP addresses, gateways, and DNS servers.</li>
+        <li>You have cluster administrator privileges.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Verify that the <codeph>IPConfig</codeph> CR exists and check its current state by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get ipc ipconfig -o yaml</codeblock>
+          <p>If the CR does not exist, verify that you installed the Lifecycle Agent.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>spec.stage</codeph> field is set to <codeph>Idle</codeph>, the <codeph>Idle</codeph> status condition is set to <codeph>true</codeph>, and review the current network configuration in the <codeph>status</codeph> fields.
+</cmd>
+        <info>
+          <note type="note">
+            <p>You can only modify spec fields when the CR is in the <codeph>Idle</codeph> stage.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit the <codeph>IPConfig</codeph> CR to specify the new network configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit ipc ipconfig</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the spec fields with your new network configuration. The following example shows a dual-stack configuration with VLAN and DNS settings:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: lca.openshift.io/v1
+kind: IPConfig
+metadata:
+  name: ipconfig
+spec:
+  stage: Idle
+  ipv4:
+    address: 192.0.2.10
+    machineNetwork: 192.0.2.0/24
+    gateway: 192.0.2.1
+  ipv6:
+    address: 2001:db8::10
+    machineNetwork: 2001:db8::/64
+    gateway: 2001:db8::1
+  dnsServers:
+  - 192.0.2.53
+  - 2001:4860:4860::8888
+  vlanID: 100
+  dnsFilterOutFamily: none
+  autoRollbackOnFailure:
+    initMonitorTimeoutSeconds: 1800</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.stage</codeph>
+              </dt>
+              <dd>Set this field to <codeph>Config</codeph> when you are ready to apply the new network settings.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.ipv4.address</codeph>
+              </dt>
+              <dd>Specifies the target IPv4 address. Must be within the machine network CIDR.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.ipv4.machineNetwork</codeph>
+              </dt>
+              <dd>Specifies the target machine network CIDR.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.ipv4.gateway</codeph>
+              </dt>
+              <dd>Specifies the target default gateway.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.dnsServers</codeph>
+              </dt>
+              <dd>Specifies an ordered list of DNS servers. The first server in the list is used as the primary DNS server. Use a maximum of two servers.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.vlanID</codeph>
+              </dt>
+              <dd>Specifies an optional VLAN ID. Only specify if the cluster already has VLAN configuration.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.dnsFilterOutFamily</codeph>
+              </dt>
+              <dd>Specifies optional DNS filtering for dual-stack clusters. Set to <codeph>ipv4</codeph> or <codeph>ipv6</codeph> to filter out A or AAAA records respectively.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.autoRollbackOnFailure.initMonitorTimeoutSeconds</codeph>
+              </dt>
+              <dd>Specifies the timeout in seconds for automatic rollback if the configuration does not complete. The default value is 1800 seconds, or 30 minutes.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>After saving the configuration, change the stage to <codeph>Config</codeph> to start the network reconfiguration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch ipc ipconfig --type merge -p '{"spec":{"stage":"Config"}}'</codeblock>
+          <note type="note">
+            <p>After triggering the network reconfiguration, update your external DNS servers to resolve the cluster’s new API and ingress endpoints.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the progress of the configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get ipc ipconfig -o yaml</codeblock>
+          <p>Watch for the following progression:</p>
+          <div>
+            <ul>
+              <li>The controller sets the <codeph>ConfigInProgress</codeph> condition</li>
+              <li>The pre-pivot phase runs and triggers a reboot</li>
+              <li>After reboot, the post-pivot phase applies the network changes</li>
+              <li>The controller waits for cluster stabilization</li>
+              <li>The <codeph>ConfigCompleted</codeph> condition is set when successful</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>After the configuration completes successfully, verify that the <codeph>status.validNextStages</codeph> field includes <codeph>Idle</codeph> and <codeph>Rollback</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Verify the new network configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes -o wide</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify cluster health by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get clusteroperators</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>When you are satisfied with the new configuration, finalize the change by setting the stage to <codeph>Idle</codeph>. Run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch ipc ipconfig --type merge -p '{"spec":{"stage":"Idle"}}'</codeblock>
+          <note type="important">
+            <p>After you finalize the configuration by transitioning to <codeph>Idle</codeph>, you cannot roll back to the previous network configuration. The old stateroot is removed during <codeph>Idle</codeph> state cleanup.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

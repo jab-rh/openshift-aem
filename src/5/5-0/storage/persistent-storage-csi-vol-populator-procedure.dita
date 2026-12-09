@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="persistent-storage-csi-vol-populator-procedure">
+  <title>Creating prepopulated volumes using volume populators</title>
+  <shortdesc>To create volumes that are automatically filled with data when provisioned, define a Custom Resource Definition (CRD) as a data source and reference it when creating the persistent volume claim (PVC).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are logged in to a running OpenShift Container Platform cluster.</li>
+        <li>There is an existing CRD for volume populators.</li>
+        <li>OpenShift Container Platform does not ship with any volume populators. You <b>must</b> create your own volume populator.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The following procedure explains how to create a prepopulated PVC using the example <codeph>hellos.hello.example.com</codeph> CRD created previously.</p>
+      <p>In this example, rather than using an actual data source, you are creating a file called "example.txt" that contains the string "Hello, world!" in the root directory of the volume. For a real-world implementation, you need to create your own volume populator.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a Custom Resource (CR) instance of the <codeph>Hello</codeph> CRD with the text "Hello, World!" passed in as <codeph>fileContents</codeph> parameter by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f  - &lt;&lt;EOF
+apiVersion: hello.example.com/v1alpha1
+kind: Hello
+metadata:
+  name: example-hello
+spec:
+  fileName: example.txt
+  fileContents: Hello, world!
+EOF</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a PVC that references the Hello CR similar to the following example file:
+</cmd>
+        <info>
+          <p>
+            <b>Example PVC YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: example-pvc
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Mi
+  dataSourceRef:
+    apiGroup: hello.example.com
+    kind: Hello
+    name: example-hello
+  volumeMode: Filesystem</codeblock>
+          <ul>
+            <li><codeph>spec.dataSourceRef</codeph>: Specifies the data source for the PVC.</li>
+            <li><codeph>spec.dataSourceRef.name</codeph>: Specifies the name of the CR that you are using as the data source. In this example, it is 'example-hello'.</li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>After a few minutes, ensure that the PVC is created and in the <codeph>Bound</codeph> status by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pvc example-pvc -n hello</codeblock><p>In this example, the name of the PVC is <codeph>example-pvc</codeph>.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME          STATUS    VOLUME        CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+example-pvc   Bound     my-pv         10Mi       ReadWriteOnce  gp3-csi        &lt;unset&gt;                 14s</codeblock></li>
+        <li>Create a job that reads from the PVC to verify that the data source information was applied using the following example file:
+<p><b>Example job YAML file</b></p><codeblock outputclass="language-yaml">apiVersion: batch/v1
+kind: Job
+metadata:
+  name: example-job
+spec:
+  template:
+    spec:
+      containers:
+        - name: example-container
+          image: busybox:latest
+          command:
+            - cat
+            - /mnt/example.txt
+          volumeMounts:
+            - name: vol
+              mountPath: /mnt
+      restartPolicy: Never
+      volumes:
+        - name: vol
+          persistentVolumeClaim:
+            claimName: example-pvc</codeblock><ul><li><codeph>spec.template.spec.containers.command</codeph>: Specifies the location and name of the file with the "Hello, world!" text. In this example, the location is "/mnt/example.txt".</li><li><codeph>spec.template.spec.volumes.persistentVolumeClaim</codeph>: Specifies the name of the PVC you created in Step 2. In this example, it is <codeph>example-pvc</codeph>.</li></ul></li>
+        <li>Save the job manifest to a file called <codeph>example-job.yaml</codeph>.</li>
+        <li>Create the job by running the following command:
+<codeblock outputclass="language-terminal">$ oc apply -f example-job.yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">job.batch/example-job created</codeblock></li>
+        <li>Wait for the job to complete by running the following command:
+<codeblock outputclass="language-terminal">$ oc wait --for=condition=Complete job/example-job --timeout=120s</codeblock></li>
+        <li>Verify the contents collected by the job by running the following command:
+<codeblock outputclass="language-terminal">$ oc logs job/example-job</codeblock><p><b>Example expected output</b></p><codeblock outputclass="language-terminal">Hello, world!</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

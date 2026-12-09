@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-ovn-kubernetes-observability">
+  <title>Checking OVN-Kubernetes network traffic with OVS sampling using the CLI</title>
+  <shortdesc>To trace OVN-Kubernetes network traffic with OVS sampling in OpenShift Container Platform, you can enable the <codeph>OVNObservability</codeph> feature gate and run <codeph>ovnkube-observ</codeph> from an <codeph>ovnkube-node</codeph> pod.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are logged in to the cluster as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have created a source pod and a destination pod and ran traffic between them.</li>
+        <li>You have created at least one of the following network APIs: <codeph>NetworkPolicy</codeph>, <codeph>AdminNetworkPolicy</codeph>, <codeph>BaselineAdminNetworkPolicy</codeph>, <codeph>UserDefinedNetwork</codeph> isolation, multicast, or egress firewalls.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Checking OVN-Kubernetes network traffic with OVS sampling is a Technology Preview feature only.</p>
+      <note type="important">
+        <p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p>
+        <p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p>
+      </note>
+      <p>OVN-Kubernetes network traffic can be viewed with OVS sampling via the CLI for the following network APIs:</p>
+      <ul>
+        <li>
+          <codeph>NetworkPolicy</codeph>
+        </li>
+        <li>
+          <codeph>AdminNetworkPolicy</codeph>
+        </li>
+        <li>
+          <codeph>BaselineAdminNetworkPolicy</codeph>
+        </li>
+        <li><codeph>UserDefinedNetwork</codeph> isolation</li>
+        <li>
+          <codeph>EgressFirewall</codeph>
+        </li>
+        <li>Multicast ACLs.</li>
+      </ul>
+      <p>Scripts for these networking events are found in the <codeph>/usr/bin/ovnkube-observ</codeph> path of each OVN-Kubernetes node.</p>
+      <p>Although both the Network Observability Operator and checking OVN-Kubernetes network traffic with OVS sampling are good for debuggability, the Network Observability Operator is intended for observing network events. Alternatively, checking OVN-Kubernetes network traffic with OVS sampling using the CLI is intended to help with packet tracing; it can also be used while the Network Observability Operator is installed, however that is not a requirement.</p>
+      <p>Administrators can add the <codeph>--add-ovs-collect</codeph> option to view network traffic across the node, or pass in additional flags to filter result for specific pods. Additional flags can be found in the "OVN-Kubernetes network traffic with OVS sampling flags" section.</p>
+      <p>Use the following procedure to view OVN-Kubernetes network traffic using the CLI.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>To enable the <codeph>OVNObservability</codeph> with OVS sampling feature, enable <codeph>TechPreviewNoUpgrade</codeph> feature set in the <codeph>FeatureGate</codeph> CR named <codeph>cluster</codeph> by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch --type=merge --patch '{"spec": {"featureSet": "TechPreviewNoUpgrade"}}' featuregate/cluster</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">featuregate.config.openshift.io/cluster patched</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm that the <codeph>OVNObservability</codeph> feature is enabled by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get featuregate cluster -o yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-yaml">  featureGates:
+# ...
+    enabled:
+    - name: OVNObservability</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Obtain a list of the pods inside of the namespace in which you have created one of the relevant network APIs by entering the following command. Note the <codeph>NODE</codeph> name of the pods, as they are used in the following step.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n &lt;namespace&gt; -o wide</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME              READY   STATUS    RESTARTS   AGE     IP            NODE                                       NOMINATED NODE   READINESS GATES
+destination-pod   1/1     Running   0          53s     10.131.0.23   ci-ln-1gqp7b2-72292-bb9dv-worker-a-gtmpc   &lt;none&gt;           &lt;none&gt;
+source-pod        1/1     Running   0          56s     10.131.0.22   ci-ln-1gqp7b2-72292-bb9dv-worker-a-gtmpc   &lt;none&gt;           &lt;none&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Obtain a list of OVN-Kubernetes pods and locate the pod that shares the same <codeph>NODE</codeph> as the pods from the previous step by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n openshift-ovn-kubernetes -o wide</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME
+...                             READY   STATUS    RESTARTS      AGE   IP           NODE                                       NOMINATED NODE
+ovnkube-node-jzn5b              8/8     Running   1 (34m ago)   37m   10.0.128.2   ci-ln-1gqp7b2-72292-bb9dv-worker-a-gtmpc   &lt;none&gt;
+...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Open a bash shell inside of the <codeph>ovnkube-node</codeph> pod by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc exec -it &lt;pod_name&gt; -n openshift-ovn-kubernetes -- bash</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>While inside of the <codeph>ovnkube-node</codeph> pod, you can run the <codeph>ovnkube-observ -add-ovs-collector</codeph> script to show network events using the OVS collector. For example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># /usr/bin/ovnkube-observ -add-ovs-collector</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">...
+2024/12/02 19:41:41.327584 OVN-K message: Allowed by default allow from local node policy, direction ingress
+2024/12/02 19:41:41.327593 src=10.131.0.2, dst=10.131.0.6
+
+2024/12/02 19:41:41.327692 OVN-K message: Allowed by default allow from local node policy, direction ingress
+2024/12/02 19:41:41.327715 src=10.131.0.6, dst=10.131.0.2
+...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>You can filter the content by type, such as source pods, by entering the following command with the <codeph>-filter-src-ip</codeph> flag and your pod’s IP address. For example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># /usr/bin/ovnkube-observ -add-ovs-collector -filter-src-ip &lt;pod_ip_address&gt;</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">...
+Found group packets, id 14
+2024/12/10 16:27:12.456473 OVN-K message: Allowed by admin network policy allow-egress-group1, direction Egress
+2024/12/10 16:27:12.456570 src=10.131.0.22, dst=10.131.0.23
+
+2024/12/10 16:27:14.484421 OVN-K message: Allowed by admin network policy allow-egress-group1, direction Egress
+2024/12/10 16:27:14.484428 src=10.131.0.22, dst=10.131.0.23
+
+2024/12/10 16:27:12.457222 OVN-K message: Allowed by network policy test:allow-ingress-from-specific-pod, direction Ingress
+2024/12/10 16:27:12.457228 src=10.131.0.22, dst=10.131.0.23
+
+2024/12/10 16:27:12.457288 OVN-K message: Allowed by network policy test:allow-ingress-from-specific-pod, direction Ingress
+2024/12/10 16:27:12.457299 src=10.131.0.22, dst=10.131.0.23
+...</codeblock>
+          <p>For a full list of flags that can be passed in with <codeph>/usr/bin/ovnkube-observ</codeph>, see "OVN-Kubernetes network traffic with OVS sampling flags".</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

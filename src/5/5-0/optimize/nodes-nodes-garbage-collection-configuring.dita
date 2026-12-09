@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-nodes-garbage-collection-configuring">
+  <title>Configure garbage collection for containers and images</title>
+  <shortdesc>As an administrator, you can configure how OpenShift Container Platform performs garbage collection by creating a <codeph>kubeletConfig</codeph> object for each machine config pool. Performing garbage collection helps ensure that your nodes are running efficiently.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ol>
+        <li>Obtain the label associated with the static <codeph>MachineConfigPool</codeph> CRD for the type of node you want to configure by entering the following command:
+<codeblock outputclass="language-terminal">$ oc edit machineconfigpool &lt;name&gt;</codeblock><p>For example:</p><codeblock outputclass="language-terminal">$ oc edit machineconfigpool worker</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfigPool
+metadata:
+  creationTimestamp: "2022-11-16T15:34:25Z"
+  generation: 4
+  labels:
+    pools.operator.machineconfiguration.openshift.io/worker: ""
+  name: worker
+#...</codeblock><p>where:</p><dl><dlentry><dt><codeph>metadata.labels</codeph></dt><dd><p>Specifies a label to use with the kubelet configuration.</p><note type="tip"><p>If the label is not present, add a key/value pair such as:</p><codeblock>$ oc label machineconfigpool worker custom-kubelet=small-pods</codeblock></note></dd></dlentry></dl></li>
+      </ol>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>OpenShift Container Platform supports only one <codeph>kubeletConfig</codeph> object for each machine config pool.</p>
+      </note>
+      <p>You can configure any combination of the following:</p>
+      <ul>
+        <li>Soft eviction for containers</li>
+        <li>Hard eviction for containers</li>
+        <li>Eviction for images</li>
+      </ul>
+      <p>Container garbage collection removes terminated containers. Image garbage collection removes images that are not referenced by any running pods.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a custom resource (CR) for your configuration change.
+</cmd>
+        <info>
+          <note type="important">
+            <p>If there is one file system, or if <codeph>/var/lib/kubelet</codeph> and <codeph>/var/lib/containers/</codeph> are in the same file system, the settings with the highest values trigger evictions, as those are met first. The file system triggers the eviction.</p>
+          </note>
+          <p>
+            <b>Sample configuration for a container garbage collection CR</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: KubeletConfig
+metadata:
+  name: worker-kubeconfig
+spec:
+  machineConfigPoolSelector:
+    matchLabels:
+      pools.operator.machineconfiguration.openshift.io/worker: ""
+  kubeletConfig:
+    evictionSoft:
+      memory.available: "500Mi"
+      nodefs.available: "10%"
+      nodefs.inodesFree: "5%"
+      imagefs.available: "15%"
+      imagefs.inodesFree: "10%"
+    evictionSoftGracePeriod:
+      memory.available: "1m30s"
+      nodefs.available: "1m30s"
+      nodefs.inodesFree: "1m30s"
+      imagefs.available: "1m30s"
+      imagefs.inodesFree: "1m30s"
+    evictionHard:
+      memory.available: "200Mi"
+      nodefs.available: "5%"
+      nodefs.inodesFree: "4%"
+      imagefs.available: "10%"
+      imagefs.inodesFree: "5%"
+    evictionPressureTransitionPeriod: 3m
+    imageMinimumGCAge: 5m
+    imageGCHighThresholdPercent: 80
+    imageGCLowThresholdPercent: 75
+#...</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.name</codeph>
+                </dt>
+                <dd>Specifies a name for the object.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.machineConfigPoolSelector.matchLabels</codeph>
+                </dt>
+                <dd>Specifies the label from the machine config pool.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.kubeletConfig.evictionSoft</codeph>
+                </dt>
+                <dd>Specifies a soft eviction and eviction thresholds for container garbage collection.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.kubeletConfig.evictionSoftGracePeriod</codeph>
+                </dt>
+                <dd>Specifies a grace period for the soft eviction of containers. This parameter does not apply to <codeph>eviction-hard</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.kubeletConfig.evictionHard</codeph>
+                </dt>
+                <dd>Specifies a soft eviction and eviction thresholds for container garbage collection. For <codeph>evictionHard</codeph> you must specify all of these parameters. If you do not specify all parameters, only the specified parameters are applied and the garbage collection will not function properly.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.kubeletConfig.evictionPressureTransitionPeriod</codeph>
+                </dt>
+                <dd>Specifies the duration to wait before transitioning out of an eviction pressure condition for container garbage collection. Setting the <codeph>evictionPressureTransitionPeriod</codeph> parameter to <codeph>0</codeph> configures the default value of 5 minutes.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.kubeletConfig.imageMinimumGCAge</codeph>
+                </dt>
+                <dd>Specifies the minimum age for an unused image before the image is removed by garbage collection.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.kubeletConfig.imageGCHighThresholdPercent</codeph>
+                </dt>
+                <dd>Specifies the percent of disk usage, expressed as an integer, that triggers image garbage collection. This value must be greater than the <codeph>imageGCLowThresholdPercent</codeph> value.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.kubeletConfig.imageGCLowThresholdPercent</codeph>
+                </dt>
+                <dd>Specifies the percent of disk usage, expressed as an integer, to which image garbage collection attempts to free. This value must be less than the <codeph>imageGCHighThresholdPercent</codeph> value.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to create the CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;file_name&gt;.yaml</codeblock>
+          <p>For example:</p>
+          <codeblock outputclass="language-terminal">$ oc create -f gc-container.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">kubeletconfig.machineconfiguration.openshift.io/gc-container created</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that garbage collection is active by entering the following command. The Machine Config Pool you specified in the custom resource appears with <codeph>UPDATING</codeph> as 'true` until the change is fully implemented:
+<codeblock outputclass="language-terminal">$ oc get machineconfigpool</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME     CONFIG                                   UPDATED   UPDATING
+master   rendered-master-546383f80705bd5aeaba93   True      False
+worker   rendered-worker-b4c51bb33ccaae6fc4a6a5   False     True</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

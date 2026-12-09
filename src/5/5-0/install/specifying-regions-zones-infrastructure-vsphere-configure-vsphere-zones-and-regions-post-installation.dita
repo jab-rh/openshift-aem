@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="specifying-regions-zones-infrastructure-vsphere_configure-vsphere-zones-and-regions-post-installation">
+  <title>Specifying multiple regions and zones for your cluster on vSphere</title>
+  <shortdesc>You can configure the <codeph>infrastructures.config.openshift.io</codeph> configuration resource to specify multiple regions and zones for your OpenShift Container Platform cluster that runs on a VMware vSphere instance.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You created the <codeph>openshift-region</codeph> and <codeph>openshift-zone</codeph> tag categories on the vCenter server.</li>
+        <li>You ensured that each data center and compute cluster contains tags that represent the name of their associated region or zone, or both.</li>
+        <li>Optional: If you defined <b>API</b> and <b>Ingress</b> static IP addresses to the installation program, you must ensure that all regions and zones share a common layer 2 network. This configuration ensures that API and Ingress Virtual IP (VIP) addresses can interact with your cluster.</li>
+      </ul>
+      <note type="important">
+        <p>If you do not supply tags to all data centers and compute clusters before you create a node or migrate a node, the cloud provider cannot add the <codeph>topology.kubernetes.io/zone</codeph> and <codeph>topology.kubernetes.io/region</codeph> labels to the node. This means that services cannot route traffic to your node.</p>
+      </note>
+    </prereq>
+    <context>
+      <p>Topology-aware features for the cloud controller manager and the vSphere Container Storage Interface (CSI) Operator Driver require information about the vSphere topology where you host your OpenShift Container Platform cluster. This topology information exists in the <codeph>infrastructures.config.openshift.io</codeph> configuration resource.</p>
+      <p>Before you specify regions and zones for your cluster, you must ensure that all data centers and compute clusters contain tags, so that the cloud provider can add labels to your node. For example, if <codeph>data-center-1</codeph> represents <codeph>region-a</codeph> and <codeph>compute-cluster-1</codeph> represents <codeph>zone-1</codeph>, the cloud provider adds an <codeph>openshift-region</codeph> category label with a value of <codeph>region-a</codeph> to <codeph>data-center-1</codeph>.  Additionally, the cloud provider adds an <codeph>openshift-zone</codeph> category tag with a value of <codeph>zone-1</codeph> to <codeph>compute-cluster-1</codeph>.</p>
+      <note type="note">
+        <p>You can migrate control plane nodes with vMotion capabilities to a failure domain. After you add these nodes to a failure domain, the cloud provider adds <codeph>topology.kubernetes.io/zone</codeph> and <codeph>topology.kubernetes.io/region</codeph> labels to these nodes.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Edit the <codeph>infrastructures.config.openshift.io</codeph> custom resource definition (CRD) of your cluster to specify multiple regions and zones in the <codeph>failureDomains</codeph> section of the resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit infrastructures.config.openshift.io cluster</codeblock>
+          <p>The following example shows an <codeph>infrastructures.config.openshift.io</codeph> CRD for an instance named <codeph>cluster</codeph> with multiple regions and zones defined in its configuration:</p>
+          <codeblock outputclass="language-yaml">spec:
+  cloudConfig:
+    key: config
+    name: cloud-provider-config
+  platformSpec:
+    type: vSphere
+    vsphere:
+      vcenters:
+        - datacenters:
+            - &lt;region_a_data_center&gt;
+            - &lt;region_b_data_center&gt;
+          port: 443
+          server: &lt;your_vcenter_server&gt;
+      failureDomains:
+        - name: &lt;failure_domain_1&gt;
+          region: &lt;region_a&gt;
+          zone: &lt;zone_a&gt;
+          server: &lt;your_vcenter_server&gt;
+          topology:
+            datacenter: &lt;region_a_dc&gt;
+            computeCluster: "&lt;/region_a_dc/host/zone_a_cluster&gt;"
+            resourcePool: "&lt;/region_a_dc/host/zone_a_cluster/Resources/resource_pool&gt;"
+            datastore: "&lt;/region_a_dc/datastore/datastore_a&gt;"
+            networks:
+            - port-group
+        - name: &lt;failure_domain_2&gt;
+          region: &lt;region_a&gt;
+          zone: &lt;zone_b&gt;
+          server: &lt;your_vcenter_server&gt;
+          topology:
+            computeCluster: &lt;/region_a_dc/host/zone_b_cluster&gt;
+            datacenter: &lt;region_a_dc&gt;
+            datastore: &lt;/region_a_dc/datastore/datastore_a&gt;
+            networks:
+            - port-group
+        - name: &lt;failure_domain_3&gt;
+          region: &lt;region_b&gt;
+          zone: &lt;zone_a&gt;
+          server: &lt;your_vcenter_server&gt;
+          topology:
+            computeCluster: &lt;/region_b_dc/host/zone_a_cluster&gt;
+            datacenter: &lt;region_b_dc&gt;
+            datastore: &lt;/region_b_dc/datastore/datastore_b&gt;
+            networks:
+            - port-group
+      nodeNetworking:
+        external: {}
+        internal: {}</codeblock>
+          <note type="important">
+            <p>After you create a failure domain and you define it in a CRD for a VMware vSphere cluster, you must not modify or delete the failure domain. Doing any of these actions with this configuration can impact the availability and fault tolerance of a control plane machine.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the resource file to apply the changes.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

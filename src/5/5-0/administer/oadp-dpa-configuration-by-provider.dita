@@ -1,0 +1,551 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="oadp-dpa-configuration-by-provider">
+  <title>DataProtectionApplication CR examples by storage provider</title>
+  <shortdesc>Configure the <codeph>DataProtectionApplication</codeph> (DPA) custom resource (CR) for your storage provider. The following examples show the DPA manifest for each supported provider with the relevant configuration parameters.</shortdesc>
+  <refbody>
+    <section>
+      <p>The following parameters are common across all provider configurations:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>namespace</codeph>
+          </dt>
+          <dd>Specifies the default namespace for OADP which is <codeph>openshift-adp</codeph>. The namespace is a variable and is configurable.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>openshift</codeph>
+          </dt>
+          <dd>Specifies that the <codeph>openshift</codeph> plugin is mandatory.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>resourceTimeout</codeph>
+          </dt>
+          <dd>Specifies how many minutes to wait for several Velero resources such as Velero CRD availability, volumeSnapshot deletion, and backup repository availability, before timeout occurs. The default is 10m.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>nodeAgent</codeph>
+          </dt>
+          <dd>Specifies the administrative agent that routes the administrative requests to servers.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>enable</codeph>
+          </dt>
+          <dd>Set this value to <codeph>true</codeph> if you want to enable <codeph>nodeAgent</codeph> and perform File System Backup.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>uploaderType</codeph>
+          </dt>
+          <dd>Specifies the uploader type. Enter <codeph>kopia</codeph> or <codeph>restic</codeph> as your uploader. You cannot change the selection after the installation. For the Built-in DataMover you must use Kopia. The <codeph>nodeAgent</codeph> deploys a daemon set, which means that the <codeph>nodeAgent</codeph> pods run on each working node. You can configure File System Backup by adding <codeph>spec.defaultVolumesToFsBackup: true</codeph> to the <codeph>Backup</codeph> CR.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>nodeSelector</codeph>
+          </dt>
+          <dd>Specifies the nodes on which Kopia or Restic are available. By default, Kopia or Restic run on all nodes.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>bucket</codeph>
+          </dt>
+          <dd>Specifies a bucket as the backup storage location. If the bucket is not a dedicated bucket for Velero backups, you must specify a prefix.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>prefix</codeph>
+          </dt>
+          <dd>Specifies a prefix for Velero backups, for example, <codeph>velero</codeph>, if the bucket is used for multiple purposes.</dd>
+        </dlentry>
+      </dl>
+      <p>The following sections provide DPA configuration examples and provider-specific parameters for each supported storage provider.</p>
+      <dl>
+        <dlentry>
+          <dt>Amazon Web Services (AWS)</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+metadata:
+  name: &lt;dpa_sample&gt;
+  namespace: openshift-adp
+spec:
+  configuration:
+    velero:
+      defaultPlugins:
+        - openshift
+        - aws
+      resourceTimeout: 10m
+    nodeAgent:
+      enable: true
+      uploaderType: kopia
+      podConfig:
+        nodeSelector: &lt;node_selector&gt;
+  backupLocations:
+    - name: default
+      velero:
+        provider: aws
+        default: true
+        objectStorage:
+          bucket: &lt;bucket_name&gt;
+          prefix: &lt;prefix&gt;
+        config:
+          region: &lt;region&gt;
+          profile: "default"
+          s3ForcePathStyle: "true"
+          s3Url: &lt;s3_url&gt;
+        credential:
+          key: cloud
+          name: cloud-credentials
+  snapshotLocations:
+    - name: default
+      velero:
+        provider: aws
+        config:
+          region: &lt;region&gt;
+          profile: "default"
+        credential:
+          key: cloud
+          name: cloud-credentials</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>s3ForcePathStyle</codeph>
+          </dt>
+          <dd>Specifies whether to force path style URLs for S3 objects (Boolean). Not Required for AWS S3. Required only for S3 compatible storage.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>s3Url</codeph>
+          </dt>
+          <dd>Specifies the URL of the object store that you are using to store backups. Not required for AWS S3. Required only for S3 compatible storage.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>name</codeph>
+          </dt>
+          <dd>Specifies the name of the <codeph>Secret</codeph> object that you created. If you do not specify this value, the default name, <codeph>cloud-credentials</codeph>, is used. If you specify a custom name, the custom name is used for the backup location.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>snapshotLocations</codeph>
+          </dt>
+          <dd>Specifies a snapshot location, unless you use CSI snapshots or a File System Backup (FSB) to back up PVs.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>region</codeph>
+          </dt>
+          <dd>Specifies that the snapshot location must be in the same region as the PVs.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>IBM Cloud</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+metadata:
+  namespace: openshift-adp
+  name: &lt;dpa_name&gt;
+spec:
+  configuration:
+    velero:
+      defaultPlugins:
+      - openshift
+      - aws
+      - csi
+  backupLocations:
+    - velero:
+        provider: aws
+        default: true
+        objectStorage:
+          bucket: &lt;bucket_name&gt;
+          prefix: velero
+        config:
+          insecureSkipTLSVerify: 'true'
+          profile: default
+          region: &lt;region_name&gt;
+          s3ForcePathStyle: 'true'
+          s3Url: &lt;s3_url&gt;
+        credential:
+          key: cloud
+          name: cloud-credentials</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>provider</codeph>
+          </dt>
+          <dd>Specifies that the provider is <codeph>aws</codeph> when you use IBM Cloud as a backup storage location.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>bucket</codeph>
+          </dt>
+          <dd>Specifies the IBM Cloud Object Storage (COS) bucket name.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>region</codeph>
+          </dt>
+          <dd>Specifies the COS region name, for example, <codeph>eu-gb</codeph>.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>s3Url</codeph>
+          </dt>
+          <dd>Specifies the S3 URL of the COS bucket. For example, <codeph><xref format="html" href="http://s3.eu-gb.cloud-object-storage.appdomain.cloud" scope="external">http://s3.eu-gb.cloud-object-storage.appdomain.cloud</xref></codeph>. Here, <codeph>eu-gb</codeph> is the region name. Replace the region name according to your bucket region.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>name</codeph>
+          </dt>
+          <dd>Specifies the name of the secret you created by using the access key and the secret access key from the <codeph>HMAC</codeph> credentials.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Microsoft Azure</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+metadata:
+  name: &lt;dpa_sample&gt;
+  namespace: openshift-adp
+spec:
+  configuration:
+    velero:
+      defaultPlugins:
+        - azure
+        - openshift
+      resourceTimeout: 10m
+    nodeAgent:
+      enable: true
+      uploaderType: kopia
+      podConfig:
+        nodeSelector: &lt;node_selector&gt;
+  backupLocations:
+    - velero:
+        config:
+          resourceGroup: &lt;azure_resource_group&gt;
+          storageAccount: &lt;azure_storage_account_id&gt;
+          subscriptionId: &lt;azure_subscription_id&gt;
+        credential:
+          key: cloud
+          name: cloud-credentials-azure
+        provider: azure
+        default: true
+        objectStorage:
+          bucket: &lt;bucket_name&gt;
+          prefix: &lt;prefix&gt;
+  snapshotLocations:
+    - velero:
+        config:
+          resourceGroup: &lt;azure_resource_group&gt;
+          subscriptionId: &lt;azure_subscription_id&gt;
+          incremental: "true"
+        name: default
+        provider: azure
+        credential:
+          key: cloud
+          name: cloud-credentials-azure</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>resourceGroup</codeph>
+          </dt>
+          <dd>Specifies the Azure resource group.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>storageAccount</codeph>
+          </dt>
+          <dd>Specifies the Azure storage account ID.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>subscriptionId</codeph>
+          </dt>
+          <dd>Specifies the Azure subscription ID.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>name</codeph>
+          </dt>
+          <dd>Specifies the name of the <codeph>Secret</codeph> object. If you do not specify this value, the default name, <codeph>cloud-credentials-azure</codeph>, is used. If you specify a custom name, the custom name is used for the backup location.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>snapshotLocations</codeph>
+          </dt>
+          <dd>Specifies the snapshot location. You do not need to specify a snapshot location if you use CSI snapshots or Restic to back up PVs.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Google Cloud</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+metadata:
+  name: &lt;dpa_sample&gt;
+  namespace: &lt;OPERATOR_INSTALL_NS&gt;
+spec:
+  configuration:
+    velero:
+      defaultPlugins:
+        - gcp
+        - openshift
+      resourceTimeout: 10m
+    nodeAgent:
+      enable: true
+      uploaderType: kopia
+      podConfig:
+        nodeSelector: &lt;node_selector&gt;
+  backupLocations:
+    - velero:
+        provider: gcp
+        default: true
+        credential:
+          key: cloud
+          name: cloud-credentials-gcp
+        objectStorage:
+          bucket: &lt;bucket_name&gt;
+          prefix: &lt;prefix&gt;
+  snapshotLocations:
+    - velero:
+        provider: gcp
+        default: true
+        config:
+          project: &lt;project&gt;
+          snapshotLocation: us-west1
+        credential:
+          key: cloud
+          name: cloud-credentials-gcp
+  backupImages: true</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>key</codeph>
+          </dt>
+          <dd>Specifies the secret key that contains credentials. For Google workload identity federation cloud authentication use <codeph>service_account.json</codeph>.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>name</codeph>
+          </dt>
+          <dd>Specifies the secret name that contains credentials. If you do not specify this value, the default name, <codeph>cloud-credentials-gcp</codeph>, is used.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>snapshotLocations</codeph>
+          </dt>
+          <dd>Specifies a snapshot location, unless you use CSI snapshots or Restic to back up PVs.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>snapshotLocation</codeph>
+          </dt>
+          <dd>Specifies that the snapshot location must be in the same region as the PVs.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>backupImages</codeph>
+          </dt>
+          <dd>Specifies that Google workload identity federation supports internal image backup. Set this field to <codeph>false</codeph> if you do not want to use image backup.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>MCG (Multicloud Object Gateway)</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+metadata:
+  name: &lt;dpa_sample&gt;
+  namespace: openshift-adp
+spec:
+  configuration:
+    velero:
+      defaultPlugins:
+        - aws
+        - openshift
+      resourceTimeout: 10m
+    nodeAgent:
+      enable: true
+      uploaderType: kopia
+      podConfig:
+        nodeSelector: &lt;node_selector&gt;
+  backupLocations:
+    - velero:
+        config:
+          profile: "default"
+          region: &lt;region_name&gt;
+          s3Url: &lt;url&gt;
+          insecureSkipTLSVerify: "true"
+          s3ForcePathStyle: "true"
+        provider: aws
+        default: true
+        credential:
+          key: cloud
+          name: cloud-credentials
+        objectStorage:
+          bucket: &lt;bucket_name&gt;
+          prefix: &lt;prefix&gt;</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>aws</codeph>
+          </dt>
+          <dd>Specifies that an object store plugin corresponding to your storage locations is required. For all S3 providers, the required plugin is <codeph>aws</codeph>. For Azure and Google Cloud object stores, the <codeph>azure</codeph> or <codeph>gcp</codeph> plugin is required.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>region</codeph>
+          </dt>
+          <dd>Specifies the region, following the naming convention of the documentation of your object storage server.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>s3Url</codeph>
+          </dt>
+          <dd>Specifies the URL of the S3 endpoint.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>name</codeph>
+          </dt>
+          <dd>Specifies the name of the <codeph>Secret</codeph> object that you created. If you do not specify this value, the default name, <codeph>cloud-credentials</codeph>, is used. If you specify a custom name, the custom name is used for the backup location.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Red Hat OpenShift Data Foundation (ODF)</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+metadata:
+  name: &lt;dpa_sample&gt;
+  namespace: openshift-adp
+spec:
+  configuration:
+    velero:
+      defaultPlugins:
+        - aws
+        - kubevirt
+        - csi
+        - openshift
+      resourceTimeout: 10m
+    nodeAgent:
+      enable: true
+      uploaderType: kopia
+      podConfig:
+        nodeSelector: &lt;node_selector&gt;
+  backupLocations:
+    - velero:
+        provider: aws
+        default: true
+        credential:
+          key: cloud
+          name: &lt;default_secret&gt;
+        objectStorage:
+          bucket: &lt;bucket_name&gt;
+          prefix: &lt;prefix&gt;</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>aws</codeph>
+          </dt>
+          <dd>Specifies that an object store plugin corresponding to your storage locations is required. For all S3 providers, the required plugin is <codeph>aws</codeph>. For Azure and Google Cloud object stores, the <codeph>azure</codeph> or <codeph>gcp</codeph> plugin is required.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>kubevirt</codeph>
+          </dt>
+          <dd>Optional: The <codeph>kubevirt</codeph> plugin is used with OpenShift Virtualization.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>csi</codeph>
+          </dt>
+          <dd>Specifies the <codeph>csi</codeph> default plugin if you use CSI snapshots to back up PVs. The <codeph>csi</codeph> plugin uses the <xref format="html" href="https://velero.io/docs/main/csi/" scope="external">Velero CSI beta snapshot APIs</xref>. You do not need to configure a snapshot location.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>provider</codeph>
+          </dt>
+          <dd>Specifies the backup provider.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>name</codeph>
+          </dt>
+          <dd>Specifies the correct default name for the <codeph>Secret</codeph>, for example, <codeph>cloud-credentials-gcp</codeph>, if you use a default plugin for the backup provider. If specifying a custom name, then the custom name is used for the backup location. If you do not specify a <codeph>Secret</codeph> name, the default name is used.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>KubeVirt (OpenShift Virtualization)</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+metadata:
+  name: &lt;dpa_sample&gt;
+  namespace: openshift-adp
+spec:
+  configuration:
+    velero:
+      defaultPlugins:
+        - kubevirt
+        - gcp
+        - csi
+        - openshift
+      resourceTimeout: 10m
+    nodeAgent:
+      enable: true
+      uploaderType: kopia
+      podConfig:
+        nodeSelector: &lt;node_selector&gt;
+  backupLocations:
+    - velero:
+        provider: gcp
+        default: true
+        credential:
+          key: cloud
+          name: &lt;default_secret&gt;
+        objectStorage:
+          bucket: &lt;bucket_name&gt;
+          prefix: &lt;prefix&gt;</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>kubevirt</codeph>
+          </dt>
+          <dd>Specifies that the <codeph>kubevirt</codeph> plugin is mandatory for OpenShift Virtualization.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>gcp</codeph>
+          </dt>
+          <dd>Specifies the plugin for the backup provider, for example, <codeph>gcp</codeph>, if it exists.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>csi</codeph>
+          </dt>
+          <dd>Specifies that the <codeph>csi</codeph> plugin is mandatory for backing up PVs with CSI snapshots. The <codeph>csi</codeph> plugin uses the <xref format="html" href="https://velero.io/docs/main/csi/" scope="external">Velero CSI beta snapshot APIs</xref>. You do not need to configure a snapshot location.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>provider</codeph>
+          </dt>
+          <dd>Specifies the backup provider.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>name</codeph>
+          </dt>
+          <dd>Specifies the correct default name for the <codeph>Secret</codeph>, for example, <codeph>cloud-credentials-gcp</codeph>, if you use a default plugin for the backup provider. If specifying a custom name, then the custom name is used for the backup location. If you do not specify a <codeph>Secret</codeph> name, the default name is used.</dd>
+        </dlentry>
+      </dl>
+    </section>
+  </refbody>
+</reference>

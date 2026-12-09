@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nodes-sigstore-configure">
+  <title>About configuring sigstore support</title>
+  <shortdesc>You can use the <codeph>ClusterImagePolicy</codeph> and <codeph>ImagePolicy</codeph> custom resource (CR) objects to enable and configure sigstore support for the entire cluster or a specific namespace.</shortdesc>
+  <conbody>
+    <p>The <codeph>ClusterImagePolicy</codeph> and <codeph>ImagePolicy</codeph> objects contain a policy that specifies the images and repositories to be verified by using sigstore tooling and how the signatures must be verified.</p>
+    <ul>
+      <li>Cluster image policy. A cluster image policy object enables a cluster administrator to configure a sigstore signature verification policy for the entire cluster. When enabled, the Machine Config Operator (MCO) watches the <codeph>ClusterImagePolicy</codeph> object and updates the <codeph>/etc/containers/policy.json</codeph> and <codeph>/etc/containers/registries.d/sigstore-registries.yaml</codeph> files on all nodes in the cluster.
+<note type="note"><p>The default <codeph>ClusterImagePolicy</codeph> object, named <codeph>openshift</codeph>, provides sigstore support for the required OpenShift Container Platform images in the <codeph>quay.io/openshift-release-dev/ocp-release</codeph> repository.</p></note></li>
+      <li>Image policy. An image policy enables a cluster administrator or application developer to configure a sigstore signature verification policy for a specific namespace. The MCO watches an <codeph>ImagePolicy</codeph> instance in different namespaces and creates or updates the <codeph>/etc/crio/policies/&lt;namespace&gt;.json</codeph> and <codeph>/etc/containers/registries.d/sigstore-registries.yaml</codeph> files on all nodes in the cluster.
+<p>If the image or repository in an image policy is nested under one of the images or repositories in a cluster image policy, only the policy from cluster image policy is applied. For example, if an image policy specifies <codeph>example.com/global/image</codeph>, and the cluster image policy specifies <codeph>example.com/global</codeph>, the namespace uses the policy from the cluster image policy. The image policy object is created and shows an error similar to the following message:</p><p><b>Example image policy with a conflicting image identity</b></p><codeblock outputclass="language-yaml">API Version:  config.openshift.io/v1
+Kind:         ImagePolicy
+Name:         p0
+Namespace:    mynamespace
+# ...
+Status:
+  Conditions:
+    Message: has conflicting scope(s) ["example.com/global/image"] that equal to or nest inside existing clusterimagepolicy, only policy from clusterimagepolicy scope(s) will be applied
+    Reason: ConflictScopes
+# ...</codeblock></li>
+    </ul>
+    <section id="nodes-sigstore-configure-parameters">
+      <title>About cluster and image policy parameters</title>
+      <p>The following parameters apply to cluster and image policies. For information on using these parameters, see "Creating a cluster image policy CR" and "Creating an image policy CR."</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>scopes</codeph>
+          </dt>
+          <dd>
+            <p>Defines a list of repositories and images assigned to a policy. You must list at least one of the following scopes:</p>
+            <div>
+              <ul>
+                <li>An individual image, by using a tag or digest, such as <codeph>example.com/namespace/image:latest</codeph></li>
+                <li>A repository, by omitting the tag or digest, such as <codeph>example.com</codeph></li>
+                <li>A repository namespace, such as <codeph>example.com/namespace/</codeph></li>
+                <li>A registry host, by specifying only the host name and port number or a wildcard expression starting with <codeph>*.</codeph>, such as <codeph>*.example.com</codeph></li>
+              </ul>
+            </div>
+            <p>If multiple scopes match a single scope in the same a cluster or image policy, the policy for only the most specific scope applies.</p>
+            <p>If a scoped image or repository in an image policy is nested under one of the scoped images or repositories in a cluster image policy, only the policy from cluster image policy is applied. However, the image policy object is created. For example, if an image policy specifies <codeph>example.com/global/image</codeph>, and the cluster image policy specifies <codeph>example.com/global</codeph>, the namespace inherits the policy from the cluster image policy.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>policy</codeph>
+          </dt>
+          <dd>
+            <p>Contains configuration to allow images from the sources listed in <codeph>scopes</codeph> to be verified, and defines how images not matching the verification policy are treated. You must configure a <codeph>rootOfTrust</codeph> and optionally, a <codeph>signedIdentity</codeph>.</p>
+            <ul>
+              <li><codeph>rootOfTrust</codeph>: Specifies the root of trust for the policy. Configure either a public key, a Bring Your Own Public Key Infrastructure (BYOPKI) certificate, or a Fulcio certificate.
+<ul><li><codeph>publicKey</codeph>: Indicates that the policy relies on a sigstore public key. You must specify a base64-encoded PEM format public key. You can optionally include Rekor verification.</li><li><codeph>PKI</codeph> Indicates that the policy relies on a certificate from your own public key infrastructure (PKI) that is compatible with Cosign Bring Your Own Public Key Infrastructure (BYOPKI) verification. You must specify a base64-encoded PEM format public key. BYOPKI enables you to validate container images using an existing X.509 certificate while aligning with Cosign’s bring-your-own PKI signing workflow.</li><li><codeph>FulcioCAWithRekor</codeph>: Indicates that the policy is based on a Fulcio certificate. You must specify the following parameters:
+<ul><li>A base64-encoded PEM-format Fulcio CA</li><li>An OpenID Connect (OIDC) issuer</li><li>The email of the Fulcio authentication configuration</li><li>The Rekor verification</li></ul></li></ul></li>
+              <li><codeph>signedIdentity</codeph>: Specifies the approach used to verify the image in the signature and the actual image itself. To configure a signed identity, you must specify one of the following parameters as the match policy:
+<ul><li><codeph>MatchRepoDigestOrExact</codeph>. The image referenced in the signature must be in the same repository as the image itself. If the image carries a tag, the image referenced in the signature must match exactly. This is the default.</li><li><codeph>MatchRepository</codeph>. The image referenced in the signature must be in the same repository as the image itself. If the image carries a tag, the image referenced in the signature does not need to match exactly. This is useful to pull an image that contains the <codeph>latest</codeph> tag if the image is signed with a tag specifying an exact image version.</li><li><codeph>ExactRepository</codeph>. The image referenced in the signature must be in the same repository that is specified by the <codeph>exactRepository</codeph> parameter. The <codeph>exactRepository</codeph> parameter must be specified.</li><li><codeph>RemapIdentity</codeph>. If the scoped repository or image matches a specified <codeph>prefix</codeph>, that prefix is replaced by a specified <codeph>signedPrefix</codeph>. If the image identity does not match, the <codeph>prefix</codeph> is unchanged and no remapping takes place. This option can be used when verifying signatures for a mirror of some other repository namespace that preserves the vendor’s repository structure.
+<p>The <codeph>prefix</codeph> and <codeph>signedPrefix</codeph> can be either <codeph>host[:port]</codeph> values that match the exact <codeph>host[:port]</codeph> string, repository namespaces, or repositories. The <codeph>prefix</codeph> and <codeph>signedPrefix</codeph> must not contain tags or digests. For example, to specify a single repository, use <codeph>example.com/library/busybox</codeph> and not <codeph>busybox</codeph>. To specify the parent namespace of <codeph>example.com/library/busybox</codeph>, you can use <codeph>example.com/library</codeph>.</p><p>You must specify the following parameters:</p><ul><li><codeph>prefix</codeph>: Specifies the image prefix to be matched.</li><li><codeph>signedPrefix</codeph>: Specifies the image prefix to be remapped, if needed.</li></ul></li></ul></li>
+            </ul>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="nodes-sigstore-configure-parameters-modify">
+      <title>About modifying or removing image policies</title>
+      <p>You can modify or remove a cluster image policy or an image policy by using the same commands as any other custom resource (CR) object.</p>
+      <p>You can modify an existing policy by editing the policy YAML and running an <codeph>oc apply</codeph> command on the file or directly editing the <codeph>ClusterImagePolicy</codeph> or <codeph>ImagePolicy</codeph> object. Both methods apply the changes in the same manner.</p>
+      <note type="note">
+        <p>The default <codeph>ClusterImagePolicy</codeph> object, named <codeph>openshift</codeph>, provides sigstore support for the required OpenShift Container Platform images. You must not remove or modify this cluster image policy object. Cluster image policy names beginning with <codeph>openshift</codeph> are reserved for future system use.</p>
+      </note>
+      <p>You can create multiple policies for a cluster or namespace. This allows you to create different policies for different images or repositories.</p>
+      <p>You can remove a policy by deleting the <codeph>ClusterImagePolicy</codeph> and <codeph>ImagePolicy</codeph> objects.</p>
+    </section>
+  </conbody>
+</concept>

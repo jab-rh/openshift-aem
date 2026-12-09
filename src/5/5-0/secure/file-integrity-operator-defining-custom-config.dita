@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="file-integrity-operator-defining-custom-config">
+  <title>Define a custom File Integrity Operator configuration</title>
+  <shortdesc>Define a custom configuration for a scanner that runs on the control plane nodes based on the default configuration provided for the <codeph>worker-fileintegrity</codeph> CR.</shortdesc>
+  <taskbody>
+    <context>
+      <p>This workflow might be useful if you are planning to deploy a custom software running as a daemon set and storing its data under <codeph>/opt/mydaemon</codeph> on the control plane nodes.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Make a copy of the default configuration.</cmd>
+      </step>
+      <step>
+        <cmd>Edit the default configuration with the files that must be watched or excluded.</cmd>
+      </step>
+      <step>
+        <cmd>Store the edited contents in a new config map.</cmd>
+      </step>
+      <step>
+        <cmd>Point the <codeph>FileIntegrity</codeph> object to the new config map through the attributes in <codeph>spec.config</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Extract the default configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc extract cm/worker-fileintegrity --keys=aide.conf</codeblock>
+          <p>This creates a file named <codeph>aide.conf</codeph> that you can edit. To illustrate how the Operator post-processes the paths, this example adds an exclude directory without the prefix:</p>
+          <codeblock outputclass="language-terminal">$ vim aide.conf</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">/hostroot/etc/kubernetes/static-pod-resources
+!/hostroot/etc/kubernetes/aide.*
+!/hostroot/etc/kubernetes/manifests
+!/hostroot/etc/docker/certs.d
+!/hostroot/etc/selinux/targeted
+!/hostroot/etc/openvswitch/conf.db</codeblock>
+          <p>Exclude a path specific to control plane nodes:</p>
+          <codeblock outputclass="language-terminal">!/opt/mydaemon/</codeblock>
+          <p>Store the other content in <codeph>/etc</codeph>:</p>
+          <codeblock outputclass="language-terminal">/hostroot/etc/	CONTENT_EX</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a config map based on this file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create cm master-aide-conf --from-file=aide.conf</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Define a <codeph>FileIntegrity</codeph> CR manifest that references the config map:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: fileintegrity.openshift.io/v1alpha1
+kind: FileIntegrity
+metadata:
+  name: master-fileintegrity
+  namespace: openshift-file-integrity
+spec:
+  nodeSelector:
+      node-role.kubernetes.io/master: ""
+  config:
+      name: master-aide-conf
+      namespace: openshift-file-integrity</codeblock>
+          <p>The Operator processes the provided config map file and stores the result in a config map with the same name as the <codeph>FileIntegrity</codeph> object:</p>
+          <codeblock outputclass="language-terminal">$ oc describe cm/master-fileintegrity | grep /opt/mydaemon</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">!/hostroot/opt/mydaemon</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

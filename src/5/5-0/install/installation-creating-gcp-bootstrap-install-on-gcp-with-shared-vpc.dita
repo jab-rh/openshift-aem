@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-creating-gcp-bootstrap_install-on-gcp-with-shared-vpc">
+  <title>Creating the bootstrap machine in Google Cloud</title>
+  <shortdesc>You must create the bootstrap machine in Google Cloud to use during OpenShift Container Platform cluster initialization. One way to create this machine is to modify the provided Infrastructure Manager template.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Ensure you defined the variables in the <i>Exporting common variables</i> and <i>Creating load balancers in Google Cloud</i> sections.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>If you do not use the provided Infrastructure Manager template to create your bootstrap machine, you must review the provided information and manually create the infrastructure. If your cluster does not initialize correctly, you might have to contact Red Hat support with your installation logs.</p>
+        <p>If you need to redeploy the bootstrap machine for any reason, delete the existing bootstrap VM first. If you redeploy the bootstrap machine without deleting the existing VM, Infrastructure Manager will update the metadata and appear to succeed, but the Ignition file will not be executed again. This will result in the VM still being based on the old Ignition data.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Copy the template from the <b>Infrastructure Manager template for the bootstrap machine</b> section of this topic and save it as <codeph>04_bootstrap.tf</codeph> in a folder called <codeph>04_bootstrap</codeph> on your computer. This template describes the bootstrap machine that your cluster requires.
+</cmd>
+        <info>
+          <ul>
+            <li>You can edit the <codeph>04_bootstrap.tf</codeph> file to add additional tags to the bootstrap machine, by modifying the existing <codeph>tags</codeph> stanza as follows:
+<codeblock outputclass="language-bash">resource "google_compute_instance" "bootstrap" {
+# ...
+  tags = [
+    "${var.infra_id}-master",
+    "${var.infra_id}-bootstrap",
+    "custom-tag-example"
+  ]
+# ...
+}</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Export the location of the Red Hat Enterprise Linux CoreOS (RHCOS) image that the installation program requires by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export CLUSTER_IMAGE=(`gcloud compute images describe ${INFRA_ID}-rhcos-image --format json | jq -r .selfLink`)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a bucket by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud storage buckets create "gs://${INFRA_ID}-bootstrap-ignition"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Upload the <codeph>bootstrap.ign</codeph> file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud storage cp bootstrap.ign "gs://${INFRA_ID}-bootstrap-ignition/"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a signed URL for the bootstrap instance and export the URL from the output as a variable by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export BOOTSTRAP_IGN="$(gcloud storage sign-url --duration=2h --private-key-file=service-account-key.json "gs://${INFRA_ID}-bootstrap-ignition/bootstrap.ign" | grep "^signed_url:" | awk '{print $2}')"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the bootstrap deployment by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud infra-manager deployments apply &lt;bootstrap_deployment_name&gt; \
+  --location=${REGION} \
+  --project=${PROJECT_NAME} \
+  --local-source=./04_bootstrap \
+  --input-values=infra_id=${INFRA_ID},project=${PROJECT_NAME},region=${REGION},zone=${ZONE_0},cluster_network=${CLUSTER_NETWORK},subnet=${CONTROL_SUBNET},image=${CLUSTER_IMAGE},bootstrap_ign="${BOOTSTRAP_IGN}",is_public_cluster=&lt;public_cluster_status&gt; \
+  --service-account=${INSTALL_SERVICE_ACCOUNT}</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;bootstrap_deployment_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the bootstrap deployment.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;public_cluster_status&gt;</codeph>
+              </dt>
+              <dd>Specifies whether the cluster is public or private. If it is a public cluster, specify <codeph>true</codeph>. If it is a private cluster, specify <codeph>false</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>The templates do not manage load balancer membership due to limitations of Infrastructure Manager, so you must add the bootstrap machine manually.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Add the bootstrap instance to the internal load balancer instance group by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gcloud compute instance-groups unmanaged add-instances \
+    ${INFRA_ID}-bootstrap-ig --zone=${ZONE_0} --instances=${INFRA_ID}-bootstrap</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add the bootstrap instance group to the internal load balancer backend service by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gcloud compute backend-services add-backend \
+    ${INFRA_ID}-api-internal --region=${REGION} --instance-group=${INFRA_ID}-bootstrap-ig --instance-group-zone=${ZONE_0}</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify the deployment is active by running the following command:
+<codeblock outputclass="language-terminal">$ gcloud infra-manager deployments describe &lt;deployment_name&gt; --format='value(state)'</codeblock><p>Replace <codeph>&lt;deployment_name&gt;</codeph> with the name of the deployment you created.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">ACTIVE</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

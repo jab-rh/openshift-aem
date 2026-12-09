@@ -1,0 +1,261 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="preparing-an-initial-cluster-deployment-for-mce-connected_prepare-an-agent-based-cluster-for-multicluster-engine">
+  <title>Preparing an Agent-based cluster deployment for the multicluster engine for Kubernetes Operator while connected</title>
+  <shortdesc>Create the required manifests for the multicluster engine Operator, the Local Storage Operator (LSO), and to deploy an agent-based OpenShift Container Platform cluster as a hub cluster.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Create a sub-folder named  <codeph>openshift</codeph> in the <codeph>&lt;assets_directory&gt;</codeph> folder. This sub-folder is used to store the extra manifests that will be applied during the installation to further customize the deployed cluster.
+The <codeph>&lt;assets_directory&gt;</codeph> folder contains all the assets including the <codeph>install-config.yaml</codeph> and <codeph>agent-config.yaml</codeph> files.
+</cmd>
+        <info>
+          <note type="note">
+            <p>The installer does not validate extra manifests.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>For the multicluster engine, create the following manifests and save them in the <codeph>&lt;assets_directory&gt;/openshift</codeph> folder:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>mce_namespace.yaml</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">  apiVersion: v1
+  kind: Namespace
+  metadata:
+    labels:
+      openshift.io/cluster-monitoring: "true"
+    name: multicluster-engine</codeblock>
+          <p>
+            <b>Example <codeph>mce_operatorgroup.yaml</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">  apiVersion: operators.coreos.com/v1
+  kind: OperatorGroup
+  metadata:
+    name: multicluster-engine-operatorgroup
+    namespace: multicluster-engine
+  spec:
+    targetNamespaces:
+    - multicluster-engine</codeblock>
+          <p>
+            <b>Example <codeph>mce_subscription.yaml</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">  apiVersion: operators.coreos.com/v1alpha1
+  kind: Subscription
+  metadata:
+    name: multicluster-engine
+    namespace: multicluster-engine
+  spec:
+    channel: "stable-2.3"
+    name: multicluster-engine
+    source: redhat-operators
+    sourceNamespace: openshift-marketplace</codeblock>
+          <note type="note">
+            <p>You can install a distributed unit (DU) at scale with the Red Hat Advanced Cluster Management (RHACM) using the assisted installer (AI). These distributed units must be enabled in the hub cluster.
+The AI service requires persistent volumes (PVs), which are manually created.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>For the AI service, create the following manifests and save them in the <codeph>&lt;assets_directory&gt;/openshift</codeph> folder:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>lso_namespace.yaml</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">  apiVersion: v1
+  kind: Namespace
+  metadata:
+    annotations:
+      openshift.io/cluster-monitoring: "true"
+    name: openshift-local-storage</codeblock>
+          <p>
+            <b>Example <codeph>lso_operatorgroup.yaml</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">  apiVersion: operators.coreos.com/v1
+  kind: OperatorGroup
+  metadata:
+    name: local-operator-group
+    namespace: openshift-local-storage
+  spec:
+    targetNamespaces:
+      - openshift-local-storage</codeblock>
+          <p>
+            <b>Example <codeph>lso_subscription.yaml</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">  apiVersion: operators.coreos.com/v1alpha1
+  kind: Subscription
+  metadata:
+    name: local-storage-operator
+    namespace: openshift-local-storage
+  spec:
+    installPlanApproval: Automatic
+    name: local-storage-operator
+    source: redhat-operators
+    sourceNamespace: openshift-marketplace</codeblock>
+          <note type="note">
+            <p>After creating all the manifests, your filesystem must display as follows:</p>
+            <p>
+              <b>Example Filesystem</b>
+            </p>
+            <codeblock outputclass="language-terminal">&lt;assets_directory&gt;
+    ├─ install-config.yaml
+    ├─ agent-config.yaml
+    └─ /openshift
+        ├─ mce_namespace.yaml
+        ├─ mce_operatorgroup.yaml
+        ├─ mce_subscription.yaml
+        ├─ lso_namespace.yaml
+        ├─ lso_operatorgroup.yaml
+        └─ lso_subscription.yaml</codeblock>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the agent ISO image by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openshift-install agent create image --dir &lt;assets_directory&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>When the image is ready, boot the target machine and wait for the installation to complete.</cmd>
+      </step>
+      <step>
+        <cmd>To monitor the installation, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openshift-install agent wait-for install-complete --dir &lt;assets_directory&gt;</codeblock>
+          <note type="note">
+            <p>To configure a fully functional hub cluster, you must create the following manifests and manually apply them by running the command <codeph>$ oc apply -f &lt;manifest-name&gt;</codeph>.
+The order of the manifest creation is important and where required, the waiting condition is displayed.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>For the PVs that are required by the AI service, create the following manifests:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">  apiVersion: local.storage.openshift.io/v1
+  kind: LocalVolume
+  metadata:
+   name: assisted-service
+   namespace: openshift-local-storage
+  spec:
+   logLevel: Normal
+   managementState: Managed
+   storageClassDevices:
+     - devicePaths:
+         - /dev/vda
+         - /dev/vdb
+       storageClassName: assisted-service
+       volumeMode: Filesystem</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Use the following command to wait for the availability of the PVs, before applying the subsequent manifests:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc wait localvolume -n openshift-local-storage assisted-service --for condition=Available --timeout 10m</codeblock>
+          <note type="note">
+            <pre>The `devicePath` is an example and may vary depending on the actual hardware configuration used.</pre>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a manifest for a multicluster engine instance.
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>MultiClusterEngine.yaml</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">  apiVersion: multicluster.openshift.io/v1
+  kind: MultiClusterEngine
+  metadata:
+    name: multiclusterengine
+  spec: {}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a manifest to enable the AI service.
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>agentserviceconfig.yaml</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">  apiVersion: agent-install.openshift.io/v1beta1
+  kind: AgentServiceConfig
+  metadata:
+    name: agent
+    namespace: assisted-installer
+  spec:
+   databaseStorage:
+    storageClassName: assisted-service
+    accessModes:
+    - ReadWriteOnce
+    resources:
+     requests:
+      storage: 10Gi
+   filesystemStorage:
+    storageClassName: assisted-service
+    accessModes:
+    - ReadWriteOnce
+    resources:
+     requests:
+      storage: 10Gi</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a manifest to deploy subsequently spoke clusters.
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>clusterimageset.yaml</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">  apiVersion: hive.openshift.io/v1
+  kind: ClusterImageSet
+  metadata:
+    name: "5.0"
+  spec:
+    releaseImage: quay.io/openshift-release-dev/ocp-release:5.0.0-x86_64</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a manifest to import the agent installed cluster (that hosts the multicluster engine and the Assisted Service) as the hub cluster.
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>autoimport.yaml</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">  apiVersion: cluster.open-cluster-management.io/v1
+  kind: ManagedCluster
+  metadata:
+   labels:
+     local-cluster: "true"
+     cloud: auto-detect
+     vendor: auto-detect
+   name: local-cluster
+  spec:
+   hubAcceptsClient: true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the managed cluster to be created.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc wait -n multicluster-engine managedclusters local-cluster --for condition=ManagedClusterJoined=True --timeout 10m</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>To confirm that the managed cluster installation is successful, run the following command:
+<codeblock outputclass="language-terminal">$ oc get managedcluster
+NAME            HUB ACCEPTED   MANAGED CLUSTER URLS             JOINED   AVAILABLE  AGE
+local-cluster   true           https://&lt;your cluster url&gt;:6443   True     True       77m</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-metallb-service-selectors-shared-pool-l2">
+  <title>Apply different Layer 2 advertisement policies on a shared IP address pool</title>
+  <shortdesc>You can configure multiple <codeph>L2Advertisement</codeph> resources that reference the same <codeph>IPAddressPool</codeph> and use <codeph>spec.serviceSelectors</codeph> to apply different Layer 2 settings to different groups of <codeph>LoadBalancer</codeph> services.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You created the <codeph>IPAddressPool</codeph> that your advertisements reference (for example, <codeph>doc-example-l2-label</codeph>).</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create two <codeph>L2Advertisement</codeph> resources that reference the same <codeph>IPAddressPool</codeph> but use different <codeph>serviceSelectors</codeph> so that each advertisement applies Layer 2 settings to a different group of services.
+</cmd>
+        <info>
+          <p>The following example uses two <codeph>LoadBalancer</codeph> services that share one pool and use the labels <codeph>app: web</codeph> and <codeph>app: api</codeph>.
+It does not include a catch-all <codeph>L2Advertisement</codeph> with no <codeph>serviceSelectors</codeph>; for that behavior, see the description of <codeph>spec.serviceSelectors</codeph> in "About the L2Advertisement custom resource".
+Each manifest lists <codeph>ipAddressPools</codeph> and <codeph>serviceSelectors</codeph>; add other fields such as <codeph>interfaces</codeph> or <codeph>nodeSelectors</codeph> when your deployment requires them.</p>
+          <note type="note">
+            <p>The label keys and values you set under <codeph>spec.serviceSelectors</codeph> must match the labels on each <codeph>LoadBalancer</codeph> service that should use this advertisement, and you must use the same keys and values consistently across both advertisement manifests in this procedure (for example, <codeph>app: web</codeph> and <codeph>app: api</codeph>).
+This procedure shows those selectors in the manifests first; add matching labels on your services in the next step.
+For how <codeph>spec.serviceSelectors</codeph> interacts with the <codeph>metallb.io/allow-shared-ip</codeph> annotation, see "About the L2Advertisement custom resource".</p>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Create a file, such as <codeph>l2advertisement-web.yaml</codeph>, with content similar to the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: L2Advertisement
+metadata:
+  name: l2advertisement-web
+  namespace: metallb-system
+spec:
+  ipAddressPools:
+  - doc-example-l2-label
+  serviceSelectors:
+  - matchLabels:
+      app: web</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>doc-example-l2-label</codeph>
+                  </dt>
+                  <dd>Specifies the name of the <codeph>IPAddressPool</codeph> that both Layer 2 advertisements share.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>serviceSelectors</codeph>
+                  </dt>
+                  <dd>Specifies label selectors so MetalLB applies this advertisement only to <codeph>LoadBalancer</codeph> services whose labels include <codeph>app: web</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f l2advertisement-web.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a file, such as <codeph>l2advertisement-api.yaml</codeph>, with content similar to the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: L2Advertisement
+metadata:
+  name: l2advertisement-api
+  namespace: metallb-system
+spec:
+  ipAddressPools:
+  - doc-example-l2-label
+  serviceSelectors:
+  - matchLabels:
+      app: api</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>doc-example-l2-label</codeph>
+                  </dt>
+                  <dd>Specifies the same shared <codeph>IPAddressPool</codeph> name as the first Layer 2 advertisement.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>serviceSelectors</codeph>
+                  </dt>
+                  <dd>Specifies label selectors so MetalLB applies this advertisement only to <codeph>LoadBalancer</codeph> services whose labels include <codeph>app: api</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f l2advertisement-api.yaml</codeblock>
+              <p>A <codeph>LoadBalancer</codeph> service whose labels include <codeph>app: web</codeph> receives the Layer 2 settings from <codeph>l2advertisement-web</codeph>.
+A service whose labels include <codeph>app: api</codeph> receives the Layer 2 settings from <codeph>l2advertisement-api</codeph>.
+Each advertisement applies only to services that satisfy its <codeph>serviceSelectors</codeph>.</p>
+              <p>For the same pattern for BGP on a shared pool, see <b>Apply different BGP advertisement policies on a shared IP address pool</b>.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Add labels to each <codeph>LoadBalancer</codeph> service that must match the advertisements.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Label the service that should match <codeph>app: web</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc label service &lt;service_web_name&gt; app=web -n &lt;project&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;service_web_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the <codeph>LoadBalancer</codeph> service.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;project&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the namespace that contains the service.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Label the service that should match <codeph>app: api</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc label service &lt;service_api_name&gt; app=api -n &lt;project&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;service_api_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the <codeph>LoadBalancer</codeph> service.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;project&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the namespace that contains the service.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

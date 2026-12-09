@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="preparing-the-provisioner-node-for-openshift-install-on-ibm-cloud_install-on-ibm-cloud-bare-metal-classic">
+  <title>Preparing the provisioner node on IBM Cloud® Bare Metal (Classic) infrastructure</title>
+  <shortdesc>Before you install OpenShift Container Platform on IBM Cloud® Bare Metal (Classic) infrastructure, prepare the provisioner node by creating a non-root user, configuring network bridges, registering the node, installing required packages, and downloading the pull secret.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Log in to the provisioner node via <codeph>ssh</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Create a non-root user (<codeph>kni</codeph>) and give that user <codeph>sudo</codeph> privileges:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># useradd kni</codeblock>
+          <codeblock outputclass="language-terminal"># passwd kni</codeblock>
+          <codeblock outputclass="language-terminal"># echo "kni ALL=(root) NOPASSWD:ALL" | tee -a /etc/sudoers.d/kni</codeblock>
+          <codeblock outputclass="language-terminal"># chmod 0440 /etc/sudoers.d/kni</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an <codeph>ssh</codeph> key for the new user:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># su - kni -c "ssh-keygen -f /home/kni/.ssh/id_rsa -N ''"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Log in as the new user on the provisioner node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># su - kni</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Use Red Hat Subscription Manager to register the provisioner node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo subscription-manager register --username=&lt;user&gt; --password=&lt;pass&gt; --auto-attach</codeblock>
+          <codeblock outputclass="language-terminal">$ sudo subscription-manager repos --enable=rhel-8-for-x86_64-appstream-rpms \
+                                  --enable=rhel-8-for-x86_64-baseos-rpms</codeblock>
+          <note type="note">
+            <p>For more information about Red Hat Subscription Manager, see <xref format="html" href="https://docs.redhat.com/en/documentation/subscription_central/1-latest/html/getting_started_with_rhel_system_registration/basic-reg-rhel-cli" scope="external">Registering a RHEL system with command-line tools</xref>.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Install the following packages:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo dnf install -y libvirt qemu-kvm mkisofs python3-devel jq ipmitool</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Change the user to add the <codeph>libvirt</codeph> group to the newly created user:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo usermod --append --groups libvirt kni</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Start <codeph>firewalld</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo systemctl start firewalld</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enable <codeph>firewalld</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo systemctl enable firewalld</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Start the <codeph>http</codeph> service:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo firewall-cmd --zone=public --add-service=http --permanent</codeblock>
+          <codeblock outputclass="language-terminal">$ sudo firewall-cmd --reload</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Start and enable the <codeph>libvirtd</codeph> service:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo systemctl enable libvirtd --now</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the ID of the provisioner node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ PRVN_HOST_ID=&lt;ID&gt;</codeblock>
+          <p>You can view the ID with the following <codeph>ibmcloud</codeph> command:</p>
+          <codeblock outputclass="language-terminal">$ ibmcloud sl hardware list</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the ID of the public subnet:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ PUBLICSUBNETID=&lt;ID&gt;</codeblock>
+          <p>You can view the ID with the following <codeph>ibmcloud</codeph> command:</p>
+          <codeblock outputclass="language-terminal">$ ibmcloud sl subnet list</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the ID of the private subnet:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ PRIVSUBNETID=&lt;ID&gt;</codeblock>
+          <p>You can view the ID with the following <codeph>ibmcloud</codeph> command:</p>
+          <codeblock outputclass="language-terminal">$ ibmcloud sl subnet list</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the provisioner node public IP address:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ PRVN_PUB_IP=$(ibmcloud sl hardware detail $PRVN_HOST_ID --output JSON | jq .primaryIpAddress -r)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the CIDR for the public network:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ PUBLICCIDR=$(ibmcloud sl subnet detail $PUBLICSUBNETID --output JSON | jq .cidr)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the IP address and CIDR for the public network:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ PUB_IP_CIDR=$PRVN_PUB_IP/$PUBLICCIDR</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the gateway for the public network:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ PUB_GATEWAY=$(ibmcloud sl subnet detail $PUBLICSUBNETID --output JSON | jq .gateway -r)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the private IP address of the provisioner node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ PRVN_PRIV_IP=$(ibmcloud sl hardware detail $PRVN_HOST_ID --output JSON | \
+                 jq .primaryBackendIpAddress -r)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the CIDR for the private network:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ PRIVCIDR=$(ibmcloud sl subnet detail $PRIVSUBNETID --output JSON | jq .cidr)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the IP address and CIDR for the private network:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ PRIV_IP_CIDR=$PRVN_PRIV_IP/$PRIVCIDR</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the gateway for the private network:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ PRIV_GATEWAY=$(ibmcloud sl subnet detail $PRIVSUBNETID --output JSON | jq .gateway -r)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set up the bridges for the <codeph>baremetal</codeph> and <codeph>provisioning</codeph> networks:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo nohup bash -c "
+    nmcli --get-values UUID con show | xargs -n 1 nmcli con delete
+    nmcli connection add ifname provisioning type bridge con-name provisioning
+    nmcli con add type bridge-slave ifname eth1 master provisioning
+    nmcli connection add ifname baremetal type bridge con-name baremetal
+    nmcli con add type bridge-slave ifname eth2 master baremetal
+    nmcli connection modify baremetal ipv4.addresses $PUB_IP_CIDR ipv4.method manual ipv4.gateway $PUB_GATEWAY
+    nmcli connection modify provisioning ipv4.addresses 172.22.0.1/24,$PRIV_IP_CIDR ipv4.method manual
+    nmcli connection modify provisioning +ipv4.routes \"10.0.0.0/8 $PRIV_GATEWAY\"
+    nmcli con down baremetal
+    nmcli con up baremetal
+    nmcli con down provisioning
+    nmcli con up provisioning
+    init 6
+"</codeblock>
+          <note type="note">
+            <p>For <codeph>eth1</codeph> and <codeph>eth2</codeph>, substitute the appropriate interface name, as needed.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>If required, SSH back into the <codeph>provisioner</codeph> node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># ssh kni@provisioner.&lt;cluster_name&gt;.&lt;domain&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the connection bridges have been properly created:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo nmcli con show</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME               UUID                                  TYPE      DEVICE
+baremetal          4d5133a5-8351-4bb9-bfd4-3af264801530  bridge    baremetal
+provisioning       43942805-017f-4d7d-a2c2-7cb3324482ed  bridge    provisioning
+virbr0             d9bca40f-eee1-410b-8879-a2d4bb0465e7  bridge    virbr0
+bridge-slave-eth1  76a8ed50-c7e5-4999-b4f6-6d9014dd0812  ethernet  eth1
+bridge-slave-eth2  f31c3353-54b7-48de-893a-02d2b34c4736  ethernet  eth2</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>pull-secret.txt</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ vim pull-secret.txt</codeblock>
+          <p>Go to <xref format="html" href="https://console.redhat.com/openshift/install/metal/user-provisioned" scope="external">Install on Bare Metal with user-provisioned infrastructure</xref>. In step 1, click <b>Download pull secret</b>. Paste the contents into the <codeph>pull-secret.txt</codeph> file and save the contents in the <codeph>kni</codeph> user’s home directory.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

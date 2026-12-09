@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-ovn-kubernetes-ovnkube-trace-default-deny">
+  <title>Testing a default deny policy with ovnkube-trace</title>
+  <shortdesc>To verify that an ingress default deny network policy blocks traffic in OpenShift Container Platform, you can run <codeph>ovnkube-trace</codeph> with a higher log level and read the ACL debug output. You can add an allow policy for labeled namespaces and confirm that traffic succeeds.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You are logged in to the cluster with a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have installed the <codeph>ovnkube-trace</codeph> binary on your local host.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create the following YAML that defines a <codeph>deny-by-default</codeph> policy to deny ingress from all pods in all namespaces. Save the YAML in the <codeph>deny-by-default.yaml</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">kind: NetworkPolicy
+apiVersion: networking.k8s.io/v1
+metadata:
+  name: deny-by-default
+  namespace: default
+spec:
+  podSelector: {}
+  ingress: []</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the policy by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f deny-by-default.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">networkpolicy.networking.k8s.io/deny-by-default created</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Start a web service in the <codeph>default</codeph> namespace by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc run web --namespace=default --image=quay.io/openshifttest/nginx --labels="app=web" --expose --port=80</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to create the <codeph>prod</codeph> namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create namespace prod</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to label the <codeph>prod</codeph> namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label namespace/prod purpose=production</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To deploy an <codeph>alpine</codeph> image in the <codeph>prod</codeph> namespace and start a shell, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc run test-6459 --namespace=prod --rm -i -t --image=alpine -- sh</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Open another terminal session.</cmd>
+      </step>
+      <step>
+        <cmd>In this new terminal session run <codeph>ovn-trace</codeph> to verify the failure in communication between the source pod <codeph>test-6459</codeph> running in namespace <codeph>prod</codeph> and destination pod running in the <codeph>default</codeph> namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./ovnkube-trace \
+ -src-namespace prod \
+ -src test-6459 \
+ -dst-namespace default \
+ -dst web \
+ -tcp -dst-port 80 \
+ -loglevel 0</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">ovn-trace source pod to destination pod indicates failure from test-6459 to web</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Increase the log level to 2 to expose the reason for the failure by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./ovnkube-trace \
+ -src-namespace prod \
+ -src test-6459 \
+ -dst-namespace default \
+ -dst web \
+ -tcp -dst-port 80 \
+ -loglevel 2</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">...
+------------------------------------------------
+ 3. ls_out_acl_hint (northd.c:7454): !ct.new &amp;&amp; ct.est &amp;&amp; !ct.rpl &amp;&amp; ct_mark.blocked == 0, priority 4, uuid 12efc456
+    reg0[8] = 1;
+    reg0[10] = 1;
+    next;
+ 5. ls_out_acl_action (northd.c:7835): reg8[30..31] == 0, priority 500, uuid 69372c5d
+    reg8[30..31] = 1;
+    next(4);
+ 5. ls_out_acl_action (northd.c:7835): reg8[30..31] == 1, priority 500, uuid 2fa0af89
+    reg8[30..31] = 2;
+    next(4);
+ 4. ls_out_acl_eval (northd.c:7691): reg8[30..31] == 2 &amp;&amp; reg0[10] == 1 &amp;&amp; (outport == @a16982411286042166782_ingressDefaultDeny), priority 2000, uuid 447d0dab
+    reg8[17] = 1;
+    ct_commit { ct_mark.blocked = 1; };
+    next;
+...</codeblock>
+          <p>where:
+<codeph>ct_commit { ct_mark.blocked = 1; };</codeph>:: Specifies that ingress traffic is blocked due to the default deny policy being in place.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a policy that allows traffic from all pods in a particular namespaces with a label <codeph>purpose=production</codeph>. Save the YAML in the <codeph>web-allow-prod.yaml</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">kind: NetworkPolicy
+apiVersion: networking.k8s.io/v1
+metadata:
+  name: web-allow-prod
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app: web
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          purpose: production</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the policy by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f web-allow-prod.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run <codeph>ovnkube-trace</codeph> to verify that traffic is now allowed by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./ovnkube-trace \
+ -src-namespace prod \
+ -src test-6459 \
+ -dst-namespace default \
+ -dst web \
+ -tcp -dst-port 80 \
+ -loglevel 0</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">ovn-trace source pod to destination pod indicates success from test-6459 to web
+ovn-trace destination pod to source pod indicates success from web to test-6459
+ovs-appctl ofproto/trace source pod to destination pod indicates success from test-6459 to web
+ovs-appctl ofproto/trace destination pod to source pod indicates success from web to test-6459
+ovn-detrace source pod to destination pod indicates success from test-6459 to web
+ovn-detrace destination pod to source pod indicates success from web to test-6459</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command in the shell that was opened in step six to connect nginx to the web-server:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ wget -qO- --timeout=2 http://web.default</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">&lt;!DOCTYPE html&gt;
+&lt;html&gt;
+&lt;head&gt;
+&lt;title&gt;Welcome to nginx!&lt;/title&gt;
+&lt;style&gt;
+  body {
+    width: 35em;
+    margin: 0 auto;
+    font-family: Tahoma, Verdana, Arial, sans-serif;
+  }
+&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;h1&gt;Welcome to nginx!&lt;/h1&gt;
+&lt;p&gt;If you see this page, the nginx web server is successfully installed and
+working. Further configuration is required.&lt;/p&gt;
+
+&lt;p&gt;For online documentation and support please refer to
+&lt;a href="http://nginx.org/"&gt;nginx.org&lt;/a&gt;.&lt;br/&gt;
+Commercial support is available at
+&lt;a href="http://nginx.com/"&gt;nginx.com&lt;/a&gt;.&lt;/p&gt;
+
+&lt;p&gt;&lt;em&gt;Thank you for using nginx.&lt;/em&gt;&lt;/p&gt;
+&lt;/body&gt;
+&lt;/html&gt;</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

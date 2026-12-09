@@ -1,0 +1,318 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-metallb-troubleshoot-bgp">
+  <title>Troubleshoot BGP issues</title>
+  <shortdesc>To diagnose and resolve BGP configuration issues, run commands directly within the FRR container. By accessing the container, you can verify routing states and identify connectivity errors.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>In OpenShift Container Platform 4.17 and later, MetalLB uses the FRR-K8s daemon for BGP. The Cluster Network Operator (CNO) deploys the FRR-K8s daemon set in the <codeph>openshift-frr-k8s</codeph> namespace, and the speaker pod no longer contains an FRR container. If the FRR-K8s daemon set is unavailable or its pods are unhealthy, troubleshoot the CNO deployment rather than the MetalLB Operator. Display the names of the <codeph>frr-k8s</codeph> pods by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n openshift-frr-k8s</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">NAME                                     READY   STATUS    RESTARTS   AGE
+frr-k8s-bz2dn                            7/7     Running   0          15m
+frr-k8s-statuscleaner-59cf6f5d44-9wkfr   1/1     Running   0          15m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Display the running configuration for FRR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc exec -n openshift-frr-k8s &lt;frr-k8s-pod&gt; -c frr -- vtysh -c "show running-config"</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock>Building configuration...
+
+Current configuration:
+!
+frr version 8.5.3
+frr defaults traditional
+hostname mysno-sno.demo.lab
+log file /etc/frr/frr.log informational
+log timestamp precision 3
+no ip forwarding
+no ipv6 forwarding
+service integrated-vtysh-config
+!
+router bgp 64501
+ no bgp ebgp-requires-policy
+ no bgp default ipv4-unicast
+ bgp graceful-restart preserve-fw-state
+ no bgp network import-check
+ neighbor 192.168.122.12 remote-as 64500
+ !
+ address-family ipv4 unicast
+  network 192.168.122.210/32
+  neighbor 192.168.122.12 activate
+  neighbor 192.168.122.12 route-map 192.168.122.12-in in
+  neighbor 192.168.122.12 route-map 192.168.122.12-out out
+ exit-address-family
+exit
+!
+ip prefix-list 192.168.122.12-inpl-ipv4 seq 1 deny any
+ip prefix-list 192.168.122.12-allowed-ipv4 seq 1 permit 192.168.122.210/32
+!
+ipv6 prefix-list 192.168.122.12-allowed-ipv6 seq 1 deny any
+ipv6 prefix-list 192.168.122.12-inpl-ipv4 seq 2 deny any
+!
+route-map 192.168.122.12-out permit 1
+ match ip address prefix-list 192.168.122.12-allowed-ipv4
+exit
+!
+route-map 192.168.122.12-out permit 2
+ match ipv6 address prefix-list 192.168.122.12-allowed-ipv6
+exit
+!
+route-map 192.168.122.12-in permit 3
+ match ip address prefix-list 192.168.122.12-inpl-ipv4
+exit
+!
+route-map 192.168.122.12-in permit 4
+ match ipv6 address prefix-list 192.168.122.12-inpl-ipv4
+exit
+!
+ip nht resolve-via-default
+!
+ipv6 nht resolve-via-default
+!
+end</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>router bgp 64501</codeph>
+              </dt>
+              <dd>This is the local Autonomous System Number (ASN) for your MetalLB speakers.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>neighbor 192.168.122.12 remote-as 64500</codeph>
+              </dt>
+              <dd>This identifies the external BGP Peer. Specifies that a <codeph>neighbor &lt;ip-address&gt; remote-as &lt;peer-ASN&gt;</codeph> line exists for each BGP peer custom resource that you added. The local ASN is 64501. The remote ASN is 64500.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>network 192.168.122.210/32</codeph>
+              </dt>
+              <dd>This is a specific LoadBalancer IP from your IPAddressPool. It is being advertised as a <codeph>/32</codeph> (a single host route), which is standard for MetalLB.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>neighbor 192.168.122.12 activate</codeph>
+              </dt>
+              <dd>Enables the exchange of IPv4 routing information with that specific neighbor.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>route-map …​ in/out</codeph>
+              </dt>
+              <dd>These are "filters" or "policies." They ensure that the speaker only sends the IP addresses you have authorized and does not accidentally learn and install internal routes from your physical router.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>ip prefix-list …​ permit 192.168.122.210/32</codeph>
+              </dt>
+              <dd>This creates an allowlist. Only this specific IP is permitted to be advertised.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>route-map 192.168.122.12-out permit 1</codeph>
+              </dt>
+              <dd>This tells the router: "If the IP matches the prefix-list above, permit it to be sent out to the neighbor."</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>ip nht resolve-via-default</codeph>
+              </dt>
+              <dd>
+                <p>(Next hop tracking) This is a common setting in MetalLB/FRR to ensure that the BGP next-hop can be resolved using the default route if a more specific route isn’t available.</p>
+                <p>If BFD is enabled for the BGP peer, the output includes additional <codeph>bfd</codeph> lines under the neighbor configuration and a <codeph>bfd</codeph> section at the end. The following example shows the relevant differences:</p>
+                <p>
+                  <b>Example output with BFD enabled</b>
+                </p>
+                <codeblock>router bgp 64501
+ ...
+ neighbor 192.168.122.12 remote-as 64500
+ neighbor 192.168.122.12 bfd
+ neighbor 192.168.122.12 bfd profile bfd-profile
+ ...
+exit
+!
+...
+!
+bfd
+ profile bfd-profile
+  minimum-ttl 1
+ exit
+ !
+exit
+!
+end</codeblock>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Display the BGP summary by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc exec -n openshift-frr-k8s &lt;frr-k8s-pod&gt; -c frr -- vtysh -c "show bgp summary"</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock>IPv4 Unicast Summary (VRF default):
+BGP router identifier 192.168.122.12, local AS number 64501 vrf-id 0
+BGP table version 1
+RIB entries 1, using 192 bytes of memory
+Peers 1, using 725 KiB of memory
+
+Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd   PfxSnt Desc
+192.168.122.12  4      64500        37        38        0    0    0 00:32:12            0        1 N/A
+
+Total number of neighbors 1</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>BGP router identifier 192.168.122.12</codeph>
+              </dt>
+              <dd>The BGP router identifier for the node, which is typically the IP address of the primary network interface.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>local AS number 64501</codeph>
+              </dt>
+              <dd>This is the ASN you assigned to MetalLB in your <codeph>BGPPeer</codeph> or <codeph>MetalLB</codeph> CR.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>Neighbor</codeph>
+              </dt>
+              <dd>The IP <codeph>192.168.122.12</codeph> of your external router (the "Peer").</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>AS</codeph>
+              </dt>
+              <dd>The ASN of the external router (the "Peer"), which should match the <codeph>remote-as</codeph> value in your BGP configuration.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>Up/Down</codeph>
+              </dt>
+              <dd>The shows the session has been stable for 32 minutes.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>State/PfxRcd</codeph>
+              </dt>
+              <dd>This shows the session is established since it is a number, but you have received 0 routes from the peer. Seeing 0 prefixes received is perfectly normal for a standard MetalLB deployment.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>PfxSnt</codeph>
+              </dt>
+              <dd>
+                <p>This shows that you have successfully advertised one route the LoadBalancer IP to the peer. This confirms MetalLB is doing its job. It has taken one LoadBalancer service IP and successfully told the external router: "If you want to reach this IP, send the traffic to me."</p>
+                <p>In the output, the <codeph>State</codeph> is a number <codeph>0</codeph>, which means the connection is successful. If the connection were broken, you would see text such as <codeph>Active</codeph>, <codeph>Connect</codeph>, or <codeph>Idle</codeph> here.</p>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Display the BGP peers that received an address pool by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc exec -n openshift-frr-k8s &lt;frr-k8s-pod&gt; -c frr -- vtysh -c "show bgp ipv4 unicast"</codeblock>
+          <p>Replace <codeph>ipv4</codeph> with <codeph>ipv6</codeph> to display the BGP peers that received an IPv6 address pool.</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock>BGP table version is 1, local router ID is 192.168.122.12, vrf id 0
+Default local pref 100, local AS 64501
+Status codes:  s suppressed, d damped, h history, * valid, &gt; best, = multipath,
+               i internal, r RIB-failure, S Stale, R Removed
+Nexthop codes: @NNN nexthop's vrf id, &lt; announce-nh-self
+Origin codes:  i - IGP, e - EGP, ? - incomplete
+RPKI validation codes: V valid, I invalid, N Not found
+
+    Network          Next Hop            Metric LocPrf Weight Path
+ *&gt; 192.168.122.210/32
+                    0.0.0.0                  0         32768 i
+
+Displayed  1 routes and 1 total paths</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>local router ID 192.168.122.12</codeph>
+              </dt>
+              <dd>The unique identifier for this specific OpenShift node in the BGP topology.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>local AS 64501</codeph>
+              </dt>
+              <dd>The Private Autonomous System Number (ASN) assigned to your MetalLB deployment.</dd>
+            </dlentry>
+            <dlentry>
+              <dt><codeph>*&gt;</codeph> (Status Codes)</dt>
+              <dd><codeph>*</codeph> indicates the route is valid. <codeph>&gt;</codeph> indicates the route is selected as the best path for advertisement. MetalLB only sends best paths to peers. If <codeph>&gt;</codeph> is missing, the peer will not receive the route.</dd>
+            </dlentry>
+            <dlentry>
+              <dt><codeph>192.168.122.210/32</codeph> (Network)</dt>
+              <dd>The specific IP assigned to the LoadBalancer service. The <codeph>/32</codeph> mask indicates a host route, ensuring traffic for this specific IP is attracted to this node.</dd>
+            </dlentry>
+            <dlentry>
+              <dt><codeph>0.0.0.0</codeph> (Next Hop)</dt>
+              <dd>Indicates the route is local to the node. <codeph>0.0.0.0</codeph> means the current node is the egress point for this service.</dd>
+            </dlentry>
+            <dlentry>
+              <dt><codeph>0</codeph> (Metric)</dt>
+              <dd>The Multi-Exit Discriminator (MED). Used to suggest a preferred path to external neighbors. Default is <codeph>0</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt><codeph>100</codeph> (LocPrf)</dt>
+              <dd>Local Preference. Used to prefer an exit point for the entire AS. Default is <codeph>100</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt><codeph>32768</codeph> (Weight)</dt>
+              <dd>An internal FRR priority value. Locally injected routes default to <codeph>32768</codeph>, ensuring the node prefers its own local service path over learned routes.</dd>
+            </dlentry>
+            <dlentry>
+              <dt><codeph>i</codeph> (Path)</dt>
+              <dd>
+                <p>The Origin code. <codeph>i</codeph> (IGP) signifies the route was originated internally through the MetalLB speaker injecting the <codeph>IPAddressPool</codeph> into the FRR stack.</p>
+                <p>If the table is empty, check if the Service has an IP assigned using the <codeph>oc get svc</codeph> command. Verify that a <codeph>BGPAdvertisement</codeph> exists and that its <codeph>nodeSelector</codeph> or <codeph>labelSelector</codeph> matches the service and the node you are running the command on.
+If the Next Hop is not <codeph>0.0.0.0</codeph>, the node might be trying to forward the traffic elsewhere before it even reaches the pods, which can indicate a complex BGP peering issue or an issue with the node underlying routing table.</p>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>To confirm that BGP is functioning correctly, verify that all of the following conditions are met:</p>
+      <ul>
+        <li>The <codeph>show running-config</codeph> output contains a <codeph>router bgp</codeph> section with the correct local ASN and at least one <codeph>neighbor</codeph> entry with the expected peer IP and remote ASN.</li>
+        <li>The <codeph>show bgp summary</codeph> output shows the BGP session as <codeph>Established</codeph>. The <codeph>State/PfxRcd</codeph> column displays a number, such as <codeph>0</codeph>, rather than a state name such as <codeph>Active</codeph>, <codeph>Connect</codeph>, or <codeph>Idle</codeph>.</li>
+        <li>The <codeph>PfxSnt</codeph> column in the BGP summary shows at least <codeph>1</codeph>, which confirms that MetalLB is advertising a LoadBalancer IP to the peer.</li>
+        <li>The <codeph>show bgp ipv4 unicast</codeph> output contains at least one route with the <codeph>*&gt;</codeph> status code, which indicates that the route is valid and selected as the best path for advertisement.</li>
+        <li>If BFD is configured, the <codeph>show running-config</codeph> output includes <codeph>neighbor &lt;ip_address&gt; bfd</codeph> lines and a <codeph>bfd</codeph> profile section.</li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

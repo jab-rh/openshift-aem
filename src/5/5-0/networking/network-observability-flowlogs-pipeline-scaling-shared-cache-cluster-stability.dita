@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="network-observability-flowlogs-pipeline-scaling-shared-cache-cluster-stability">
+  <title>How the shared cache improves cluster stability</title>
+  <shortdesc>The <codeph>flowlogs-pipeline</codeph> shared cache architecture improves cluster stability and performance in large-scale deployments by centralizing metadata retrieval.</shortdesc>
+  <conbody>
+    <p>In the default deployment model, each <codeph>flowlogs-pipeline</codeph> (<codeph>flowlogs-pipeline</codeph>) instance independently queries the Kubernetes API server to enrich network flows with cluster metadata, such as pod names and labels. At scale, this can result in a high volume of redundant requests that impact the API server performance.</p>
+    <p>When you enable the shared cache, a centralized component queries the API server and shares the cached metadata with all <codeph>flowlogs-pipeline</codeph> instances.</p>
+    <section id="shared-cache-high-availability">
+      <title>High availability with leader election</title>
+      <p>The shared cache architecture uses leader election to ensure continuous operation when multiple replicas are deployed. Among the cache replicas, one pod is elected as the active leader that queries the Kubernetes API server and distributes updates. The remaining replicas remain on standby.</p>
+      <p>If the leader pod fails or is terminated, the remaining replicas automatically elect a new leader, typically within seconds. During this change, flow enrichment continues using cached metadata, though new resource changes might not be reflected until the new leader is established.</p>
+      <p>The Operator enforces a minimum of 2 replicas to ensure high availability. Deploying only a single replica creates a single point of failure where flow enrichment would be lost if that pod becomes unavailable.</p>
+    </section>
+    <section id="when-to-use-shared-cache">
+      <title>When to use the shared cache</title>
+      <p>Enable the shared cache architecture in environments with any of the following characteristics:</p>
+      <ul>
+        <li>High pod churn rates where applications scale often.</li>
+        <li>Large numbers of namespaces and services.</li>
+        <li>Many <codeph>flowlogs-pipeline</codeph> instances deployed to handle high network traffic volumes.</li>
+      </ul>
+    </section>
+    <section id="shared-cache-considerations">
+      <title>Considerations</title>
+      <p>Before modifying the shared cache configuration, consider the following trade-offs:</p>
+      <ul>
+        <li>Data freshness: There might be a minor delay in flow enrichment updates as metadata propagates from the API server through the cache to the <codeph>flowlogs-pipeline</codeph> instances.</li>
+        <li>Cluster-wide memory: While individual <codeph>flowlogs-pipeline</codeph> pods consume fewer resources, the addition of shared cache replicas increases the total memory allocated to the network observability namespace.</li>
+        <li>Port allocation: The shared cache uses port <codeph>9402</codeph> for internal gRPC communication between the informer cache proxy and <codeph>flowlogs-pipeline</codeph> instances.</li>
+      </ul>
+    </section>
+  </conbody>
+</concept>

@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="replacing-healthy-etcd-member-scale-up-down">
+  <title>Replacing a healthy etcd member by scaling up and scaling down</title>
+  <shortdesc>On bare-metal clusters that do not use a control plane machine set, replace a healthy control plane node by temporarily scaling the control plane to four nodes, and then removing the node that you want to replace.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The cluster does not have a <codeph>ControlPlaneMachineSet</codeph> resource.</li>
+        <li>The cluster is installed on bare-metal infrastructure.</li>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have taken an etcd backup. For more information, see "Backing up etcd data".</li>
+        <li>You have created a single control plane node that you intend to add to your cluster as a postinstallation task.
+<note type="important"><p>Take an etcd backup before you replace a healthy etcd member so that you can restore your cluster if any issues occur.</p></note></li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="important">
+        <p>Red Hat supports a cluster that has 4 or 5 control plane nodes only on bare-metal infrastructure.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Add the new control plane node to your cluster by following the steps in "Adding a control plane node to your cluster".</cmd>
+      </step>
+      <step>
+        <cmd>Verify that the new control plane node is in the <codeph>Ready</codeph> state and that etcd has four members by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes -l node-role.kubernetes.io/control-plane</codeblock>
+          <codeblock outputclass="language-terminal">$ oc rsh -n openshift-etcd &lt;etcd_pod_name&gt;</codeblock>
+          <p>Replace <codeph>&lt;etcd_pod_name&gt;</codeph> with the name of a running etcd pod.</p>
+          <codeblock outputclass="language-terminal">sh-4.2# etcdctl member list -w table</codeblock>
+          <codeblock outputclass="language-terminal">sh-4.2# etcdctl endpoint health</codeblock>
+          <p>Expected output shows four etcd members and <codeph>is healthy</codeph> for each endpoint.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove the control plane node that you want to replace.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Optional. If you are performing planned maintenance, cordon the node by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm cordon &lt;node_name&gt;</codeblock>
+              <p>Replace <codeph>&lt;node_name&gt;</codeph> with the name of the node that you are replacing.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete the <codeph>BareMetalHost</codeph> object for the control plane node that you want to replace by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete bmh &lt;node_name&gt; -n openshift-machine-api</codeblock>
+              <p>Replace <codeph>&lt;node_name&gt;</codeph> with the name of the node that you are replacing.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete the <codeph>Machine</codeph> object for the control plane node that you want to replace by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete machine &lt;machine_name&gt; -n openshift-machine-api</codeblock>
+              <p>Replace <codeph>&lt;machine_name&gt;</codeph> with the name of the machine that is associated with the node that you are replacing.</p>
+              <note type="note">
+                <p>After you remove the <codeph>BareMetalHost</codeph> and <codeph>Machine</codeph> objects, the machine controller automatically deletes the <codeph>Node</codeph> object.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Monitor the cluster until the control plane returns to three nodes and etcd is healthy by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes -l node-role.kubernetes.io/control-plane</codeblock>
+          <codeblock outputclass="language-terminal">$ oc get clusteroperator etcd</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify etcd health by running the following commands:
+<ol><li>Open a remote shell session to a control plane etcd pod:
+<codeblock outputclass="language-terminal">$ oc rsh -n openshift-etcd &lt;etcd_pod_name&gt;</codeblock></li><li>Check endpoint health:
+<codeblock outputclass="language-terminal">sh-4.2# etcdctl endpoint health</codeblock><p>Expected output shows <codeph>is healthy</codeph> for each endpoint.</p></li><li>List etcd members and verify that the cluster has three members:
+<codeblock outputclass="language-terminal">sh-4.2# etcdctl member list -w table</codeblock></li></ol></li>
+        <li>Verify that all cluster Operators are available by running the following command:
+<codeblock outputclass="language-terminal">$ oc get clusteroperators</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

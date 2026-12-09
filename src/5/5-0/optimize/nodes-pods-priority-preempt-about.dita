@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nodes-pods-priority-preempt-about">
+  <title>Understanding pod preemption</title>
+  <shortdesc>With pod preemption, the scheduler can evict lower-priority pods from nodes when higher-priority pods cannot find available resources, enabling critical workloads to run even when cluster capacity is constrained.</shortdesc>
+  <conbody>
+    <p>When the scheduler preempts one or more pods on a node, the <codeph>nominatedNodeName</codeph> field of higher-priority <codeph>Pod</codeph> spec is set to the name of the node, along with the <codeph>nodename</codeph> field. The scheduler uses the <codeph>nominatedNodeName</codeph> field to keep track of the resources reserved for pods and also provides information to the user about preemptions in the clusters.</p>
+    <p>After the scheduler preempts a lower-priority pod, the scheduler honors the graceful termination period of the pod. If another node becomes available while scheduler is waiting for the lower-priority pod to terminate, the scheduler can schedule the higher-priority pod on that node. As a result, the <codeph>nominatedNodeName</codeph> field and <codeph>nodeName</codeph> field of the <codeph>Pod</codeph> spec might be different.</p>
+    <p>Also, if the scheduler preempts pods on a node and is waiting for termination, and a pod with a higher-priority pod than the pending pod needs to be scheduled, the scheduler can schedule the higher-priority pod instead. In such a case, the scheduler clears the <codeph>nominatedNodeName</codeph> of the pending pod, making the pod eligible for another node.</p>
+    <p>Preemption does not necessarily remove all lower-priority pods from a node. The scheduler can schedule a pending pod by removing a portion of the lower-priority pods.</p>
+    <p>The scheduler considers a node for pod preemption only if the pending pod can be scheduled on the node.</p>
+    <section id="non-preempting-priority-class">
+      <title>Non-preempting priority classes</title>
+      <p>Pods with the preemption policy set to <codeph>Never</codeph> are placed in the scheduling queue ahead of lower-priority pods, but they cannot preempt other pods. A non-preempting pod waiting to be scheduled stays in the scheduling queue until sufficient resources are free and it can be scheduled. Non-preempting pods, like other pods, are subject to scheduler back-off. This means that if the scheduler tries unsuccessfully to schedule these pods, they are retried with lower frequency, allowing other pods with lower priority to be scheduled before them.</p>
+      <p>Non-preempting pods can still be preempted by other, high-priority pods.</p>
+    </section>
+    <section id="priority-preemption-other">
+      <title>Pod preemption and other scheduler settings</title>
+      <p>If you enable pod priority and preemption, consider your other scheduler settings:</p>
+      <dl>
+        <dlentry>
+          <dt>Pod priority and pod disruption budget</dt>
+          <dd>A pod disruption budget specifies the minimum number or percentage of replicas that must be up at a time. If you specify pod disruption budgets, OpenShift Container Platform respects them when preempting pods at a best effort level. The scheduler attempts to preempt pods without violating the pod disruption budget. If no such pods are found, lower-priority pods might be preempted despite their pod disruption budget requirements.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Pod priority and pod affinity</dt>
+          <dd>Pod affinity requires a new pod to be scheduled on the same node as other pods with the same label.</dd>
+        </dlentry>
+      </dl>
+      <p>If a pending pod has inter-pod affinity with one or more of the lower-priority pods on a node, the scheduler cannot preempt the lower-priority pods without violating the affinity requirements.  In this case, the scheduler looks for another node to schedule the pending pod. However, there is no guarantee that the scheduler can find an appropriate node and pending pod might not be scheduled.</p>
+      <p>To prevent this situation, carefully configure pod affinity with equal-priority pods.</p>
+    </section>
+    <section id="priority-preemption-graceful">
+      <title>Graceful termination of preempted pods</title>
+      <p>When preempting a pod, the scheduler waits for the pod graceful termination period to expire, allowing the pod to finish working and exit. If the pod does not exit after the period, the scheduler kills the pod. This graceful termination period creates a time gap between the point that the scheduler preempts the pod and the time when the pending pod can be scheduled on the node.</p>
+      <p>To minimize this gap, configure a small graceful termination period for lower-priority pods.</p>
+    </section>
+  </conbody>
+</concept>

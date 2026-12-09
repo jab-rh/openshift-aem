@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "technicalContent/dtd/task.dtd">
+<task id="GUID-77e43d1a-573a-40ac-8c43-f48e7dd9fb44">
+  <title>Configure TLS security alerts</title>
+  <shortdesc>The Network Observability Operator <codeph>TLSInsecureVersion</codeph> health rule alerts when network traffic uses deprecated or insecure TLS versions.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Network Observability Operator is installed and running.</li>
+        <li>TLS tracking is enabled in the <codeph>FlowCollector</codeph> resource.</li>
+        <li>You have <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>When TLS tracking is enabled, this rule alerts when traffic uses deprecated TLS protocols (TLS 1.0, TLS 1.1, or SSL variants).</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Edit the <codeph>FlowCollector</codeph> custom resource by running the following command:</cmd>
+        <info>
+          <codeblock outputclass="terminal">$ oc edit flowcollector cluster</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the <codeph>TLSInsecureVersion</codeph> health rule in the <codeph>spec.processor.metrics.healthRules</codeph> field:</cmd>
+        <info>
+          <codeblock outputclass="yaml">apiVersion: flows.netobserv.io/v1beta2
+kind: FlowCollector
+metadata:
+  name: cluster
+spec:
+  processor:
+    metrics:
+      healthRules:
+      - template: TLSInsecureVersion
+        mode: Alert
+        variants:
+        - thresholds:
+            warning: "5"
+          groupBy: Namespace
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt><codeph>mode</codeph></dt>
+              <dd>Set to <codeph>Alert</codeph> to generate Prometheus alerts, or <codeph>Recording</codeph> to display violations in the <b>Network Health</b> dashboard without triggering alerts.</dd>
+            </dlentry>
+            <dlentry>
+              <dt><codeph>thresholds.warning</codeph></dt>
+              <dd>Threshold percentage. Alert fires when more than 5% of TLS traffic uses insecure versions (TLS 1.0, TLS 1.1, or SSL).</dd>
+            </dlentry>
+            <dlentry>
+              <dt><codeph>groupBy</codeph></dt>
+              <dd>Group alerts by <codeph>Namespace</codeph>, <codeph>Node</codeph>, or <codeph>Workload</codeph>. Omit <codeph>groupBy</codeph> for cluster-wide aggregation.</dd>
+            </dlentry>
+          </dl>
+          <note>
+            <p>Customizing a health rule replaces the default configuration. To retain default settings, manually include them in the custom resource.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: To disable the <codeph>TLSInsecureVersion</codeph> alert entirely, add it to the <codeph>disableAlerts</codeph> list:</cmd>
+        <info>
+          <codeblock outputclass="yaml">apiVersion: flows.netobserv.io/v1beta2
+kind: FlowCollector
+metadata:
+  name: cluster
+spec:
+  processor:
+    metrics:
+      disableAlerts:
+      - TLSInsecureVersion</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Save and exit your editor.</cmd>
+      </step>
+    </steps>
+    <postreq>
+      <ol>
+        <li>
+          <p>Verify the Network Observability Operator created the alerting rule by running the following command:</p>
+          <codeblock outputclass="terminal">$ oc get prometheusrule -n netobserv</codeblock>
+          <p><b>Example output</b></p>
+          <codeblock outputclass="terminal">NAME                               AGE
+netobserv-health-alerts            5m</codeblock>
+        </li>
+        <li>In the Red Hat OpenShift Container Platform web console, go to <b>Observe</b> -&gt; <b>Alerting</b>.</li>
+        <li>Select the <b>Alerting Rules</b> tab.</li>
+        <li>Filter on <codeph>TLSInsecureVersion</codeph> to view the generated alert variants (for example, <codeph>TLSInsecureVersion_PerNamespaceWarning</codeph>).</li>
+        <li>When network observability detects insecure TLS traffic exceeding the configured threshold, alerts are triggered and are displayed in the <b>Alerts</b> view.</li>
+        <li>
+          <p>Verify that TLS security violations are displayed in the <b>Network Health</b> dashboard:</p>
+          <ol>
+            <li>Go to <b>Observe</b> -&gt; <b>Network Traffic</b>.</li>
+            <li>Click the <b>Health</b> tab.</li>
+            <li>Select the <b>Namespaces</b>, <b>Nodes</b>, or <b>Workloads</b> tab based on your <codeph>groupBy</codeph> configuration.</li>
+            <li>TLS security violations appear in the health dashboard with links to investigate the affected traffic.</li>
+          </ol>
+        </li>
+      </ol>
+    </postreq>
+  </taskbody>
+</task>

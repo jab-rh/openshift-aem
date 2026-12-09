@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nbde-troubleshooting-permanent-error-conditions">
+  <title>Troubleshoot permanent rekeying errors for Tang servers</title>
+  <shortdesc>If, after rekeying the Tang servers, the <codeph>READY</codeph> count does not equal the <codeph>DESIRED</codeph> count after an extended period of time, it might indicate a permanent failure condition.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The commands shown in this procedure can be run on the Tang server or on any Linux system that has network
+access to the Tang server.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>In this case, the following conditions might apply:</p>
+      <ul>
+        <li>A typographical error in the Tang server URL or thumbprint in the <codeph>NEW_TANG_PIN</codeph> definition.</li>
+        <li>The Tang server is decommissioned or the keys are permanently lost.</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Validate the Tang server configuration by performing a simple encrypt and decrypt operation on each Tang
+server’s configuration as defined in the daemon set.
+</cmd>
+        <info>
+          <p>This is an example of an encryption and decryption attempt with a bad thumbprint:</p>
+          <codeblock outputclass="language-terminal">$ echo "okay" | clevis encrypt tang \
+  '{"url":"http://tangserver02:7500","thp":"badthumbprint"}' | \
+  clevis decrypt</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Unable to fetch advertisement: 'http://tangserver02:7500/adv/badthumbprint'!</codeblock>
+          <p>This is an example of an encryption and decryption attempt with a good thumbprint:</p>
+          <codeblock outputclass="language-terminal">$ echo "okay" | clevis encrypt tang \
+  '{"url":"http://tangserver03:7500","thp":"goodthumbprint"}' | \
+  clevis decrypt</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">okay</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>After you identify the root cause, remedy the underlying situation:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Delete the non-working daemon set.</cmd>
+          </substep>
+          <substep>
+            <cmd>Edit the daemon set definition to fix the underlying issue.  This might include any of the following actions:
+</cmd>
+            <info>
+              <ul>
+                <li>Edit a Tang server entry to correct the URL and thumbprint.</li>
+                <li>Remove a Tang server that is no longer in service.</li>
+                <li>Add a new Tang server that is a replacement for a decommissioned server.</li>
+              </ul>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Distribute the updated daemon set again.
+</cmd>
+        <info>
+          <note type="note">
+            <p>When replacing, removing, or adding a Tang server from a configuration, the rekeying operation will succeed as long as at least one original server is still functional, including the server currently being rekeyed. If none of the original Tang servers are functional or can be recovered, recovery of the system is impossible and you must redeploy the affected nodes.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>Check the logs from each pod in the daemon set to determine whether the rekeying completed successfully. If the rekeying is not successful, the logs might indicate the failure condition.</p>
+      <ol>
+        <li>Locate the name of the container that was created by the daemon set:
+<codeblock outputclass="language-terminal">$ oc get pods -A | grep tang-rekey</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">openshift-machine-config-operator  tang-rekey-7ks6h  1/1  Running   20 (8m39s ago)  89m</codeblock></li>
+        <li>Print the logs from the container. The following log is from a completed successful rekeying operation:
+<codeblock outputclass="language-terminal">$ oc logs tang-rekey-7ks6h</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Current tang pin:
+1: sss '{"t":1,"pins":{"tang":[{"url":"http://10.46.55.192:7500"},{"url":"http://10.46.55.192:7501"},{"url":"http://10.46.55.192:7502"}]}}'
+Applying new tang pin: {"t":1,"pins":{"tang":[
+  {"url":"http://tangserver01:7500","thp":"WOjQYkyK7DxY_T5pMncMO5w0f6E"},
+  {"url":"http://tangserver02:7500","thp":"I5Ynh2JefoAO3tNH9TgI4obIaXI"},
+  {"url":"http://tangserver03:7500","thp":"38qWZVeDKzCPG9pHLqKzs6k1ons"}
+]}}
+Updating binding...
+Binding edited successfully
+Pin applied successfully</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

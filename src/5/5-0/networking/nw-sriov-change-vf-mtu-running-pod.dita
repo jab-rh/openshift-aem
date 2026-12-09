@@ -1,0 +1,305 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-sriov-change-vf-mtu-running-pod">
+  <title>Change the MTU value of a virtual function for a running pod</title>
+  <shortdesc>You can change the maximum transmission unit (MTU) of a virtual function (VF) for a running pod by omitting the <codeph>mtu</codeph> field from the <codeph>SriovNetworkNodePolicy</codeph> custom resource (CR) and configuring the physical function (PF) MTU by using the Kubernetes NMState Operator.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You installed the SR-IOV Network Operator.</li>
+        <li>You installed the Kubernetes NMState Operator.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>When the <codeph>mtu</codeph> field is set in the <codeph>SriovNetworkNodePolicy</codeph> CR, the SR-IOV Network Operator continuously enforces that MTU value on the VF. This reverts any application-level MTU changes and can trigger a node drain. To avoid this conflict, use the following approach:</p>
+      <ul>
+        <li>Omit the <codeph>mtu</codeph> field from the <codeph>SriovNetworkNodePolicy</codeph> CR. This allows the SR-IOV Network Operator to provision VFs without managing their MTU.</li>
+        <li>Use the Kubernetes NMState Operator to set the MTU of the PF to the required value. A VF cannot have a higher MTU than its parent PF, so you must set the PF MTU first.</li>
+      </ul>
+      <p>With these configurations in place, a pod that has the <codeph>NET_ADMIN</codeph> Linux capability can safely set its own VF MTU without interference from the SR-IOV Network Operator.</p>
+      <note type="important">
+        <p>If you already configured a value for the <codeph>mtu</codeph> field in your <codeph>SriovNetworkNodePolicy</codeph> CR, removing it might trigger a node drain. Perform this change during a scheduled maintenance window.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Verify that the <codeph>mtu</codeph> field is not present in your <codeph>SriovNetworkNodePolicy</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get sriovnetworknodepolicy &lt;policy_name&gt; -n openshift-sriov-network-operator -o jsonpath='{.spec.mtu}'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;policy_name&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the name of the <codeph>SriovNetworkNodePolicy</codeph> CR.</p>
+                <p>If the command returns a value, remove the <codeph>mtu</codeph> field from the CR by running the following command:</p>
+                <codeblock outputclass="language-terminal">$ oc patch sriovnetworknodepolicy &lt;policy_name&gt; -n openshift-sriov-network-operator \
+  --type=json -p='[{"op": "remove", "path": "/spec/mtu"}]'</codeblock>
+                <p>The SR-IOV Network Operator reconciles and creates the VFs with the default MTU of 1500.</p>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the VFs are created with the default MTU by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock>
+          <codeblock outputclass="language-terminal"># chroot /host
+# ip link show &lt;vf_interface&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;node_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the node where the PF is located.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;vf_interface&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the VF interface name, for example <codeph>ens3f0v0</codeph>.</p>
+                <p>
+                  <b>Example output</b>
+                </p>
+                <codeblock outputclass="language-text">4: ens3f0v0: &lt;BROADCAST,MULTICAST&gt; mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/ether aa:bb:cc:dd:ee:01 brd ff:ff:ff:ff:ff:ff</codeblock>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>NodeNetworkConfigurationPolicy</codeph> CR to set the MTU of the PF:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file named <codeph>nncp-set-pf-mtu.yaml</codeph> with the following content:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: set-pf-mtu
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: &lt;node_name&gt;
+  desiredState:
+    interfaces:
+      - name: &lt;pf_interface&gt;
+        type: ethernet
+        state: up
+        mtu: &lt;mtu_value&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;node_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the node where the PF is located.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;pf_interface&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the PF interface, for example <codeph>ens3f0</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;mtu_value&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the required MTU value for the PF, for example <codeph>9000</codeph>. This value must be greater than or equal to the MTU that the application sets on the VF.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the CR by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f nncp-set-pf-mtu.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Verify that the NMState policy has been applied successfully by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodenetworkconfigurationpolicy set-pf-mtu</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">NAME          STATUS      REASON
+set-pf-mtu    Available   SuccessfullyConfigured</codeblock>
+          <p>Wait until the <codeph>STATUS</codeph> column shows <codeph>Available</codeph> before proceeding.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the PF MTU has been updated on the node by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock>
+          <codeblock outputclass="language-terminal"># chroot /host
+# ip link show &lt;pf_interface&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;node_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the node where the PF is located.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;pf_interface&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the name of the PF interface, for example <codeph>ens3f0</codeph>.</p>
+                <p>
+                  <b>Example output</b>
+                </p>
+                <codeblock outputclass="language-text">2: ens3f0: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 9000 qdisc mq state UP mode DEFAULT group default qlen 1000
+    link/ether aa:bb:cc:dd:ee:ff brd ff:ff:ff:ff:ff:ff</codeblock>
+                <p>The VFs retain their default MTU of 1500 at this stage.</p>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Deploy or update the application pod to set the VF MTU at container startup:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create or update the pod spec with a startup command that sets the VF MTU before the application starts:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: &lt;pod_name&gt;
+  namespace: &lt;namespace&gt;
+  annotations:
+    k8s.v1.cni.cncf.io/networks: &lt;sriov_network_name&gt;
+spec:
+  containers:
+    - name: &lt;container_name&gt;
+      image: &lt;image&gt;
+      command: ["/bin/sh"]
+      args:
+        - "-c"
+        - "ip link set mtu &lt;mtu_value&gt; dev &lt;vf_interface&gt;; &lt;application_command&gt;"
+      securityContext:
+        capabilities:
+          add: ["NET_ADMIN"]
+      resources:
+        requests:
+          &lt;sriov_resource_name&gt;: "1"
+        limits:
+          &lt;sriov_resource_name&gt;: "1"</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt><codeph>command</codeph> and <codeph>args</codeph></dt>
+                  <dd>Sets the VF MTU to the specified value before running the application command.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>NET_ADMIN</codeph>
+                  </dt>
+                  <dd>The <codeph>NET_ADMIN</codeph> Linux capability is required for the container to change network interface settings.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;pod_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the pod.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;namespace&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the namespace where the pod runs.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;sriov_network_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the <codeph>SriovNetwork</codeph> CR that provides the VF to the pod.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;container_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the container.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;image&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the container image to use.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;mtu_value&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the required MTU value, for example <codeph>9000</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;vf_interface&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the VF interface name as it is displayed inside the pod, typically <codeph>net1</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;application_command&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the main application command to run after the MTU is set.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;sriov_resource_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the SR-IOV resource name defined in the <codeph>spec.resourceName</codeph> field of the <codeph>SriovNetworkNodePolicy</codeph> CR.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the pod spec by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f &lt;pod_spec_file&gt;.yaml</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;pod_spec_file&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the file containing the pod specification.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the VF MTU inside the pod has been set to the expected value by running the following command:
+<codeblock outputclass="language-terminal">$ oc exec &lt;pod_name&gt; -n &lt;namespace&gt; -- ip link show &lt;vf_interface&gt;</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;pod_name&gt;</codeph></dt><dd>Specifies the name of the pod.</dd></dlentry><dlentry><dt><codeph>&lt;namespace&gt;</codeph></dt><dd>Specifies the namespace where the pod is running.</dd></dlentry><dlentry><dt><codeph>&lt;vf_interface&gt;</codeph></dt><dd><p>Specifies the VF interface name inside the pod, for example <codeph>net1</codeph>.</p><p><b>Example output</b></p><codeblock outputclass="language-text">3: net1: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 9000 qdisc mq state UP mode DEFAULT group default qlen 1000
+    link/ether 00:00:5E:00:53:01 brd ff:ff:ff:ff:ff:ff</codeblock><p>The example output confirms that the VF MTU matches the value set by the pod startup command. The SR-IOV Network Operator preserves this value because the <codeph>SriovNetworkNodePolicy</codeph> CR delegates MTU management to the pod.</p></dd></dlentry></dl></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

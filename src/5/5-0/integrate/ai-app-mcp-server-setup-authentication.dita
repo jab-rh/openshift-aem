@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ai-app-mcp-server-setup-authentication">
+  <title>Set up MCP gateway authentication</title>
+  <shortdesc>To ensure that only verified users can access MCP server for Red Hat OpenShift tools and cluster resources, set up OAuth-based authentication for the Model Context Protocol (MCP) gateway.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to OpenShift console with admin rights.</li>
+        <li>MCP gateway is installed.</li>
+        <li>MCP Lifecycle Operator is enabled.</li>
+        <li>The MCP server is installed.</li>
+        <li>MCP gateway is configured and verified.</li>
+        <li>MCP-compatible client connected.</li>
+        <li>RBAC is configured.</li>
+        <li>You have revoked access to specific Custom Resources (CRs) as needed.</li>
+        <li>You have access to an Identity Provider (Entra ID).</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Configure OAuth metadata discovery by setting environment variables on the MCP gateway broker-router deployment by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc set env mcp-gateway/gateway-namespace -n mcp-system\
+OAUTH_RESOURCE_NAME="MCP Server" \
+OAUTH_RESOURCE="http://mcp.127-0-0-1.sslip.io:8001/mcp" \
+OAUTH_AUTHORIZATION_SERVERS="https://login.microsoftonline.com/&lt;tenant-id&gt;/v2.0" \
+OAUTH_BEARER_METHODS_SUPPORTED="header" \
+OAUTH_SCOPES_SUPPORTED="openid,mcp-server,offline_access"</codeblock>
+          <p>These environment variables enable the OAuth 2.0 Protected Resource Metadata endpoint that clients use for authentication discovery.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the HTTPRoute for OAuth discovery by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f - &lt;&lt;EOF
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mcp-gateway-oauth-metadata
+  namespace: gateway-namespace
+spec:
+  parentRefs:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    name: mcp-gateway
+    namespace: gateway-namespace
+    sectionName: mcp
+  hostnames:
+  - ${MCP_GATEWAY_HOST}
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /.well-known/oauth-protected-resource
+    backendRefs:
+    - name: mcp-gateway
+      port: 8080
+EOF</codeblock>
+          <p><codeph>${MCP_GATEWAY_HOST}</codeph> is the fully qualified domain name for your MCP gateway (for example, <codeph>mcp.127-0-0-1.sslip.io</codeph>).</p>
+          <p>This route enables clients to discover OAuth metadata, which is required for the authentication flow. Without this route, clients receive a 404 error when attempting OAuth discovery.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the Identity Provider (Entra ID) App Registration:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>In the Azure Portal or Entra admin center, go to your Entra ID App Registration.</cmd>
+          </substep>
+          <substep>
+            <cmd>Under <b>Expose an API</b>, add a custom scope named <codeph>mcp-server</codeph>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Ensure that the following scopes are available: <codeph>openid</codeph>, <codeph>offline_access</codeph>, and <codeph>mcp-server</codeph>.</cmd>
+          </substep>
+          <substep>
+            <cmd>If required by your organization, grant admin consent for these scopes.
+</cmd>
+            <info>
+              <p>For more information about configuring Entra ID app registrations, see "Microsoft Entra ID".</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Configure certificate trust for JWT validation by mounting the Entra ID CA certificate into the Authorino deployment by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create configmap entra-ca --from-file=ca.crt=/path/to/entra-ca.crt -n kuadrant-system</codeblock>
+          <codeblock outputclass="language-terminal">$ oc patch deployment authorino -n kuadrant-system --type=json -p='[
+  {
+    "op": "add",
+    "path": "/spec/template/spec/volumes/-",
+    "value": {"name": "entra-ca", "configMap": {"name": "entra-ca"}}
+  },
+  {
+    "op": "add",
+    "path": "/spec/template/spec/containers/0/volumeMounts/-",
+    "value": {"name": "entra-ca", "mountPath": "/etc/ssl/certs/entra-ca.crt", "subPath": "ca.crt"}
+  }
+]'</codeblock>
+          <p>This ensures that Authorino can verify JWT token signatures from Microsoft Entra ID.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the MCP gateway authentication by applying the authentication policy that validates JWT tokens by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f - &lt;&lt;EOF
+apiVersion: kuadrant.io/v1
+kind: AuthPolicy
+metadata:
+  name: mcp-auth-policy
+  namespace: gateway-namespace
+spec:
+  targetRef:
+    group: gateway.networking.k8s.io
+    kind: Gateway
+    name: mcp-gateway
+    sectionName: mcp
+  defaults:
+    when:
+
+      - predicate: "!request.path.contains('/.well-known')"
+    rules:
+      authentication:
+        'entra-id':
+          jwt:
+            issuerUrl: https://login.microsoftonline.com/&lt;tenant-id&gt;/v2.0
+      response:
+        unauthenticated:
+          code: 401
+          headers:
+            'WWW-Authenticate':
+              value: Bearer resource_metadata=http://mcp.127-0-0-1.sslip.io:8001/.well-known/oauth-protected-resource/mcp
+          body:
+            value: |
+              {
+                "error": "Unauthorized",
+                "message": "Authentication required."
+              }
+EOF</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify OAuth Discovery by testing that the broker now serves OAuth discovery information by running the following command:
+<codeblock outputclass="language-terminal">curl http://mcp.127-0-0-1.sslip.io:8001/.well-known/oauth-protected-resource</codeblock><p>The command should show OAuth 2.0 Protected Resource Metadata similar to the following:</p><p><b>Example</b></p><codeblock outputclass="language-terminal">{
+  "resource_name": "MCP Server",
+  "resource": "http://mcp.127-0-0-1.sslip.io:8001/mcp",
+  "authorization_servers": [
+    "https://login.microsoftonline.com/&lt;tenant-id&gt;/v2.0"
+  ],
+  "bearer_methods_supported": [
+    "header"
+  ],
+  "scopes_supported": [
+    "openid",
+    "mcp-server",
+    "offline_access"
+  ]
+}</codeblock></li>
+        <li>Test that protected endpoints now require authentication by running the following command:
+<codeblock outputclass="language-terminal">$ curl -v http://mcp.127-0-0-1.sslip.io:8001/mcp \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}'</codeblock><p><b>Example</b></p><codeblock outputclass="language-terminal">{
+  "error": "Unauthorized",
+  "message": "Authentication required."
+}</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

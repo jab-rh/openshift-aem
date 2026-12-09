@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-select-hosts-by-hardware-specifications">
+  <title>Select hosts by hardware specifications</title>
+  <shortdesc>You can define the base hardware selection criteria in a <codeph>ClusterTemplate</codeph> CR using the <codeph>resourceSelector</codeph> field in <codeph>hwMgmtDefaults</codeph> specification.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The O-Cloud Manager Operator is installed on the hub cluster.</li>
+        <li>Bare-metal servers are onboarded and their <codeph>HardwareData</codeph> CRs are populated by Bare Metal Operator inspection.</li>
+        <li>If your template references <codeph>HardwareProfile</codeph> CRs, those CRs must exist in the O-Cloud Manager Operator namespace ,<codeph>oran-o2ims</codeph>, regardless of the namespace where the <codeph>ClusterTemplate</codeph> CR is stored.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The <codeph>resourceSelector</codeph> field supports both label selectors that match <codeph>BareMetalHost</codeph> CR labels and <codeph>hardwaredata/</codeph> selectors that match against the inspected <codeph>HardwareData</codeph> CR for physical characteristics such as CPU, memory, NICs, and storage devices. You can use either or both together. This base configuration applies to all clusters provisioned with this template unless overridden with the <codeph>hwMgmtParameters</codeph> field in the <codeph>ProvisioningRequest</codeph> CR.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Define the <codeph>resourceSelector</codeph> in your <codeph>ClusterTemplate</codeph> CR’s <codeph>hwMgmtDefaults.nodeGroupData[]</codeph> entry to include hardware data criteria. The following example selects hosts with at least 64 CPU threads, 128 GiB RAM, four 25 Gbps NICs, and two NVMe storage devices:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml"># ...
+spec:
+  templateDefaults:
+    hwMgmtDefaults:
+      nodeGroupData:
+        - name: controller
+          role: master
+          resourceSelector:
+            server-type: dell-xr8620t
+            hardwaredata/cpu_model;substring;icase: "Xeon"
+            hardwaredata/num_threads;gte: "64"
+            hardwaredata/ramMebibytes;gte: "131072"
+            hardwaredata/nics;speedGbps&gt;=25;count&gt;=4: "present"
+            hardwaredata/storage;type==NVME;count&gt;=2: "present"
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>server-type: dell-xr8620t</codeph>
+              </dt>
+              <dd>A label selector. Short keys without a domain prefix are automatically expanded to <codeph>resourceselector.clcm.openshift.io/server-type</codeph>. The label must exist on the <codeph>BareMetalHost</codeph> CR’s <codeph>metadata.labels</codeph>. You can use fully qualified keys such as <codeph>resourceselector.clcm.openshift.io/server-colour</codeph> directly.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hardwaredata/cpu_model;substring;icase: "Xeon"</codeph>
+              </dt>
+              <dd>
+                <p>A string field selector with qualifiers. The <codeph>hardwaredata/</codeph> prefix indicates matching against the <codeph>HardwareData</codeph> CR. Available string fields:</p>
+                <ul>
+                  <li><codeph>productname</codeph> - system product name</li>
+                  <li><codeph>manufacturer</codeph> - system manufacturer</li>
+                  <li><codeph>cpu_arch</codeph> - CPU architecture such as <codeph>x86_64</codeph> or <codeph>arm64</codeph></li>
+                  <li><codeph>cpu_model</codeph> - CPU model string</li>
+                </ul>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hardwaredata/num_threads;gte: "64"</codeph>
+              </dt>
+              <dd>
+                <p>An integer field selector with a comparison operator. Available integer fields:</p>
+                <ul>
+                  <li><codeph>num_threads</codeph> - CPU thread count</li>
+                  <li><codeph>ramMebibytes</codeph> - RAM size in mebibytes
+<p>All values must be quoted strings.</p></li>
+                </ul>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hardwaredata/nics;speedGbps&gt;=25;count&gt;=4: "present"</codeph>
+              </dt>
+              <dd>
+                <p>A NIC compound selector. NIC criteria use the <codeph>hardwaredata/nics</codeph> prefix followed by semicolon-separated sub-criteria. The value must always be <codeph>"present"</codeph>. Available NIC sub-criteria:</p>
+                <ul>
+                  <li><codeph>model</codeph> - NIC model string</li>
+                  <li><codeph>speedGbps</codeph> - NIC speed in Gbps</li>
+                  <li><codeph>count</codeph> - number of NICs matching the other sub-criteria
+<p>When <codeph>model</codeph> or <codeph>speedGbps</codeph> are specified, they filter the NIC set first. The <codeph>count</codeph> sub-criterion is then evaluated against the filtered subset.</p></li>
+                </ul>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hardwaredata/storage;type==NVME;count&gt;=2: "present"</codeph>
+              </dt>
+              <dd>
+                <p>A storage compound selector. Storage criteria use the <codeph>hardwaredata/storage</codeph> prefix followed by semicolon-separated sub-criteria. The value must always be <codeph>"present"</codeph>. Available storage sub-criteria:</p>
+                <ul>
+                  <li><codeph>type</codeph> - storage type: <codeph>NVME</codeph>, <codeph>SSD</codeph>, or <codeph>HDD</codeph></li>
+                  <li><codeph>model</codeph> - device model string</li>
+                  <li><codeph>vendor</codeph> - device vendor string</li>
+                  <li><codeph>name</codeph> - device name or alternate name</li>
+                  <li><codeph>sizeBytes</codeph> - device size in bytes</li>
+                  <li><codeph>count</codeph> - number of devices matching the other sub-criteria
+<note type="note"><p>All criteria within a <codeph>resourceSelector</codeph> must match for a <codeph>BareMetalHost</codeph> CR to be selected. Only hosts in the <codeph>Available</codeph> provisioning state are evaluated.</p></note></li>
+                </ul>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>ClusterTemplate</codeph> CR to the hub cluster, or commit it to the GitOps repository for ArgoCD synchronization.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the <codeph>ClusterTemplate</codeph> passes validation by running the following command:
+<codeblock outputclass="language-terminal">$ oc get clustertemplates.clcm.openshift.io -A</codeblock><p>A <codeph>STATE</codeph> of <codeph>Completed</codeph> confirms that the template and its resource selector configuration are valid.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

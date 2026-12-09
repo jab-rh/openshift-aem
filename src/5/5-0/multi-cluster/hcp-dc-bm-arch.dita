@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="hcp-dc-bm-arch">
+  <title>Disconnected environment architecture for bare metal</title>
+  <shortdesc>Get familiar with the architecture for a deployment of hosted control planes on bare metal in a disconnected environment.</shortdesc>
+  <refbody>
+    <section>
+      <p>The following diagram illustrates an example architecture of a disconnected environment:</p>
+      <p>
+        <image href="../images/489_RHACM_HyperShift_on_bare_metal_1223.png" placement="inline">
+          <alt>Disconnected architecture diagram</alt>
+        </image>
+      </p>
+      <ol>
+        <li>Configure infrastructure services, including the registry certificate deployment with TLS support, web server, and DNS, to ensure that the disconnected deployment works.</li>
+        <li>Create a config map in the <codeph>openshift-config</codeph> namespace. In this example, the config map is named <codeph>registry-config</codeph>. The content of the config map is the Registry CA certificate. The data field of the config map must contain the following key/value:
+<ul><li>Key: <codeph>&lt;registry_dns_domain_name&gt;..&lt;port&gt;</codeph>, for example, <codeph>registry.hypershiftdomain.lab..5000:</codeph>. Ensure that you place <codeph>..</codeph> after the registry DNS domain name when you specify a port.</li><li>Value: The certificate content
+<p>For more information about creating a config map, see "Adding the registry CA to the management cluster" and "Adding the registry CA to the compute nodes for the hosted cluster".</p></li></ul></li>
+        <li>Modify the <codeph>images.config.openshift.io</codeph> custom resource (CR) specification and adds a new field named <codeph>additionalTrustedCA</codeph> with a value of <codeph>name: registry-config</codeph>.</li>
+        <li>Create a config map that contains two data fields. One field contains the <codeph>registries.conf</codeph> file in <codeph>RAW</codeph> format, and the other field contains the Registry CA and is named <codeph>ca-bundle.crt</codeph>. The config map belongs to the <codeph>multicluster-engine</codeph> namespace, and the config map name is referenced in other objects. For an example of a config map, see the following sample configuration:
+<codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: custom-registries
+  namespace: multicluster-engine
+  labels:
+    app: assisted-service
+data:
+  ca-bundle.crt: |
+    -----BEGIN CERTIFICATE-----
+    # ...
+    -----END CERTIFICATE-----
+  registries.conf: |
+    unqualified-search-registries = ["registry.access.redhat.com", "docker.io"]
+
+    [[registry]]
+    prefix = ""
+    location = "registry.redhat.io/openshift4"
+    mirror-by-digest-only = true
+
+    [[registry.mirror]]
+      location = "registry.ocp-edge-cluster-0.qe.lab.redhat.com:5000/openshift4"
+
+    [[registry]]
+    prefix = ""
+    location = "registry.redhat.io/rhacm2"
+    mirror-by-digest-only = true
+# ...
+# ...</codeblock></li>
+        <li>In the multicluster engine Operator namespace, you create the <codeph>multiclusterengine</codeph> CR, which enables both the Agent and <codeph>hypershift-addon</codeph> add-ons. The multicluster engine Operator namespace must contain the config maps to modify behavior in a disconnected deployment. The namespace also contains the <codeph>multicluster-engine</codeph>, <codeph>assisted-service</codeph>, and <codeph>hypershift-addon-manager</codeph> pods.</li>
+        <li>Create the following objects that are necessary to deploy the hosted cluster:
+<ul><li>Secrets: Secrets contain the pull secret, SSH key, and etcd encryption key.</li><li>Config map: The config map contains the CA certificate of the private registry.</li><li><codeph>HostedCluster</codeph>: The <codeph>HostedCluster</codeph> resource defines the configuration of the cluster that the user intends to create.</li><li><codeph>NodePool</codeph>: The <codeph>NodePool</codeph> resource identifies the node pool that references the machines to use for the data plane.</li></ul></li>
+        <li>After you create the hosted cluster objects, the HyperShift Operator establishes the <codeph>HostedControlPlane</codeph> namespace to accommodate control plane pods. The namespace also hosts components such as Agents, bare metal hosts (BMHs), and the <codeph>InfraEnv</codeph> resource. Later, you create the <codeph>InfraEnv</codeph> resource, and after ISO creation, you create the BMHs and their secrets that contain baseboard management controller (BMC) credentials.</li>
+        <li>The Metal3 Operator in the <codeph>openshift-machine-api</codeph> namespace inspects the new BMHs. Then, the Metal3 Operator tries to connect to the BMCs to start them by using the configured <codeph>LiveISO</codeph> and <codeph>RootFS</codeph> values that are specified through the <codeph>AgentServiceConfig</codeph> CR in the multicluster engine Operator namespace.</li>
+        <li>After the worker nodes of the <codeph>HostedCluster</codeph> resource are started, an Agent container is started. This agent establishes contact with the Assisted Service, which orchestrates the actions to complete the deployment. Initially, you need to scale the <codeph>NodePool</codeph> resource to the number of worker nodes for the <codeph>HostedCluster</codeph> resource. The Assisted Service manages the remaining tasks.</li>
+        <li>At this point, you wait for the deployment process to be completed.</li>
+      </ol>
+    </section>
+  </refbody>
+</reference>

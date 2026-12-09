@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="zero-trust-manager-enable-metrics-operator">
+  <title>Configure metrics collection for the Operator by using a ServiceMonitor</title>
+  <shortdesc>The Zero Trust Workload Identity Manager exposes metrics by default on port 8443 at the <codeph>/metrics</codeph> service endpoint. You can configure metrics collection by creating a <codeph>ServiceMonitor</codeph> custom resource (CR) that enables the Prometheus Operator to collect custom metrics.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> cluster role.</li>
+        <li>You have installed the Zero Trust Workload Identity Manager.</li>
+        <li>You have enabled the user workload monitoring.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The SPIRE Server operand exposes metrics by default on port <codeph>9402</codeph> at the <codeph>/metrics</codeph> endpoint. You can configure metrics collection for the SPIRE Server by creating a <codeph>ServiceMonitor</codeph> custom resource (CR) that enables the Prometheus Operator to collect custom metrics.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Configure the Operator to use HTTP or HTTPS protocols for the metrics server.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Update the subscription object for Zero Trust Workload Identity Manager to configure the HTTP protocol by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc -n zero-trust-workload-identity-manager patch subscription zero-trust-workload-identity-manager-subscription --type='merge' -p '{"spec":{"config":{"env":[{"name":"METRICS_BIND_ADDRESS","value":":8080"}, {"name": "METRICS_SECURE", "value": "false"}]}}}'</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify the Zero Trust Workload Identity Manager pod is redeployed and that the configured values for <codeph>METRICS_BIND_ADDRESS</codeph> and <codeph>METRICS_SECURE</codeph> is updated by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc set env --list deployment/zero-trust-workload-identity-manager-controller-manager -n zero-trust-workload-identity-manager | grep -e METRICS_BIND_ADDRESS -e METRICS_SECURE -e container</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-text">deployments/zero-trust-workload-identity-manager-controller-manager, container manager
+METRICS_BIND_ADDRESS=:8080
+METRICS_SECURE=false</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Secret</codeph> resource with <codeph>kubernetes.io/service-account.name</codeph> annotation to inject the token required for authenticating with the metrics server.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create the <codeph>secret-zero-trust-workload-identity-manager.yaml</codeph> YAML file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Secret
+metadata:
+ labels:
+   name: zero-trust-workload-identity-manager
+ name: zero-trust-workload-identity-manager-metrics-auth
+ namespace: zero-trust-workload-identity-manager
+ annotations:
+   kubernetes.io/service-account.name: zero-trust-workload-identity-manager-controller-manager
+type: kubernetes.io/service-account-token</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>Secret</codeph> resource by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f secret-zero-trust-workload-identity-manager.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ClusterRoleBinding</codeph> resource required for granting permissions to access the metrics.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create the <codeph>clusterrolebinding-zero-trust-workload-identity-manager.yaml</codeph> YAML file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+ labels:
+   name: zero-trust-workload-identity-manager
+ name: zero-trust-workload-identity-manager-allow-metrics-access
+roleRef:
+ apiGroup: rbac.authorization.k8s.io
+ kind: ClusterRole
+ name: zero-trust-workload-identity-manager-metrics-reader
+subjects:
+- kind: ServiceAccount
+  name: zero-trust-workload-identity-manager-controller-manager
+  namespace: zero-trust-workload-identity-manager</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>ClusterRoleBinding</codeph> resource by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f clusterrolebinding-zero-trust-workload-identity-manager.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the following <codeph>ServiceMonitor</codeph> CR if the metrics server is configured to use <codeph>http</codeph>.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create the <codeph>servicemonitor-zero-trust-workload-identity-manager-http.yaml</codeph> YAML file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  labels:
+    name: zero-trust-workload-identity-manager
+  name: zero-trust-workload-identity-manager-metrics-monitor
+  namespace: zero-trust-workload-identity-manager
+spec:
+  endpoints:
+    - authorization:
+        credentials:
+          name: zero-trust-workload-identity-manager-metrics-auth
+          key: token
+        type: Bearer
+      interval: 60s
+      path: /metrics
+      port: metrics-http
+      scheme: http
+      scrapeTimeout: 30s
+  namespaceSelector:
+    matchNames:
+      - zero-trust-workload-identity-manager
+  selector:
+    matchLabels:
+      name: zero-trust-workload-identity-manager</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>ServiceMonitor</codeph> CR by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f servicemonitor-zero-trust-workload-identity-manager-http.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the following <codeph>ServiceMonitor</codeph> CR if the metrics server is configured to use <codeph>https</codeph>.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create the <codeph>servicemonitor-zero-trust-workload-identity-manager-https.yaml</codeph> YAML file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  labels:
+    name: zero-trust-workload-identity-manager
+  name: zero-trust-workload-identity-manager-metrics-monitor
+  namespace: zero-trust-workload-identity-manager
+spec:
+  endpoints:
+    - authorization:
+        credentials:
+          name: zero-trust-workload-identity-manager-metrics-auth
+          key: token
+        type: Bearer
+      interval: 60s
+      path: /metrics
+      port: metrics-https
+      scheme: https
+      scrapeTimeout: 30s
+      tlsConfig:
+        ca:
+          configMap:
+            name: openshift-service-ca.crt
+            key: service-ca.crt
+        serverName: zero-trust-workload-identity-manager-metrics-service.zero-trust-workload-identity-manager.svc.cluster.local
+  namespaceSelector:
+    matchNames:
+      - zero-trust-workload-identity-manager
+  selector:
+    matchLabels:
+      name: zero-trust-workload-identity-manager</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>ServiceMonitor</codeph> CR by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f servicemonitor-zero-trust-workload-identity-manager-https.yaml</codeblock>
+              <p>After the <codeph>ServiceMonitor</codeph> CR is created, the user workload Prometheus instance begins metrics collection from the SPIRE Server. The collected metrics are labeled with <codeph>job="zero-trust-workload-identity-manager-metrics-service"</codeph>.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>In the OpenShift Container Platform web console, navigate to <b>Observe</b> → <b>Targets</b>.</li>
+        <li>In the <b>Label</b> filter field, enter the following label to filter the metrics targets:
+<codeblock outputclass="language-terminal">$ service=zero-trust-workload-identity-manager-metrics-service</codeblock></li>
+        <li>Confirm that the <b>Status</b> column shows <codeph>Up</codeph> for the <codeph>zero-trust-workload-identity-manager</codeph> entry.</li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

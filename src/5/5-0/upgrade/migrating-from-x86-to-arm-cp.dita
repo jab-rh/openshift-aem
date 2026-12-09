@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="migrating-from-x86-to-arm64-cp">
+  <title>Migrating the x86 control plane to arm64 architecture on Amazon Web Services</title>
+  <shortdesc>You can migrate the control plane in your cluster from <codeph>x86</codeph> to <codeph>arm64</codeph> architecture on Amazon Web Services (AWS).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You logged in to <codeph>oc</codeph> as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Check the architecture of the control plane nodes by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes -o wide</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                          STATUS   ROLES                  AGE    VERSION   INTERNAL-IP EXTERNAL-IP   OS-IMAGE                                         KERNEL-VERSION                 CONTAINER-RUNTIME
+worker-001.example.com        Ready    worker                 100d   v1.30.7   10.x.x.x    &lt;none&gt;        Red Hat Enterprise Linux CoreOS 4xx.xx.xxxxx-0   5.x.x-xxx.x.x.el9_xx.x86_64    cri-o://1.30.x
+worker-002.example.com        Ready    worker                 98d    v1.30.7   10.x.x.x    &lt;none&gt;        Red Hat Enterprise Linux CoreOS 4xx.xx.xxxxx-0   5.x.x-xxx.x.x.el9_xx.x86_64    cri-o://1.30.x
+worker-003.example.com        Ready    worker                 98d    v1.30.7   10.x.x.x    &lt;none&gt;        Red Hat Enterprise Linux CoreOS 4xx.xx.xxxxx-0   5.x.x-xxx.x.x.el9_xx.x86_64    cri-o://1.30.x
+master-001.example.com        Ready    control-plane,master   120d   v1.30.7   10.x.x.x    &lt;none&gt;        Red Hat Enterprise Linux CoreOS 4xx.xx.xxxxx-0   5.x.x-xxx.x.x.el9_xx.x86_64    cri-o://1.30.x
+master-002.example.com        Ready    control-plane,master   120d   v1.30.7   10.x.x.x    &lt;none&gt;        Red Hat Enterprise Linux CoreOS 4xx.xx.xxxxx-0   5.x.x-xxx.x.x.el9_xx.x86_64    cri-o://1.30.x
+master-003.example.com        Ready    control-plane,master   120d   v1.30.7   10.x.x.x    &lt;none&gt;        Red Hat Enterprise Linux CoreOS 4xx.xx.xxxxx-0   5.x.x-xxx.x.x.el9_xx.x86_64    cri-o://1.30.x</codeblock>
+          <p>The <codeph>KERNEL-VERSION</codeph> field in the output indicates the architecture of the nodes.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check that your cluster uses the multi payload by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm release info -o jsonpath="{ .metadata.metadata}"</codeblock>
+          <p>If you see the following output, the cluster is multi-architecture compatible.</p>
+          <codeblock outputclass="language-terminal">{
+ "release.openshift.io/architecture": "multi",
+ "url": "https://access.redhat.com/errata/&lt;errata_version&gt;"
+}</codeblock>
+          <p>If the cluster is not using the multi payload, migrate the cluster to a multi-architecture cluster. For more information, see "Migrating to a cluster with multi-architecture compute machines using the CLI".</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Update your image stream from single-architecture to multi-architecture by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc import-image &lt;multiarch_image_stream_tag&gt;  --from=&lt;registry&gt;/&lt;project_name&gt;/&lt;image_name&gt; \
+--import-mode='PreserveOriginal'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the <codeph>arm64</codeph> compatible Amazon Machine Image (AMI) for configuring the control plane machine set by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get configmap/coreos-bootimages -n openshift-machine-config-operator -o jsonpath='{.data.stream}' | jq -r '.architectures.aarch64.images.aws.regions."&lt;aws_region&gt;".image'</codeblock>
+          <p>Replace <codeph>&lt;aws_region&gt;</codeph> with the AWS region where the current cluster is installed. You can get the AWS region for the installed cluster by running the following command:</p>
+          <codeblock outputclass="language-terminal">$ oc get infrastructure cluster -o jsonpath='{.status.platformStatus.aws.region}'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">ami-xxxxxxx</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the control plane machine set to support the <codeph>arm64</codeph> architecture by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit controlplanemachineset.machine.openshift.io cluster -n openshift-machine-api</codeblock>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Update the <codeph>instanceType</codeph> field to a type that supports the <codeph>arm64</codeph> architecture, and set the <codeph>ami.id</codeph> field to an AMI that is compatible with the <codeph>arm64</codeph> architecture. For information about supported instance types, see "Tested instance types for AWS on 64-bit ARM infrastructures".
+</cmd>
+            <info>
+              <p>For more information about configuring the control plane machine set for AWS, see "Control plane configuration options for Amazon Web Services".</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the control plane nodes are now running on the <codeph>arm64</codeph> architecture by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nodes -o wide</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                          STATUS   ROLES                  AGE    VERSION   INTERNAL-IP EXTERNAL-IP   OS-IMAGE                                         KERNEL-VERSION                 CONTAINER-RUNTIME
+worker-001.example.com        Ready    worker                 100d   v1.30.7   10.x.x.x    &lt;none&gt;        Red Hat Enterprise Linux CoreOS 4xx.xx.xxxxx-0   5.x.x-xxx.x.x.el9_xx.x86_64    cri-o://1.30.x
+worker-002.example.com        Ready    worker                 98d    v1.30.7   10.x.x.x    &lt;none&gt;        Red Hat Enterprise Linux CoreOS 4xx.xx.xxxxx-0   5.x.x-xxx.x.x.el9_xx.x86_64    cri-o://1.30.x
+worker-003.example.com        Ready    worker                 98d    v1.30.7   10.x.x.x    &lt;none&gt;        Red Hat Enterprise Linux CoreOS 4xx.xx.xxxxx-0   5.x.x-xxx.x.x.el9_xx.x86_64    cri-o://1.30.x
+master-001.example.com        Ready    control-plane,master   120d   v1.30.7   10.x.x.x    &lt;none&gt;        Red Hat Enterprise Linux CoreOS 4xx.xx.xxxxx-0   5.x.x-xxx.x.x.el9_xx.aarch64   cri-o://1.30.x
+master-002.example.com        Ready    control-plane,master   120d   v1.30.7   10.x.x.x    &lt;none&gt;        Red Hat Enterprise Linux CoreOS 4xx.xx.xxxxx-0   5.x.x-xxx.x.x.el9_xx.aarch64   cri-o://1.30.x
+master-003.example.com        Ready    control-plane,master   120d   v1.30.7   10.x.x.x    &lt;none&gt;        Red Hat Enterprise Linux CoreOS 4xx.xx.xxxxx-0   5.x.x-xxx.x.x.el9_xx.aarch64   cri-o://1.30.x</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

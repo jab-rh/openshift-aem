@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="ztp-talo-integration">
+  <title>GitOps ZTP and Topology Aware Lifecycle Manager</title>
+  <shortdesc>GitOps Zero Touch Provisioning (ZTP) generates installation and configuration CRs from Git manifests and applies them to a hub cluster where Red Hat Advanced Cluster Management (RHACM), the assisted service, and the Topology Aware Lifecycle Manager (TALM) manage the cluster lifecycle.</shortdesc>
+  <conbody>
+    <p>The configuration phase of the GitOps ZTP pipeline uses the TALM to orchestrate the application of configuration CRs to the cluster.</p>
+    <dl>
+      <dlentry>
+        <dt>Inform policies</dt>
+        <dd>By default, GitOps ZTP creates all policies with a remediation action of <codeph>inform</codeph>. These policies cause RHACM to report on compliance status of clusters relevant to the policies but does not apply the desired configuration. During the GitOps ZTP process, after OpenShift installation, the TALM steps through the created <codeph>inform</codeph> policies and enforces them on the target managed cluster(s). This applies the configuration to the managed cluster. Outside of the GitOps ZTP phase of the cluster lifecycle, this allows you to change policies without the risk of immediately rolling those changes out to affected managed clusters. You can control the timing and the set of remediated clusters by using TALM.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>Automatic creation of ClusterGroupUpgrade CRs</dt>
+        <dd>
+          <p>To automate the initial configuration of newly deployed clusters, TALM monitors the state of all <codeph>ManagedCluster</codeph> CRs on the hub cluster. Any <codeph>ManagedCluster</codeph> CR that does not have a <codeph>ztp-done</codeph> label applied, including newly created <codeph>ManagedCluster</codeph> CRs, causes the TALM to automatically create a <codeph>ClusterGroupUpgrade</codeph> CR with the following characteristics:</p>
+          <ul>
+            <li>The <codeph>ClusterGroupUpgrade</codeph> CR is created and enabled in the <codeph>ztp-install</codeph> namespace.</li>
+            <li><codeph>ClusterGroupUpgrade</codeph> CR has the same name as the <codeph>ManagedCluster</codeph> CR.</li>
+            <li>The cluster selector includes only the cluster associated with that <codeph>ManagedCluster</codeph> CR.</li>
+            <li>The set of managed policies includes all policies that RHACM has bound to the cluster at the time the <codeph>ClusterGroupUpgrade</codeph> is created.</li>
+            <li>Pre-caching is disabled.</li>
+            <li>Timeout set to 4 hours (240 minutes).</li>
+          </ul>
+          <p>The automatic creation of an enabled <codeph>ClusterGroupUpgrade</codeph> ensures that initial zero-touch deployment of clusters proceeds without the need for user intervention. Additionally, the automatic creation of a <codeph>ClusterGroupUpgrade</codeph> CR for any <codeph>ManagedCluster</codeph> without the <codeph>ztp-done</codeph> label allows a failed GitOps ZTP installation to be restarted by simply deleting the <codeph>ClusterGroupUpgrade</codeph> CR for the cluster.</p>
+        </dd>
+      </dlentry>
+      <dlentry>
+        <dt>Waves</dt>
+        <dd>
+          <p>Each policy generated from a <codeph>PolicyGenerator</codeph> or <codeph>PolicyGentemplate</codeph> CR includes a <codeph>ztp-deploy-wave</codeph> annotation. This annotation is based on the same annotation from each CR which is included in that policy. The wave annotation is used to order the policies in the auto-generated <codeph>ClusterGroupUpgrade</codeph> CR. The wave annotation is not used other than for the auto-generated <codeph>ClusterGroupUpgrade</codeph> CR.</p>
+          <note type="note">
+            <p>All CRs in the same policy must have the same setting for the <codeph>ztp-deploy-wave</codeph> annotation. The default value of this annotation for each CR can be overridden in the <codeph>PolicyGenerator</codeph> or <codeph>PolicyGentemplate</codeph>. The wave annotation in the source CR is used for determining and setting the policy wave annotation. This annotation is removed from each built CR which is included in the generated policy at runtime.</p>
+          </note>
+          <p>The TALM applies the configuration policies in the order specified by the wave annotations. The TALM waits for each policy to be compliant before moving to the next policy. It is important to ensure that the wave annotation for each CR takes into account any prerequisites for those CRs to be applied to the cluster. For example, an Operator must be installed before or concurrently with the configuration for the Operator. Similarly, the <codeph>CatalogSource</codeph> for an Operator must be installed in a wave before or concurrently with the Operator Subscription. The default wave value for each CR takes these prerequisites into account.</p>
+          <note type="note">
+            <p>Multiple CRs and policies can share the same wave number. Having fewer policies can result in faster deployments and lower CPU usage. It is a best practice to group many CRs into relatively few waves.</p>
+          </note>
+          <p>To check the default wave value in each source CR, run the following command against the <codeph>out/source-crs</codeph> directory that is extracted from the <codeph>ztp-site-generate</codeph> container image:</p>
+          <codeblock outputclass="language-terminal">$ grep -r "ztp-deploy-wave" out/source-crs</codeblock>
+        </dd>
+      </dlentry>
+      <dlentry>
+        <dt>Phase labels</dt>
+        <dd>
+          <p>The <codeph>ClusterGroupUpgrade</codeph> CR is automatically created and includes directives to annotate the <codeph>ManagedCluster</codeph> CR with labels at the start and end of the GitOps ZTP process.</p>
+          <p>When GitOps ZTP configuration postinstallation commences, the <codeph>ManagedCluster</codeph> has the <codeph>ztp-running</codeph> label applied. When all policies are remediated to the cluster and are fully compliant, these directives cause the TALM to remove the <codeph>ztp-running</codeph> label and apply the <codeph>ztp-done</codeph> label.</p>
+          <p>For deployments that make use of the <codeph>informDuValidator</codeph> policy, the <codeph>ztp-done</codeph> label is applied when the cluster is fully ready for deployment of applications. This includes all reconciliation and resulting effects of the GitOps ZTP applied configuration CRs. The <codeph>ztp-done</codeph> label affects automatic <codeph>ClusterGroupUpgrade</codeph> CR creation by TALM. Do not manipulate this label after the initial GitOps ZTP installation of the cluster.</p>
+        </dd>
+      </dlentry>
+      <dlentry>
+        <dt>Linked CRs</dt>
+        <dd>The automatically created <codeph>ClusterGroupUpgrade</codeph> CR has the owner reference set as the <codeph>ManagedCluster</codeph> from which it was derived. This reference ensures that deleting the <codeph>ManagedCluster</codeph> CR causes the instance of the <codeph>ClusterGroupUpgrade</codeph> to be deleted along with any supporting resources.</dd>
+      </dlentry>
+    </dl>
+  </conbody>
+</concept>

@@ -1,0 +1,191 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="connected-to-disconnected-config-registry">
+  <title>Configure the cluster for the mirror registry</title>
+  <shortdesc>After creating and mirroring the images to the mirror registry, you must modify your cluster so that pods can pull images from the mirror registry.</shortdesc>
+  <taskbody>
+    <context>
+      <p>You must:</p>
+      <ul>
+        <li>Add the mirror registry credentials to the global pull secret.</li>
+        <li>Add the mirror registry server certificate to the cluster.</li>
+        <li>Create an <codeph>ImageContentSourcePolicy</codeph> custom resource (ICSP), which associates the mirror registry with the source registry.</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Add mirror registry credential to the cluster global pull-secret:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc set data secret/pull-secret -n openshift-config --from-file=.dockerconfigjson=&lt;pull_secret_location&gt;</codeblock>
+          <p>For <codeph>&lt;pull_secret_location&gt;</codeph>, provide the path to the new pull secret file.</p>
+          <p>For example:</p>
+          <codeblock outputclass="language-terminal">$ oc set data secret/pull-secret -n openshift-config --from-file=.dockerconfigjson=.mirrorsecretconfigjson</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the CA-signed mirror registry server certificate to the nodes in the cluster:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a config map that includes the server certificate for the mirror registry:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create configmap &lt;config_map_name&gt; --from-file=&lt;mirror_address_host&gt;..&lt;port&gt;=$path/ca.crt -n openshift-config</codeblock>
+              <p>For example:</p>
+              <codeblock outputclass="language-terminal">$ oc create configmap registry-config --from-file=mirror.registry.com..443=/root/certs/ca-chain.cert.pem -n openshift-config</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Use the config map to update the <codeph>image.config.openshift.io/cluster</codeph> custom resource (CR). OpenShift Container Platform applies the changes to this CR to all nodes in the cluster:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc patch image.config.openshift.io/cluster --patch '{"spec":{"additionalTrustedCA":{"name":"&lt;config_map_name&gt;"}}}' --type=merge</codeblock>
+              <p>For example:</p>
+              <codeblock outputclass="language-terminal">$ oc patch image.config.openshift.io/cluster --patch '{"spec":{"additionalTrustedCA":{"name":"registry-config"}}}' --type=merge</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create an ICSP to redirect container pull requests from the online registries to the mirror registry:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create the <codeph>ImageContentSourcePolicy</codeph> custom resource:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: ImageContentSourcePolicy
+metadata:
+  name: mirror-ocp
+spec:
+  repositoryDigestMirrors:
+  - mirrors:
+    - mirror.registry.com:443/ocp/release
+    source: quay.io/openshift-release-dev/ocp-release
+  - mirrors:
+    - mirror.registry.com:443/ocp/release
+    source: quay.io/openshift-release-dev/ocp-v4.0-art-dev</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.mirrors</codeph>
+                  </dt>
+                  <dd>Specifies the name of the mirror image registry and repository.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.source</codeph>
+                  </dt>
+                  <dd>Specifies the online registry and repository containing the content that is mirrored.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the ICSP object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f registryrepomirror.yaml</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">imagecontentsourcepolicy.operator.openshift.io/mirror-ocp created</codeblock>
+              <p>OpenShift Container Platform applies the changes to this CR to all nodes in the cluster.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Verify that the credentials, CA, and ICSP for mirror registry are added:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Log in to a node:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Set <codeph>/host</codeph> as the root directory within the debug shell:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.4# chroot /host</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Check the <codeph>config.json</codeph> file for the credentials:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.4# cat /var/lib/kubelet/config.json</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">{"auths":{"brew.registry.redhat.io":{"xx=="},"brewregistry.stage.redhat.io":{"auth":"xxx=="},"mirror.registry.com:443":{"auth":"xx="}}}</codeblock>
+              <p>Ensure that the mirror registry and credentials are present.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Change to the <codeph>certs.d</codeph> directory:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.4# cd /etc/docker/certs.d/</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>List the certificates in the <codeph>certs.d</codeph> directory:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.4# ls</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">image-registry.openshift-image-registry.svc.cluster.local:5000
+image-registry.openshift-image-registry.svc:5000
+mirror.registry.com:443</codeblock>
+              <p>For <codeph>mirror.registry.com:443</codeph>, ensure that the mirror registry is in the list.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Check that the ICSP added the mirror registry to the <codeph>registries.conf</codeph> file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.4# cat /etc/containers/registries.conf</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">unqualified-search-registries = ["registry.access.redhat.com", "docker.io"]
+
+[[registry]]
+  prefix = ""
+  location = "quay.io/openshift-release-dev/ocp-release"
+  mirror-by-digest-only = true
+
+  [[registry.mirror]]
+    location = "mirror.registry.com:443/ocp/release"
+
+[[registry]]
+  prefix = ""
+  location = "quay.io/openshift-release-dev/ocp-v4.0-art-dev"
+  mirror-by-digest-only = true
+
+  [[registry.mirror]]
+    location = "mirror.registry.com:443/ocp/release"</codeblock>
+              <p>The <codeph>registry.mirror</codeph> parameters indicate that the mirror registry is searched before the original registry.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Exit the node.
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.4# exit</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

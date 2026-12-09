@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="nodes-pods-allocate-dra-device-health">
+  <title>About device health monitoring</title>
+  <shortdesc>If you have a failing pod on a device that was allocated by using Dynamic Resource Allocation (DRA), you can use the pod status to determine whether the failure is caused by the underlying device rather than the application, without relying only on application logs.</shortdesc>
+  <refbody>
+    <section>
+      <p>When your third-party DRA driver detects that an allocated device has become unhealthy, the DRA driver reports this status back to the kubelet. This health information is then exposed directly in the pod status. The kubelet populates the <codeph>allocatedResourcesStatus</codeph> field in the status of each container, detailing the health of each device assigned to that container as <codeph>Healthy</codeph>, <codeph>Unhealthy</codeph>, or <codeph>Unknown</codeph>. Each device health entry can include an optional message field with additional context about the health status, such as error details or failure reasons. You must configure the health status information by using the DRA driver. Consult your DRA driver documentation for information on configuring health status information.</p>
+      <p>If the kubelet does not receive a health update from a DRA driver within a timeout period, the device’s health status is marked as <codeph>Unknown</codeph>. You can use your DRA driver to set a different timeout for each device, such as a GPU, FPGA, or storage device, based on how that device reports health. Set the <codeph>health_check_timeout_seconds</codeph> field in the <codeph>DeviceHealth</codeph> message in the DRA driver’s health gRPC stream. If not specified, the kubelet uses a default timeout of 30 seconds.</p>
+      <p>In the example pod output, you can see the pod failed because of a temperature issue with the device where the pod is running, not the application running on the pod:</p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: test
+# ...
+status:
+# ...
+  containerStatuses:
+  - name: my-gpu-intensive-container
+    allocatedResourcesStatus:
+    - name: claim:gpu-claim/gpu-request
+      resources:
+      - resourceID: example.com/device=dev0-dra-example-com
+        health: Unhealthy
+        message: GPU temperature exceeds threshold</codeblock>
+      <p>where:</p>
+      <ul>
+        <li><codeph>status.containerStatuses.allocatedResourcesStatus.name</codeph> is the name of the resource claim used to obtain the device.</li>
+        <li><codeph>status.containerStatuses.allocatedResourcesStatus.resources.resourceID</codeph> is the unique ID of the device that was allocated.</li>
+        <li><codeph>status.containerStatuses.allocatedResourcesStatus.resources.health</codeph> is the current reported state of the device, one of the following states:
+<ul><li><codeph>Healthy</codeph> indicates the device is operating normally.</li><li><codeph>Unhealthy</codeph> indicates the driver reported a problem.</li><li><codeph>Unknown</codeph> indicates the health cannot be determined. For example the DRA driver might not have updated the kubelet with the health status before the timeout.</li></ul></li>
+        <li><codeph>status.containerStatuses.allocatedResourcesStatus.resources.message</codeph> is the reason behind the health value, obtained from text supplied by the DRA driver. Typically the message displays only for an <codeph>Unhealthy</codeph> status.</li>
+      </ul>
+      <p>The following example shows a healthy device:</p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: test
+# ...
+status:
+# ...
+  containerStatuses:
+  - name: my-gpu-intensive-container
+    allocatedResourcesStatus:
+    - name: claim:example-claim
+      resources:
+      - resourceID: example.com/device=dev0-dra-example-com
+        health: Healthy</codeblock>
+      <p>The following example shows a device with an unknown status:</p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: test
+# ...
+status:
+# ...
+  containerStatuses:
+  - name: my-gpu-intensive-container
+    allocatedResourcesStatus:
+    - name: "claim:my-gpu-claim"
+      resources:
+      - resourceID: "example.com/gpu-a1b2-c3d4"
+        health: "Unknown"</codeblock>
+    </section>
+  </refbody>
+</reference>

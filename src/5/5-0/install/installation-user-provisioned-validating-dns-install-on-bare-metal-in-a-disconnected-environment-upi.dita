@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-user-provisioned-validating-dns_install-on-bare-metal-in-a-disconnected-environment-upi">
+  <title>Validating DNS resolution for user-provisioned infrastructure</title>
+  <shortdesc>To prevent network-related installation failures and ensure node connectivity in OpenShift Container Platform, validate your DNS configuration before deploying on user-provisioned infrastructure.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have configured the required DNS records for your user-provisioned infrastructure.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="important">
+        <p>The validation steps detailed in this section must succeed before you install your cluster.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>From your installation node, run DNS lookups against the record names of the Kubernetes API, the wildcard routes, and the cluster nodes. Validate that the IP addresses contained in the responses correspond to the correct components.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Perform a lookup against the Kubernetes API record name. Check that the result points to the IP address of the API load balancer:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ dig +noall +answer @&lt;nameserver_ip&gt; api.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeblock>
+              <p>Replace <codeph>&lt;nameserver_ip&gt;</codeph> with the IP address of the name server, <codeph>&lt;cluster_name&gt;</codeph> with your cluster name, and <codeph>&lt;base_domain&gt;</codeph> with your base domain name.</p>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">api.ocp4.example.com.		604800	IN	A	192.168.1.5</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Perform a lookup against the Kubernetes internal API record name. Check that the result points to the IP address of the API load balancer:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ dig +noall +answer @&lt;nameserver_ip&gt; api-int.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">api-int.ocp4.example.com.		604800	IN	A	192.168.1.5</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Test an example <codeph>*.apps.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeph> DNS wildcard lookup. All of the application wildcard lookups must resolve to the IP address of the application ingress load balancer:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ dig +noall +answer @&lt;nameserver_ip&gt; random.apps.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">random.apps.ocp4.example.com.		604800	IN	A	192.168.1.5</codeblock>
+              <note type="note">
+                <p>In the example outputs, the same load balancer is used for the Kubernetes API and application ingress traffic. In production scenarios, you can deploy the API and application ingress load balancers separately so that you can scale the load balancer infrastructure for each in isolation.</p>
+              </note>
+              <p>You can replace <codeph>random</codeph> with another wildcard value. For example, you can query the route to the OpenShift Container Platform console:</p>
+              <codeblock outputclass="language-terminal">$ dig +noall +answer @&lt;nameserver_ip&gt; console-openshift-console.apps.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">console-openshift-console.apps.ocp4.example.com. 604800 IN	A 192.168.1.5</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Run a lookup against the bootstrap DNS record name. Check that the result points to the IP address of the bootstrap node:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ dig +noall +answer @&lt;nameserver_ip&gt; bootstrap.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">bootstrap.ocp4.example.com.		604800	IN	A	192.168.1.96</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Use this method to perform lookups against the DNS record names for the control plane and compute nodes. Check that the results correspond to the IP addresses of each node.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>From your installation node, run reverse DNS lookups against the IP addresses of the load balancer and the cluster nodes. Validate that the record names contained in the responses correspond to the correct components.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Perform a reverse lookup against the IP address of the API load balancer. Check that the response includes the record names for the Kubernetes API and the Kubernetes internal API:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ dig +noall +answer @&lt;nameserver_ip&gt; -x 192.168.1.5</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">5.1.168.192.in-addr.arpa. 604800	IN	PTR	api-int.ocp4.example.com.
+5.1.168.192.in-addr.arpa. 604800	IN	PTR	api.ocp4.example.com.</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>api-int.ocp4.example.com</codeph>
+                  </dt>
+                  <dd>Specifies the record name for the Kubernetes internal API.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>api.ocp4.example.com</codeph>
+                  </dt>
+                  <dd>
+                    <p>Specifies the record name for the Kubernetes API.</p>
+                    <note type="note">
+                      <p>A PTR record is not required for the OpenShift Container Platform application wildcard. No validation step is needed for reverse DNS resolution against the IP address of the application ingress load balancer.</p>
+                    </note>
+                  </dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Perform a reverse lookup against the IP address of the bootstrap node. Check that the result points to the DNS record name of the bootstrap node:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ dig +noall +answer @&lt;nameserver_ip&gt; -x 192.168.1.96</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">96.1.168.192.in-addr.arpa. 604800	IN	PTR	bootstrap.ocp4.example.com.</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Use this method to perform reverse lookups against the IP addresses for the control plane and compute nodes. Check that the results correspond to the DNS record names of each node.</cmd>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

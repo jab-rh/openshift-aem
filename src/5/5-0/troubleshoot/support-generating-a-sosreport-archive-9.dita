@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="support-generating-a-sosreport-archive-9">
+  <title>Generating a sosreport archive for an OpenShift Container Platform cluster node in RHCOS 9.x</title>
+  <shortdesc>The recommended way to generate a <codeph>sosreport</codeph> for an OpenShift Container Platform 5.0 cluster node is through a debug pod.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Your cluster is running Red Hat Enterprise Linux CoreOS (RHCOS) 9.x.</li>
+        <li product="openshift-enterprise openshift-rosa-hcp microshift openshift-origin">You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li product="openshift-rosa openshift-dedicated">You have access to the cluster as a user with the <codeph>dedicated-admin</codeph> role.</li>
+        <li>You have SSH access to your hosts.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have a Red Hat standard or premium Subscription.</li>
+        <li>You have a Red Hat Customer Portal account.</li>
+        <li>You have an existing Red Hat Support case ID.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Obtain a list of cluster nodes:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enter into a debug session on the target node. This step instantiates a debug pod called <codeph>&lt;node_name&gt;-debug</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc debug node/my-cluster-node</codeblock>
+          <p product="openshift-enterprise openshift-rosa openshift-rosa-hcp microshift openshift-origin">To enter into a debug session on the target node that is tainted with the <codeph>NoExecute</codeph> effect, add a toleration to a dummy namespace, and start the debug pod in the dummy namespace:</p>
+          <codeblock outputclass="language-terminal" product="openshift-enterprise openshift-rosa openshift-rosa-hcp microshift openshift-origin">$ oc new-project dummy</codeblock>
+          <codeblock outputclass="language-terminal" product="openshift-enterprise openshift-rosa openshift-rosa-hcp microshift openshift-origin">$ oc patch namespace dummy --type=merge -p '{"metadata": {"annotations": { "scheduler.alpha.kubernetes.io/defaultTolerations": "[{\"operator\": \"Exists\"}]"}}}'</codeblock>
+          <codeblock outputclass="language-terminal" product="openshift-enterprise openshift-rosa openshift-rosa-hcp microshift openshift-origin">$ oc debug node/my-cluster-node</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set <codeph>/host</codeph> as the root directory within the debug shell. The debug pod mounts the host’s root file system in <codeph>/host</codeph> within the pod. By changing the root directory to <codeph>/host</codeph>, you can run binaries contained in the host’s executable paths:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># chroot /host</codeblock>
+          <note type="note">
+            <p>OpenShift Container Platform 5.0 cluster nodes running Red Hat Enterprise Linux CoreOS (RHCOS) are immutable and rely on Operators to apply cluster changes. Accessing cluster nodes by using SSH is not recommended. However, if the OpenShift Container Platform API is not available, or the kubelet is not properly functioning on the target node, <codeph>oc</codeph> operations will be impacted. In such situations, it is possible to access nodes using <codeph>ssh core@&lt;node&gt;.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeph> instead.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Start a <codeph>toolbox</codeph> container, which includes the required binaries and plugins to run <codeph>sosreport</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># toolbox</codeblock>
+          <note type="note">
+            <p>If an existing <codeph>toolbox</codeph> pod is already running, the <codeph>toolbox</codeph> command outputs <codeph>'toolbox-' already exists. Trying to start…​</codeph>. Remove the running toolbox container with <codeph>podman rm toolbox-</codeph> and spawn a new toolbox container, to avoid issues with <codeph>sosreport</codeph> plugins.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Collect a <codeph>sosreport</codeph> archive.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Run the <codeph>sos report</codeph> command to collect necessary troubleshooting data on <codeph>crio</codeph> and <codeph>podman</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal"># sos report -k crio.all=on -k crio.logs=on  -k podman.all=on -k podman.logs=on</codeblock>
+              <dl>
+                <dlentry>
+                  <dt>where</dt>
+                  <dd>
+                    <ul>
+                      <li><codeph>-k</codeph> enables you to define <codeph>sosreport</codeph> plugin parameters outside of the defaults.</li>
+                    </ul>
+                  </dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Optional: To include information on OVN-Kubernetes networking configurations from a node in your report, run the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal"># sos report --all-logs</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Press <b>Enter</b> when prompted, to continue.</cmd>
+          </substep>
+          <substep>
+            <cmd>Provide the Red Hat Support case ID. <codeph>sosreport</codeph> adds the ID to the archive’s file name.</cmd>
+          </substep>
+          <substep>
+            <cmd>The <codeph>sosreport</codeph> output provides the archive’s location and checksum. The following sample output references support case ID <codeph>01234567</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">Your sosreport has been generated and saved in:
+  /host/var/tmp/sosreport-my-cluster-node-01234567-2020-05-28-eyjknxt.tar.xz
+
+The checksum is: 382ffc167510fd71b4f12a4f40b97a4e</codeblock>
+              <dl>
+                <dlentry>
+                  <dt>where</dt>
+                  <dd>
+                    <ul>
+                      <li>The <codeph>sosreport</codeph> archive’s file path is outside of the <codeph>chroot</codeph> environment because the toolbox container mounts the host’s root directory at <codeph>/host</codeph>.</li>
+                    </ul>
+                  </dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Provide the <codeph>sosreport</codeph> archive to Red Hat Support for analysis, using one of the following methods.
+</cmd>
+        <info>
+          <ul>
+            <li>Upload the file to an existing Red Hat support case.
+<ol><li>Concatenate the <codeph>sosreport</codeph> archive by running the <codeph>oc debug node/&lt;node_name&gt;</codeph> command and redirect the output to a file. This command assumes you have exited the previous <codeph>oc debug</codeph> session:
+<codeblock outputclass="language-terminal">$ oc debug node/my-cluster-node -- bash -c 'cat /host/var/tmp/sosreport-my-cluster-node-01234567-2020-05-28-eyjknxt.tar.xz' &gt; /tmp/sosreport-my-cluster-node-01234567-2020-05-28-eyjknxt.tar.xz</codeblock><dl><dlentry><dt>where</dt><dd><ul><li>The debug container mounts the host’s root directory at <codeph>/host</codeph>. Reference the absolute path from the debug container’s root directory, including <codeph>/host</codeph>, when specifying target files for concatenation.
+<note type="note"><p>OpenShift Container Platform 5.0 cluster nodes running Red Hat Enterprise Linux CoreOS (RHCOS) are immutable and rely on Operators to apply cluster changes. Transferring a <codeph>sosreport</codeph> archive from a cluster node by using <codeph>scp</codeph> is not recommended. However, if the OpenShift Container Platform API is not available, or the kubelet is not properly functioning on the target node, <codeph>oc</codeph> operations will be impacted. In such situations, it is possible to copy a <codeph>sosreport</codeph> archive from a node by running <codeph>scp core@&lt;node&gt;.&lt;cluster_name&gt;.&lt;base_domain&gt;:&lt;file_path&gt; &lt;local_path&gt;</codeph>.</p></note></li></ul></dd></dlentry></dl></li><li>Navigate to an existing support case within <xref format="html" href="https://access.redhat.com/support/cases/#/case/list" scope="external">the <b>Customer Support</b> page</xref> of the Red Hat Customer Portal.</li><li>Select <b>Attach files</b> and follow the prompts to upload the file.</li></ol></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

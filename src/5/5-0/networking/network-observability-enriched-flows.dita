@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="network-observability-enriched-flows">
+  <title>Export enriched network flow data</title>
+  <shortdesc>Configure the <codeph>FlowCollector</codeph> resource to export enriched network flow data simultaneously to Kafka, IPFIX, or an OpenTelemetry endpoint for external consumption by tools like Splunk or Prometheus.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Your Kafka, IPFIX, or OpenTelemetry collector endpoints are available from Network Observability <codeph>flowlogs-pipeline</codeph> pods.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>For Kafka or IPFIX, any processor or storage that supports those inputs, such as Splunk, Elasticsearch, or Fluentd, can consume the enriched network flow data.</p>
+      <p>For OpenTelemetry, network flow data and metrics can be exported to a compatible OpenTelemetry endpoint, such as Red Hat build of OpenTelemetry or Prometheus.</p>
+      <p>After configuration, network flows data can be sent to an available output. For more information, see "Network flows format reference".</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>In the web console, navigate to <b>Ecosystem</b> → <b>Installed Operators</b>.</cmd>
+      </step>
+      <step>
+        <cmd>Under the <b>Provided APIs</b> heading for the <b>NetObserv Operator</b>, select <b>Flow Collector</b>.</cmd>
+      </step>
+      <step>
+        <cmd>Select <b>cluster</b> and then select the <b>YAML</b> tab.</cmd>
+      </step>
+      <step>
+        <cmd>Edit the <codeph>FlowCollector</codeph> to configure <codeph>spec.exporters</codeph> as follows:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: flows.netobserv.io/v1beta2
+kind: FlowCollector
+metadata:
+  name: cluster
+spec:
+  exporters:
+  - type: Kafka
+      kafka:
+        address: "kafka-cluster-kafka-bootstrap.netobserv"
+        topic: netobserv-flows-export
+        tls:
+          enable: false
+  - type: IPFIX
+      ipfix:
+        targetHost: "ipfix-collector.ipfix.svc.cluster.local"
+        targetPort: 4739
+        transport: tcp
+ -  type: OpenTelemetry
+      openTelemetry:
+        targetHost: my-otelcol-collector-headless.otlp.svc
+        targetPort: 4317
+        type: grpc
+        logs:
+          enable: true
+        metrics:
+          enable: true
+          prefix: netobserv
+          pushTimeInterval: 20s
+          expiryTime: 2m
+   #    fieldsMapping:
+   #      input: SrcAddr
+   #      output: source.address</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.exporters.type</codeph>
+              </dt>
+              <dd>Specifies the export type. You can export flows to <codeph>IPFIX</codeph>, <codeph>OpenTelemetry</codeph>, and <codeph>Kafka</codeph> individually or concurrently.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.exporters.kafka.topic</codeph>
+              </dt>
+              <dd>Specifies the Kafka topic where the Network Observability Operator exports all flows.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.exporters.kafka.tls.enable</codeph>
+              </dt>
+              <dd>Specifies whether to encrypt communications to and from Kafka with SSL/TLS or mTLS. When enabled, the Kafka CA certificate must be available as a <codeph>ConfigMap</codeph> or a <codeph>Secret</codeph> in the namespace where the <codeph>flowlogs-pipeline</codeph> processor component is deployed (default: <codeph>netobserv</codeph>). Reference the certificate with <codeph>spec.exporters.tls.caCert</codeph>. For mTLS, client secrets must also be available in these namespaces and referenced with <codeph>spec.exporters.tls.userCert</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.exporters.ipfix.transport</codeph>
+              </dt>
+              <dd>Specifies the transport protocol. The default value is <codeph>tcp</codeph>, but you can also specify <codeph>udp</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.exporters.openTelemetry.type</codeph>
+              </dt>
+              <dd>Specifies the OpenTelemetry connection protocol. The available options are <codeph>http</codeph> and <codeph>grpc</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.exporters.openTelemetry.logs</codeph>
+              </dt>
+              <dd>Specifies the OpenTelemetry configuration for exporting logs, which are identical to the logs created for Loki.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.exporters.openTelemetry.metrics</codeph>
+              </dt>
+              <dd>Specifies the OpenTelemetry configuration for exporting metrics, which are identical to the metrics created for Prometheus. These are defined in the <codeph>spec.processor.metrics.includeList</codeph> parameter of the <codeph>FlowCollector</codeph> resource or via the <codeph>FlowMetrics</codeph> resource.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.exporters.openTelemetry.metrics.pushTimeInterval</codeph>
+              </dt>
+              <dd>Specifies the time interval for sending metrics to the OpenTelemetry collector.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.exporters.openTelemetry.fieldsMapping</codeph>
+              </dt>
+              <dd>Specifies an optional mapping to customize the OpenTelemetry format output. Network Observability flow formats are automatically renamed to an OpenTelemetry-compliant format, but this parameter allows for custom overrides. For example in the YAML sample, <codeph>SrcAddr</codeph> is the Network Observability input field, and it is being renamed to <codeph>source.address</codeph> in OpenTelemetry output. You can see both Network Observability and OpenTelemetry formats in the "Network flows format reference".</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

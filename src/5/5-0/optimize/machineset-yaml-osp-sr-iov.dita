@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="machineset-yaml-osp-sr-iov">
+  <title>Sample YAML for a compute machine set custom resource that uses SR-IOV on RHOSP</title>
+  <shortdesc>To provision compute virtual machines (VMs) with single root I/O virtualization (SR-IOV) for high-performance networking, define the SR-IOV ports directly in the <codeph>providerSpec</codeph> and set <codeph>portSecurity</codeph> to <codeph>False</codeph>.</shortdesc>
+  <conbody>
+    <p>If you configured your cluster for single-root SR-IOV, you can create compute machine sets that use that technology.</p>
+    <p>This sample YAML defines a compute machine set that uses SR-IOV networks. The nodes that it creates are labeled with <codeph>node-role.openshift.io/&lt;node_role&gt;: ""</codeph></p>
+    <p>In this sample, <codeph>infrastructure_id</codeph> is the infrastructure ID label that is based on the cluster ID that you set when you provisioned the cluster, and <codeph>node_role</codeph> is the node label to add.</p>
+    <p>The sample assumes two SR-IOV networks that are named "radio" and "uplink". The networks are used in port definitions in the <codeph>spec.template.spec.providerSpec.value.ports</codeph> list.</p>
+    <note type="note">
+      <p>Only parameters that are specific to SR-IOV deployments are described in this sample. To review a more general sample, see "Sample YAML for a compute machine set custom resource on RHOSP".</p>
+    </note>
+    <p>
+      <b>An example compute machine set that uses SR-IOV networks</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+metadata:
+  labels:
+    machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+    machine.openshift.io/cluster-api-machine-role: &lt;node_role&gt;
+    machine.openshift.io/cluster-api-machine-type: &lt;node_role&gt;
+  name: &lt;infrastructure_id&gt;-&lt;node_role&gt;
+  namespace: openshift-machine-api
+spec:
+  replicas: &lt;number_of_replicas&gt;
+  selector:
+    matchLabels:
+      machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+      machine.openshift.io/cluster-api-machineset: &lt;infrastructure_id&gt;-&lt;node_role&gt;
+  template:
+    metadata:
+      labels:
+        machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+        machine.openshift.io/cluster-api-machine-role: &lt;node_role&gt;
+        machine.openshift.io/cluster-api-machine-type: &lt;node_role&gt;
+        machine.openshift.io/cluster-api-machineset: &lt;infrastructure_id&gt;-&lt;node_role&gt;
+    spec:
+      metadata:
+      providerSpec:
+        value:
+          apiVersion: machine.openshift.io/v1alpha1
+          cloudName: openstack
+          cloudsSecret:
+            name: openstack-cloud-credentials
+            namespace: openshift-machine-api
+          flavor: &lt;nova_flavor&gt;
+          image: &lt;glance_image_name_or_location&gt;
+          serverGroupID: &lt;optional_UUID_of_server_group&gt;
+          kind: OpenstackProviderSpec
+          networks:
+            - subnets:
+              - UUID: &lt;machines_subnet_UUID&gt;
+          ports:
+            - networkID: &lt;radio_network_UUID&gt;
+              nameSuffix: radio
+              fixedIPs:
+                - subnetID: &lt;radio_subnet_UUID&gt;
+              tags:
+                - sriov
+                - radio
+              vnicType: direct
+              portSecurity: false
+            - networkID: &lt;uplink_network_UUID&gt;
+              nameSuffix: uplink
+              fixedIPs:
+                - subnetID: &lt;uplink_subnet_UUID&gt;
+              tags:
+                - sriov
+                - uplink
+              vnicType: direct
+              portSecurity: false
+          primarySubnet: &lt;machines_subnet_UUID&gt;
+          securityGroups:
+          - filter: {}
+            name: &lt;infrastructure_id&gt;-&lt;node_role&gt;
+          serverMetadata:
+            Name: &lt;infrastructure_id&gt;-&lt;node_role&gt;
+            openshiftClusterID: &lt;infrastructure_id&gt;
+          tags:
+          - openshiftClusterID=&lt;infrastructure_id&gt;
+          trunk: true
+          userDataSecret:
+            name: &lt;node_role&gt;-user-data
+          availabilityZone: &lt;optional_openstack_availability_zone&gt;
+          configDrive: true</codeblock>
+    <p>where:</p>
+    <div>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>&lt;glance_image_name_or_location&gt;</codeph>
+          </dt>
+          <dd>Specifies the image to use as a boot image for your nodes. You should use the latest image when adding a new machine set.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>&lt;radio_network_UUID&gt;</codeph>
+          </dt>
+          <dd>Specifies a network UUID for each port.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>&lt;radio_subnet_UUID&gt;</codeph>
+          </dt>
+          <dd>Specifies a subnet UUID for each port.</dd>
+        </dlentry>
+      </dl>
+      <note type="note">
+        <p>The value of the <codeph>spec.template.spec.providerSpec.value.ports.vnicType</codeph> parameter must be <codeph>direct</codeph> for each port.</p>
+        <p>The value of the <codeph>spec.template.spec.providerSpec.value.ports.portSecurity</codeph> parameter must be <codeph>false</codeph> for each port. You cannot set security groups and allowed address pairs for ports when port security is disabled. Setting security groups on the instance applies the groups to all ports that are attached to it.</p>
+      </note>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>&lt;uplink_network_UUID&gt;</codeph>
+          </dt>
+          <dd>Specifies a network UUID for each port.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>&lt;uplink_subnet_UUID&gt;</codeph>
+          </dt>
+          <dd>Specifies a subnet UUID for each port.</dd>
+        </dlentry>
+      </dl>
+      <note type="note">
+        <p>The value of the <codeph>spec.template.spec.providerSpec.value.configDrive</codeph> parameter must be <codeph>true</codeph>.</p>
+      </note>
+    </div>
+    <note type="important">
+      <p>After you deploy compute machines that are SR-IOV-capable, you must label them as such. For example, from a command line, enter:</p>
+      <codeblock outputclass="language-terminal">$ oc label node &lt;NODE_NAME&gt; feature.node.kubernetes.io/network-sriov.capable="true"</codeblock>
+    </note>
+    <note type="note">
+      <p>Trunking is enabled for ports that are created by entries in the networks and subnets lists. The names of ports that are created from these lists follow the pattern <codeph>&lt;machine_name&gt;-&lt;nameSuffix&gt;</codeph>. The <codeph>nameSuffix</codeph> field is required in port definitions.</p>
+      <p>You can enable trunking for each port.</p>
+      <p>Optionally, you can add tags to ports as part of their <codeph>tags</codeph> lists.</p>
+    </note>
+  </conbody>
+</concept>

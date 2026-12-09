@@ -1,0 +1,329 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-osp-configuring-external-load-balancer_installing-vsphere-installer-provisioned-customizations">
+  <title>Configuring a user-managed load balancer</title>
+  <shortdesc>You can configure an OpenShift Container Platform cluster
+to use a user-managed load balancer in place of the default load balancer.</shortdesc>
+  <taskbody>
+    <prereq>
+      <p>The following list details OpenShift API prerequisites:</p>
+      <ul>
+        <li>You defined a front-end IP address.</li>
+        <li>TCP ports 6443 and 22623 are exposed on the front-end IP address of your load balancer. Check the following items:
+<ul><li>Port 6443 provides access to the OpenShift API service.</li><li>Port 22623 can provide ignition startup configurations to nodes.</li></ul></li>
+        <li>The front-end IP address and port 6443 are reachable by all users of your system with a location external to your OpenShift Container Platform cluster.</li>
+        <li>The front-end IP address and port 22623 are reachable only by OpenShift Container Platform nodes.</li>
+        <li>The load balancer backend can communicate with OpenShift Container Platform control plane nodes on port 6443 and 22623.</li>
+      </ul>
+      <p>The following list details Ingress Controller prerequisites:</p>
+      <ul>
+        <li>You defined a front-end IP address.</li>
+        <li>TCP port 443 and port 80 are exposed on the front-end IP address of your load balancer.</li>
+        <li>The front-end IP address, port 80 and port 443 are reachable by all users of your system with a location external to your OpenShift Container Platform cluster.</li>
+        <li>The front-end IP address, port 80 and port 443 are reachable by all nodes that operate in your OpenShift Container Platform cluster.</li>
+        <li>The load balancer backend can communicate with OpenShift Container Platform nodes that run the Ingress Controller on ports 80, 443, and 1936.</li>
+      </ul>
+      <p>The following list details prerequisites for health check URL specifications:</p>
+      <p>You can configure most load balancers by setting health check URLs that determine if a service is available or unavailable. OpenShift Container Platform provides these health checks for the OpenShift API, Machine Configuration API, and Ingress Controller backend services.</p>
+      <p>The following example shows a Kubernetes API health check specification for a backend service:</p>
+      <codeblock outputclass="language-terminal">Path: HTTPS:6443/readyz
+Healthy threshold: 2
+Unhealthy threshold: 2
+Timeout: 10
+Interval: 10</codeblock>
+      <p>The following example shows a Machine Config API health check specification for a backend service:</p>
+      <codeblock outputclass="language-terminal">Path: HTTPS:22623/healthz
+Healthy threshold: 2
+Unhealthy threshold: 2
+Timeout: 10
+Interval: 10</codeblock>
+      <p>The following example shows a Ingress Controller health check specification for a backend service:</p>
+      <codeblock outputclass="language-terminal">Path: HTTP:1936/healthz/ready
+Healthy threshold: 2
+Unhealthy threshold: 2
+Timeout: 5
+Interval: 10</codeblock>
+    </prereq>
+    <context>
+      <note type="important">
+        <p>Before you configure a user-managed load balancer, ensure that you read the "Services for a user-managed load balancer" section.</p>
+      </note>
+      <p>Read the following prerequisites that apply to the service that you want to configure for your user-managed load balancer.</p>
+      <note type="note">
+        <p>MetalLB, which runs on a cluster, functions as a user-managed load balancer.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Configure the HAProxy Ingress Controller, so that you can enable access to the cluster from your load balancer on ports 6443, 22623, 443, and 80. Depending on your needs, you can specify the IP address of a single subnet or IP addresses from multiple subnets in your HAProxy configuration.
+</cmd>
+        <info>
+          <p>
+            <b>Example HAProxy configuration with one listed subnet</b>
+          </p>
+          <codeblock outputclass="language-terminal"># ...
+listen my-cluster-api-6443
+    bind 192.168.1.100:6443
+    mode tcp
+    balance roundrobin
+  option httpchk
+  http-check connect
+  http-check send meth GET uri /readyz
+  http-check expect status 200
+    server my-cluster-master-2 192.168.1.101:6443 check inter 10s rise 2 fall 2
+    server my-cluster-master-0 192.168.1.102:6443 check inter 10s rise 2 fall 2
+    server my-cluster-master-1 192.168.1.103:6443 check inter 10s rise 2 fall 2
+
+listen my-cluster-machine-config-api-22623
+    bind 192.168.1.100:22623
+    mode tcp
+    balance roundrobin
+  option httpchk
+  http-check connect
+  http-check send meth GET uri /healthz
+  http-check expect status 200
+    server my-cluster-master-2 192.168.1.101:22623 check inter 10s rise 2 fall 2
+    server my-cluster-master-0 192.168.1.102:22623 check inter 10s rise 2 fall 2
+    server my-cluster-master-1 192.168.1.103:22623 check inter 10s rise 2 fall 2
+
+listen my-cluster-apps-443
+    bind 192.168.1.100:443
+    mode tcp
+    balance roundrobin
+  option httpchk
+  http-check connect
+  http-check send meth GET uri /healthz/ready
+  http-check expect status 200
+    server my-cluster-worker-0 192.168.1.111:443 check port 1936 inter 10s rise 2 fall 2
+    server my-cluster-worker-1 192.168.1.112:443 check port 1936 inter 10s rise 2 fall 2
+    server my-cluster-worker-2 192.168.1.113:443 check port 1936 inter 10s rise 2 fall 2
+
+listen my-cluster-apps-80
+   bind 192.168.1.100:80
+   mode tcp
+   balance roundrobin
+  option httpchk
+  http-check connect
+  http-check send meth GET uri /healthz/ready
+  http-check expect status 200
+    server my-cluster-worker-0 192.168.1.111:80 check port 1936 inter 10s rise 2 fall 2
+    server my-cluster-worker-1 192.168.1.112:80 check port 1936 inter 10s rise 2 fall 2
+    server my-cluster-worker-2 192.168.1.113:80 check port 1936 inter 10s rise 2 fall 2
+# ...</codeblock>
+          <p>
+            <b>Example HAProxy configuration with multiple listed subnets</b>
+          </p>
+          <codeblock outputclass="language-terminal"># ...
+listen api-server-6443
+    bind *:6443
+    mode tcp
+      server master-00 192.168.83.89:6443 check inter 1s
+      server master-01 192.168.84.90:6443 check inter 1s
+      server master-02 192.168.85.99:6443 check inter 1s
+      server bootstrap 192.168.80.89:6443 check inter 1s
+
+listen machine-config-server-22623
+    bind *:22623
+    mode tcp
+      server master-00 192.168.83.89:22623 check inter 1s
+      server master-01 192.168.84.90:22623 check inter 1s
+      server master-02 192.168.85.99:22623 check inter 1s
+      server bootstrap 192.168.80.89:22623 check inter 1s
+
+listen ingress-router-80
+    bind *:80
+    mode tcp
+    balance source
+      server worker-00 192.168.83.100:80 check inter 1s
+      server worker-01 192.168.83.101:80 check inter 1s
+
+listen ingress-router-443
+    bind *:443
+    mode tcp
+    balance source
+      server worker-00 192.168.83.100:443 check inter 1s
+      server worker-01 192.168.83.101:443 check inter 1s
+
+listen ironic-api-6385
+    bind *:6385
+    mode tcp
+    balance source
+      server master-00 192.168.83.89:6385 check inter 1s
+      server master-01 192.168.84.90:6385 check inter 1s
+      server master-02 192.168.85.99:6385 check inter 1s
+      server bootstrap 192.168.80.89:6385 check inter 1s
+
+listen inspector-api-5050
+    bind *:5050
+    mode tcp
+    balance source
+      server master-00 192.168.83.89:5050 check inter 1s
+      server master-01 192.168.84.90:5050 check inter 1s
+      server master-02 192.168.85.99:5050 check inter 1s
+      server bootstrap 192.168.80.89:5050 check inter 1s
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Use the <codeph>curl</codeph> CLI command to verify that the user-managed load balancer and its resources are operational:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Verify that the cluster machine configuration API is accessible to the Kubernetes API server resource, by running the following command and observing the response:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ curl https://&lt;loadbalancer_ip_address&gt;:6443/version --insecure</codeblock>
+              <p>If the configuration is correct, you receive a JSON object in response:</p>
+              <codeblock outputclass="language-json">{
+  "major": "1",
+  "minor": "11+",
+  "gitVersion": "v1.11.0+ad103ed",
+  "gitCommit": "ad103ed",
+  "gitTreeState": "clean",
+  "buildDate": "2019-01-09T06:44:10Z",
+  "goVersion": "go1.10.3",
+  "compiler": "gc",
+  "platform": "linux/amd64"
+}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the cluster machine configuration API is accessible to the Machine config server resource, by running the following command and observing the output:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ curl -v https://&lt;loadbalancer_ip_address&gt;:22623/healthz --insecure</codeblock>
+              <p>If the configuration is correct, the output from the command shows the following response:</p>
+              <codeblock outputclass="language-terminal">HTTP/1.1 200 OK
+Content-Length: 0</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the controller is accessible to the Ingress Controller resource on port 80, by running the following command and observing the output:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ curl -I -L -H "Host: console-openshift-console.apps.&lt;cluster_name&gt;.&lt;base_domain&gt;" http://&lt;load_balancer_front_end_IP_address&gt;</codeblock>
+              <p>If the configuration is correct, the output from the command shows the following response:</p>
+              <codeblock outputclass="language-terminal">HTTP/1.1 302 Found
+content-length: 0
+location: https://console-openshift-console.apps.ocp4.private.opequon.net/
+cache-control: no-cache</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the controller is accessible to the Ingress Controller resource on port 443, by running the following command and observing the output:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ curl -I -L --insecure --resolve console-openshift-console.apps.&lt;cluster_name&gt;.&lt;base_domain&gt;:443:&lt;Load Balancer Front End IP Address&gt; https://console-openshift-console.apps.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeblock>
+              <p>If the configuration is correct, the output from the command shows the following response:</p>
+              <codeblock outputclass="language-terminal">HTTP/1.1 200 OK
+referrer-policy: strict-origin-when-cross-origin
+set-cookie: csrf-token=UlYWOyQ62LWjw2h003xtYSKlh1a0Py2hhctw0WmV2YEdhJjFyQwWcGBsja261dGLgaYO0nxzVErhiXt6QepA7g==; Path=/; Secure; SameSite=Lax
+x-content-type-options: nosniff
+x-dns-prefetch-control: off
+x-frame-options: DENY
+x-xss-protection: 1; mode=block
+date: Wed, 04 Oct 2023 16:29:38 GMT
+content-type: text/html; charset=utf-8
+set-cookie: 1e2670d92730b515ce3a1bb65da45062=1bf5e9573c9a2760c964ed1659cc1673; path=/; HttpOnly; Secure; SameSite=None
+cache-control: private</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Configure the DNS records for your cluster to target the front-end IP addresses of the user-managed load balancer. You must update records to your DNS server for the cluster API and applications over the load balancer. The following examples shows modified DNS records:
+</cmd>
+        <info>
+          <codeblock outputclass="language-dns">&lt;load_balancer_ip_address&gt;  A  api.&lt;cluster_name&gt;.&lt;base_domain&gt;
+A record pointing to Load Balancer Front End</codeblock>
+          <codeblock outputclass="language-dns">&lt;load_balancer_ip_address&gt;   A apps.&lt;cluster_name&gt;.&lt;base_domain&gt;
+A record pointing to Load Balancer Front End</codeblock>
+          <note type="important">
+            <p>DNS propagation might take some time for each DNS record to become available. Ensure that each DNS record propagates before validating each record.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>For your OpenShift Container Platform cluster to use the user-managed load balancer, you must specify the following configuration in your cluster’s <codeph>install-config.yaml</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml"># ...
+platform:
+  vsphere:
+    loadBalancer:
+      type: &lt;loadBalancer_type&gt;
+    apiVIPs:
+    - &lt;api_ip&gt;
+    ingressVIPs:
+    - &lt;ingress_ip&gt;
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;loadBalancer_type&gt;</codeph>
+              </dt>
+              <dd>Specifies the load balancer type. Set to <codeph>UserManaged</codeph> to specify a user-managed load balancer for your cluster. The parameter defaults to <codeph>OpenShiftManagedDefault</codeph>, which denotes the default internal load balancer. For services defined in an <codeph>openshift-kni-infra</codeph> namespace, a user-managed load balancer can deploy the <codeph>coredns</codeph> service to pods in your cluster but ignores <codeph>keepalived</codeph> and <codeph>haproxy</codeph> services.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;api_ip&gt;</codeph>
+              </dt>
+              <dd>Specifies the user-managed load balancer’s public IP address for the Kubernetes API. Mandatory parameter.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;ingress_ip&gt;</codeph>
+              </dt>
+              <dd>Specifies the user-managed load balancer’s public IP address for ingress traffic. Mandatory parameter.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Use the <codeph>curl</codeph> CLI command to verify that the user-managed load balancer and DNS record configuration are operational:
+<ol><li>Verify that you can access the cluster API, by running the following command and observing the output:
+<codeblock outputclass="language-terminal">$ curl https://api.&lt;cluster_name&gt;.&lt;base_domain&gt;:6443/version --insecure</codeblock><p>If the configuration is correct, you receive a JSON object in response:</p><codeblock outputclass="language-json">{
+  "major": "1",
+  "minor": "11+",
+  "gitVersion": "v1.11.0+ad103ed",
+  "gitCommit": "ad103ed",
+  "gitTreeState": "clean",
+  "buildDate": "2019-01-09T06:44:10Z",
+  "goVersion": "go1.10.3",
+  "compiler": "gc",
+  "platform": "linux/amd64"
+  }</codeblock></li><li>Verify that you can access the cluster machine configuration, by running the following command and observing the output:
+<codeblock outputclass="language-terminal">$ curl -v https://api.&lt;cluster_name&gt;.&lt;base_domain&gt;:22623/healthz --insecure</codeblock><p>If the configuration is correct, the output from the command shows the following response:</p><codeblock outputclass="language-terminal">HTTP/1.1 200 OK
+Content-Length: 0</codeblock></li><li>Verify that you can access each cluster application on port 80, by running the following command and observing the output:
+<codeblock outputclass="language-terminal">$ curl http://console-openshift-console.apps.&lt;cluster_name&gt;.&lt;base_domain&gt; -I -L --insecure</codeblock><p>If the configuration is correct, the output from the command shows the following response:</p><codeblock outputclass="language-terminal">HTTP/1.1 302 Found
+content-length: 0
+location: https://console-openshift-console.apps.&lt;cluster-name&gt;.&lt;base domain&gt;/
+cache-control: no-cacheHTTP/1.1 200 OK
+referrer-policy: strict-origin-when-cross-origin
+set-cookie: csrf-token=39HoZgztDnzjJkq/JuLJMeoKNXlfiVv2YgZc09c3TBOBU4NI6kDXaJH1LdicNhN1UsQWzon4Dor9GWGfopaTEQ==; Path=/; Secure
+x-content-type-options: nosniff
+x-dns-prefetch-control: off
+x-frame-options: DENY
+x-xss-protection: 1; mode=block
+date: Tue, 17 Nov 2020 08:42:10 GMT
+content-type: text/html; charset=utf-8
+set-cookie: 1e2670d92730b515ce3a1bb65da45062=9b714eb87e93cf34853e87a92d6894be; path=/; HttpOnly; Secure; SameSite=None
+cache-control: private</codeblock></li><li>Verify that you can access each cluster application on port 443, by running the following command and observing the output:
+<codeblock outputclass="language-terminal">$ curl https://console-openshift-console.apps.&lt;cluster_name&gt;.&lt;base_domain&gt; -I -L --insecure</codeblock><p>If the configuration is correct, the output from the command shows the following response:</p><codeblock outputclass="language-terminal">HTTP/1.1 200 OK
+referrer-policy: strict-origin-when-cross-origin
+set-cookie: csrf-token=UlYWOyQ62LWjw2h003xtYSKlh1a0Py2hhctw0WmV2YEdhJjFyQwWcGBsja261dGLgaYO0nxzVErhiXt6QepA7g==; Path=/; Secure; SameSite=Lax
+x-content-type-options: nosniff
+x-dns-prefetch-control: off
+x-frame-options: DENY
+x-xss-protection: 1; mode=block
+date: Wed, 04 Oct 2023 16:29:38 GMT
+content-type: text/html; charset=utf-8
+set-cookie: 1e2670d92730b515ce3a1bb65da45062=1bf5e9573c9a2760c964ed1659cc1673; path=/; HttpOnly; Secure; SameSite=None
+cache-control: private</codeblock></li></ol></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-nodes-resources-configuring-setting">
+  <title>Manually allocating resources for nodes</title>
+  <shortdesc>As an administrator, you can manually set <codeph>system-reserved</codeph> CPU and memory resources for your nodes. Setting these values ensures that your cluster is running efficiently and prevents node failure due to resource starvation of system components.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Obtain the label associated with the static <codeph>MachineConfigPool</codeph> CRD for the type of node you want to configure by entering the following command:</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>By default, OpenShift Container Platform uses a script on each worker node to automatically determine the optimal <codeph>system-reserved</codeph> CPU and memory resources for nodes associated with a specific machine config pool and update the nodes with those values. The script runs on node start up.</p>
+      <note type="important">
+        <p>If you updated your cluster from a version earlier than 4.21, automatic allocation of system resources is disabled by default. To enable the feature, delete the <codeph>50-worker-auto-sizing-disabled</codeph> machine config.</p>
+      </note>
+      <p>However, you can manually set these values by using a <codeph>KubeletConfig</codeph> custom resource (CR) that includes a set of <codeph>&lt;resource_type&gt;=&lt;resource_quantity&gt;</codeph> pairs (for example, <codeph>cpu=200m,memory=512Mi</codeph>). You must use the <codeph>spec.autoSizingReserved: false</codeph> parameter in the <codeph>KubeletConfig</codeph> CR to override the default OpenShift Container Platform behavior of automatically setting the <codeph>systemReserved</codeph> values.</p>
+      <p>For <codeph>memory</codeph> and <codeph>ephemeral-storage</codeph>, you specify the resource quantity in units of bytes, such as <codeph>200Ki</codeph>, <codeph>50Mi</codeph>, or <codeph>5Gi</codeph>. By default, the <codeph>system-reserved</codeph> CPU is <codeph>500m</codeph> and <codeph>system-reserved</codeph> memory is <codeph>1Gi</codeph>. For the <codeph>cpu</codeph> type, you specify the resource quantity in units of cores, such as <codeph>200m</codeph>, <codeph>0.5</codeph>, or <codeph>1</codeph>. Note that 1000 millicores is equal to 1CPU/vCPU.</p>
+      <note type="important">
+        <ul>
+          <li>For details on the recommended <codeph>system-reserved</codeph> values, refer to the <xref format="html" href="https://access.redhat.com/solutions/5843241" scope="external">recommended system-reserved values</xref>.</li>
+          <li>To manually set resource values, you must use a kubelet configuration. You cannot use a machine config.</li>
+        </ul>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a custom resource (CR) for your configuration change.
+</cmd>
+        <info>
+          <p>
+            <b>Sample configuration for a resource allocation CR</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: KubeletConfig
+metadata:
+  name: set-allocatable
+spec:
+  autoSizingReserved: false
+  machineConfigPoolSelector:
+    matchLabels:
+      pools.operator.machineconfiguration.openshift.io/worker: ""
+  kubeletConfig:
+    systemReserved:
+      cpu: 1000m
+      memory: 4Gi
+      ephemeral-storage: 50Mi
+#...</codeblock>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.name</codeph>
+                </dt>
+                <dd>Specifies a name for the CR.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.autoSizingReserved</codeph>
+                </dt>
+                <dd>Specify <codeph>false</codeph> to override the default OpenShift Container Platform behavior of automatically setting the <codeph>systemReserved</codeph> values.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.machineConfigPoolSelector.matchLabels</codeph>
+                </dt>
+                <dd>Specifies a label from the machine config pool.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.kubeletConfig.systemReserved</codeph>
+                </dt>
+                <dd>Specifies the resources to reserve for the node components and system components.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to create the CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;file_name&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Log in to a node you configured by entering the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock></li>
+        <li>Set <codeph>/host</codeph> as the root directory within the debug shell:
+<codeblock outputclass="language-terminal"># chroot /host</codeblock></li>
+        <li>View the <codeph>/etc/node-sizing.env</codeph> file:
+<p><b>Example output</b></p><codeblock outputclass="language-terminal">SYSTEM_RESERVED_MEMORY=4Gi
+SYSTEM_RESERVED_CPU=1000m
+SYSTEM_RESERVED_ES=50Mi</codeblock><p>The kubelet uses the <codeph>system-reserved</codeph> values in the <codeph>/etc/node-sizing.env</codeph> file.</p></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

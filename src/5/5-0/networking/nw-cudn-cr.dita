@@ -1,0 +1,261 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-cudn-cr">
+  <title>Create a ClusterUserDefinedNetwork CR by using the CLI</title>
+  <shortdesc>To implement cluster-wide network segmentation and isolation across multiple namespaces, supporting either layer 2 or layer 3, create a <codeph>ClusterUserDefinedNetwork</codeph> CR by using the CLI. Defining this resource ensures that network traffic is securely partitioned across the cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Based upon your use case, create your request by using either the <codeph>cluster-layer-two-udn.yaml</codeph> example for a <codeph>Layer2</codeph> topology type or the <codeph>cluster-layer-three-udn.yaml</codeph> example for a <codeph>Layer3</codeph> topology type.</p>
+      <note type="important">
+        <ul>
+          <li>The <codeph>ClusterUserDefinedNetwork</codeph> CR is intended for use by cluster administrators and should not be used by non-administrators. If used incorrectly, it might result in security issues with your deployment, cause disruptions, or break the cluster network.</li>
+          <li>OpenShift Virtualization only supports the <codeph>Layer2</codeph> and <codeph>Localnet</codeph> topologies.</li>
+        </ul>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Optional: For a <codeph>ClusterUserDefinedNetwork</codeph> CR that uses a primary network, create a namespace with the <codeph>k8s.ovn.org/primary-user-defined-network</codeph> label by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">$ cat &lt;&lt; EOF | oc apply -f -
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: &lt;cudn_namespace_name&gt;
+  labels:
+    k8s.ovn.org/primary-user-defined-network: ""
+EOF</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a cluster-wide user-defined network for either a <codeph>Layer2</codeph> or <codeph>Layer3</codeph> topology type:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file, such as <codeph>cluster-layer-two-udn.yaml</codeph>, to define your request for a <codeph>Layer2</codeph> topology as in the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: &lt;cudn_name&gt;
+spec:
+  namespaceSelector:
+    matchLabels:
+      "&lt;label_1_key&gt;": "&lt;label_1_value&gt;"
+      "&lt;label_2_key&gt;": "&lt;label_2_value&gt;"
+  network:
+    topology: Layer2
+    layer2:
+      role: Primary
+      subnets:
+        - "2001:db8::/64"
+        - "10.100.0.0/16"
+    transport: &lt;transport_protocol&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>Name</codeph>
+                  </dt>
+                  <dd>Specifies the name of your <codeph>ClusterUserDefinedNetwork</codeph> CR.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>namespaceSelector</codeph>
+                  </dt>
+                  <dd>Specifies a label query over the set of namespaces that the CUDN CR applies to. Uses the standard Kubernetes <codeph>MatchLabel</codeph> selector. Must not point to <codeph>default</codeph> or <codeph>openshift-*</codeph> namespaces.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>matchLabels</codeph>
+                  </dt>
+                  <dd>Uses the <codeph>matchLabels</codeph> selector type, where terms are evaluated with an <codeph>AND</codeph> relationship. In this example, the CUDN CR is deployed to namespaces that contain both <codeph>&lt;label_1_key&gt;=&lt;label_1_value&gt;</codeph> and <codeph>&lt;label_2_key&gt;=&lt;label_2_value&gt;</codeph> labels.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>network</codeph>
+                  </dt>
+                  <dd>Describes the network configuration.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>topology</codeph>
+                  </dt>
+                  <dd>This field describes the network configuration; accepted values are <codeph>Layer2</codeph> and <codeph>Layer3</codeph>. Specifying a <codeph>Layer2</codeph> topology type creates one logical switch that is shared by all nodes.
+This field specifies the topology configuration. It can be <codeph>layer2</codeph> or <codeph>layer3</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>role</codeph>
+                  </dt>
+                  <dd>Specifies <codeph>Primary</codeph> or <codeph>Secondary</codeph>. <codeph>Primary</codeph> is the only <codeph>role</codeph> specification supported in 5.0.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>subnets</codeph>
+                  </dt>
+                  <dd>
+                    <p>For <codeph>Layer2</codeph> topology types the following specifies config details for the field:</p>
+                    <ul>
+                      <li>The subnets field is optional.</li>
+                      <li>The subnets field is of type <codeph>string</codeph> and accepts standard CIDR formats for both IPv4 and IPv6.</li>
+                      <li>The subnets field accepts one or two items. For two items, they must be of a different family. For example, subnets values of <codeph>10.100.0.0/16</codeph> and <codeph>2001:db8::/64</codeph>.</li>
+                      <li><codeph>Layer2</codeph> subnets can be omitted. If omitted, users must configure static IP addresses for the pods. As a consequence, port security only prevents MAC spoofing. For more information, see "Configuring pods with a static IP address".</li>
+                    </ul>
+                  </dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.network.transport</codeph>
+                  </dt>
+                  <dd>Specifies how pod traffic is carried on the cluster infrastructure for the <codeph>ClusterUserDefinedNetwork</codeph> CR. Accepted value is <codeph>EVPN</codeph>. Additional configuration is required when setting the <codeph>spec.network.transport</codeph> field. This field is optional. For more information, see "About BGP EVPN for primary cluster user-defined networks".</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a YAML file, such as <codeph>cluster-layer-three-udn.yaml</codeph>, to define your request for a <codeph>Layer3</codeph> topology as in the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: &lt;cudn_name&gt;
+spec:
+  namespaceSelector:
+    matchExpressions:
+    - key: kubernetes.io/metadata.name
+      operator: In
+      values: ["&lt;example_namespace_one&gt;", "&lt;example_namespace_two&gt;"]
+  network:
+    topology: Layer3
+    layer3:
+      role: Primary
+      subnets:
+        - cidr: 10.100.0.0/16
+          hostSubnet: 24
+    transport: &lt;transport_protocol&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>Name</codeph>
+                  </dt>
+                  <dd>Specifies the name of your <codeph>ClusterUserDefinedNetwork</codeph> CR.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>namespaceSelector</codeph>
+                  </dt>
+                  <dd>Specifies a label query over the set of namespaces that the CUDN CR applies to. Uses the standard Kubernetes <codeph>MatchLabel</codeph> selector. Must not point to <codeph>default</codeph> or <codeph>openshift-*</codeph> namespaces. Uses the <codeph>matchExpressions</codeph> selector type, where terms are evaluated with an <codeph>OR</codeph> relationship.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>Key</codeph>
+                  </dt>
+                  <dd>Specifies the label key to match. Takes an operator value; valid values include: <codeph>In</codeph>, <codeph>NotIn</codeph>, <codeph>Exists</codeph>, and <codeph>DoesNotExist</codeph>. Because the <codeph>matchExpressions</codeph> type is used, provisions namespaces matching either <codeph>&lt;example_namespace_one&gt;</codeph> or <codeph>&lt;example_namespace_two&gt;</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>network</codeph>
+                  </dt>
+                  <dd>Describes the network configuration.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>topology</codeph>
+                  </dt>
+                  <dd>The <codeph>topology</codeph> field describes the network configuration; accepted values are <codeph>Layer2</codeph> and <codeph>Layer3</codeph>. Specifying a <codeph>Layer3</codeph> topology type creates a layer 2 segment per node, each with a different subnet. Layer 3 routing is used to interconnect node subnets.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>role</codeph>
+                  </dt>
+                  <dd>Specifies <codeph>Primary</codeph> or <codeph>Secondary</codeph>. <codeph>Primary</codeph> is the only <codeph>role</codeph> specification supported in 5.0.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>subnets</codeph>
+                  </dt>
+                  <dd>
+                    <p>For <codeph>Layer3</codeph> topology types the following specifies config details for the <codeph>subnet</codeph> field:</p>
+                    <ul>
+                      <li>The <codeph>subnets</codeph> field is mandatory.</li>
+                      <li>The type for the <codeph>subnets</codeph> field is <codeph>cidr</codeph> and <codeph>hostSubnet</codeph>:
+<ul><li><codeph>cidr</codeph> is the cluster subnet and accepts a string value.</li><li><codeph>hostSubnet</codeph> specifies the nodes subnet prefix that the cluster subnet is split to.</li><li>For IPv6, only a <codeph>/64</codeph> length is supported for <codeph>hostSubnet</codeph>.</li></ul></li>
+                    </ul>
+                  </dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.network.transport</codeph>
+                  </dt>
+                  <dd>Specifies how pod traffic is carried on the cluster infrastructure for the <codeph>ClusterUserDefinedNetwork</codeph> CR. Accepted value is <codeph>EVPN</codeph>. Additional configuration is required when setting the <codeph>spec.network.transport</codeph> field. This field is optional. For more information, see "About BGP EVPN for primary cluster user-defined networks".</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Apply your request by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create --validate=true -f &lt;example_cluster_udn&gt;.yaml</codeblock>
+          <p>Where <codeph>&lt;example_cluster_udn&gt;.yaml</codeph> is the name of your <codeph>Layer2</codeph> or <codeph>Layer3</codeph> configuration file.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that your request is successful by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get clusteruserdefinednetwork &lt;cudn_name&gt; -o yaml</codeblock>
+          <p>Where <codeph>&lt;cudn_name&gt;</codeph> is the name you created of your cluster-wide user-defined network.</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  creationTimestamp: "2024-12-05T15:53:00Z"
+  finalizers:
+  - k8s.ovn.org/user-defined-network-protection
+  generation: 1
+  name: my-cudn
+  resourceVersion: "47985"
+  uid: 16ee0fcf-74d1-4826-a6b7-25c737c1a634
+spec:
+  namespaceSelector:
+    matchExpressions:
+    - key: custom.network.selector
+      operator: In
+      values:
+      - example-namespace-1
+      - example-namespace-2
+      - example-namespace-3
+  network:
+    layer3:
+      role: Primary
+      subnets:
+      - cidr: 10.100.0.0/16
+    topology: Layer3
+status:
+  conditions:
+  - lastTransitionTime: "2024-11-19T16:46:34Z"
+    message: 'NetworkAttachmentDefinition has been created in following namespaces:
+      [example-namespace-1, example-namespace-2, example-namespace-3]'
+    reason: NetworkAttachmentDefinitionReady
+    status: "True"
+    type: NetworkCreated</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

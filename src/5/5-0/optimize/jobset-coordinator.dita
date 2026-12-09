@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="js-coordinator">
+  <title>Specify a JobSet coordinator</title>
+  <shortdesc>To manage communication between JobSet pods, you can assign a specific JobSet coordinator pod. This ensures that your distributed workloads can reference a stable network endpoint as a central point of coordination for task synchronization and data exchange.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the JobSet Operator.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a new namespace by running the following command.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project &lt;new_namespace&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file called <codeph>jobset-coordinator.yaml</codeph>:
+</cmd>
+        <info>
+          <p>
+            <b>Example YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: jobset.x-k8s.io/v1alpha2
+kind: JobSet
+metadata:
+  name: coordinator
+spec:
+  coordinator:
+    replicatedJob: driver
+    jobIndex: 0
+    podIndex: 0
+  replicatedJobs:
+  - name: workers
+    template:
+      spec:
+        parallelism: &lt;pods_running_number&gt;
+        completions: &lt;pods_finish_number&gt;
+        backoffLimit: 0
+        template:
+          spec:
+            containers:
+            - name: worker
+              env:
+                - name: COORDINATOR_ENDPOINT
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.labels['jobset.sigs.k8s.io/coordinator']
+              image: quay.io/nginx/nginx-unprivileged:1.29-alpine
+              command: [ "/bin/sh", "-c" ]
+              args:
+                - |
+                  while ! curl -s "${COORDINATOR_ENDPOINT}:8080" | grep Welcome; do
+                    sleep 3
+                  done
+                  sleep 100
+  - name: driver
+    template:
+      spec:
+        parallelism: &lt;pods_running_number&gt;
+        completions: &lt;pods_finish_number&gt;
+        backoffLimit: 0
+        template:
+          spec:
+            containers:
+            - name: driver
+              image: quay.io/nginx/nginx-unprivileged:1.29-alpine
+            ports:
+              - containerPort: 8080
+                protocol: TCP</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;pods_running_number&gt;</codeph>
+                </dt>
+                <dd>Specifies the number of pods running at the same time.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;pods_finish_number&gt;</codeph>
+                </dt>
+                <dd>Specifies the total number of pods that must finish successfully for the job to be marked complete.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>jobset-coordinator.yaml</codeph> file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f jobset-coordinator.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that pods were created by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -n &lt;new_namespace&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                            READY   STATUS              RESTARTS   AGE
+coordinator-driver-0-0-svgk7    1/1     Running             0          67s
+coordinator-workers-0-0-57jvg   1/1     Running             0          67s
+coordinator-workers-0-1-mghvx   1/1     Running             0          67s
+coordinator-workers-0-2-7cnvv   1/1     Running             0          67s</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nw-egress-firewall-about">
+  <title>How an egress firewall works in a project</title>
+  <shortdesc>As a cluster administrator, you can use an <i>egress firewall</i> to limit the external hosts that some or all pods can access from within the cluster.</shortdesc>
+  <conbody>
+    <p>An egress firewall supports the following scenarios:</p>
+    <ul>
+      <li>A pod can only connect to internal hosts and cannot initiate connections to
+the public internet.</li>
+      <li>A pod can only connect to the public internet and cannot initiate connections
+to internal hosts that are outside the OpenShift Container Platform cluster.</li>
+      <li>A pod cannot reach specified internal subnets or hosts outside the OpenShift Container Platform cluster.</li>
+      <li>A pod can only connect to specific external hosts.</li>
+    </ul>
+    <p>For example, you can allow one project access to a specified IP range but deny the same access to a different project. Or, you can restrict application developers from updating from Python pip mirrors, and force updates to come only from approved sources.</p>
+    <p>You configure an egress firewall policy by creating an <codeph>EgressFirewall</codeph> custom resource (CR). The egress firewall matches network traffic that meets any of the following criteria:</p>
+    <ul>
+      <li>An IP address range in CIDR format</li>
+      <li>A DNS name that resolves to an IP address</li>
+      <li>A port number</li>
+      <li>A protocol that is one of the following protocols: TCP, UDP, and SCTP</li>
+    </ul>
+    <section id="limitations-of-an-egress-firewall-ovn-k">
+      <title>Limitations of an egress firewall</title>
+      <p>An egress firewall has the following limitations:</p>
+      <ul>
+        <li>No project can have more than one <codeph>EgressFirewall</codeph> CR.</li>
+        <li>Egress firewall rules do not apply to traffic that goes through routers. Any user with permission to create a <codeph>Route</codeph> CR object can bypass egress firewall policy rules by creating a route that points to a forbidden destination.</li>
+        <li>Egress firewall does not apply to the host network namespace. Pods with host networking enabled are unaffected by egress firewall rules.</li>
+        <li>If your egress firewall includes a deny rule for <codeph>0.0.0.0/0</codeph>, access to your OpenShift Container Platform API servers is blocked. You must either add allow rules for each IP address or use the <codeph>nodeSelector</codeph> type allow rule in your egress policy rules to connect to API servers.
+<p>The following example illustrates the order of the egress firewall rules necessary to ensure API server access:</p><codeblock outputclass="language-yaml">apiVersion: k8s.ovn.org/v1
+kind: EgressFirewall
+metadata:
+  name: default
+  namespace: &lt;namespace&gt;
+spec:
+  egress:
+  - to:
+      cidrSelector: &lt;api_server_address_range&gt;
+    type: Allow
+# ...
+  - to:
+      cidrSelector: 0.0.0.0/0
+    type: Deny</codeblock><p>where:</p><dl><dlentry><dt>&lt;namespace&gt;</dt><dd>Specifies the namespace for the egress firewall.</dd></dlentry><dlentry><dt>&lt;api_server_address_range&gt;</dt><dd>Specifies the IP address range that includes your OpenShift Container Platform API servers.</dd></dlentry><dlentry><dt>&lt;cidrSelector&gt;</dt><dd>Specifies a value of <codeph>0.0.0.0/0</codeph> to set a global deny rule that prevents access to the OpenShift Container Platform API servers.</dd></dlentry></dl></li>
+      </ul>
+      <p>To find the IP address for your API servers, run <codeph>oc get ep kubernetes -n default</codeph>.</p>
+      <ul>
+        <li>A maximum of one <codeph>EgressFirewall</codeph> object with a maximum of 8,000 rules can be defined per project.</li>
+        <li>If you are using the OVN-Kubernetes network plugin with shared gateway mode in Red Hat OpenShift Networking, return ingress replies are affected by egress firewall rules. If the egress firewall rules drop the ingress reply destination IP, the traffic is dropped.</li>
+        <li>In general, using Domain Name Server (DNS) names in your egress firewall policy does not affect local DNS resolution through CoreDNS. However, if your egress firewall policy uses domain names and an external DNS server handles DNS resolution for an affected pod, you must include egress firewall rules that permit access to the IP addresses of your DNS server.</li>
+      </ul>
+      <p>Violating any of these restrictions results in a broken egress firewall for the project. Consequently, all external network traffic is dropped, which can cause security risks for your organization.</p>
+      <p>An <codeph>EgressFirewall</codeph> resource is created in the <codeph>kube-node-lease</codeph>, <codeph>kube-public</codeph>, <codeph>kube-system</codeph>, <codeph>openshift</codeph> and <codeph>openshift-</codeph> projects.</p>
+    </section>
+    <section id="policy-rule-order-ovn-k">
+      <title>Matching order for egress firewall policy rules</title>
+      <p>OVN-Kubernetes evaluates egress firewall policy rules in the order they are defined in, from first to last. The first rule that matches an egress connection from a pod applies. Any subsequent rules are ignored for that connection.</p>
+    </section>
+    <section id="domain-name-server-resolution-ovn-k">
+      <title>How Domain Name Server (DNS) resolution works</title>
+      <p>If you use DNS names in any of your egress firewall policy rules, proper resolution of the domain names is subject to the following restrictions:</p>
+      <ul>
+        <li>Domain name updates are polled based on a time-to-live (TTL) duration. By default, the duration is 30 minutes. When the egress firewall controller queries the local name servers for a domain name, if the response includes a TTL and the TTL is less than 30 minutes, the controller sets the duration for that DNS name to the returned value. Each DNS name is queried after the TTL for the DNS record expires.</li>
+        <li>The pod must resolve the domain from the same local name servers when necessary. Otherwise the IP addresses for the domain known by the egress firewall controller and the pod can be different. If the IP addresses for a hostname differ, the egress firewall might not be enforced consistently.</li>
+        <li>Because the egress firewall controller and pods asynchronously poll the same local name server, the pod might obtain the updated IP address before the egress controller does, which causes a race condition. Due to this current limitation, domain name usage in <codeph>EgressFirewall</codeph> objects is only recommended for domains with infrequent IP address changes.</li>
+      </ul>
+    </section>
+  </conbody>
+</concept>

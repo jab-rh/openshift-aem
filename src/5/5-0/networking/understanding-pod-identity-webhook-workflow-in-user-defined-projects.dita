@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="how-service-accounts-assume-aws-iam-roles-in-user-defined-projects">
+  <title>How service accounts assume AWS IAM roles in user-defined projects</title>
+  <shortdesc>You can use the pod identity webhook to enable a service account in a user-defined project to assume an AWS Identity and Access Management (IAM) role in a pod in the same project.</shortdesc>
+  <conbody>
+    <p>When you install a OpenShift Container Platform cluster <ph product="openshift-rosa">that uses the AWS Security Token Service (STS),</ph><ph product="openshift-enterprise openshift-origin openshift-dedicated openshift-rosa-hcp microshift">,</ph> pod identity webhook resources are included by default.</p>
+    <p>When the IAM role is assumed, temporary STS credentials are provided for use by the service account in the pod. If the assumed role has the necessary AWS privileges, the service account can run AWS SDK operations in the pod.</p>
+    <p>To enable the pod identity webhook for a pod, you must create a service account with an <codeph>eks.amazonaws.com/role-arn</codeph> annotation in your project. The annotation must reference the Amazon Resource Name (ARN) of the AWS IAM role that you want the service account to assume. You must also reference the service account in your <codeph>Pod</codeph> specification and deploy the pod in the same project as the service account.</p>
+    <section id="pod-identity-webhook-workflow-in-user-defined-projects">
+      <title>Pod identity webhook workflow in user-defined projects</title>
+      <p>The following diagram illustrates the pod identity webhook workflow in user-defined projects:</p>
+      <fig>
+        <title>Pod identity webhook workflow in user-defined projects</title>
+        <image href="../images/pod-identity-webhook-workflow-in-user-defined-projects.png" placement="break">
+          <alt>Pod identity webhook workflow</alt>
+        </image>
+      </fig>
+      <p>The workflow has the following stages:</p>
+      <ol>
+        <li>Within a user-defined project, a user creates a service account that includes an <codeph>eks.amazonaws.com/role-arn</codeph> annotation. The annotation points to the ARN of the AWS IAM role that you want your service account to assume.</li>
+        <li>When a pod is deployed in the same project using a configuration that references the annotated service account, the pod identity webhook mutates the pod. The mutation injects the following components into the pod without the need to specify them in your <codeph>Pod</codeph> or <codeph>Deployment</codeph> resource configurations:
+<ul><li>An <codeph>$AWS_ARN_ROLE</codeph> environment variable that contains the ARN for the IAM role that has the permissions required to run AWS SDK operations.</li><li>An <codeph>$AWS_WEB_IDENTITY_TOKEN_FILE</codeph> environment variable that contains the full path in the pod to the OpenID Connect (OIDC) token for the service account. The full path is <codeph>/var/run/secrets/eks.amazonaws.com/serviceaccount/token</codeph>.</li><li>An <codeph>aws-iam-token</codeph> volume mounted on the mount point <codeph>/var/run/secrets/eks.amazonaws.com/serviceaccount</codeph>. An OIDC token file named <codeph>token</codeph> is contained in the volume.</li></ul></li>
+        <li>The OIDC token is passed from the pod to the OIDC provider. The provider authenticates the service account identity if the following requirements are met:
+<ul><li>The identity signature is valid and signed by the private key.</li><li>The <codeph>sts.amazonaws.com</codeph> audience is listed in the OIDC token and matches the audience configured in the OIDC provider.
+<note type="note"><p>The pod identity webhook applies the <codeph>sts.amazonaws.com</codeph> audience to the OIDC token by default. <ph product="openshift-rosa">In OpenShift Container Platform with STS clusters, the OIDC provider is created during install and set as the service account issuer by default. The <codeph>sts.amazonaws.com</codeph> audience is set by default in the OIDC provider.</ph></p></note></li><li>The OIDC token has not expired.</li><li>The issuer value in the token contains the URL for the OIDC provider.</li></ul></li>
+        <li>If the project and service account are in the scope of the trust policy for the IAM role that is being assumed, then authorization succeeds.</li>
+        <li>After successful authentication and authorization, temporary AWS STS credentials in the form of a session token are passed to the pod for use by the service account. By using the credentials, the service account is temporarily granted the AWS permissions enabled in the IAM role.</li>
+        <li>When you run AWS SDK operations in the pod, the service account provides the temporary STS credentials to the AWS API to verify its identity.</li>
+      </ol>
+    </section>
+  </conbody>
+</concept>

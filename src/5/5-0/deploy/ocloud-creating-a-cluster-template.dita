@@ -1,0 +1,552 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-creating-a-cluster-template">
+  <title>Create a ClusterTemplate CR for single-node cluster provisioning</title>
+  <shortdesc>You can define a <codeph>ClusterTemplate</codeph> custom resource (CR) as a reusable blueprint for provisioning clusters. The template specifies the cluster topology, hardware requirements, and default configuration, and defines a validation schema for site-specific <codeph>ProvisioningRequest</codeph> CR parameters.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The O-Cloud Manager Operator is installed on the hub cluster.</li>
+        <li>The GitOps repository is configured and synchronized with ArgoCD.</li>
+        <li>Bare-metal servers are onboarded to resource pools with appropriate resource selector labels.</li>
+        <li>If firmware or BIOS management is required, <codeph>HardwareProfile</codeph> resources are defined.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>A <codeph>ClusterTemplate</codeph> CR references <codeph>ConfigMap</codeph> resources that contain defaults for cluster installation and Day 2 policy configuration. The <codeph>ConfigMap</codeph> CR for cluster installation defaults defines the common configuration across all clusters provisioned with a template, including cluster-level settings and the shared node configuration for each node group.</p>
+      <p>When a site engineer creates a <codeph>ProvisioningRequest</codeph> resource, the O-Cloud Manager merges the site-specific parameters from the request with these defaults to produce the final cluster and policy definitions.</p>
+      <note type="note">
+        <p>For multi-node clusters with distinct hardware requirements for each node role, see "Create a ClusterTemplate CR for multi-node cluster provisioning".</p>
+        <p>For advanced hardware selection using hardware data selectors and site-specific overrides, see "Configure advanced hardware management".</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a namespace for the <codeph>ClusterTemplate</codeph> and its associated resources by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create namespace &lt;template_namespace&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;template_namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the target namespace for the <codeph>ClusterTemplate</codeph> resource and associated <codeph>ConfigMap</codeph> resources.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>ConfigMap</codeph> CR containing default values for cluster installation parameters, such as the following example for a single-node OpenShift cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: clusterinstance-defaults-v1
+  namespace: &lt;template_namespace&gt;
+data:
+  clusterinstance-defaults: |
+    baseDomain: example.com
+    extraLabels:
+      ManagedCluster:
+        cluster-version: "v4-Y-Z"
+        sno-ran-du-policy: "v1"
+    clusterImageSetNameRef: "4.Y.Z"
+    pullSecretRef:
+      name: pull-secret
+    networkType: OVNKubernetes
+    clusterNetwork:
+      - cidr: 203.0.113.0/24
+        hostPrefix: 23
+    machineNetwork:
+      - cidr: 192.0.2.0/24
+    serviceNetwork:
+      - cidr: 233.252.0.0/24
+    # sshPublicKey: "ssh-rsa AAAA..."
+    additionalNTPSources:
+      - 1.pool.ntp.org
+    templateRefs:
+      - name: ai-cluster-templates-v1
+        namespace: open-cluster-management
+    # Restricts the cluster to a minimal capability set for resource-constrained deployments
+    # installConfigOverrides: '{"capabilities": {"baselineCapabilitySet": "None", "additionalEnabledCapabilities": ["NodeTuning", "OperatorLifecycleManager", "Ingress"]}}'
+    # Ignition configuration override applied during cluster installation
+    # ignitionConfigOverride: '{"ignition": {"version": "3.2.0"}, "storage": {"files": [...]}}'
+    cpuPartitioningMode: AllNodes
+    extraManifestsRefs:
+      - name: sno-ran-du-extra-manifest-v1
+    nodeGroups:
+      - name: master
+        role: master
+        bootMode: UEFI
+        ironicInspect: "disabled"
+        automatedCleaningMode: disabled
+        rootDeviceHints:
+          deviceName: /dev/disk/by-path/pci-0000:01:00.0-nvme-1
+        nodeNetwork:
+          interfaces:
+            - name: ens3f0
+              label: boot-interface
+            - name: ens3f1
+              label: data-interface
+          config:
+            routes:
+              config:
+                - destination: 0.0.0.0/0
+                  next-hop-interface: ens3f0
+                  table-id: 254
+            interfaces:
+              - ipv6:
+                  enabled: false
+                ipv4:
+                  enabled: true
+                name: ens3f0
+                state: up
+                type: ethernet
+        templateRefs:
+          - name: ai-node-templates-v1
+            namespace: open-cluster-management</codeblock>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>extraLabels.ManagedCluster</codeph>
+              </dt>
+              <dd>The <codeph>cluster-version</codeph> label is mandatory. This label, along with any additional custom labels such as <codeph>sno-ran-du-policy</codeph>, is used to bind Red Hat Advanced Cluster Management (RHACM) policies for cluster configuration rendered from the PolicyGenerator manifest.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>nodeGroups[].name</codeph>
+              </dt>
+              <dd>
+                <p>Must match <codeph>hwMgmtDefaults.nodeGroupData[].name</codeph> defined in the <codeph>ClusterTemplate</codeph> CR, which also correspond to the <codeph>MachineConfigPool</codeph> name on the managed cluster.</p>
+                <ul>
+                  <li>The <codeph>boot-interface</codeph> label on a network interface is required. Using this label, the O-Cloud Manager resolves the boot NIC’s MAC address from hardware inventory data.
+<note type="note"><p>For image-based installation (IBI) provisioning, replace the <codeph>templateRefs</codeph> values with <codeph>ibi-cluster-templates-v1</codeph> and <codeph>ibi-node-templates-v1</codeph>. These templates instruct the installation program to use the seed image on the preinstalled host instead of performing a full installation. The Image Based Install (IBI) Operator must be enabled in the <codeph>MultiClusterEngine</codeph> resource, and servers must be preinstalled with the seed image using the live installation ISO before provisioning.</p></note></li>
+                </ul>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>ConfigMap</codeph> CR containing default values for Day 2 configuration policy parameters, such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: policytemplates-defaults-v1
+  namespace: &lt;template_namespace&gt;
+data:
+  policytemplate-defaults: |
+    sriov-network-vlan-1: "140"
+    sriov-network-pfNames-1: '["ens2f0"]'
+    cpu-isolated: "0-1,64-65"
+    cpu-reserved: "2-10"
+    hugepages-default: "1G"
+    hugepages-size: "1G"
+    hugepages-count: "32"
+    install-plan-approval: "Automatic"</codeblock>
+          <p>The <codeph>ConfigMap</codeph> resource must contain a <codeph>policytemplate-defaults</codeph> key. The value is a YAML string defining the default policy parameters. Site-specific values from the <codeph>ProvisioningRequest</codeph> resource take precedence over these defaults when both specify the same parameter. All parameters referenced as placeholders in the PolicyGenerator manifest must be declared here or supplied through the <codeph>ProvisioningRequest</codeph> CR.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an RHACM <codeph>PolicyGenerator</codeph> manifest, such as the following example, that defines the Day 2 configuration policies for clusters provisioned with this <codeph>ClusterTemplate</codeph> CR:
+</cmd>
+        <info>
+          <note type="note">
+            <p>The <codeph>PolicyGenerator</codeph> CR is the mechanism that turns policy defaults into enforceable policies on managed clusters. When a <codeph>ProvisioningRequest</codeph> CR is created, the O-Cloud Manager creates a <codeph>ConfigMap</codeph> CR named <codeph>&lt;cluster-name&gt;-pg</codeph> on the hub cluster, populated by merging the values from the policy defaults <codeph>ConfigMap</codeph> with any overrides from the <codeph>ProvisioningRequest</codeph> CR.</p>
+            <p>The <codeph>PolicyGenerator</codeph> CR uses templating expressions (<codeph>{{hub …​ hub}}</codeph>) as placeholders that RHACM resolves at runtime by reading values from this <codeph>&lt;cluster-name&gt;-pg</codeph><codeph>ConfigMap</codeph> CR. The result is <codeph>Policy</codeph> CRs that RHACM enforces on the managed cluster.</p>
+          </note>
+          <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+  name: sno-ran-du-pg-v4-Y-Z-v1
+policyDefaults:
+  namespace: ztp-&lt;template_namespace&gt;
+  placement:
+    labelSelector:
+      cluster-version: "v4-Y-Z"
+      sno-ran-du-policy: "v1"
+  policyAnnotations:
+    clustertemplates.clcm.openshift.io/templates: "sno-ran-du.v4-Y-Z-1"
+  remediationAction: enforce
+  orderPolicies: true
+policies:
+- name: v1-subscriptions-policy
+  manifests:
+    - path: source-crs/cluster-logging/ClusterLogSubscription.yaml
+      patches:
+      - spec:
+          source: redhat-operators
+          installPlanApproval:
+            '{{hub $configMap:=(lookup "v1" "ConfigMap" "" (printf "%s-pg" .ManagedClusterName)) hub}}{{hub dig "data" "install-plan-approval" "Manual" $configMap hub}}'
+- name: v1-perf-configuration-policy
+  manifests:
+    - path: source-crs/node-tuning-operator/PerformanceProfile-SetSelector.yaml
+      patches:
+      - spec:
+          cpu:
+            isolated: '{{hub fromConfigMap "" (printf "%s-pg" .ManagedClusterName) "cpu-isolated" hub}}'
+            reserved: '{{hub fromConfigMap "" (printf "%s-pg" .ManagedClusterName) "cpu-reserved" hub}}'
+          hugepages:
+            defaultHugepagesSize: '{{hub fromConfigMap "" (printf "%s-pg" .ManagedClusterName) "hugepages-default" hub}}'</codeblock>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>policyDefaults.namespace</codeph>
+              </dt>
+              <dd>Must follow the naming convention <codeph>ztp-&lt;clustertemplate-namespace&gt;</codeph>. The O-Cloud Manager uses this convention to locate policies associated with a <codeph>ClusterTemplate</codeph> namespace.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>policyDefaults.placement.labelSelector</codeph>
+              </dt>
+              <dd>Must match the <codeph>extraLabels.ManagedCluster</codeph> labels defined in the <codeph>clusterinstance-defaults</codeph><codeph>ConfigMap</codeph> CR. These labels bind the policies to the correct managed clusters.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>policyAnnotations.clustertemplates.clcm.openshift.io/templates</codeph>
+              </dt>
+              <dd>A comma-separated list of <codeph>ClusterTemplate</codeph> CRs, populated using the <codeph>metadata.name</codeph> field, that this <codeph>PolicyGenerator</codeph> CR is associated with. This enables the O-Cloud Manager to track policy compliance for provisioning status reporting.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>policyDefaults.orderPolicies</codeph>
+              </dt>
+              <dd>Set to <codeph>true</codeph> to apply the policies in the order you define under the <codeph>policies</codeph> field. The O-Cloud Manager does not use the Topology Aware Lifecycle Manager to order policy application, so you must set the order in the <codeph>PolicyGenerator</codeph> CR.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>source-crs/</codeph>
+              </dt>
+              <dd>
+                <p>Contains the base manifests for Day 2 configuration resources such as <codeph>PerformanceProfile</codeph> CRs, <codeph>SriovNetworkNodePolicy</codeph> CRs, and Operator subscriptions. These CRs must match the target OpenShift Container Platform release version.</p>
+                <note type="note">
+                  <p>All parameters referenced as placeholders, such as <codeph>cpu-isolated</codeph> and <codeph>install-plan-approval</codeph>, must be declared in the <codeph>templateParameterSchema.policyTemplateParameters</codeph> section of the <codeph>ClusterTemplate</codeph> CR and supplied either through the policy defaults <codeph>ConfigMap</codeph> CR or the <codeph>ProvisioningRequest</codeph> CR.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ClusterTemplate</codeph> CR, such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: clcm.openshift.io/v1alpha1
+kind: ClusterTemplate
+metadata:
+  name: sno-ran-du.v4-Y-Z-1
+  namespace: &lt;template_namespace&gt;
+spec:
+  name: sno-ran-du
+  version: v4-Y-Z-1
+  release: 4.Y.Z
+  templateDefaults:
+    hwMgmtDefaults:
+      hardwareProvisioningTimeout: "90m"
+      nodeGroupData:
+        - name: master
+          role: master
+          resourceSelector:
+            server-type: &lt;server_type&gt;
+    clusterInstanceDefaults: clusterinstance-defaults-v1
+    policyTemplateDefaults: policytemplates-defaults-v1
+  templateParameterSchema:
+    properties:
+      nodeClusterName:
+        type: string
+      oCloudSiteId:
+        type: string
+      hwMgmtParameters:
+        properties:
+          hardwareProvisioningTimeout:
+            type: string
+          nodeGroupData:
+            type: array
+            items:
+              type: object
+              required:
+                - name
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                role:
+                  type: string
+                  enum:
+                    - master
+                    - worker
+                hwProfile:
+                  type: string
+                resourcePoolId:
+                  type: string
+                resourceSelector:
+                  type: object
+                  additionalProperties:
+                    type: string
+        type: object
+      policyTemplateParameters:
+        properties:
+          sriov-network-vlan-1:
+            type: string
+          sriov-network-vlan-2:
+            type: string
+          sriov-network-pfNames-1:
+            type: string
+          sriov-network-pfNames-2:
+            type: string
+          cpu-isolated:
+            type: string
+          cpu-reserved:
+            type: string
+          hugepages-default:
+            type: string
+          hugepages-size:
+            type: string
+          hugepages-count:
+            type: string
+          install-plan-approval:
+            type: string
+        type: object
+      clusterInstanceParameters:
+        properties:
+          additionalNTPSources:
+            items:
+              type: string
+            type: array
+          apiVIPs:
+            items:
+              type: string
+            maxItems: 2
+            type: array
+          baseDomain:
+            type: string
+          clusterName:
+            type: string
+          extraAnnotations:
+            additionalProperties:
+              additionalProperties:
+                type: string
+              type: object
+            type: object
+          extraLabels:
+            additionalProperties:
+              additionalProperties:
+                type: string
+              type: object
+            type: object
+          ingressVIPs:
+            items:
+              type: string
+            maxItems: 2
+            type: array
+          machineNetwork:
+            items:
+              properties:
+                cidr:
+                  type: string
+              required:
+                - cidr
+              type: object
+            type: array
+          nodeGroups:
+            items:
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                extraAnnotations:
+                  additionalProperties:
+                    additionalProperties:
+                      type: string
+                    type: object
+                  type: object
+                extraLabels:
+                  additionalProperties:
+                    additionalProperties:
+                      type: string
+                    type: object
+                  type: object
+                nodeLabels:
+                  additionalProperties:
+                    type: string
+                  type: object
+                nodeNetwork:
+                  properties:
+                    config:
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                  type: object
+                nodes:
+                  items:
+                    properties:
+                      hostName:
+                        type: string
+                      extraAnnotations:
+                        additionalProperties:
+                          additionalProperties:
+                            type: string
+                          type: object
+                        type: object
+                      extraLabels:
+                        additionalProperties:
+                          additionalProperties:
+                            type: string
+                          type: object
+                        type: object
+                      nodeLabels:
+                        additionalProperties:
+                          type: string
+                        type: object
+                      nodeNetwork:
+                        properties:
+                          interfaces:
+                            minItems: 1
+                            items:
+                              properties:
+                                name:
+                                  type: string
+                                  minLength: 1
+                                addresses:
+                                  properties:
+                                    ipv4:
+                                      items:
+                                        type: string
+                                        minLength: 1
+                                      minItems: 1
+                                      type: array
+                                    ipv6:
+                                      items:
+                                        type: string
+                                        minLength: 1
+                                      minItems: 1
+                                      type: array
+                                  minProperties: 1
+                                  type: object
+                              required:
+                                - name
+                                - addresses
+                              type: object
+                            type: array
+                        required:
+                          - interfaces
+                        type: object
+                    required:
+                      - hostName
+                      - nodeNetwork
+                    type: object
+                  type: array
+              required:
+                - name
+                - nodes
+              type: object
+            type: array
+          serviceNetwork:
+            items:
+              properties:
+                cidr:
+                  type: string
+              required:
+                - cidr
+              type: object
+            type: array
+          sshPublicKey:
+            type: string
+        required:
+          - clusterName
+          - nodeGroups
+        type: object
+    required:
+      - nodeClusterName
+      - oCloudSiteId
+      - policyTemplateParameters
+      - clusterInstanceParameters
+    type: object</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Must follow the format <codeph>&lt;name&gt;.&lt;version&gt;</codeph> and must be unique across all namespaces.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;template_namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace where the <codeph>ClusterTemplate</codeph> CR and its associated <codeph>ConfigMap</codeph> CRs are stored.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.name</codeph>
+              </dt>
+              <dd>Specifies the base name of the template. Combined with <codeph>spec.version</codeph> to form the <codeph>metadata.name</codeph> value.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.version</codeph>
+              </dt>
+              <dd>Specifies the version of the template.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.release</codeph>
+              </dt>
+              <dd>Specifies the OpenShift Container Platform release version to install. Must match the <codeph>clusterImageSetNameRef</codeph> value in the <codeph>clusterinstance-defaults</codeph><codeph>ConfigMap</codeph> resource.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.templateDefaults.hwMgmtDefaults</codeph>
+              </dt>
+              <dd>Defines hardware management settings for provisioning, including node groups and a hardware provisioning timeout. This example shows a minimal configuration with a single node group and a simple label selector. For advanced hardware selection using hardware data selectors and site-specific overrides, see "Configure advanced hardware management".</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.templateDefaults.hwMgmtDefaults.nodeGroupData[].name</codeph>
+              </dt>
+              <dd>Must match the target <codeph>MachineConfigPool</codeph> name on the managed cluster, for example, <codeph>master</codeph> or <codeph>worker</codeph>. This name must also match <codeph>nodeGroups[].name</codeph> in the <codeph>clusterinstance-defaults</codeph><codeph>ConfigMap</codeph> resource.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;server_type&gt;</codeph>
+              </dt>
+              <dd>Specifies the resource selector label value used to match bare-metal hosts during provisioning. This must match a <codeph>resourceselector.clcm.openshift.io/</codeph> label on onboarded <codeph>BareMetalHost</codeph> CRs.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.templateDefaults.clusterInstanceDefaults</codeph>
+              </dt>
+              <dd>References the name of the <codeph>ConfigMap</codeph> resource that contains default cluster installation parameters. These defaults are merged with the site-specific values from the <codeph>ProvisioningRequest</codeph> CR to produce the final <codeph>ClusterInstance</codeph> resource.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.templateDefaults.policyTemplateDefaults</codeph>
+              </dt>
+              <dd>References the name of the <codeph>ConfigMap</codeph> resource that contains default Day 2 configuration policy parameters. Site-specific values from the <codeph>ProvisioningRequest</codeph> CR take precedence over these defaults.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.templateParameterSchema</codeph>
+              </dt>
+              <dd>Defines the OpenAPI v3 schema that validates parameters supplied in a <codeph>ProvisioningRequest</codeph> CR. The schema must include <codeph>nodeClusterName</codeph>, <codeph>oCloudSiteId</codeph>, <codeph>policyTemplateParameters</codeph>, and <codeph>clusterInstanceParameters</codeph>. The <codeph>hwMgmtParameters</codeph> section is optional and enables site-specific hardware overrides.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the resources to the hub cluster, or commit them to the GitOps repository for ArgoCD synchronization.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the <codeph>ClusterTemplate</codeph> CR is validated by running the following command:
+<codeblock outputclass="language-terminal">$ oc get clustertemplates.clcm.openshift.io -A</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAMESPACE          NAME                   AGE   STATE       DETAILS
+ocloud-templates   sno-ran-du.v4-Y-Z-1   18s   Completed   The cluster template validation succeeded</codeblock><p>A <codeph>STATE</codeph> of <codeph>Completed</codeph> with a <codeph>ClusterTemplateValidated</codeph> condition of <codeph>True</codeph> indicates that the template passed validation and is ready for use. After successful validation, the <codeph>ClusterTemplate</codeph> CR and its referenced <codeph>ConfigMap</codeph> CRs become immutable.</p></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

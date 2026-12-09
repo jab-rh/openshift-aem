@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-user-infra-machines-pxe_install-on-bare-metal-upi">
+  <title>Installing RHCOS by using PXE or iPXE booting</title>
+  <shortdesc>You can use PXE or iPXE booting to install RHCOS on the machines.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have created the Ignition config files for your cluster.</li>
+        <li>You have configured a suitable network, DNS and load balancing infrastructure.</li>
+        <li>You have configured suitable PXE or iPXE infrastructure.</li>
+        <li>You have an HTTP server that can be accessed from your computer, and from the machines that you create.</li>
+        <li>You have reviewed the <i>Advanced RHCOS installation configuration</i> section for different ways to configure features, such as networking and disk partitioning.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Upload the bootstrap, control plane, and compute node Ignition config files that the
+installation program created to your HTTP server. Note the URLs of these files.
+</cmd>
+        <info>
+          <note type="important">
+            <p>You can add or change configuration settings in your Ignition configs
+before saving them to your HTTP server.
+If you plan to add more compute machines to your cluster after you finish
+installation, do not delete these files.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>From the installation host, validate that the Ignition config files are available on the URLs. The following example gets the Ignition config file for the bootstrap node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -k http://&lt;HTTP_server&gt;/bootstrap.ign</codeblock>
+          <div>
+            <ul>
+              <li><codeph>&lt;HTTP_server&gt;</codeph>: Replace <codeph>bootstrap.ign</codeph> with <codeph>master.ign</codeph> or <codeph>worker.ign</codeph> in the command to validate that the Ignition config files for the control plane and compute nodes are also available.</li>
+            </ul>
+          </div>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0{"ignition":{"version":"3.2.0"},"passwd":{"users":[{"name":"core","sshAuthorizedKeys":["ssh-rsa...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Although it is possible to obtain the RHCOS <codeph>kernel</codeph>, <codeph>initramfs</codeph> and <codeph>rootfs</codeph>
+files that are required for your preferred method of installing operating system instances from the
+<ph product="openshift-enterprise"><xref format="html" href="https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/" scope="external">RHCOS image mirror</xref></ph>
+page, the recommended way to obtain the correct version of your RHCOS files are
+from the output of <codeph>openshift-install</codeph> command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openshift-install coreos print-stream-json | grep -Eo '"https.*(kernel-|initramfs.|rootfs.)\w+(\.img)?"'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">"&lt;url&gt;/art/storage/releases/rhcos-5.0-aarch64/&lt;release&gt;/aarch64/rhcos-&lt;release&gt;-live-kernel-aarch64"
+"&lt;url&gt;/art/storage/releases/rhcos-5.0-aarch64/&lt;release&gt;/aarch64/rhcos-&lt;release&gt;-live-initramfs.aarch64.img"
+"&lt;url&gt;/art/storage/releases/rhcos-5.0-aarch64/&lt;release&gt;/aarch64/rhcos-&lt;release&gt;-live-rootfs.aarch64.img"
+"&lt;url&gt;/art/storage/releases/rhcos-5.0-ppc64le/49.84.202110081256-0/ppc64le/rhcos-&lt;release&gt;-live-kernel-ppc64le"
+"&lt;url&gt;/art/storage/releases/rhcos-5.0-ppc64le/&lt;release&gt;/ppc64le/rhcos-&lt;release&gt;-live-initramfs.ppc64le.img"
+"&lt;url&gt;/art/storage/releases/rhcos-5.0-ppc64le/&lt;release&gt;/ppc64le/rhcos-&lt;release&gt;-live-rootfs.ppc64le.img"
+"&lt;url&gt;/art/storage/releases/rhcos-5.0-s390x/&lt;release&gt;/s390x/rhcos-&lt;release&gt;-live-kernel-s390x"
+"&lt;url&gt;/art/storage/releases/rhcos-5.0-s390x/&lt;release&gt;/s390x/rhcos-&lt;release&gt;-live-initramfs.s390x.img"
+"&lt;url&gt;/art/storage/releases/rhcos-5.0-s390x/&lt;release&gt;/s390x/rhcos-&lt;release&gt;-live-rootfs.s390x.img"
+"&lt;url&gt;/art/storage/releases/rhcos-5.0/&lt;release&gt;/x86_64/rhcos-&lt;release&gt;-live-kernel-x86_64"
+"&lt;url&gt;/art/storage/releases/rhcos-5.0/&lt;release&gt;/x86_64/rhcos-&lt;release&gt;-live-initramfs.x86_64.img"
+"&lt;url&gt;/art/storage/releases/rhcos-5.0/&lt;release&gt;/x86_64/rhcos-&lt;release&gt;-live-rootfs.x86_64.img"</codeblock>
+          <note type="important">
+            <p>The RHCOS artifacts might not change with every release of OpenShift Container Platform.
+You must download images with the highest version that is less than or equal
+to the OpenShift Container Platform version that you install. Only use
+the appropriate <codeph>kernel</codeph>, <codeph>initramfs</codeph>, and <codeph>rootfs</codeph> artifacts described below
+for this procedure.
+RHCOS QCOW2 images are not supported for this installation type.</p>
+          </note>
+          <p>The file names contain the OpenShift Container Platform version number. They resemble the following examples:</p>
+          <ul>
+            <li><codeph>kernel</codeph>: <codeph>rhcos-&lt;version&gt;-live-kernel-&lt;architecture&gt;</codeph></li>
+            <li><codeph>initramfs</codeph>: <codeph>rhcos-&lt;version&gt;-live-initramfs.&lt;architecture&gt;.img</codeph></li>
+            <li><codeph>rootfs</codeph>: <codeph>rhcos-&lt;version&gt;-live-rootfs.&lt;architecture&gt;.img</codeph></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Upload the <codeph>rootfs</codeph>, <codeph>kernel</codeph>, and <codeph>initramfs</codeph> files
+to your HTTP server.
+</cmd>
+        <info>
+          <note type="important">
+            <p>If you plan to add more compute machines to your cluster after you finish
+installation, do not delete these files.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the network boot infrastructure so that the machines boot from their
+local disks after RHCOS is installed on them.</cmd>
+      </step>
+      <step>
+        <cmd>Configure PXE or iPXE installation for the RHCOS images and begin the installation.</cmd>
+      </step>
+      <step>
+        <cmd>Modify one of the following example menu entries for your environment and verify that the image and Ignition files are properly accessible:
+</cmd>
+        <info>
+          <ul>
+            <li>For PXE (<codeph>x86_64</codeph>):
+<codeblock outputclass="language-text">DEFAULT pxeboot
+TIMEOUT 20
+PROMPT 0
+LABEL pxeboot
+    KERNEL http://&lt;HTTP_server&gt;/rhcos-&lt;version&gt;-live-kernel-&lt;architecture&gt;
+    APPEND initrd=http://&lt;HTTP_server&gt;/rhcos-&lt;version&gt;-live-initramfs.&lt;architecture&gt;.img coreos.live.rootfs_url=http://&lt;HTTP_server&gt;/rhcos-&lt;version&gt;-live-rootfs.&lt;architecture&gt;.img coreos.inst.install_dev=/dev/sda coreos.inst.ignition_url=http://&lt;HTTP_server&gt;/bootstrap.ign</codeblock><p>where:</p><div><dl><dlentry><dt><codeph>kernel</codeph></dt><dd>Specify the location of the live <codeph>kernel</codeph> file that you uploaded to your HTTP server. The URL must be HTTP, TFTP, or FTP; HTTPS and NFS are not supported.</dd></dlentry><dlentry><dt><codeph>initrd=main</codeph></dt><dd>If you use multiple NICs, specify a single interface in the <codeph>ip</codeph> option. For example, to use DHCP on a NIC that is named <codeph>eno1</codeph>, set <codeph>ip=eno1:dhcp</codeph>. Specify the locations of the RHCOS files that you uploaded to your HTTP server. The <codeph>initrd</codeph> parameter value is the location of the <codeph>initramfs</codeph> file, the <codeph>coreos.live.rootfs_url</codeph> parameter value is the location of the <codeph>rootfs</codeph> file, and the <codeph>coreos.inst.ignition_url</codeph> parameter value is the location of the bootstrap Ignition config file. You can also add more kernel arguments to the <codeph>APPEND</codeph> line to configure networking or other boot options.</dd></dlentry></dl></div><note type="note"><p>This configuration does not enable serial console access on machines with a graphical console. To configure a different console, add one or more <codeph>console=</codeph> arguments to the <codeph>APPEND</codeph> line. For example, add <codeph>console=tty0 console=ttyS0</codeph> to set the first PC serial port as the primary console and the graphical console as a secondary console. For more information, see <xref format="html" href="https://access.redhat.com/articles/7212" scope="external">How does one set up a serial terminal and/or console in Red Hat Enterprise Linux?</xref> and "Enabling the serial console for PXE and ISO installation" in the "Advanced RHCOS installation configuration" section.</p></note></li>
+            <li>For iPXE (<codeph>x86_64</codeph> + <codeph>aarch64</codeph>):
+<codeblock outputclass="language-text">kernel http://&lt;HTTP_server&gt;/rhcos-&lt;version&gt;-live-kernel-&lt;architecture&gt; initrd=main coreos.live.rootfs_url=http://&lt;HTTP_server&gt;/rhcos-&lt;version&gt;-live-rootfs.&lt;architecture&gt;.img coreos.inst.install_dev=/dev/sda coreos.inst.ignition_url=http://&lt;HTTP_server&gt;/bootstrap.ign
+initrd --name main http://&lt;HTTP_server&gt;/rhcos-&lt;version&gt;-live-initramfs.&lt;architecture&gt;.img
+boot</codeblock><div><dl><dlentry><dt><codeph>kernel</codeph></dt><dd>Specify the locations of the RHCOS files that you uploaded to your HTTP server. The <codeph>kernel</codeph> parameter value is the location of the <codeph>kernel</codeph> file, the <codeph>initrd=main</codeph> argument is needed for booting on UEFI systems, the <codeph>coreos.live.rootfs_url</codeph> parameter value is the location of the <codeph>rootfs</codeph> file, and the <codeph>coreos.inst.ignition_url</codeph> parameter value is the location of the bootstrap Ignition config file. If you use multiple NICs, specify a single interface in the <codeph>ip</codeph> option.
+For example, to use DHCP on a NIC that is named <codeph>eno1</codeph>, set <codeph>ip=eno1:dhcp</codeph>.</dd></dlentry><dlentry><dt><codeph>initrd</codeph></dt><dd>Specify the location of the <codeph>initramfs</codeph> file that you uploaded to your HTTP server.</dd></dlentry></dl></div><note type="note"><ul><li>This configuration does not enable serial console access on machines with a graphical console.  To configure a different console, add one or more <codeph>console=</codeph> arguments to the <codeph>kernel</codeph> line.  For example, add <codeph>console=tty0 console=ttyS0</codeph> to set the first PC serial port as the primary console and the graphical console as a secondary console.  For more information, see <xref format="html" href="https://access.redhat.com/articles/7212" scope="external">How does one set up a serial terminal and/or console in Red Hat Enterprise Linux?</xref> and "Enabling the serial console for PXE and ISO installation" in the "Advanced RHCOS installation configuration" section.</li><li>To network boot the CoreOS <codeph>kernel</codeph> on <codeph>aarch64</codeph> architecture, you need to use a version of iPXE build with the <codeph>IMAGE_GZIP</codeph> option enabled. See <xref format="html" href="https://ipxe.org/buildcfg/image_gzip" scope="external"><codeph>IMAGE_GZIP</codeph> option in iPXE</xref>.</li></ul></note></li>
+            <li>For PXE (with UEFI and Grub as second stage) on <codeph>aarch64</codeph>:
+<codeblock outputclass="language-text">menuentry 'Install CoreOS' {
+    linux rhcos-&lt;version&gt;-live-kernel-&lt;architecture&gt;  coreos.live.rootfs_url=http://&lt;HTTP_server&gt;/rhcos-&lt;version&gt;-live-rootfs.&lt;architecture&gt;.img coreos.inst.install_dev=/dev/sda coreos.inst.ignition_url=http://&lt;HTTP_server&gt;/bootstrap.ign
+    initrd rhcos-&lt;version&gt;-live-initramfs.&lt;architecture&gt;.img
+}</codeblock><div><dl><dlentry><dt><codeph>coreos.live.rootfs_url</codeph></dt><dd>Specify the locations of the RHCOS files that you uploaded to your HTTP/TFTP server.</dd></dlentry><dlentry><dt><codeph>kernel</codeph></dt><dd>The <codeph>kernel</codeph> parameter value is the location of the <codeph>kernel</codeph> file on your TFTP server. The <codeph>coreos.live.rootfs_url</codeph> parameter value is the location of the <codeph>rootfs</codeph> file, and the <codeph>coreos.inst.ignition_url</codeph> parameter value is the location of the bootstrap Ignition config file on your HTTP Server. If you use multiple NICs, specify a single interface in the <codeph>ip</codeph> option.
+For example, to use DHCP on a NIC that is named <codeph>eno1</codeph>, set <codeph>ip=eno1:dhcp</codeph>.</dd></dlentry><dlentry><dt><codeph>initrd rhcos</codeph></dt><dd>Specify the location of the <codeph>initramfs</codeph> file that you uploaded to your TFTP server.</dd></dlentry></dl></div></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the progress of the RHCOS installation on the console of the machine.
+</cmd>
+        <info>
+          <note type="important">
+            <p>Be sure that the installation is successful on each node before commencing with the OpenShift Container Platform installation. Observing the installation process can also help to determine the cause of RHCOS installation issues that might arise.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>After RHCOS installs, the system reboots. During reboot, the system applies the Ignition config file that you specified.</cmd>
+      </step>
+      <step>
+        <cmd>Check the console output to verify that Ignition ran.
+</cmd>
+        <info>
+          <p>
+            <b>Example command</b>
+          </p>
+          <codeblock outputclass="language-terminal">Ignition: ran on 2022/03/14 14:48:33 UTC (this boot)
+Ignition: user-provided config was applied</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Continue to create the machines for your cluster.
+</cmd>
+        <info>
+          <note type="important">
+            <p>You must create the bootstrap and control plane machines at this time. If the
+control plane machines are not made schedulable, also
+create at least two compute machines before you install the cluster.</p>
+          </note>
+          <p>If the required network, DNS, and load balancer infrastructure are in place, the OpenShift Container Platform bootstrap process begins automatically after the RHCOS nodes have rebooted.</p>
+          <note type="note">
+            <p>RHCOS nodes do not include a default password for the  <codeph>core</codeph> user. You can access the nodes by running <codeph>ssh core@&lt;node&gt;.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeph> as a user with access to the SSH private key that is paired to the public key that you specified in your <codeph>install_config.yaml</codeph> file. OpenShift Container Platform 4 cluster nodes running RHCOS are immutable and rely on Operators to apply cluster changes. Accessing cluster nodes by using SSH is not recommended. However, when investigating installation issues, if the OpenShift Container Platform API is not available, or the kubelet is not properly functioning on a target node, SSH access might be required for debugging or disaster recovery.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-image-based-upgrade-rollback">
+  <title>Moving to the Rollback stage of the image-based upgrade with Lifecycle Agent</title>
+  <shortdesc>The Lifecycle Agent initiates an automatic rollback if the upgrade does not complete within the time frame specified in the <codeph>initMonitorTimeoutSeconds</codeph> field after rebooting, as shown in the following example:</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have logged into the hub cluster as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You ensured that the control plane certificates on the original stateroot are valid. If the certificates expired, see "Recovering from expired control plane certificates".</li>
+      </ul>
+      <note type="warning">
+        <p>If you choose to upgrade a recently installed single-node OpenShift cluster for example, for testing purposes, you have a limited rollback time frame of 24 hours or less. You can verify the rollback time by checking the <codeph>rollbackAvailabilityExpiration</codeph> field of the <codeph>ImageBasedUpgrade</codeph> custom resource.</p>
+      </note>
+    </prereq>
+    <context>
+      <codeblock outputclass="language-yaml">apiVersion: lca.openshift.io/v1
+kind: ImageBasedUpgrade
+metadata:
+  name: upgrade
+spec:
+  stage: Idle
+  seedImageRef:
+    version: 4.15.2
+    image: &lt;seed_container_image&gt;
+  autoRollbackOnFailure: {}
+#    initMonitorTimeoutSeconds: &lt;initMonitorTimeoutSeconds&gt;
+# ...</codeblock>
+      <p>where:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>&lt;initMonitorTimeoutSeconds&gt;</codeph>
+          </dt>
+          <dd>Optional: The time frame in seconds to roll back if the upgrade does not complete within that time frame after the first reboot. If not defined or set to <codeph>0</codeph>, the Lifecycle Agent uses the default value of <codeph>1800</codeph> seconds (30 minutes).</dd>
+        </dlentry>
+      </dl>
+      <p>You can manually roll back the changes if you see unresolvable issues after an upgrade.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>To move to the rollback stage, patch the value of the <codeph>stage</codeph> field to <codeph>Rollback</codeph> in the <codeph>ImageBasedUpgrade</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <div>
+            <codeblock outputclass="language-terminal">$ oc patch imagebasedupgrades.lca.openshift.io upgrade -p='{"spec": {"stage": "Rollback"}}' --type=merge</codeblock>
+            <p>The Lifecycle Agent reboots the cluster with the previously installed version of OpenShift Container Platform and restores the applications.</p>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>After reviewing the changes, complete the rollback by patching the value of the <codeph>stage</codeph> field to <codeph>Idle</codeph> in the <codeph>ImageBasedUpgrade</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <div>
+            <codeblock outputclass="language-terminal">$ oc patch imagebasedupgrades.lca.openshift.io upgrade -p='{"spec": {"stage": "Idle"}}' --type=merge -n openshift-lifecycle-agent</codeblock>
+            <note type="warning">
+              <p>If you move to the <codeph>Idle</codeph> stage after a rollback, the Lifecycle Agent cleans up resources that you can use to troubleshoot a failed upgrade.</p>
+            </note>
+          </div>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

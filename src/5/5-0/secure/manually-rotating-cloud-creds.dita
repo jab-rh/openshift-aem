@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="manually-rotating-cloud-creds">
+  <title>Maintaining cloud provider credentials</title>
+  <shortdesc>If your cloud provider credentials are changed for any reason, you must manually update the secret that the Cloud Credential Operator (CCO) uses to manage cloud provider credentials.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Your cluster is installed on a platform that supports rotating cloud credentials manually with the CCO mode that you are using:
+<ul><li>For mint mode, Amazon Web Services (AWS) and Google Cloud are supported.</li></ul></li>
+        <li>You have changed the credentials that are used to interface with your cloud provider.</li>
+        <li>The new credentials have sufficient permissions for the mode CCO is configured to use in your cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The process for rotating cloud credentials depends on the mode that the CCO is configured to use. After you rotate credentials for a cluster that is using mint mode, you must manually remove the component credentials that were created by the removed credential.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>In the <b>Administrator</b> perspective of the web console, navigate to <b>Workloads</b> → <b>Secrets</b>.</cmd>
+      </step>
+      <step>
+        <cmd>In the table on the <b>Secrets</b> page, find the root secret for your cloud provider.
+</cmd>
+        <info>
+          <table>
+            <tgroup cols="2">
+              <colspec colname="col_1" colwidth="50*"/>
+              <colspec colname="col_2" colwidth="50*"/>
+              <thead>
+                <row>
+                  <entry>Platform</entry>
+                  <entry>Secret name</entry>
+                </row>
+              </thead>
+              <tbody>
+                <row>
+                  <entry>
+                    <p>AWS</p>
+                  </entry>
+                  <entry>
+                    <p>
+                      <codeph>aws-creds</codeph>
+                    </p>
+                  </entry>
+                </row>
+                <row>
+                  <entry>
+                    <p>Google Cloud</p>
+                  </entry>
+                  <entry>
+                    <p>
+                      <codeph>gcp-credentials</codeph>
+                    </p>
+                  </entry>
+                </row>
+              </tbody>
+            </tgroup>
+          </table>
+        </info>
+      </step>
+      <step>
+        <cmd>Click the Options menu <image href="../images/kebab.png" placement="inline"><alt>kebab</alt></image> in the same row as the secret and select <b>Edit Secret</b>.</cmd>
+      </step>
+      <step>
+        <cmd>Record the contents of the <b>Value</b> field or fields. You can use this information to verify that the value is different after updating the credentials.</cmd>
+      </step>
+      <step>
+        <cmd>Update the text in the <b>Value</b> field or fields with the new authentication information for your cloud provider, and then click <b>Save</b>.</cmd>
+      </step>
+      <step>
+        <cmd>Delete each component secret that is referenced by the individual <codeph>CredentialsRequest</codeph> objects.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Log in to the OpenShift Container Platform CLI as a user with the <codeph>cluster-admin</codeph> role.</cmd>
+          </substep>
+          <substep>
+            <cmd>Get the names and namespaces of all referenced component secrets:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc -n openshift-cloud-credential-operator get CredentialsRequest \
+  -o json | jq -r '.items[] | select (.spec.providerSpec.kind=="&lt;provider_spec&gt;") | .spec.secretRef'</codeblock>
+              <p>where <codeph>&lt;provider_spec&gt;</codeph> is the corresponding value for your cloud provider:</p>
+              <div>
+                <ul>
+                  <li>AWS: <codeph>AWSProviderSpec</codeph></li>
+                  <li>Google Cloud: <codeph>GCPProviderSpec</codeph></li>
+                </ul>
+              </div>
+              <p>The following example is partial output for the command on an AWS cluster:</p>
+              <codeblock outputclass="language-json">{
+  "name": "ebs-cloud-credentials",
+  "namespace": "openshift-cluster-csi-drivers"
+}
+{
+  "name": "cloud-credential-operator-iam-ro-creds",
+  "namespace": "openshift-cloud-credential-operator"
+}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete each of the referenced component secrets:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete secret &lt;secret_name&gt; \<b outputclass="callout">①</b>
+  -n &lt;secret_namespace&gt; <b outputclass="callout">②</b></codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;secret_name&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the name of a secret.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;secret_namespace&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the namespace that contains the secret.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+              <p>The following example is a command to delete an AWS secret:</p>
+              <codeblock outputclass="language-terminal">$ oc delete secret ebs-cloud-credentials -n openshift-cluster-csi-drivers</codeblock>
+              <p>You do not need to manually delete the credentials from your provider console. Deleting the referenced component secrets will cause the CCO to delete the existing credentials from the platform and create new ones.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>In the <b>Administrator</b> perspective of the web console, navigate to <b>Workloads</b> → <b>Secrets</b>.</li>
+        <li>Verify that the contents of the <b>Value</b> field or fields have changed.</li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="cnf-understanding-ovs-dpdk-cpu-isolation">
+  <title>OVS-DPDK CPU isolation</title>
+  <shortdesc>OVS-DPDK poll mode driver (PMD) threads busy-poll the NIC on the host. As a result, they need exclusive CPUs. Use <codeph>spec.cpu.ovsDpdk</codeph> in a <codeph>PerformanceProfile</codeph> custom resource (CR) when <codeph>reserved</codeph> and <codeph>isolated</codeph> alone cannot protect those threads from jitter.</shortdesc>
+  <conbody>
+    <p>OVS-DPDK PMD threads run as host processes outside the pod scheduling path. Interruption from the kernel, system daemons, or other workloads can introduce jitter and reduce throughput. A performance profile already defines the following CPU sets, which do not fully cover that case:</p>
+    <dl>
+      <dlentry>
+        <dt>
+          <codeph>reserved</codeph>
+        </dt>
+        <dd>CPUs for operating system daemons and Kubernetes infrastructure. Without additional controls, <codeph>Burstable</codeph> and <codeph>BestEffort</codeph> pods can still run on reserved CPUs.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>isolated</codeph>
+        </dt>
+        <dd>
+          <p>CPUs for <codeph>Guaranteed</codeph> application pods that the <codeph>kubelet</codeph> schedules. Isolated CPUs are not intended for host processes such as OVS-DPDK.</p>
+          <p>Because OVS-DPDK runs as a daemon on the host, the profile needs a third CPU set that is excluded from <codeph>kubelet</codeph> scheduling and from host interference sources.</p>
+        </dd>
+      </dlentry>
+    </dl>
+    <p>When you set <codeph>spec.cpu.ovsDpdk</codeph>, the Node Tuning Operator ensures that pods of any QoS class are not placed on these CPUs. The Node Tuning Operator also bans them from <codeph>irqbalance</codeph>, removes them from <codeph>systemd</codeph> CPU affinity, adds them to kernel isolation parameters, and places them under the OVS cgroup hierarchy.</p>
+    <note type="important">
+      <p>The <codeph>ovsDpdk</codeph> CPU set is specific to OVS-DPDK. Do not use it as a generic pool for other DPDK applications. The Node Tuning Operator places these CPUs under the existing <codeph>ovs.slice</codeph> hierarchy for <codeph>ovs-vswitchd</codeph>.</p>
+    </note>
+    <p>For the CPU set listed in <codeph>spec.cpu.ovsDpdk</codeph>, the Node Tuning Operator applies configuration across several layers, including the following:</p>
+    <ul>
+      <li>Adds the CPUs to the <codeph>kubelet</codeph><codeph>reservedSystemCPUs</codeph> set together with <codeph>spec.cpu.reserved</codeph>. When <codeph>spec.cpu.shared</codeph> is also set, <codeph>reservedSystemCPUs</codeph> is the union of <codeph>reserved</codeph>, <codeph>shared</codeph>, and <codeph>ovsDpdk</codeph>. The <codeph>ovsDpdk</codeph> CPUs are not added to the CRI-O shared cpuset. For more information about shared CPUs, see "How ExecCPUAffinity prevents latency spikes from exec operations" in <i>Additional resources</i>.</li>
+      <li>Adds the CPUs to TuneD <codeph>isolated_cores</codeph> together with <codeph>spec.cpu.isolated</codeph>.</li>
+      <li>Includes the CPUs in kernel boot parameters such as <codeph>isolcpus</codeph>, <codeph>nohz_full</codeph>, and <codeph>rcu_nocbs</codeph>.</li>
+      <li>Excludes the CPUs from <codeph>systemd.cpu_affinity</codeph>.</li>
+      <li>Updates <codeph>IRQBALANCE_BANNED_CPUS</codeph> so that hardware IRQs are not balanced onto those CPUs.</li>
+      <li>Creates and configures <codeph>ovsdpdk.slice</codeph> under <codeph>ovs.slice/ovs-vswitchd.service</codeph>, including exclusive CPU assignment for OVS-DPDK.</li>
+    </ul>
+    <p>You can add the <codeph>performance.openshift.io/cpu-load-balancing-ovs-dpdk</codeph> annotation to the performance profile to control kernel scheduler load balancing on the <codeph>ovsDpdk</codeph> CPUs.</p>
+    <ul>
+      <li>Set the annotation to <codeph>disable</codeph> to exclude <codeph>ovsDpdk</codeph> CPUs from the kernel scheduler load-balancing pool. The Node Tuning Operator configures the OVS-DPDK cgroup partition as <codeph>isolated</codeph>.</li>
+      <li>Omit the annotation or set it to <codeph>enable</codeph> to keep the default behavior.</li>
+    </ul>
+    <p>The Node Tuning Operator requires either workload partitioning or the <codeph>kubelet</codeph> CPU Manager <codeph>strict-cpu-reservation</codeph> policy option to prevent <codeph>Burstable</codeph> and <codeph>BestEffort</codeph> pods from running on OVS-DPDK CPUs. If neither prerequisite is satisfied, the performance profile enters a <codeph>Degraded</codeph> state with reason <codeph>OvsDpdkCPUsPrerequisiteNotMet</codeph>.</p>
+    <p>Choose one of the following options:</p>
+    <ul>
+      <li><b>Recommended:</b> Use workload partitioning. Enable workload partitioning at cluster install time by setting <codeph>cpuPartitioningMode: AllNodes</codeph>. The performance profile populates the workload partitioning CPU sets when applied. Workload partitioning provides comprehensive CPU isolation for platform and infrastructure workloads.</li>
+      <li><b>Alternative:</b> Configure <codeph>strict-cpu-reservation</codeph> using the <codeph>kubeletconfig.experimental</codeph> annotation in your OVS-DPDK performance profile. Use this option only if workload partitioning was not enabled during cluster installation.</li>
+    </ul>
+    <note type="note">
+      <p>You must choose NUMA-aligned CPUs for your OVS-DPDK NICs. The Operator does not automatically assign CPUs based on NIC locality.</p>
+    </note>
+  </conbody>
+</concept>

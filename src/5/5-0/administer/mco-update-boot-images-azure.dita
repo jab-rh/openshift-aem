@@ -1,0 +1,390 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="mco-update-boot-images-azure">
+  <title>Manually updating the boot image on an Azure cluster</title>
+  <shortdesc>You can manually update the boot image for your Microsoft Azure cluster by configuring your machine sets to use the latest OpenShift Container Platform image as the boot image to ensure that new nodes can scale up properly.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have completed the general boot image prerequisites as described in the "Prerequisites" section of the <xref format="html" href="https://access.redhat.com/articles/7053165#prerequisites-2" scope="external">OpenShift Container Platform Boot Image Updates knowledgebase article</xref>.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have set boot image skew enforcement to the manual or none mode. For more information, see "Configuring boot image skew enforcement".</li>
+        <li>You have disabled boot image management for the cluster. For more information, see "Disabling boot image management".</li>
+        <li>You have downloaded the latest version of the OpenShift Container Platform installation program from the <xref format="html" href="https://console.redhat.com/openshift" scope="external">OpenShift Cluster Manager</xref>. For more information, see "Obtaining the installation program."</li>
+        <li>You have installed the <xref format="html" href="https://stedolan.github.io/jq/" scope="external"><codeph>jq</codeph></xref> program.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>Boot image updates are not supported for Azure confidential virtual machines and Azure Stack Hub clusters. Contact Red Hat Support for these cases.</p>
+      </note>
+      <p>Use the following procedure to create environment variables that facilitate running the required commands, identify the correct boot image to use as the new boot image, and modify your compute machine sets to use that image.</p>
+      <p>The process requires you to determine the product variant and Hyper-V generation of your Azure boot image. The following procedure helps determine both values, which you need in order to look up the target image.</p>
+      <note type="note">
+        <p>For clusters that use a default Red Hat Enterprise Linux CoreOS (RHCOS), Azure Red Hat OpenShift (ARO), or Azure Marketplace image, you can configure the cluster to automatically update the boot image each time the cluster is updated. If you are using the following procedure, ensure that automatic boot image updates are disabled and skew enforcement is in manual mode. For more information, see "Boot image management" and "Boot image skew enforcement".</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Set an environment variable with your cluster architecture by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export ARCH=&lt;architecture_type&gt;</codeblock>
+          <p>Replace <codeph>&lt;architecture_type&gt;</codeph> with one of the following values:</p>
+          <div>
+            <ul>
+              <li>Use <codeph>aarch64</codeph> for the AArch64 or ARM64 architecture.</li>
+              <li>Use <codeph>x86_64</codeph> for the x86_64 or AMD64 architecture.</li>
+            </ul>
+          </div>
+          <p>You can find the architecture as a label in any <codeph>MachineSet</codeph> object.</p>
+          <p>
+            <b>Example machine set with an architecture label</b>
+          </p>
+          <codeblock outputclass="language-terminal">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+metadata:
+  annotations:
+    capacity.cluster-autoscaler.kubernetes.io/labels: kubernetes.io/arch=amd64
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Determine your Azure image variant and Hyper-V generation:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Obtain the required values from your machine set by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get machineset &lt;machineset-name&gt; -n openshift-machine-api \
+  -o jsonpath='{.spec.template.spec.providerSpec.value.image}'</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">{"offer":"rh-ocp-worker","publisher":"redhat","resourceID":"","sku":"rh-ocp-worker","type":"MarketplaceWithPlan","version":"4.16.20231023"}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Determine your image variant by comparing the output to the entries in the following table:
+</cmd>
+            <info>
+              <table>
+                <tgroup cols="2">
+                  <colspec colname="col_1" colwidth="50*"/>
+                  <colspec colname="col_2" colwidth="50*"/>
+                  <thead>
+                    <row>
+                      <entry>Output parameters</entry>
+                      <entry>Variant</entry>
+                    </row>
+                  </thead>
+                  <tbody>
+                    <row>
+                      <entry>
+                        <p><codeph>resourceID</codeph> is non-empty</p>
+                      </entry>
+                      <entry>
+                        <p>
+                          <codeph>no-purchase-plan</codeph>
+                        </p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p><codeph>publisher</codeph> is <codeph>azureopenshift</codeph></p>
+                      </entry>
+                      <entry>
+                        <p>
+                          <codeph>no-purchase-plan</codeph>
+                        </p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p><codeph>publisher</codeph> is <codeph>redhat</codeph> and <codeph>offer</codeph> is <codeph>rh-ocp-worker</codeph></p>
+                      </entry>
+                      <entry>
+                        <p>
+                          <codeph>ocp</codeph>
+                        </p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p><codeph>publisher</codeph> is <codeph>redhat</codeph> and <codeph>offer</codeph> is <codeph>rh-opp-worker</codeph></p>
+                      </entry>
+                      <entry>
+                        <p>
+                          <codeph>opp</codeph>
+                        </p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p><codeph>publisher</codeph> is <codeph>redhat</codeph> and <codeph>offer</codeph> is <codeph>rh-oke-worker</codeph></p>
+                      </entry>
+                      <entry>
+                        <p>
+                          <codeph>oke</codeph>
+                        </p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p><codeph>publisher</codeph> is <codeph>redhat-limited</codeph> and <codeph>offer</codeph> is <codeph>rh-ocp-worker</codeph></p>
+                      </entry>
+                      <entry>
+                        <p>
+                          <codeph>ocp-emea</codeph>
+                        </p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p><codeph>publisher</codeph> is <codeph>redhat-limited</codeph> and <codeph>offer</codeph> is <codeph>rh-ocp-worker</codeph></p>
+                      </entry>
+                      <entry>
+                        <p>
+                          <codeph>opp-emea</codeph>
+                        </p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p><codeph>publisher</codeph> is <codeph>redhat-limited</codeph> and <codeph>offer</codeph> is <codeph>rh-ocp-worker</codeph></p>
+                      </entry>
+                      <entry>
+                        <p>
+                          <codeph>oke-emea</codeph>
+                        </p>
+                      </entry>
+                    </row>
+                  </tbody>
+                </tgroup>
+              </table>
+              <p>Make note of the variant for later use.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Determine your image Hyper-V generation by comparing the output to the entries in the following table:
+</cmd>
+            <info>
+              <table>
+                <tgroup cols="3">
+                  <colspec colname="col_1" colwidth="33.3333*"/>
+                  <colspec colname="col_2" colwidth="33.3333*"/>
+                  <colspec colname="col_3" colwidth="33.3334*"/>
+                  <thead>
+                    <row>
+                      <entry>Output</entry>
+                      <entry>Image type</entry>
+                      <entry>Hyper-V generation</entry>
+                    </row>
+                  </thead>
+                  <tbody>
+                    <row>
+                      <entry>
+                        <p><codeph>resourceID</codeph> is non-empty</p>
+                      </entry>
+                      <entry>
+                        <p>Legacy uploaded</p>
+                      </entry>
+                      <entry>
+                        <ul>
+                          <li><codeph>hyperVGen2</codeph> if the <codeph>resourceID</codeph> value contains <codeph>gen2</codeph></li>
+                          <li><codeph>hyperVGen1</codeph>  if the <codeph>resourceID</codeph> value does not contain <codeph>gen2</codeph></li>
+                        </ul>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p><codeph>publisher</codeph> is <codeph>azureopenshift</codeph></p>
+                      </entry>
+                      <entry>
+                        <p>Unpaid marketplace</p>
+                      </entry>
+                      <entry>
+                        <ul>
+                          <li><codeph>hyperVGen2</codeph> if <codeph>sku</codeph> contains <codeph>v2</codeph> or the cluster architecture is AArch64 or ARM64</li>
+                          <li><codeph>hyperVGen1</codeph> for all other images</li>
+                        </ul>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p><codeph>publisher</codeph> is <codeph>redhat</codeph> or <codeph>redhat-limited</codeph>.</p>
+                      </entry>
+                      <entry>
+                        <p>Paid marketplace</p>
+                      </entry>
+                      <entry>
+                        <ul>
+                          <li><codeph>hyperVGen1</codeph> if <codeph>sku</codeph> contains <codeph>-gen1</codeph></li>
+                          <li><codeph>hyperVGen2</codeph> for all other images</li>
+                        </ul>
+                      </entry>
+                    </row>
+                  </tbody>
+                </tgroup>
+              </table>
+              <p>Make note of the generation for later use.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Optional: You can compare the output of the <codeph>version</codeph> parameter against the output of the following command to determine if your boot image needs updating.
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ openshift-install coreos print-stream-json | jq '.architectures."'"${ARCH}"'"."rhel-coreos-extensions"."marketplace"."azure"'</codeblock>
+              <p><codeph>ARCH</codeph> is the environment variable you created in a previous step.</p>
+              <p>In the output of the command, locate your variant and generation as shown in the following example:</p>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">  "ocp": {
+# ...
+    "hyperVGen2": {
+      "publisher": "redhat",
+      "offer": "rh-ocp-worker",
+      "sku": "rh-ocp-worker",
+      "version": "4.18.2025031114"</codeblock>
+              <p>If the boot image referenced in the <codeph>version</codeph> parameter of your machine set matches or is later than the version in this output, no further action on your part is required to update the boot image. If not, continue with this procedure.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Obtain the values needed to identify the new boot image and set the values as environment variables:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Obtain the values required for the new boot image by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ openshift-install coreos print-stream-json | jq '.architectures."'"${ARCH}"'"."rhel-coreos-extensions"."marketplace"."azure"'</codeblock>
+              <p><codeph>ARCH</codeph> is the environment variable you created in a previous step.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>In the output of the command, locate your variant and generation as shown in the following example:
+</cmd>
+            <info>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">  "ocp": {
+  # ...
+    "hyperVGen2": {
+      "publisher": "redhat",
+      "offer": "rh-ocp-worker",
+      "sku": "rh-ocp-worker",
+      "version": "9.6.20251015"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Set an environment variable with your image variant by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export VARIANT=&lt;variant&gt;</codeblock>
+              <p>Replace <codeph>&lt;variant&gt;</codeph> with the variant of your image, one of the following vales: <codeph>no-purchase-plan</codeph>, <codeph>ocp</codeph>, <codeph>opp</codeph>, <codeph>oke</codeph>, <codeph>ocp-emea</codeph>, <codeph>opp-emea</codeph>, or <codeph>oke-emea</codeph>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Set an environment variable with your image generation by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export GEN=&lt;generation&gt;</codeblock>
+              <p>Replace <codeph>&lt;generation&gt;</codeph> with the generation of your image, one of the following vales: <codeph>hyperVGen1</codeph> or <codeph>hyperVGen2</codeph>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Set environment variables for the <codeph>publisher</codeph>, <codeph>offer</codeph>, <codeph>sku</codeph>, and <codeph>version</codeph> fields based on the <codeph>openshift-install</codeph> output for your variant and generation by running the following commands:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export PUBLISHER=$(openshift-install coreos print-stream-json | jq -r '.architectures."'"${ARCH}"'"."rhel-coreos-extensions"."marketplace"."azure"."'"${VARIANT}"'"."'"${GEN}"'".publisher')</codeblock>
+              <p><codeph>ARCH</codeph>, <codeph>VARIANT</codeph>, and <codeph>GEN</codeph> are environment variables you created in a previous step.</p>
+              <codeblock outputclass="language-terminal">$ export OFFER=$(openshift-install coreos print-stream-json | jq -r '.architectures."'"${ARCH}"'"."rhel-coreos-extensions"."marketplace"."azure"."'"${VARIANT}"'"."'"${GEN}"'".offer')</codeblock>
+              <codeblock outputclass="language-terminal">$ export SKU=$(openshift-install coreos print-stream-json | jq -r '.architectures."'"${ARCH}"'"."rhel-coreos-extensions"."marketplace"."azure"."'"${VARIANT}"'"."'"${GEN}"'".sku')</codeblock>
+              <codeblock outputclass="language-terminal">$ export VERSION=$(openshift-install coreos print-stream-json | jq -r '.architectures."'"${ARCH}"'"."rhel-coreos-extensions"."marketplace"."azure"."'"${VARIANT}"'"."'"${GEN}"'".version')</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Obtain the RHCOS version by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ echo $VERSION</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">9.6.20251015</codeblock>
+              <p>Make note of the RHCOS version for later use.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Set an environment variable with the type of your image by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export IMAGE_TYPE=&lt;image_type&gt;</codeblock>
+              <p>Replace <codeph>&lt;image_type&gt;</codeph> with one of the following values based on the variant of your image:</p>
+              <div>
+                <ul>
+                  <li>For the <codeph>no-purchase-plan</codeph> variant, use <codeph>MarketplaceNoPlan</codeph>.</li>
+                  <li>For all other variants, use <codeph>MarketplaceWithPlan</codeph>.</li>
+                </ul>
+              </div>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Update each of your compute machine sets to include the new boot image:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Obtain the name of your machine sets for use in the following step by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get machineset -n openshift-machine-api</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                                        DESIRED   CURRENT   READY   AVAILABLE   AGE
+ci-ln-lbf9h9k-1d09d-fwh4l-worker-eastus21   1         1         1       1           135m
+ci-ln-lbf9h9k-1d09d-fwh4l-worker-eastus22   1         1         1       1           135m
+ci-ln-lbf9h9k-1d09d-fwh4l-worker-eastus23   1         1         1       1           135m</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Edit a machine set to update the <codeph>image</codeph> field in the <codeph>providerSpec</codeph> stanza to add your boot image by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc patch machineset &lt;machineset-name&gt; -n openshift-machine-api --type merge \
+  -p '{"spec":{"template":{"spec":{"providerSpec":{"value":{"image":{"publisher":"'${PUBLISHER}'","offer":"'${OFFER}'","sku":"'${SKU}'","version":"'${VERSION}'","resourceID":"","type":"'${IMAGE_TYPE}'"}}}}}}}'</codeblock>
+              <p><codeph>PUBLISHER</codeph>, <codeph>OFFER</codeph>, <codeph>SKU</codeph>, <codeph>VERSION</codeph>, and <codeph>IMAGE_TYPE</codeph> are environment variables you created in previous steps.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If boot image skew enforcement in your cluster is set to the manual mode, update the version of the new boot image in the <codeph>MachineConfiguration</codeph> object as described in "Updating the boot image skew enforcement version".</cmd>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Scale up a machine set to check that the new node is using the new boot image:
+<ol><li>Increase the machine set replicas by one to trigger a new machine by running the following command:
+<codeblock outputclass="language-terminal">$ oc scale --replicas=&lt;count&gt; machineset &lt;machineset_name&gt; -n openshift-machine-api</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;count&gt;</codeph></dt><dd>Specifies the total number of replicas, including any existing replicas, that you want for this machine set.</dd></dlentry><dlentry><dt><codeph>&lt;machineset_name&gt;</codeph></dt><dd>Specifies the name of the machine set to scale.</dd></dlentry></dl></li><li>Optional: View the status of the machine set as it provisions by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machines.machine.openshift.io -n openshift-machine-api -w</codeblock><p>It can take several minutes for the machine set to achieve the <codeph>Running</codeph> state.</p></li><li>Verify that the new node has been created and is in the <codeph>Ready</codeph> state by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nodes</codeblock></li></ol></li>
+        <li>Verify that the new node is using the new boot image by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;new_node&gt; -- chroot /host cat /sysroot/.coreos-aleph-version.json</codeblock><p>Replace <codeph>&lt;new_node&gt;</codeph> with the name of your new node.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">{
+# ...
+    "ref": "docker://ostree-image-signed:oci-archive:/rhcos-9.6.20251015-ostree.x86_64.ociarchive",
+    "version": "9.6.20251015"
+}</codeblock><p>where:</p><dl><dlentry><dt><codeph>version</codeph></dt><dd>Specifies the boot image version.</dd></dlentry></dl></li>
+        <li>Verify that the boot image is the same the RHCOS version as the image you noted in a previous step by running the following command:
+<codeblock outputclass="language-terminal">$ echo $VERSION</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">9.6.20251015</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

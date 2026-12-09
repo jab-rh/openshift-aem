@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-metallb-service-selectors-shared-pool-bgp">
+  <title>Apply different BGP advertisement policies on a shared IP address pool</title>
+  <shortdesc>Use this procedure when many <codeph>BGPAdvertisement</codeph> resources reference the same <codeph>IPAddressPool</codeph> and each advertisement must apply different BGP settings to a different group of <codeph>LoadBalancer</codeph> services.
+You match services with <codeph>spec.serviceSelectors</codeph> so each advertisement applies only where its selectors match.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You created the <codeph>IPAddressPool</codeph> that your advertisements reference (for example, <codeph>doc-example-bgp-adv</codeph>).</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create two <codeph>BGPAdvertisement</codeph> resources that reference the same <codeph>IPAddressPool</codeph> but use different <codeph>serviceSelectors</codeph> and <codeph>localPref</codeph> values.
+</cmd>
+        <info>
+          <p>The following example uses two <codeph>LoadBalancer</codeph> services that share one pool and use the labels <codeph>app: web</codeph> and <codeph>app: api</codeph>.
+It does not include a catch-all <codeph>BGPAdvertisement</codeph> with no <codeph>serviceSelectors</codeph>; for that behavior, see the description of <codeph>spec.serviceSelectors</codeph> in "About the BGPAdvertisement custom resource".</p>
+          <note type="note">
+            <p>The label keys and values you set under <codeph>spec.serviceSelectors</codeph> must match the labels on each <codeph>LoadBalancer</codeph> service that should use this advertisement, and you must use the same keys and values consistently across both advertisement manifests in this procedure (for example, <codeph>app: web</codeph> and <codeph>app: api</codeph>).
+This procedure shows those selectors in the manifests first; add matching labels on your services in the next step.
+For how <codeph>spec.serviceSelectors</codeph> interacts with <codeph>spec.aggregationLength</codeph> on a <codeph>BGPAdvertisement</codeph> resource, see "About the BGPAdvertisement custom resource".</p>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Create a file, such as <codeph>bgpadvertisement-web.yaml</codeph>, with content similar to the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: BGPAdvertisement
+metadata:
+  name: bgpadvertisement-web
+  namespace: metallb-system
+spec:
+  ipAddressPools:
+  - doc-example-bgp-adv
+  localPref: 200
+  serviceSelectors:
+  - matchLabels:
+      app: web</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>doc-example-bgp-adv</codeph>
+                  </dt>
+                  <dd>Specifies the name of the <codeph>IPAddressPool</codeph> that both advertisements share.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>localPref</codeph>
+                  </dt>
+                  <dd>Specifies the BGP local preference for routes that this advertisement controls for matching services.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>serviceSelectors</codeph>
+                  </dt>
+                  <dd>Specifies label selectors so MetalLB applies this advertisement only to <codeph>LoadBalancer</codeph> services whose labels include <codeph>app: web</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f bgpadvertisement-web.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a file, such as <codeph>bgpadvertisement-api.yaml</codeph>, with content similar to the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: BGPAdvertisement
+metadata:
+  name: bgpadvertisement-api
+  namespace: metallb-system
+spec:
+  ipAddressPools:
+  - doc-example-bgp-adv
+  localPref: 300
+  serviceSelectors:
+  - matchLabels:
+      app: api</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>doc-example-bgp-adv</codeph>
+                  </dt>
+                  <dd>Specifies the same shared <codeph>IPAddressPool</codeph> name as the first advertisement.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>localPref</codeph>
+                  </dt>
+                  <dd>Specifies the BGP local preference for routes that this advertisement controls for matching services.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>serviceSelectors</codeph>
+                  </dt>
+                  <dd>Specifies label selectors so MetalLB applies this advertisement only to <codeph>LoadBalancer</codeph> services whose labels include <codeph>app: api</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f bgpadvertisement-api.yaml</codeblock>
+              <p>A <codeph>LoadBalancer</codeph> service whose labels include <codeph>app: web</codeph> receives the BGP policy from <codeph>bgpadvertisement-web</codeph>, including <codeph>localPref</codeph><codeph>200</codeph>.
+A service whose labels include <codeph>app: api</codeph> receives the BGP policy from <codeph>bgpadvertisement-api</codeph>, including <codeph>localPref</codeph><codeph>300</codeph>.
+Each advertisement applies only to services that satisfy its <codeph>serviceSelectors</codeph>.</p>
+              <p>For the same pattern for Layer 2 advertisements on a shared pool, see <b>Apply different Layer 2 advertisement policies on a shared IP address pool</b>.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Add labels to each <codeph>LoadBalancer</codeph> service that must match the advertisements.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Label the service that should match <codeph>app: web</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc label service &lt;service_web_name&gt; app=web -n &lt;project&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;service_web_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the <codeph>LoadBalancer</codeph> service.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;project&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the namespace that contains the service.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Label the service that should match <codeph>app: api</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc label service &lt;service_api_name&gt; app=api -n &lt;project&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;service_api_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the <codeph>LoadBalancer</codeph> service.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;project&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the namespace that contains the service.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

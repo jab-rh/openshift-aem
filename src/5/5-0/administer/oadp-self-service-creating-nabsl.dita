@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-self-service-creating-nabsl">
+  <title>Create a NonAdminBackupStorageLocation CR</title>
+  <shortdesc>Create a <codeph>NonAdminBackupStorageLocation</codeph> (NABSL) custom resource (CR) to define backup storage locations in your authorized namespace. With this feature, you can store backups in a cloud storage that meets your application requirements.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are logged in to the cluster as a namespace admin user.</li>
+        <li>The cluster administrator has installed the OADP Operator.</li>
+        <li>The cluster administrator has configured the <codeph>DataProtectionApplication</codeph> (DPA) CR to enable OADP Self-Service.</li>
+        <li>The cluster administrator has created a namespace for you and has authorized you to operate from that namespace.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>Secret</codeph> CR by using the cloud credentials file content for your cloud provider. Run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create secret generic cloud-credentials -n test-nac-ns --from-file &lt;cloud_key_name&gt;=&lt;cloud_credentials_file&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;cloud_key_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the cloud provider key name. In this example, the <codeph>Secret</codeph> name is <codeph>cloud-credentials</codeph> and the authorized namespace name is <codeph>test-nac-ns</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;cloud_credentials_file&gt;</codeph>
+              </dt>
+              <dd>Specifies the cloud credentials file name.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>To create a <codeph>NonAdminBackupStorageLocation</codeph> CR, create a YAML manifest file with the following configuration:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>NonAdminBackupStorageLocation</codeph> CR</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: NonAdminBackupStorageLocation
+metadata:
+  name: test-nabsl
+  namespace: test-nac-ns
+spec:
+  backupStorageLocationSpec:
+    config:
+      profile: default
+      region: &lt;region_name&gt;
+    credential:
+      key: cloud
+      name: cloud-credentials
+    objectStorage:
+      bucket: &lt;bucket_name&gt;
+      prefix: velero
+    provider: aws</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>namespace</codeph>
+              </dt>
+              <dd>Specifies the namespace you are authorized to operate from. For example, <codeph>test-nac-ns</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;region_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the region name for your cloud provider.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;bucket_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the bucket name for storing backups.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>To apply the NABSL CR configuration, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;nabsl_cr_filename&gt;</codeblock>
+          <p>Replace <codeph>&lt;nabsl_cr_filename&gt;</codeph> with the file name containing the NABSL CR configuration.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>To verify that the NABSL CR is in the <codeph>New</codeph> phase and is pending administrator approval, run the following command:
+<codeblock outputclass="language-terminal">$ oc get nabsl test-nabsl -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: NonAdminBackupStorageLocation
+...
+status:
+  conditions:
+  - lastTransitionTime: "2025-02-26T09:07:15Z"
+    message: NonAdminBackupStorageLocation spec validation successful
+    reason: BslSpecValidation
+    status: "True"
+    type: Accepted
+  - lastTransitionTime: "2025-02-26T09:07:15Z"
+    message: NonAdminBackupStorageLocationRequest approval pending
+    reason: BslSpecApprovalPending
+    status: "False"
+    type: ClusterAdminApproved
+  phase: New
+  veleroBackupStorageLocation:
+    nacuuid: test-nac-test-bsl-c...d4389a1930
+    name: test-nac-test-bsl-cd....1930
+    namespace: openshift-adp</codeblock><p>where:</p><dl><dlentry><dt><codeph>message</codeph></dt><dd>Contains the <codeph>NonAdminBackupStorageLocationRequest approval pending</codeph> message.</dd></dlentry><dlentry><dt><codeph>phase</codeph></dt><dd>Specifies the status of the phase. In this example, the phase is <codeph>New</codeph>.</dd></dlentry></dl></li>
+        <li>After the cluster administrator approves the <codeph>NonAdminBackupStorageLocationRequest</codeph> CR request, verify that the NABSL CR is successfully created by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nabsl test-nabsl -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: NonAdminBackupStorageLocation
+metadata:
+  creationTimestamp: "2025-02-19T09:30:34Z"
+  finalizers:
+  - nonadminbackupstoragelocation.oadp.openshift.io/finalizer
+  generation: 1
+  name: test-nabsl
+  namespace: test-nac-ns
+  resourceVersion: "159973"
+  uid: 4a..80-3260-4ef9-a3..5a-00...d1922
+spec:
+  backupStorageLocationSpec:
+    credential:
+      key: cloud
+      name: cloud-credentials
+    objectStorage:
+      bucket: oadp...51rrdqj
+      prefix: velero
+    provider: aws
+status:
+  conditions:
+  - lastTransitionTime: "2025-02-19T09:30:34Z"
+    message: NonAdminBackupStorageLocation spec validation successful
+    reason: BslSpecValidation
+    status: "True"
+    type: Accepted
+  - lastTransitionTime: "2025-02-19T09:30:34Z"
+    message: Secret successfully created in the OADP namespace
+    reason: SecretCreated
+    status: "True"
+    type: SecretSynced
+  - lastTransitionTime: "2025-02-19T09:30:34Z"
+    message: BackupStorageLocation successfully created in the OADP namespace
+    reason: BackupStorageLocationCreated
+    status: "True"
+    type: BackupStorageLocationSynced
+  phase: Created
+  veleroBackupStorageLocation:
+    nacuuid: test-nac-..f933a-4ec1-4f6a-8099-ee...b8b26
+    name: test-nac-test-nabsl-36...11ab8b26
+    namespace: openshift-adp
+    status:
+      lastSyncedTime: "2025-02-19T11:47:10Z"
+      lastValidationTime: "2025-02-19T11:47:31Z"
+      phase: Available</codeblock><p>where:</p><dl><dlentry><dt><codeph>message: NonAdminBackupStorageLocation spec validation successful</codeph></dt><dd>Specifies that the NABSL <codeph>spec</codeph> is validated and approved by the cluster administrator.</dd></dlentry><dlentry><dt><codeph>message: Secret successfully created in the OADP namespace</codeph></dt><dd>Specifies that the <codeph>secret</codeph> object is successfully created in the <codeph>openshift-adp</codeph> namespace.</dd></dlentry><dlentry><dt><codeph>message: BackupStorageLocation successfully created in the OADP namespace</codeph></dt><dd>Specifies that the associated <codeph>Velero</codeph><codeph>BackupStorageLocation</codeph> is successfully created in the <codeph>openshift-adp</codeph> namespace.</dd></dlentry><dlentry><dt><codeph>nacuuid</codeph></dt><dd>Specifies the NAC that is orchestrating the NABSL CR.</dd></dlentry><dlentry><dt><codeph>name</codeph></dt><dd>Specifies the name of the associated <codeph>Velero</codeph> backup storage location object.</dd></dlentry><dlentry><dt><codeph>phase: Available</codeph></dt><dd>Specifies that the NABSL is ready for use.</dd></dlentry></dl></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

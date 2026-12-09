@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-provision-with-hardware-overrides-using-the-provisioning-api">
+  <title>Provision with hardware overrides using the Provisioning API</title>
+  <shortdesc>You can provision a cluster with per-site hardware overrides through the Provisioning REST API by including <codeph>hwMgmtParameters</codeph> in the POST request body.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You authenticated to the O-Cloud Manager REST API and set the <codeph>MY_TOKEN</codeph> environment variable.</li>
+        <li>A validated <codeph>ClusterTemplate</codeph> CR exists with <codeph>hwMgmtParameters</codeph> defined in the <codeph>templateParameterSchema</codeph>.</li>
+        <li>Bare-metal servers matching the override <codeph>resourceSelector</codeph> criteria are onboarded.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Get the O-Cloud Manager API hostname by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export API_HOST=$(oc get routes -n oran-o2ims -o jsonpath='{.items[0].spec.host}')</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the Provisioning API base URL by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export PROV_URL="https://${API_HOST}/O2ims_infrastructureProvisioning/v1"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a provisioning request with hardware overrides by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -ks -X POST \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${MY_TOKEN}" \
+  "${PROV_URL}/provisioningRequests" \
+  -d @provisioning-request.json | jq</codeblock>
+          <p>The following example shows a <codeph>provisioning-request.json</codeph> file with <codeph>hwMgmtParameters</codeph> that override the template defaults:</p>
+          <codeblock outputclass="language-json">{
+  "name": "sno-site-a-provisioning-request",
+  "description": "SNO RAN DU cluster at site-a",
+  "provisioningRequestId": "&lt;uuid&gt;",
+  "templateName": "sno-ran-du",
+  "templateVersion": "v4-Y-Z-1",
+  "templateParameters": {
+    "nodeClusterName": "sno-site-a",
+    "oCloudSiteId": "site-a",
+    "hwMgmtParameters": {
+      "hardwareProvisioningTimeout": "120m",
+      "nodeGroupData": [
+        {
+          "name": "controller",
+          "hwProfile": "rh-profile-xr8620t-bios-settings",
+          "resourceSelector": {
+            "server-type": "dell-xr8620t",
+            "location": "rack-3"
+          }
+        }
+      ]
+    },
+    "clusterInstanceParameters": {
+      "clusterName": "sno-site-a",
+      "baseDomain": "site-a.example.com",
+      "nodes": [
+        { "hostName": "sno1.site-a.example.com" }
+      ]
+    },
+    "policyTemplateParameters": {
+      "cpu-isolated": "2-63",
+      "cpu-reserved": "0-1"
+    }
+  }
+}</codeblock>
+          <ul>
+            <li>The <codeph>hwMgmtParameters</codeph> values override the <codeph>hwMgmtDefaults</codeph> defined in the <codeph>ClusterTemplate</codeph> CR.</li>
+            <li>Only fields included in the template’s <codeph>templateParameterSchema</codeph> are accepted.</li>
+            <li>The <codeph>resourceSelector</codeph> labels in <codeph>hwMgmtParameters</codeph> replace (not merge with) the template defaults for the specified node group.
+<note type="note"><p>The <codeph>provisioningRequestId</codeph> must be a valid UUID. The O-Cloud Manager validates the supplied <codeph>hwMgmtParameters</codeph> against the schema defined in the referenced <codeph>ClusterTemplate</codeph> CR before starting provisioning.</p></note></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Query the provisioning request status and verify that provisioning starts by running the following command:
+<codeblock outputclass="language-terminal">$ curl -ks -H "Authorization: Bearer ${MY_TOKEN}" \
+  "${PROV_URL}/provisioningRequests/&lt;uuid&gt;" | jq -r '.status.provisioningPhase'</codeblock><p>The <codeph>provisioningPhase</codeph> transitions from <codeph>pending</codeph> to <codeph>progressing</codeph> as hardware provisioning begins, and reaches <codeph>fulfilled</codeph> when the cluster is fully provisioned and configured.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

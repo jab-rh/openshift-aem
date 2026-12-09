@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cco-ccoctl-creating-at-once_installing-aws-private">
+  <title>Creating AWS resources with a single command</title>
+  <shortdesc>If the process the <codeph>ccoctl</codeph> tool uses to create AWS resources automatically meets the requirements of your organization, you can use the <codeph>ccoctl aws create-all</codeph> command to automate the creation of AWS resources.</shortdesc>
+  <taskbody>
+    <prereq>
+      <p>You must have:</p>
+      <ul>
+        <li>Extracted and prepared the <codeph>ccoctl</codeph> binary.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Otherwise, you can create the AWS resources individually. For more information, see "Creating AWS resources individually".</p>
+      <note type="note">
+        <p>By default, <codeph>ccoctl</codeph> creates objects in the directory in which the commands are run. To create the objects in a different directory, use the <codeph>--output-dir</codeph> flag. This procedure uses <codeph>&lt;path_to_ccoctl_output_dir&gt;</codeph> to refer to this directory.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Set a <codeph>$RELEASE_IMAGE</codeph> variable with the release image from your installation file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ RELEASE_IMAGE=$(./openshift-install version | awk '/release image/ {print $3}')</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Extract the list of <codeph>CredentialsRequest</codeph> objects from the OpenShift Container Platform release image by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm release extract \
+  --from=$RELEASE_IMAGE \
+  --credentials-requests \
+  --included \
+  --install-config=&lt;path_to_directory_with_installation_configuration&gt;/install-config.yaml \
+  --to=&lt;path_to_directory_for_credentials_requests&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>--included</codeph>
+              </dt>
+              <dd>Specifies to include only the manifests that your specific cluster configuration requires.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;path_to_directory_with_installation_configuration&gt;</codeph>
+              </dt>
+              <dd>Specifies the location of the <codeph>install-config.yaml</codeph> file.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;path_to_directory_for_credentials_requests&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the path to the directory where you want to store the <codeph>CredentialsRequest</codeph> objects. If the specified directory does not exist, this command creates it.</p>
+                <note type="note">
+                  <p>This command might take a few moments to run.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Use the <codeph>ccoctl</codeph> tool to process all <codeph>CredentialsRequest</codeph> objects by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ccoctl aws create-all \
+  --name=&lt;name&gt; \
+  --region=&lt;aws_region&gt; \
+  --credentials-requests-dir=&lt;path_to_credentials_requests_directory&gt; \
+  --output-dir=&lt;path_to_ccoctl_output_dir&gt; \
+  --create-private-s3-bucket \
+  --permissions-boundary-arn=&lt;policy_arn&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name used to tag any cloud resources that are created for tracking.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;aws_region&gt;</codeph>
+              </dt>
+              <dd>Specifies the AWS region in which cloud resources will be created.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;path_to_credentials_requests_directory&gt;</codeph>
+              </dt>
+              <dd>Specifies the directory containing the files for the component <codeph>CredentialsRequest</codeph> objects.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;path_to_ccoctl_output_dir&gt;</codeph>
+              </dt>
+              <dd>Specifies the directory in which you want the <codeph>ccoctl</codeph> utility to create objects. By default, the utility creates objects in the directory in which the commands are run. This parameter is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>--create-private-s3-bucket</codeph>
+              </dt>
+              <dd>Specifies that the OpenID Connect (OIDC) configuration files should be stored in a private S3 bucket that is accessed by the IAM identity provider through a public CloudFront distribution URL. Note that by default, the <codeph>ccoctl</codeph> utility stores the OIDC configuration files in a public S3 bucket and uses the S3 URL as the public OIDC endpoint. This parameter is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;policy_arn&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the Amazon Resource Name (ARN) of the AWS IAM policy to use as the permissions boundary for the IAM roles created by the <codeph>ccoctl</codeph> utility. This parameter is optional.</p>
+                <note type="note">
+                  <p>If your cluster uses Technology Preview features that are enabled by the <codeph>TechPreviewNoUpgrade</codeph> feature set, you must include the <codeph>--enable-tech-preview</codeph> parameter.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>To verify that the OpenShift Container Platform secrets are created, list the files in the <codeph>&lt;path_to_ccoctl_output_dir&gt;/manifests</codeph> directory:
+<codeblock outputclass="language-terminal">$ ls &lt;path_to_ccoctl_output_dir&gt;/manifests</codeblock><p><b>Example output</b></p><codeblock outputclass="language-text">cluster-authentication-02-config.yaml
+openshift-cloud-credential-operator-cloud-credential-operator-iam-ro-creds-credentials.yaml
+openshift-cloud-network-config-controller-cloud-credentials-credentials.yaml
+openshift-cluster-api-capa-manager-bootstrap-credentials-credentials.yaml
+openshift-cluster-csi-drivers-ebs-cloud-credentials-credentials.yaml
+openshift-image-registry-installer-cloud-credentials-credentials.yaml
+openshift-ingress-operator-cloud-credentials-credentials.yaml
+openshift-machine-api-aws-cloud-credentials-credentials.yaml</codeblock><p>You can verify that the IAM roles are created by querying AWS. For more information, refer to AWS documentation on listing IAM roles.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

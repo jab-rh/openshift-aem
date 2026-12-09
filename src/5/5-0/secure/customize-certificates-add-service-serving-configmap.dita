@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="add-service-certificate-configmap">
+  <title>Add the service CA bundle to a config map</title>
+  <shortdesc>To verify TLS connections to services that use serving certificates in OpenShift Container Platform, you can inject the service Certificate Authority (CA) certificate into a config map. Annotate the config map so that pods can mount the CA bundle from the <codeph>service-ca.crt</codeph> key.</shortdesc>
+  <taskbody>
+    <context>
+      <note type="important">
+        <p>After adding this annotation to a config map, the OpenShift Service CA Operator deletes all the data in the config map. Consider using a separate config map to contain the <codeph>service-ca.crt</codeph>, instead of using the same config map that stores your pod configuration.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Annotate the config map with the <codeph>service.beta.openshift.io/inject-cabundle=true</codeph> annotation by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc annotate configmap &lt;config_map_name&gt; \
+     service.beta.openshift.io/inject-cabundle=true</codeblock>
+          <ul>
+            <li>Replace <codeph>&lt;config_map_name&gt;</codeph> with the name of the config map to annotate.
+<note type="note"><p>Explicitly referencing the <codeph>service-ca.crt</codeph> key in a volume mount prevents a pod from starting until the config map has been injected with the CA bundle. You can override this behavior by setting the <codeph>optional</codeph> parameter to <codeph>true</codeph> in the serving certificate configuration of the volume.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>View the config map to ensure that the service CA bundle has been injected:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get configmap &lt;config_map_name&gt; -o yaml</codeblock>
+          <p>The CA bundle is displayed as the value of the <codeph>service-ca.crt</codeph> key in the YAML output:</p>
+          <codeblock outputclass="language-terminal">apiVersion: v1
+data:
+  service-ca.crt: |
+    -----BEGIN CERTIFICATE-----
+...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Mount the config map as a volume to each container that exists in a pod by configuring your <codeph>Deployment</codeph> object.
+</cmd>
+        <info>
+          <p>
+            <b>Example Deployment object that defines the volume for the mounted config map</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: my-example-custom-ca-deployment
+  namespace: my-example-custom-ca-ns
+spec:
+  ...
+    spec:
+      ...
+      containers:
+        - name: my-container-that-needs-custom-ca
+          volumeMounts:
+          - name: trusted-ca
+            mountPath: /etc/pki/ca-trust/extracted/pem
+            readOnly: true
+      volumes:
+      - name: trusted-ca
+        configMap:
+          name: &lt;config_map_name&gt;
+          items:
+            - key: ca-bundle.crt
+              path: tls-ca-bundle.pem
+# ...</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;config_map_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name of the config map that you annotated in an earlier step of the procedure.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>ca-bundle.crt</dt>
+                <dd>Specifies the <codeph>ConfigMap</codeph> key. This is required.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>tls-ca-bundle.pem</dt>
+                <dd>Specifies the <codeph>ConfigMap</codeph> path. This is required.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

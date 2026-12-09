@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-sriov-configuring-sriov-rdma-cni">
+  <title>Configure SR-IOV RDMA CNI</title>
+  <shortdesc>Configure an RDMA CNI on SR-IOV for Mellanox devices.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the SR-IOV Network Operator.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>This procedure applies only to Mellanox devices.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an <codeph>SriovNetworkPoolConfig</codeph> CR and save it as <codeph>sriov-nw-pool.yaml</codeph>, as shown in the following example:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>SriovNetworkPoolConfig</codeph> CR</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetworkPoolConfig
+metadata:
+  name: worker
+  namespace: openshift-sriov-network-operator
+spec:
+  maxUnavailable: 1
+  nodeSelector:
+    matchLabels:
+      node-role.kubernetes.io/worker: ""
+  rdmaMode: &lt;rdma_mode&gt;</codeblock>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>spec.rdmaMode</codeph>
+                </dt>
+                <dd>Specifies the RDMA network namespace mode. Set to <codeph>exclusive</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetworkPoolConfig</codeph> resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f sriov-nw-pool.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an <codeph>SriovNetworkNodePolicy</codeph> CR and save it as <codeph>sriov-node-policy.yaml</codeph>, as shown in the following example:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>SriovNetworkNodePolicy</codeph> CR</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetworkNodePolicy
+metadata:
+  name: sriov-nic-pf1
+  namespace: openshift-sriov-network-operator
+spec:
+  deviceType: netdevice
+  isRdma: &lt;is_rdma&gt;
+  nicSelector:
+    pfNames: ["ens3f0np0"]
+  nodeSelector:
+    node-role.kubernetes.io/worker: ""
+  numVfs: 4
+  priority: 99
+  resourceName: sriov_nic_pf1</codeblock>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>spec.isRdma</codeph>
+                </dt>
+                <dd>Specifies whether to activate RDMA mode. Set to <codeph>true</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetworkNodePolicy</codeph> resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f sriov-node-policy.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an <codeph>SriovNetwork</codeph> CR and save it as <codeph>sriov-network.yaml</codeph>, as shown in the following example:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>SriovNetwork</codeph> CR</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetwork
+metadata:
+  name: sriov-nic-pf1
+  namespace: openshift-sriov-network-operator
+spec:
+  networkNamespace: sriov-tests
+  resourceName: sriov_nic_pf1
+    ipam: |-
+  metaPlugins: |
+    {
+      "type": "&lt;plugin_type&gt;"
+    }</codeblock>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>spec.metaPlugins.type</codeph>
+                </dt>
+                <dd>Specifies the type of meta plugin. Set to <codeph>rdma</codeph> to create the RDMA plugin.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetwork</codeph> resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f sriov-network.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Create a  <codeph>Pod</codeph> CR and save it as <codeph>sriov-test-pod.yaml</codeph>, as shown in the following example:
+<p><b>Example runtime configuration</b></p><codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: sample-pod
+  annotations:
+    k8s.v1.cni.cncf.io/networks: |-
+      [
+        {
+          "name": "net1",
+          "mac": "20:04:0f:f1:88:01",
+          "ips": ["192.168.10.1/24", "2001::1/64"]
+        }
+      ]
+spec:
+  containers:
+  - name: sample-container
+    image: &lt;image&gt;
+    imagePullPolicy: IfNotPresent
+    command: ["sleep", "infinity"]</codeblock></li>
+        <li>Create the test pod by running the following command:
+<codeblock outputclass="language-terminal">$ oc create -f sriov-test-pod.yaml</codeblock></li>
+        <li>Log in to the test pod by running the following command:
+<codeblock outputclass="language-terminal">$ oc rsh testpod1 -n sriov-tests</codeblock></li>
+        <li>Verify that the path to the <codeph>hw-counters</codeph> directory exists by running the following command:
+<codeblock outputclass="language-terminal">$ ls /sys/bus/pci/devices/${PCIDEVICE_OPENSHIFT_IO_SRIOV_NIC_PF1}/infiniband/*/ports/1/hw_counters/</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">duplicate_request       out_of_buffer req_cqe_flush_error           resp_cqe_flush_error        roce_adp_retrans        roce_slow_restart_trans
+implied_nak_seq_err     out_of_sequence req_remote_access_errors    resp_local_length_error     roce_adp_retrans_to     rx_atomic_requests
+lifespan                packet_seq_err req_remote_invalid_request   resp_remote_access_errors   roce_slow_restart       rx_read_requests
+local_ack_timeout_err  req_cqe_error resp_cqe_error                 rnr_nak_retry_err           roce_slow_restart_cnps  rx_write_requests</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

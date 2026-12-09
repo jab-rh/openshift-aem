@@ -1,0 +1,267 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="zero-trust-manager-deploy-istio-cr">
+  <title>Deploying the Istio custom resource with the federation configuration</title>
+  <shortdesc>Deploy the Istio custom resource on Cluster A and Cluster B with SPIFFE Runtime Environment (SPIRE) federation and multi-cluster Red Hat OpenShift Service Mesh settings.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have completed deploying the Istio Container Network Interface (CNI) on both clusters. For more information, see "Deploying Red Hat OpenShift Service Mesh CNI on both clusters".</li>
+        <li>The environment variables from the "Preparing the environment for multi-cluster SPIFFE Runtime Environment federation" and "Deploying SPIFFE Runtime Environment with federation on both clusters" procedures are set.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>This configures Istiod to obtain workload certificates from SPIRE and to trust SPIFFE bundles from both clusters for cross-cluster mTLS.</p>
+      <p>The Istio CR must include the following fields and values:</p>
+      <ul>
+        <li>A <codeph>meshConfig.trustDomain</codeph> value that matches the SPIRE trust domain.</li>
+        <li>A <codeph>meshConfig.caCertificates</codeph> value with bundle URLs for both clusters. This handles cross-trust-domain validation.</li>
+        <li>A <codeph>WORKLOAD_IDENTITY_SOCKET_FILE</codeph> value for SPIRE SDS integration.</li>
+        <li>A <codeph>jwksResolverExtraRootCA</codeph> value for OIDC validation.</li>
+        <li>A multi-cluster configuration that includes <codeph>meshID</codeph>, <codeph>clusterName</codeph>, and <codeph>network</codeph>.</li>
+        <li>A SPIRE injection template configuration.</li>
+      </ul>
+      <note type="note">
+        <p>Do not use <codeph>meshConfig.trustDomainAliases</codeph>. Use <codeph>meshConfig.caCertificates</codeph> with <codeph>spiffeBundleUrl</codeph> instead.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Extract the OpenID Connect (OIDC) certificate on Cluster A by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export EXTRA_ROOT_CA_A="$(oc get secret oidc-serving-cert \
+  --kubeconfig="${CLUSTER_A_KUBECONFIG}" -n ${ZTWIM_NS} -o json | \
+  jq -r '.data."tls.crt"' | base64 -d | sed 's/^/        /')"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Extract the OpenID Connect (OIDC) certificate on Cluster B by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export EXTRA_ROOT_CA_B="$(oc get secret oidc-serving-cert \
+  --kubeconfig="${CLUSTER_B_KUBECONFIG}" -n ${ZTWIM_NS} -o json | \
+  jq -r '.data."tls.crt"' | base64 -d | sed 's/^/        /')"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the bundle endpoint URL for Cluster A by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export BUNDLE_URL_A="${FEDERATION_ENDPOINT_A}"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the bundle endpoint URL for Cluster B by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export BUNDLE_URL_B="${FEDERATION_ENDPOINT_B}"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Istio</codeph> custom resource (CR) on Cluster A by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project "${OSSM_NS}" --kubeconfig="${CLUSTER_A_KUBECONFIG}" 2&gt;/dev/null || true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>Istio</codeph> CR on Cluster A by running the following command:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>Istio</codeph> CR on Cluster A:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: sailoperator.io/v1
+kind: Istio
+metadata:
+  name: default
+spec:
+  namespace: istio-system
+  updateStrategy:
+    type: InPlace
+  values:
+    meshConfig:
+      trustDomain: ${CLUSTER_A_TRUST_DOMAIN}
+      defaultConfig:
+        proxyMetadata:
+          WORKLOAD_IDENTITY_SOCKET_FILE: "spire-agent.sock"
+      caCertificates:
+        - spiffeBundleUrl: ${BUNDLE_URL_A}
+          trustDomains:
+            - ${CLUSTER_A_TRUST_DOMAIN}
+        - spiffeBundleUrl: ${BUNDLE_URL_B}
+          trustDomains:
+            - ${CLUSTER_B_TRUST_DOMAIN}
+    global:
+      meshID: mesh1
+      multiCluster:
+        clusterName: ${CLUSTER_A}
+      network: ${NETWORK_A}
+    pilot:
+      jwksResolverExtraRootCA: |
+        ${EXTRA_ROOT_CA_A}
+      env:
+        ENABLE_CA_SERVER: "true"
+    sidecarInjectorWebhook:
+      templates:
+        spire: |
+          spec:
+            initContainers:
+            - name: istio-proxy
+              volumeMounts:
+              - name: workload-socket
+                mountPath: /run/secrets/workload-spiffe-uds
+                readOnly: true
+            volumes:
+              - name: workload-socket
+                csi:
+                  driver: "csi.spiffe.io"
+                  readOnly: true
+        spireGw: |
+          spec:
+            containers:
+            - name: istio-proxy
+              volumeMounts:
+              - name: workload-socket
+                mountPath: /run/secrets/workload-spiffe-uds
+                readOnly: true
+            volumes:
+              - name: workload-socket
+                csi:
+                  driver: "csi.spiffe.io"
+                  readOnly: true</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster A by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_A_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Istio</codeph> CR on Cluster B by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project "${OSSM_NS}" --kubeconfig="${CLUSTER_B_KUBECONFIG}" 2&gt;/dev/null || true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>Istio</codeph> CR on Cluster B by running the following command:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>Istio</codeph> CR on Cluster B:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: sailoperator.io/v1
+kind: Istio
+metadata:
+  name: default
+spec:
+  namespace: istio-system
+  updateStrategy:
+    type: InPlace
+  values:
+    meshConfig:
+      trustDomain: ${CLUSTER_B_TRUST_DOMAIN}
+      defaultConfig:
+        proxyMetadata:
+          WORKLOAD_IDENTITY_SOCKET_FILE: "spire-agent.sock"
+      caCertificates:
+        - spiffeBundleUrl: ${BUNDLE_URL_B}
+          trustDomains:
+            - ${CLUSTER_B_TRUST_DOMAIN}
+        - spiffeBundleUrl: ${BUNDLE_URL_A}
+          trustDomains:
+            - ${CLUSTER_A_TRUST_DOMAIN}
+    global:
+      meshID: mesh1
+      multiCluster:
+        clusterName: ${CLUSTER_B}
+      network: ${NETWORK_B}
+    pilot:
+      jwksResolverExtraRootCA: |
+        ${EXTRA_ROOT_CA_B}
+      env:
+        ENABLE_CA_SERVER: "true"
+    sidecarInjectorWebhook:
+      templates:
+        spire: |
+          spec:
+            initContainers:
+            - name: istio-proxy
+              volumeMounts:
+              - name: workload-socket
+                mountPath: /run/secrets/workload-spiffe-uds
+                readOnly: true
+            volumes:
+              - name: workload-socket
+                csi:
+                  driver: "csi.spiffe.io"
+                  readOnly: true
+        spireGw: |
+          spec:
+            containers:
+            - name: istio-proxy
+              volumeMounts:
+              - name: workload-socket
+                mountPath: /run/secrets/workload-spiffe-uds
+                readOnly: true
+            volumes:
+              - name: workload-socket
+                csi:
+                  driver: "csi.spiffe.io"
+                  readOnly: true</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster B by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_B_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>istiod</codeph> deployment to be created on Cluster A by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ until oc get deployment istiod --kubeconfig="${CLUSTER_A_KUBECONFIG}" -n "${OSSM_NS}" &amp;&gt; /dev/null; do
+  sleep 3
+done</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for <codeph>Istiod</codeph> to become ready on Cluster A by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc wait --for=condition=Available deployment/istiod \
+  --kubeconfig="${CLUSTER_A_KUBECONFIG}" -n "${OSSM_NS}" --timeout=300s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>istiod</codeph> deployment to be created on Cluster B by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ until oc get deployment istiod --kubeconfig="${CLUSTER_B_KUBECONFIG}" -n "${OSSM_NS}" &amp;&gt; /dev/null; do
+  sleep 3
+done</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for <codeph>Istiod</codeph> to become ready on Cluster B by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc wait --for=condition=Available deployment/istiod \
+  --kubeconfig="${CLUSTER_B_KUBECONFIG}" -n "${OSSM_NS}" --timeout=300s</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

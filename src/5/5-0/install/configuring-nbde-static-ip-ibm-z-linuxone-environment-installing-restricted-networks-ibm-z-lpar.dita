@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-nbde-static-ip-ibm-z-linuxone-environment_installing-restricted-networks-ibm-z-lpar">
+  <title>Configuring NBDE with static IP in an IBM Z or IBM LinuxONE environment</title>
+  <shortdesc>Enabling NBDE disk encryption in an IBM Z® or IBM® LinuxONE environment requires additional steps.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have set up the External Tang Server. See <xref format="html" href="https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/security_hardening/configuring-automated-unlocking-of-encrypted-volumes-using-policy-based-decryption_security-hardening#network-bound-disk-encryption_configuring-automated-unlocking-of-encrypted-volumes-using-policy-based-decryption" scope="external">Network-bound disk encryption</xref> for instructions.</li>
+        <li>You have installed the <codeph>butane</codeph> utility.</li>
+        <li>You have reviewed the instructions for how to create machine configs with Butane.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create Butane configuration files for the control plane and compute nodes.
+</cmd>
+        <info>
+          <p>The following example of a Butane configuration for a control plane node creates a file named <codeph>master-storage.bu</codeph> for disk encryption:</p>
+          <codeblock outputclass="language-yaml">variant: openshift
+version: 5.0.0
+metadata:
+  name: master-storage
+  labels:
+    machineconfiguration.openshift.io/role: master
+storage:
+  luks:
+    - clevis:
+        tang:
+          - thumbprint: QcPr_NHFJammnRCA3fFMVdNBwjs
+            url: http://clevis.example.com:7500
+      device: /dev/disk/by-partlabel/root
+      label: luks-root
+      name: root
+      wipe_volume: true
+  filesystems:
+    - device: /dev/mapper/root
+      format: xfs
+      label: root
+      wipe_filesystem: true
+openshift:
+  fips: true</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>storage.luks.device</codeph>
+              </dt>
+              <dd>Specifies the device to encrypt. For installations on DASD-type disks, replace with <codeph>device: /dev/disk/by-label/root</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>openshift.fips</codeph>
+              </dt>
+              <dd>Specifies whether to enable or disable FIPS mode. By default, FIPS mode is not enabled. If FIPS mode is enabled, the Red Hat Enterprise Linux CoreOS (RHCOS) machines that OpenShift Container Platform runs on bypass the default Kubernetes cryptography suite and use the cryptography modules that are provided with RHCOS instead.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a customized initramfs file to boot the machine, by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ coreos-installer pxe customize \
+    /root/rhcos-bootfiles/rhcos-&lt;release&gt;-live-initramfs.s390x.img \
+    --dest-device /dev/disk/by-id/scsi-&lt;serial_number&gt; --dest-karg-append \
+    ip=&lt;ip_address&gt;::&lt;gateway_ip&gt;:&lt;subnet_mask&gt;::&lt;network_device&gt;:none \
+    --dest-karg-append nameserver=&lt;nameserver_ip&gt; \
+    --dest-karg-append rd.neednet=1 -o \
+    /root/rhcos-bootfiles/&lt;node_name&gt;-initramfs.s390x.img</codeblock>
+          <note type="note">
+            <p>Before first boot, you must customize the initramfs for each node in the cluster, and add PXE kernel parameters.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a parameter file that includes <codeph>ignition.platform.id=metal</codeph> and <codeph>ignition.firstboot</codeph>.
+</cmd>
+        <info>
+          <p>
+            <b>Example kernel parameter file for the control plane machine</b>
+          </p>
+          <codeblock outputclass="language-terminal">cio_ignore=all,!condev rd.neednet=1 \
+console=ttysclp0 \
+coreos.inst.install_dev=/dev/&lt;block_device&gt; \
+ignition.firstboot ignition.platform.id=metal \
+coreos.inst.ignition_url=http://&lt;http_server&gt;/master.ign \
+coreos.live.rootfs_url=http://&lt;http_server&gt;/rhcos-&lt;version&gt;-live-rootfs.&lt;architecture&gt;.img \
+ip=&lt;ip&gt;::&lt;gateway&gt;:&lt;netmask&gt;:&lt;hostname&gt;::none nameserver=&lt;dns&gt; \
+rd.znet=qeth,0.0.bdd0,0.0.bdd1,0.0.bdd2,layer2=1 \
+rd.zfcp=0.0.5677,0x600606680g7f0056,0x034F000000000000 \
+zfcp.allow_lun_scan=0</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>coreos.inst.install_dev</codeph>
+              </dt>
+              <dd>Specifies the block device type. For installations on DASD-type disks, specify <codeph>/dev/dasda</codeph>. For installations on FCP-type disks, specify <codeph>/dev/sda</codeph>. For installations on NVMe-type disks, specify <codeph>/dev/nvme0n1</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>coreos.inst.ignition_url</codeph>
+              </dt>
+              <dd>Specifies the location of the Ignition config file. Use <codeph>master.ign</codeph> or <codeph>worker.ign</codeph>. Only HTTP and HTTPS protocols are supported.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>coreos.live.rootfs_url</codeph>
+              </dt>
+              <dd>Specifies the location of the <codeph>rootfs</codeph> artifact for the <codeph>kernel</codeph> and <codeph>initramfs</codeph> you are booting. Only HTTP and HTTPS protocols are supported.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>rd.zfcp</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the FCP device. For installations on DASD-type disks, replace with <codeph>rd.dasd=0.0.xxxx</codeph> to specify the DASD device.</p>
+                <note type="note">
+                  <p>Write all options in the parameter file as a single line and make sure you have no newline characters.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

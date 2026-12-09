@@ -1,0 +1,360 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="nodes-pods-allocate-dra-configure-about">
+  <title>About GPU allocation objects and concepts</title>
+  <shortdesc>You can use the following Attribute-Based GPU Allocation objects and concepts to ensure that a workload is scheduled on a node with the graphics processing unit (GPU) specifications it needs. You should be familiar with these objects before proceeding.</shortdesc>
+  <refbody>
+    <section>
+      <dl>
+        <dlentry>
+          <dt>Device class</dt>
+          <dd>
+            <p>A device class is a category of devices that pods can claim. Some device drivers contain their own device class. Alternatively, an administrator can create device classes. A device class contains a device selector, which is a <xref format="html" href="https://cel.dev/" scope="external">common expression language (CEL)</xref> expression that must evaluate to true if a device satisfies the request.</p>
+            <p>The following example <codeph>DeviceClass</codeph> object selects any device that is managed by the <codeph>driver.example.com</codeph> device driver:</p>
+            <p>
+              <b>Example device class object</b>
+            </p>
+            <codeblock outputclass="language-yaml">apiVersion: resource.k8s.io/v1
+kind: DeviceClass
+metadata:
+  name: example-device-class
+spec:
+  selectors:
+  - cel:
+      expression: |-
+        device.driver == "driver.example.com"</codeblock>
+            <div>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.selectors</codeph>
+                  </dt>
+                  <dd>Specifies a CEL expression for selecting a device.</dd>
+                </dlentry>
+              </dl>
+            </div>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resource slice</dt>
+          <dd>
+            <p>A Dynamic Resource Allocation (DRA) developer uses a third-party DRA driver on each node to create and manage <i>resource slices</i>, which describe what resources are available in that cluster. A resource slice represents one or more GPU resources that are attached to nodes. The DRA can allocate either a full device or fixed-size partitions of full devices.</p>
+            <p>When a resource claim is created and used in a pod, OpenShift Container Platform uses the resource slices to find nodes that have the requested resources. After finding an eligible resource slice for the resource claim, the scheduler updates the resource claim with the allocation details, allocates resources to the resource claim, and schedules the pod onto a node that can access the resources.</p>
+            <p>To allow multiple resource claims to share one device, you can share that device by partitioning it into fixed logical devices or by using consumable capacity.</p>
+            <div>
+              <ul>
+                <li>
+                  <b>Define slices explicitly</b>
+                  <p>You can use your DRA driver to partition a single physical hardware device into smaller, logical instances, such as Multi-Instance GPUs, based on workload demands. By partitioning devices, you can safely and efficiently share expensive accelerators across multiple pods.</p>
+                  <p>To allocate partitions, the DRA driver creates a <i>counter set</i>, which is a set of named <i>counters</i>. The counters represent the resources available on the physical device that are used by the logical devices advertised through resource slices.</p>
+                  <p>Logical devices can specify the <codeph>consumesCounters</codeph> list in the resource slice. Each entry contains a reference to a counter set and a set of named counters with the amounts they can consume.</p>
+                  <p>In the following example, the <codeph>resource-driver.example.com</codeph> DRA driver is sharing 40Gi of memory through the <codeph>gpu-0-counter-set</codeph> counter set in the <codeph>counter-slice</codeph> object. The <codeph>device-slice</codeph> object makes this memory available as a full device named <i>gpu-0</i> or either of two partitioned devices named <i>gpu-0-partition-0</i> and <i>gpu-0-partition-1</i>. Each device has a capacity and declares how much it consumes from the counter when allocated, either 40Gi for the full device or 20Gi of memory for each partition. You can allocate the memory by using either the full device or the partitions, but not both, enforcing mutual exclusivity between a full device and its partitions. When <i>gpu-0</i> is allocated, the GPU consumes all 40Gi from the counter set, leaving 0Gi for the partitions.</p>
+                  <p>
+                    <b>Example resource slice object for a partitionable device</b>
+                  </p>
+                  <codeblock outputclass="language-yaml">apiVersion: resource.k8s.io/v1
+kind: ResourceSlice
+metadata:
+  name: counter-slice
+spec:
+  driver: "resource-driver.example.com"
+  nodeName: dra-example-driver
+  pool:
+    generation: 1
+    name: "my-pool"
+    resourceSliceCount: 2
+  sharedCounters:
+  - name: gpu-0-counter-set
+    counters:
+      memory:
+        value: 40Gi
+---
+apiVersion: resource.k8s.io/v1
+kind: ResourceSlice
+metadata:
+  name: device-slice
+spec:
+  driver: "resource-driver.example.com"
+  pool:
+    generation: 1
+    name: "my-pool"
+    resourceSliceCount: 2
+  nodeName: "my-node"
+  devices:
+  - name: gpu-0
+    capacity:
+      memory:
+        value: 40Gi
+    consumesCounters:
+    - counterSet: gpu-0-counter-set
+      counters:
+        memory:
+          value: 40Gi
+  - name: gpu-0-partition-0
+    capacity:
+      memory:
+        value: 20Gi
+    consumesCounters:
+    - counterSet: gpu-0-counter-set
+      counters:
+        memory:
+          value: 20Gi
+  - name: gpu-0-partition-1
+    capacity:
+      memory:
+        value: 20Gi
+    consumesCounters:
+    - counterSet: gpu-0-counter-set
+      counters:
+        memory:
+          value: 20Gi</codeblock>
+                  <p>where:</p>
+                  <dl>
+                    <dlentry>
+                      <dt>
+                        <codeph>spec.driver</codeph>
+                      </dt>
+                      <dd>Specifies the name of the DRA driver, which you can specify in a device class.</dd>
+                    </dlentry>
+                    <dlentry>
+                      <dt>
+                        <codeph>spec.sharedCounters</codeph>
+                      </dt>
+                      <dd>Specifies the counter set and counters.</dd>
+                    </dlentry>
+                    <dlentry>
+                      <dt>
+                        <codeph>spec.devices</codeph>
+                      </dt>
+                      <dd>Specifies a list of devices that can be requested by pods.</dd>
+                    </dlentry>
+                    <dlentry>
+                      <dt>
+                        <codeph>spec.devices.name</codeph>
+                      </dt>
+                      <dd>Specifies the details of a single device.</dd>
+                    </dlentry>
+                    <dlentry>
+                      <dt>
+                        <codeph>spec.devices.consumesCounters</codeph>
+                      </dt>
+                      <dd>Specifies how much of a shared counter set the device consumes if allocated.</dd>
+                    </dlentry>
+                  </dl>
+                </li>
+              </ul>
+            </div>
+            <div>
+              <ul>
+                <li>
+                  <b>Share a device with consumable capacity</b>
+                  <p>When you set the <codeph>allowMultipleAllocations</codeph> field to <codeph>true</codeph> in a resource slice for a device, you can allow that device to be consumed by multiple independent resource claims. This method, called <i>consumable capacity</i>, is more dynamic than manual partitioning. The scheduler manages how much of the device’s capacity each claim consumes.</p>
+                  <p>The following example resource slice configures consumable capacity to allow multiple resource claims to consume memory capacity from the same GPU device.</p>
+                  <p>
+                    <b>Example resource slice for a device that allows multiple allocations and has consumable capacity</b>
+                  </p>
+                  <codeblock outputclass="language-yaml">kind: ResourceSlice
+apiVersion: resource.k8s.io/v1
+metadata:
+  name: resourceslice
+spec:
+  nodeName: worker-1
+  pool:
+    name: pool
+    generation: 1
+    resourceSliceCount: 1
+  driver: dra.example.com
+  devices:
+  - name: gpu-0
+    allowMultipleAllocations: true
+    attributes:
+      name:
+        string: "gpu-0"
+    capacity:
+      memory:
+        requestPolicy:
+          default: 6Gi
+          validRange:
+            min: 2Gi
+            max: 8Gi
+            step: 2Gi
+        value: 10Gi</codeblock>
+                  <p>where:</p>
+                  <dl>
+                    <dlentry>
+                      <dt>
+                        <codeph>spec.devices.allowMultipleAllocations</codeph>
+                      </dt>
+                      <dd>When <codeph>true</codeph>, specifies that the device can be allocated more than once, including to multiple resource claims and to multiple requests within a resource claim.</dd>
+                    </dlentry>
+                    <dlentry>
+                      <dt>
+                        <codeph>spec.devices.capacity.memory.requestPolicy</codeph>
+                      </dt>
+                      <dd>
+                        <p>Specifies how the device’s memory capacity can be consumed. Contains the following parameters:</p>
+                        <ul>
+                          <li><codeph>default</codeph> defines the default consumed capacity if the resource claim does not specify this capacity. The default amount must be greater than or equal to the <codeph>min</codeph> value and less than or equal to the <codeph>max</codeph> value. The default amount and the <codeph>max</codeph> value, if set, must be multiples of <codeph>step</codeph>.</li>
+                          <li><codeph>validRange.min</codeph> defines the minimum capacity allowed for a consumption request. Requests below <codeph>min</codeph> are rounded up to <codeph>min</codeph>.</li>
+                          <li><codeph>validRange.max</codeph> defines the upper limit for capacity that a single request can consume. This must be less than or equal to the capacity <codeph>value</codeph>. If the requested or rounded amount exceeds <codeph>max</codeph>, the device cannot be allocated.</li>
+                          <li><codeph>validRange.step</codeph> defines the step size between valid capacity amounts within the range. If a request is between <codeph>min</codeph> and <codeph>max</codeph> but is not aligned with <codeph>step</codeph>, the scheduler rounds it up to the next valid amount. In this example, a request for <codeph>3Gi</codeph> is rounded to <codeph>4Gi</codeph>, which is one step above the minimum.</li>
+                        </ul>
+                      </dd>
+                    </dlentry>
+                    <dlentry>
+                      <dt>
+                        <codeph>spec.devices.capacity.memory.value</codeph>
+                      </dt>
+                      <dd>Specifies the fixed total memory capacity of the device. The scheduler tracks consumed capacity separately and does not change this value.</dd>
+                    </dlentry>
+                  </dl>
+                </li>
+              </ul>
+            </div>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resource claim</dt>
+          <dd>
+            <p>Cluster administrators create resource claim objects to request specific resources, either a <codeph>ResourceClaim</codeph> that is used with one workload or a <codeph>ResourceClaimTemplate</codeph> that can be used with multiple workloads. These claims reference a device class and can include parameters to specify desired configurations or features of the hardware.</p>
+            <p>The administrator adds the resource claim to a pod specification. The scheduler then schedules that pod on a node in the cluster that has the requested GPU. For the device request in a resource claim, you must specify either a list of one or more device requests that the scheduler must meet or provide a prioritized list of requests for the scheduler to choose from.</p>
+            <p>If you use a <codeph>ResourceClaimTemplate</codeph> object in a pod specification, OpenShift Container Platform automatically generates a new <codeph>ResourceClaim</codeph> object for each pod or replica.</p>
+            <p>Each resource claim that OpenShift Container Platform generates from the template is bound to that specific pod. When the pod terminates, OpenShift Container Platform deletes the corresponding resource claim. An exclusively allocated device cannot be used simultaneously by another workload. If the device allows multiple allocations, independent resource claims can share that device by consuming part of its capacity.</p>
+            <p>You must specify either a request for a specific device that the scheduler must meet, or a provide a prioritized list of devices for the scheduler to choose from.</p>
+            <div>
+              <ul>
+                <li>
+                  <b>Resource claim template for partitioned devices</b>
+                  <p>The following example resource claim template contains two sub-requests. Of these sub-requests, only one is selected by the scheduler. The scheduler tries to satisfy the sub-requests in the order in which they are listed. A CEL expression is used inside the sub-request for selecting a device.</p>
+                  <p>
+                    <b>Example resource claim template object</b>
+                  </p>
+                  <codeblock outputclass="language-yaml">apiVersion: resource.k8s.io/v1
+kind: ResourceClaimTemplate
+metadata:
+  namespace: gpu-claim
+  name: gpu-devices
+spec:
+  spec:
+    devices:
+      requests:
+      - name: req-0
+        firstAvailable:
+        - name: 2g-10gb
+          deviceClassName: example-device-class
+          selectors:
+          - cel:
+              expression: "device.attributes['driver.example.com'].profile == '2g.10gb'"
+        - name: 3g-20gb
+          deviceClassName: example-device-class
+          selectors:
+          - cel:
+              expression: "device.attributes['driver.example.com'].profile == '3g.20gb'"</codeblock>
+                  <p>where:</p>
+                  <dl>
+                    <dlentry>
+                      <dt>
+                        <codeph>spec.spec.devices.requests</codeph>
+                      </dt>
+                      <dd>
+                        <p>Specifies a list of one or more requests for devices. The sub-request must include either <codeph>exactly</codeph> or <codeph>firstAvailable</codeph>.</p>
+                        <ul>
+                          <li><codeph>exactly</codeph>: Specifies a request for one or more identical devices. The devices must match the request exactly for the request to be satisfied. If the requested device is not available, the scheduler cannot create the pod.</li>
+                          <li><codeph>firstAvailable</codeph>: Specifies multiple requests for a device, of which only one device needs to be available before the scheduler can create the requesting pod. The scheduler checks the availability of the devices in the order listed and selects the first available device. The scheduler can create the pod if one requested devices is available.</li>
+                        </ul>
+                      </dd>
+                    </dlentry>
+                    <dlentry>
+                      <dt><codeph>spec.devices.requests.exactly.deviceClassName</codeph> or <codeph>spec.devices.requests.firstAvailable.deviceClassName</codeph></dt>
+                      <dd>Specifies which device class to use with this request.</dd>
+                    </dlentry>
+                    <dlentry>
+                      <dt><codeph>spec.devices.requests.exactly.selectors</codeph> or <codeph>spec.devices.requests.firstAvailable.selectors</codeph></dt>
+                      <dd>Specifies CEL expressions to request specific devices from the specified device class.</dd>
+                    </dlentry>
+                  </dl>
+                </li>
+              </ul>
+            </div>
+            <div>
+              <ul>
+                <li>
+                  <b>Resource claim for partitioned devices</b>
+                  <p>The following example resource claim uses a CEL expression to request one device in the <codeph>example-device-class</codeph> device class. Here, the <codeph>exactly</codeph> parameter indicates that a node with the specific requested device must be available before the scheduler can create the pod.</p>
+                  <p>
+                    <b>Example resource claim object</b>
+                  </p>
+                  <codeblock outputclass="language-yaml">apiVersion: resource.k8s.io/v1
+kind: ResourceClaim
+metadata:
+  namespace: gpu-claim
+  name: gpu-devices
+spec:
+  devices:
+    requests:
+    - name: req-0
+      exactly:
+        name: 2g-10gb
+        deviceClassName: example-device-class
+        selectors:
+        - cel:
+            expression: "device.attributes['driver.example.com'].profile == '2g.10gb'"</codeblock>
+                </li>
+              </ul>
+            </div>
+            <div>
+              <ul>
+                <li>
+                  <b>Resource claim template for consumable capacity</b>
+                  <p>The following example resource claim template requests consumable capacity. This example includes one device request that the scheduler must satisfy for the claim to succeed.</p>
+                  <p>
+                    <b>Example resource claim template object for consumable capacity</b>
+                  </p>
+                  <codeblock outputclass="language-yaml">apiVersion: resource.k8s.io/v1
+kind: ResourceClaimTemplate
+metadata:
+  name: memory-claim-template
+spec:
+  spec:
+    devices:
+      requests:
+      - name: req-0
+        exactly:
+          deviceClassName: example-device-class
+          capacity:
+            requests:
+              memory: 4Gi</codeblock>
+                </li>
+              </ul>
+            </div>
+            <div>
+              <ul>
+                <li>
+                  <b>Resource claim for consumable capacity</b>
+                  <p>The following example resource claim requests a specific portion (4Gi) of that shared device’s consumable capacity.</p>
+                  <p>
+                    <b>Example resource claim object</b>
+                  </p>
+                  <codeblock outputclass="language-yaml">apiVersion: resource.k8s.io/v1
+kind: ResourceClaim
+metadata:
+  name: shared-gpu-claim
+spec:
+  devices:
+    requests:
+      - name: gpu-request
+        exactly:
+          deviceClassName: gpu.example.com
+          capacity:
+            requests:
+              memory: 4Gi</codeblock>
+                </li>
+              </ul>
+            </div>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+  </refbody>
+</reference>

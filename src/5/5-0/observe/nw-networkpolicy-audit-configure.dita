@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-networkpolicy-audit-configure">
+  <title>Configure egress firewall and network policy auditing for a cluster</title>
+  <shortdesc>To customize egress firewall and network policy audit logging in OpenShift Container Platform, you can configure the <codeph>policyAuditConfig</codeph> section in the cluster <codeph>Network</codeph> custom resource. Adjust log destination, file size, and rate limits to control how ACL events are recorded.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Log in to the cluster with a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <steps-unordered>
+      <step>
+        <cmd>To customize the audit logging configuration, enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit network.operator.openshift.io/cluster</codeblock>
+          <note type="tip">
+            <p>You can also customize and apply the following YAML to configure audit logging:</p>
+            <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: Network
+metadata:
+  name: cluster
+spec:
+  defaultNetwork:
+    ovnKubernetesConfig:
+      policyAuditConfig:
+        destination: "null"
+        maxFileSize: 50
+        rateLimit: 20
+        syslogFacility: local0</codeblock>
+          </note>
+        </info>
+      </step>
+    </steps-unordered>
+    <result>
+      <ol>
+        <li>To create a namespace with network policies complete the following steps:
+<ol><li>Create a namespace for verification:
+<codeblock outputclass="language-terminal">$ cat &lt;&lt;EOF| oc create -f -
+kind: Namespace
+apiVersion: v1
+metadata:
+  name: verify-audit-logging
+  annotations:
+    k8s.ovn.org/acl-logging: '{ "deny": "alert", "allow": "alert" }'
+EOF</codeblock><p>Successful output lists the namespace with the network policy and the <codeph>created</codeph> status.</p></li><li>Create network policies for the namespace:
+<codeblock outputclass="language-terminal">$ cat &lt;&lt;EOF| oc create -n verify-audit-logging -f -
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all
+spec:
+  podSelector:
+    matchLabels:
+  policyTypes:
+  - Ingress
+  - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-same-namespace
+  namespace: verify-audit-logging
+spec:
+  podSelector: {}
+  policyTypes:
+   - Ingress
+   - Egress
+  ingress:
+    - from:
+        - podSelector: {}
+  egress:
+    - to:
+       - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: verify-audit-logging
+EOF</codeblock><p><b>Example output</b></p><codeblock outputclass="language-text">networkpolicy.networking.k8s.io/deny-all created
+networkpolicy.networking.k8s.io/allow-from-same-namespace created</codeblock></li></ol></li>
+        <li>Create a pod for source traffic in the <codeph>default</codeph> namespace:
+<codeblock outputclass="language-terminal">$ cat &lt;&lt;EOF| oc create -n default -f -
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+spec:
+  containers:
+    - name: client
+      image: registry.access.redhat.com/rhel7/rhel-tools
+      command: ["/bin/sh", "-c"]
+      args:
+        ["sleep inf"]
+EOF</codeblock></li>
+        <li>Create two pods in the <codeph>verify-audit-logging</codeph> namespace:
+<codeblock outputclass="language-terminal">$ for name in client server; do
+cat &lt;&lt;EOF| oc create -n verify-audit-logging -f -
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ${name}
+spec:
+  containers:
+    - name: ${name}
+      image: registry.access.redhat.com/rhel7/rhel-tools
+      command: ["/bin/sh", "-c"]
+      args:
+        ["sleep inf"]
+EOF
+done</codeblock><p>Successful output lists the two pods, such as <codeph>pod/client</codeph> and <codeph>pod/server</codeph>, and the <codeph>created</codeph> status.</p></li>
+        <li>To generate traffic and produce network policy audit log entries, complete the following steps:
+<ol><li>Obtain the IP address for pod named <codeph>server</codeph> in the <codeph>verify-audit-logging</codeph> namespace:
+<codeblock outputclass="language-terminal">$ POD_IP=$(oc get pods server -n verify-audit-logging -o jsonpath='{.status.podIP}')</codeblock></li><li>Ping the IP address from an earlier command from the pod named <codeph>client</codeph> in the <codeph>default</codeph> namespace and confirm the all packets are dropped:
+<codeblock outputclass="language-terminal">$ oc exec -it client -n default -- /bin/ping -c 2 $POD_IP</codeblock><p><b>Example output</b></p><codeblock outputclass="language-text">PING 10.128.2.55 (10.128.2.55) 56(84) bytes of data.
+
+--- 10.128.2.55 ping statistics ---
+2 packets transmitted, 0 received, 100% packet loss, time 2041ms</codeblock></li><li>From the client pod in the <codeph>verify-audit-logging</codeph> namespace, ping the IP address stored in the <codeph>POD_IP shell</codeph> environment variable and confirm the system allows all packets.
+<codeblock outputclass="language-terminal">$ oc exec -it client -n verify-audit-logging -- /bin/ping -c 2 $POD_IP</codeblock><p><b>Example output</b></p><codeblock outputclass="language-text">PING 10.128.0.86 (10.128.0.86) 56(84) bytes of data.
+64 bytes from 10.128.0.86: icmp_seq=1 ttl=64 time=2.21 ms
+64 bytes from 10.128.0.86: icmp_seq=2 ttl=64 time=0.440 ms
+
+--- 10.128.0.86 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1001ms
+rtt min/avg/max/mdev = 0.440/1.329/2.219/0.890 ms</codeblock></li></ol></li>
+        <li>Display the latest entries in the network policy audit log:
+<codeblock outputclass="language-terminal">$ for pod in $(oc get pods -n openshift-ovn-kubernetes -l app=ovnkube-node --no-headers=true | awk '{ print $1 }') ; do
+    oc exec -it $pod -c ovn-acl-logging -n openshift-ovn-kubernetes -- tail -4 /var/log/ovn/acl-audit-log.log
+  done</codeblock><p><b>Example output</b></p><codeblock outputclass="language-text">2023-11-02T16:28:54.139Z|00004|acl_log(ovn_pinctrl0)|INFO|name="NP:verify-audit-logging:Ingress", verdict=drop, severity=alert, direction=to-lport: tcp,vlan_tci=0x0000,dl_src=0a:58:0a:81:02:01,dl_dst=0a:58:0a:81:02:23,nw_src=10.131.0.39,nw_dst=10.129.2.35,nw_tos=0,nw_ecn=0,nw_ttl=62,nw_frag=no,tp_src=58496,tp_dst=8080,tcp_flags=syn
+2023-11-02T16:28:55.187Z|00005|acl_log(ovn_pinctrl0)|INFO|name="NP:verify-audit-logging:Ingress", verdict=drop, severity=alert, direction=to-lport: tcp,vlan_tci=0x0000,dl_src=0a:58:0a:81:02:01,dl_dst=0a:58:0a:81:02:23,nw_src=10.131.0.39,nw_dst=10.129.2.35,nw_tos=0,nw_ecn=0,nw_ttl=62,nw_frag=no,tp_src=58496,tp_dst=8080,tcp_flags=syn
+2023-11-02T16:28:57.235Z|00006|acl_log(ovn_pinctrl0)|INFO|name="NP:verify-audit-logging:Ingress", verdict=drop, severity=alert, direction=to-lport: tcp,vlan_tci=0x0000,dl_src=0a:58:0a:81:02:01,dl_dst=0a:58:0a:81:02:23,nw_src=10.131.0.39,nw_dst=10.129.2.35,nw_tos=0,nw_ecn=0,nw_ttl=62,nw_frag=no,tp_src=58496,tp_dst=8080,tcp_flags=syn
+2023-11-02T16:49:57.909Z|00028|acl_log(ovn_pinctrl0)|INFO|name="NP:verify-audit-logging:allow-from-same-namespace:Egress:0", verdict=allow, severity=alert, direction=from-lport: icmp,vlan_tci=0x0000,dl_src=0a:58:0a:81:02:22,dl_dst=0a:58:0a:81:02:23,nw_src=10.129.2.34,nw_dst=10.129.2.35,nw_tos=0,nw_ecn=0,nw_ttl=64,nw_frag=no,icmp_type=8,icmp_code=0
+2023-11-02T16:49:57.909Z|00029|acl_log(ovn_pinctrl0)|INFO|name="NP:verify-audit-logging:allow-from-same-namespace:Ingress:0", verdict=allow, severity=alert, direction=to-lport: icmp,vlan_tci=0x0000,dl_src=0a:58:0a:81:02:22,dl_dst=0a:58:0a:81:02:23,nw_src=10.129.2.34,nw_dst=10.129.2.35,nw_tos=0,nw_ecn=0,nw_ttl=64,nw_frag=no,icmp_type=8,icmp_code=0
+2023-11-02T16:49:58.932Z|00030|acl_log(ovn_pinctrl0)|INFO|name="NP:verify-audit-logging:allow-from-same-namespace:Egress:0", verdict=allow, severity=alert, direction=from-lport: icmp,vlan_tci=0x0000,dl_src=0a:58:0a:81:02:22,dl_dst=0a:58:0a:81:02:23,nw_src=10.129.2.34,nw_dst=10.129.2.35,nw_tos=0,nw_ecn=0,nw_ttl=64,nw_frag=no,icmp_type=8,icmp_code=0
+2023-11-02T16:49:58.932Z|00031|acl_log(ovn_pinctrl0)|INFO|name="NP:verify-audit-logging:allow-from-same-namespace:Ingress:0", verdict=allow, severity=alert, direction=to-lport: icmp,vlan_tci=0x0000,dl_src=0a:58:0a:81:02:22,dl_dst=0a:58:0a:81:02:23,nw_src=10.129.2.34,nw_dst=10.129.2.35,nw_tos=0,nw_ecn=0,nw_ttl=64,nw_frag=no,icmp_type=8,icmp_code=0</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

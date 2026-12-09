@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="create-a-kubeletconfig-crd-to-edit-kubelet-parameters">
+  <title>Create a KubeletConfig CR to edit kubelet parameters</title>
+  <shortdesc>You can use a <codeph>KubeletConfig</codeph> custom resource (CR) to edit a kubelet parameters without modifing the kubelet configuration directly.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ol>
+        <li>Obtain the label associated with the static <codeph>MachineConfigPool</codeph> CR for the type of node you want to configure.
+Perform one of the following steps:
+<ol><li>View the machine config pool:
+<codeblock outputclass="language-terminal">$ oc describe machineconfigpool &lt;name&gt;</codeblock><p>For example:</p><codeblock outputclass="language-terminal">$ oc describe machineconfigpool worker</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfigPool
+metadata:
+  creationTimestamp: 2019-02-08T14:52:39Z
+  generation: 1
+  labels:
+    custom-kubelet: set-kubelet-config</codeblock><p>The <codeph>metadata.labels</codeph> parameter specifies labels you can use with a <codeph>KubeletConfig</codeph> CR.</p></li><li>If the label is not present, add a key/value pair:
+<codeblock outputclass="language-terminal">$ oc label machineconfigpool worker custom-kubelet=set-kubelet-config</codeblock></li></ol></li>
+      </ol>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>As the fields in the <codeph>kubeletConfig</codeph> object are passed directly to the kubelet from upstream Kubernetes, the kubelet validates those values directly. Invalid values in the <codeph>kubeletConfig</codeph> object might cause cluster nodes to become unavailable. For valid values, see the <xref format="html" href="https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/" scope="external">Kubernetes documentation</xref>.</p>
+      </note>
+      <p>You can set most kubelet configuration options. You cannot overwrite the following options:</p>
+      <ul>
+        <li>
+          <codeph>CgroupDriver</codeph>
+        </li>
+        <li>
+          <codeph>ClusterDNS</codeph>
+        </li>
+        <li>
+          <codeph>ClusterDomain</codeph>
+        </li>
+        <li>
+          <codeph>StaticPodPath</codeph>
+        </li>
+      </ul>
+      <p>Consider the following guidance:</p>
+      <ul>
+        <li>Edit an existing <codeph>KubeletConfig</codeph> CR to modify existing settings or add new settings, instead of creating a CR for each change. It is recommended that you create a CR only to modify a different machine config pool, or for changes that are intended to be temporary, so that you can revert the changes.</li>
+        <li>Create one <codeph>KubeletConfig</codeph> CR for each machine config pool with all the config changes you want for that pool.</li>
+        <li>As needed, create multiple <codeph>KubeletConfig</codeph> CRs with a limit of 10 per cluster. For the first <codeph>KubeletConfig</codeph> CR, the Machine Config Operator (MCO) creates a machine config appended with <codeph>kubelet</codeph>. With each subsequent CR, the controller creates another <codeph>kubelet</codeph> machine config with a numeric suffix. For example, if you have a <codeph>kubelet</codeph> machine config with a <codeph>-2</codeph> suffix, the next <codeph>kubelet</codeph> machine config is appended with <codeph>-3</codeph>.
+<note type="important"><p>The Machine Config Operator does not merge multiple <codeph>KubeletConfig</codeph> CRs that target the same machine config pool. Each CR generates a separate machine config that writes the kubelet configuration. The most recently created <codeph>KubeletConfig</codeph> CR takes precedence and overrides the kubelet settings from earlier CRs for that pool.</p><p>To apply multiple kubelet settings to the same pool, include all of the settings in a single <codeph>KubeletConfig</codeph> CR.</p></note></li>
+      </ul>
+      <note type="note">
+        <p>If you are applying a kubelet or container runtime config to a custom machine config pool, the custom role in the <codeph>machineConfigSelector</codeph> must match the name of the custom machine config pool.</p>
+        <p>For example, because the following custom machine config pool is named <codeph>infra</codeph>, the custom role must also be <codeph>infra</codeph>:</p>
+        <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfigPool
+metadata:
+  name: infra
+spec:
+  machineConfigSelector:
+    matchExpressions:
+      - {key: machineconfiguration.openshift.io/role, operator: In, values: [worker,infra]}
+# ...</codeblock>
+      </note>
+      <p>If you want to delete the machine configs, delete them in reverse order to avoid exceeding the limit. For example, you delete the <codeph>kubelet-3</codeph> machine config before deleting the <codeph>kubelet-2</codeph> machine config.</p>
+      <note type="note">
+        <p>If you have a machine config with a <codeph>kubelet-9</codeph> suffix, and you create another <codeph>KubeletConfig</codeph> CR, a new machine config is not created, even if there are fewer than 10 <codeph>kubelet</codeph> machine configs.</p>
+      </note>
+      <p>The following example command and output show a <codeph>KubeletConfig</codeph> CR:</p>
+      <codeblock outputclass="language-terminal">$ oc get kubeletconfig</codeblock>
+      <codeblock outputclass="language-terminal">NAME                      AGE
+set-kubelet-config        15m</codeblock>
+      <p>The following example command and output show a <codeph>KubeletConfig</codeph> machine config:</p>
+      <codeblock outputclass="language-terminal">$ oc get mc | grep kubelet</codeblock>
+      <codeblock outputclass="language-terminal">...
+99-worker-generated-kubelet-1                  b5c5119de007945b6fe6fb215db3b8e2ceb12511   3.5.0             26m
+...</codeblock>
+      <p>The following procedure is an example to show how to configure the maximum number of pods per node, the maximum PIDs per node, and the maximum container log size size on the worker nodes.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>View the available machine configuration objects that you can select:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machineconfig</codeblock>
+          <p>By default, the two kubelet-related configs are <codeph>01-master-kubelet</codeph> and <codeph>01-worker-kubelet</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the current value for the maximum pods per node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe node &lt;node_name&gt;</codeblock>
+          <p>For example:</p>
+          <codeblock outputclass="language-terminal">$ oc describe node ci-ln-5grqprb-f76d1-ncnqq-worker-a-mdv94</codeblock>
+          <p>Look for <codeph>value: pods: &lt;value&gt;</codeph> in the <codeph>Allocatable</codeph> stanza:</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Allocatable:
+ attachable-volumes-aws-ebs:  25
+ cpu:                         3500m
+ hugepages-1Gi:               0
+ hugepages-2Mi:               0
+ memory:                      15341844Ki
+ pods:                        250</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the worker nodes as needed:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file similar to the following that contains the kubelet configuration:
+</cmd>
+            <info>
+              <note type="important">
+                <p>Kubelet configurations that target a specific machine config pool also affect any dependent pools. For example, creating a kubelet configuration for the pool containing worker nodes will also apply to any subset pools, including the pool containing infrastructure nodes. To avoid this, you must create a new machine config pool with a selection expression that only includes worker nodes, and have your kubelet configuration target this new pool.</p>
+              </note>
+              <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: KubeletConfig
+metadata:
+  name: set-kubelet-config
+spec:
+  machineConfigPoolSelector:
+    matchLabels:
+      custom-kubelet: set-kubelet-config
+  kubeletConfig:
+      podPidsLimit: 8192
+      containerLogMaxSize: 50Mi
+      maxPods: 500</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.machineConfigPoolSelector.matchLabels</codeph>
+                  </dt>
+                  <dd>Specifies the label from the machine config pool.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.kubeletConfig</codeph>
+                  </dt>
+                  <dd>
+                    <p>Specifies the kubelet configuration. For example:</p>
+                    <div>
+                      <ul>
+                        <li>Use <codeph>podPidsLimit</codeph> to set the maximum number of PIDs in any pod.</li>
+                        <li>Use <codeph>containerLogMaxSize</codeph> to set the maximum size of the container log file before it is rotated.</li>
+                        <li>Use <codeph>maxPods</codeph> to set the maximum pods per node.</li>
+                        <li>Use <codeph>nodeStatusMaxImages</codeph> to set how many images the node reports. If a node contains more than 50 images, pod scheduling might be imbalanced because the image list is shortened to 50 by default. Set <codeph>nodeStatusMaxImages</codeph> to <codeph>-1</codeph> to disable that limit.
+<note type="note"><p>The rate at which the kubelet talks to the API server depends on queries per second (QPS) and burst values. The default values, <codeph>50</codeph> for <codeph>kubeAPIQPS</codeph> and <codeph>100</codeph> for <codeph>kubeAPIBurst</codeph>, are sufficient if there are limited pods running on each node. It is recommended to update the kubelet QPS and burst rates if there are enough CPU and memory resources on the node.</p><codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: KubeletConfig
+metadata:
+  name: set-kubelet-config
+spec:
+  machineConfigPoolSelector:
+    matchLabels:
+      custom-kubelet: set-kubelet-config
+  kubeletConfig:
+    maxPods: &lt;pod_count&gt;
+    kubeAPIBurst: &lt;burst_rate&gt;
+    kubeAPIQPS: &lt;QPS&gt;</codeblock></note></li>
+                      </ul>
+                    </div>
+                  </dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Update the machine config pool for workers with the label:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc label machineconfigpool worker custom-kubelet=set-kubelet-config</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>KubeletConfig</codeph> object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f change-maxPods-cr.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the <codeph>KubeletConfig</codeph> object is created:
+<codeblock outputclass="language-terminal">$ oc get kubeletconfig</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                      AGE
+set-kubelet-config        15m</codeblock><p>Depending on the number of worker nodes in the cluster, wait for the worker nodes to be rebooted one by one. For a cluster with 3 worker nodes, this could take about 10 to 15 minutes.</p></li>
+        <li>Verify that the changes are applied to the node:
+<ol><li>Check on a worker node that the <codeph>maxPods</codeph> value changed:
+<codeblock outputclass="language-terminal">$ oc describe node &lt;node_name&gt;</codeblock></li><li>Locate the <codeph>Allocatable</codeph> stanza:
+<codeblock outputclass="language-terminal"> ...
+Allocatable:
+  attachable-volumes-gce-pd:  127
+  cpu:                        3500m
+  ephemeral-storage:          123201474766
+  hugepages-1Gi:              0
+  hugepages-2Mi:              0
+  memory:                     14225400Ki
+  pods:                       500
+ ...</codeblock><p>In this example, the <codeph>pods</codeph> parameter should report the value you set in the <codeph>KubeletConfig</codeph> object.</p></li></ol></li>
+        <li>Verify the change in the <codeph>KubeletConfig</codeph> object:
+<codeblock outputclass="language-terminal">$ oc get kubeletconfigs set-kubelet-config -o yaml</codeblock><p>This should show a status of <codeph>True</codeph> and <codeph>type:Success</codeph>, as shown in the following example:</p><codeblock outputclass="language-yaml">spec:
+  kubeletConfig:
+    containerLogMaxSize: 50Mi
+    maxPods: 500
+    podPidsLimit: 8192
+  machineConfigPoolSelector:
+    matchLabels:
+      custom-kubelet: set-kubelet-config
+status:
+  conditions:
+  - lastTransitionTime: "2021-06-30T17:04:07Z"
+    message: Success
+    status: "True"
+    type: Success</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

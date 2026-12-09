@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-nodes-psi-enable">
+  <title>Enabling Pressure Stall Information (PSI) monitoring</title>
+  <shortdesc>You can enable Linux Pressure Stall Information (PSI) monitoring by using a <codeph>MachineConfig</codeph> object.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have obtained the label associated with the static <codeph>MachineConfigPool</codeph> CR for the type of node you want to configure.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Enabling PSI monitoring makes PSI metrics for CPU, memory, and I/O available for your cluster. You can use the metrics to help identify disruptions caused by CPU, memory, and I/O resource issues for better scheduling and eviction decisions.</p>
+      <note type="important">
+        <p>The performance impact of enabling PSI is negligible. However, for latency-sensitive environments, you can enable PSI in a test environment to determine its impact before enabling it on production clusters. Or, you can enable the PSI on one worker node and monitor for the performance impact. Then, gradually enable the feature on more worker nodes. Enabling PSI introduces new container metrics that can increase the RSS memory usage of <codeph>prometheus-k8s</codeph> pods. On a cluster with a large number of containers, monitor the memory usage of the <codeph>prometheus-k8s</codeph> pods and adjust resource as needed.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a YAML file similar to the following that contains the machine configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: &lt;label&gt;
+  name: 99-openshift-machineconfig-&lt;label&gt;-kargs
+spec:
+  kernelArguments:
+    - psi=1</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.labels.machineconfiguration.openshift.io/role:&lt;label&gt;</codeph>
+              </dt>
+              <dd>Specifies the role of the nodes where you want to enable PSI.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.kernelArguments.psi.1</codeph>
+              </dt>
+              <dd>Specifies that Pressure Stall Information (PSI) monitoring is to be enabled.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>MachineConfig</codeph> object by running a command similar to the following:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;file-name&gt;.yaml</codeblock>
+          <p>The nodes with the specified role reboot while the changes are applied.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>After the nodes return to the <codeph>Ready</codeph> state, start a debug session for a node by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock></li>
+        <li>Set <codeph>/host</codeph> as the root directory within the debug shell by running the following command:
+<codeblock outputclass="language-terminal">sh-5.1# chroot /host</codeblock></li>
+        <li>Use any or all of the following methods to verify that PSI is enabled on the node:
+<ul><li>Check that PSI is enabled by running the following command:
+<codeblock outputclass="language-terminal">sh-5.1# cat /proc/cmdline | grep psi=1</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">BOOT_IMAGE=(hd0,gpt3)/boot/ostree/rhcos-462f0c234e81f17224d7dbd4dc22d3f7046f70179e259c41a0a807e8b2f99428/vmlinuz-5.14.0-570.80.1.el9_6.x86_64 rw ostree=/ostree/boot.0/rhcos/462f0c234e81f17224d7dbd4dc22d3f7046f70179e259c41a0a807e8b2f99428/0 ignition.platform.id=gcp console=tty0 console=ttyS0,115200n8 root=UUID=d8254ef4-668e-49c5-b430-a45eefb834d7 rw rootflags=prjquota boot=UUID=22972ae8-ed08-43ff-931d-49e6d737c542 systemd.unified_cgroup_hierarchy=1 cgroup_no_v1=all psi=1</codeblock><p>where:</p><dl><dlentry><dt><codeph>psi=1</codeph></dt><dd>Specifies that PSI is enabled on the node.</dd></dlentry></dl></li><li>Check that the PSI files are present by running the following command:
+<codeblock outputclass="language-terminal">sh-5.1# ls /proc/pressure/</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">cpu  io  irq  memory</codeblock><p>where:</p><dl><dlentry><dt><codeph>cpu</codeph>, <codeph>io</codeph>, <codeph>irq</codeph>, and <codeph>memory</codeph></dt><dd>Specifies the pressure files, indicating the PSI is enabled.</dd></dlentry></dl></li><li>Check the PSI metrics to show the percentage of time processes were stalled waiting for CPU resources by running the following command:
+<codeblock outputclass="language-terminal"># cat /proc/pressure/cpu</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">some avg10=0.91 avg60=1.05 avg300=1.28 total=61523749                                                                                                                                                                                                      full avg10=0.00 avg60=0.00 avg300=0.00 total=0</codeblock><p>where:</p><div><dl><dlentry><dt><codeph>some</codeph></dt><dd>Specifies the share of time in which at least some tasks are stalled while waiting for CPU.</dd></dlentry><dlentry><dt><codeph>full</codeph></dt><dd>Specifies the share of time in which all non-idle tasks are stalled while waiting for CPU.</dd></dlentry></dl></div><p>For more information on using PSI metrics, see "PSI - Pressure Stall Information" in the Linux Kernel documentation.</p></li></ul></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

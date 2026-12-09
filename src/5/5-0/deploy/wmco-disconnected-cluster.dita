@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="wmco-disconnected-cluster">
+  <title>Mirror registry support for Windows containers</title>
+  <shortdesc>When using the Windows Machine Config Operator (WMCO), your Windows workloads can pull images from a registry mirror rather than from a public registry by using an <codeph>ImageDigestMirrorSet</codeph> (IDMS) or <codeph>ImageTagMirrorSet</codeph> (ITMS) object to configure your cluster to pull images from the mirror registry.</shortdesc>
+  <conbody>
+    <p>A mirror registry has the following benefits:</p>
+    <ul>
+      <li>Avoids public registry outages</li>
+      <li>Speeds up node and pod creation</li>
+      <li>Pulls images from behind your organization’s firewall</li>
+    </ul>
+    <p>A mirror registry can also be used with a <ph conref="GUID-1dbe8339-5c47-4395-9c19-a268d0c546cd.dita#common-content/product-title"/> cluster in a disconnected, or air-gapped, network. A <i>disconnected network</i> is a restricted network without direct internet connectivity. Because the cluster does not have access to the internet, any external container images cannot be referenced.</p>
+    <p>Using a mirror registry requires the following general steps:</p>
+    <ul>
+      <li>Create the mirror registry, using a tool such as Red Hat Quay.</li>
+      <li>Create a container image registry credentials file.</li>
+      <li>Copy the images from your online image repository to your mirror registry.</li>
+    </ul>
+    <p>For information about these steps, see "About disconnected installation mirroring."</p>
+    <p>After creating the mirror registry and mirroring the images, you can use an <codeph>ImageDigestMirrorSet</codeph> (IDMS) or <codeph>ImageTagMirrorSet</codeph> (ITMS) object to configure your cluster to pull images from the mirror registry without needing to update each of your pod specs. The IDMS and ITMS objects redirect requests to pull images from a repository on a source image registry and have it resolved by the mirror repository instead.</p>
+    <p>If changes are made to the IDMS or ITMS object, the WMCO automatically updates the appropriate <codeph>hosts.toml</codeph> file on your Windows nodes with the new information. Note that the WMCO sequentially updates each Windows node when mirror settings are changed. As such, the time required for these updates increases with the number of Windows nodes in the cluster.</p>
+    <p>Because Windows nodes configured by the WMCO rely on the containerd container runtime, the WMCO ensures that the containerd configuration files are up-to-date with the registry settings. For new nodes, these files are copied to the instances upon creation. For existing nodes, after activating the mirror registry, the registry controller uses SSH to access each node and copy the generated configuration files, replacing any existing files.</p>
+    <p>You can use a mirror registry with machine set or Bring-Your-Own-Host (BYOH) Windows nodes.</p>
+    <p>When using an IDMS or ITMS object to mirror container images on Windows nodes, take note of the following behaviors that differ from Linux nodes:</p>
+    <ul>
+      <li>Mirroring on Windows nodes works on the registry level, rather than on the image level used by Linux nodes. As such, Windows images mirrored by using IDMS or ITMS objects have specific naming requirements.
+<div><p>The final portion of the namespace and the image name of the mirror image must match the image being mirrored. For example, when mirroring the <codeph>mcr.microsoft.com/oss/kubernetes/pause:3.9</codeph> image, the mirror must be in the <codeph>$mirrorRegistry/&lt;organization&gt;/oss/kubernetes/pause:3.9</codeph> format, where <codeph>$org</codeph> can be any organization name or namespace or excluded entirely. Some valid values are <codeph>$mirrorRegistry/oss/kubernetes/pause:3.9</codeph>, <codeph>$mirrorRegistry/custom/oss/kubernetes/pause:3.9</codeph>, and <codeph>$mirrorRegistry/x/y/z/oss/kubernetes/pause:3.9</codeph>.</p></div></li>
+      <li>A Windows node takes the ITMS object and uses it to configure registry-wide mirrors. In the following example, configuring <codeph>quay.io/remote-org/image</codeph> to mirror to <codeph>quay.io/my-org/image</codeph> results in the Windows node using that mirror for all images from <codeph>quay.io/remote-org</codeph>. As such, <codeph>quay.io/remote-org/image:tag</codeph> uses the <codeph>quay.io/my-org/image:tag</codeph> image, as expected, but another container using <codeph>quay.io/remote-org/different-image:tag</codeph>
+would also try to use the <codeph>quay.io/remote-org/different-image:tag</codeph> mirror. This can cause unintended behavior if it is not accounted for.
+<p>For this reason, specify container images using a digest by an IDMS object instead of an ITMS object. Using a digest can prevent the wrong container image from being used, by ensuring that the image the container specifies and the image being pulled have the same digest.</p></li>
+    </ul>
+  </conbody>
+</concept>

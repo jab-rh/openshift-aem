@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nodes-nodes-additional-crio-storage-about">
+  <title>About additional CRI-O storage locations</title>
+  <shortdesc>To reduce application startup time and make your applications run more efficiently, you can configure additional storage locations for the CRI-O container engine.</shortdesc>
+  <conbody>
+    <p>By using storage locations for the CRI-O container engine other than the default you gain control over where CRI-O stores and retrieves OCI artifacts, complete container images, and container image layers. Using additional storage locations for these CRI-O objects can reduce application startup time and make your applications run more efficiently through dedicated solid-state drive (SSD) storage, shared image caches, or lazy pulling.</p>
+    <p>By default, CRI-O stores all container data under a single root directory, <codeph>/var/lib/containers/storage</codeph>. This works well for typical workloads, but can create problems in clusters that use large images or artifacts, such as artificial intelligence and machine learning (AI/ML) workloads.</p>
+    <p>For example, large OCI artifacts, such as machine learning models, are stored in the default location, consuming space and preventing the use of faster dedicated storage. By configuring the <codeph>additionalArtifactStores</codeph> field, you can store large AI/ML models on high-performance solid-state drives (SSD) separate from the root file system. As a result, your workloads can experience faster start times and your clusters can use storage more efficiently.</p>
+    <p>Also, you could use the <codeph>additionalImageStores</codeph> field to mount an NFS share with prepopulated images across all worker nodes. Nodes read from the shared cache instead of pulling from an external registry. This is useful in disconnected environments or when many nodes run the same workloads.</p>
+    <p>With the <codeph>additionalLayerStores</codeph> field, you could enable lazy pulling through a third-party storage plugin, such as stargz-store. With lazy pulling, containers start after downloading only the required file chunks. The remaining data is fetched during runtime.</p>
+    <p>After you configure any of these new storage locations, the Machine Config Operator (MCO) reboots the affected nodes with the new configuration. After the reboot, CRI-O begins resolving storage from the additional locations.</p>
+    <dl>
+      <dlentry>
+        <dt>Additional storage for OCI artifacts</dt>
+        <dd>
+          <p>Use the <codeph>additionalArtifactStores</codeph> field in a container runtime config to specify read-only locations where CRI-O resolves OCI artifacts, such as machine learning models pulled as OCI volume images. CRI-O checks these locations in order before falling back to the default storage location. CRI-O requires an existing, prepopulated <codeph>artifacts/</codeph> subdirectory within each configured path. For example, if the path is <codeph>/mnt/ssd-artifacts</codeph>, place the artifacts in the <codeph>/mnt/ssd-artifacts/artifacts/</codeph> directory.</p>
+          <p>The following example container runtime config configures storage for OCI artifacts.</p>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: ContainerRuntimeConfig
+metadata:
+  name: ssd-artifact-stores
+spec:
+  machineConfigPoolSelector:
+    matchLabels:
+      pools.operator.machineconfiguration.openshift.io/worker: ""
+  containerRuntimeConfig:
+    additionalArtifactStores:
+      - path: /mnt/ssd-artifacts
+      - path: /mnt/nfs-shared-artifacts</codeblock>
+          <p>When you create the container runtime config, the Machine Config Operator (MCO) writes the configuration to the <codeph>/etc/crio/crio.conf.d/01-ctrcfg-additionalArtifactStores</codeph> file on the target nodes.</p>
+        </dd>
+      </dlentry>
+      <dlentry>
+        <dt>Additional storage for container images</dt>
+        <dd>
+          <p>Use the <codeph>additionalImageStores</codeph> field to specify read-only container image caches on shared or high-performance storage. When CRI-O needs an image, it checks the additional image stores first. If the image exists there, no registry pull happens.</p>
+          <p>The following example container runtime config configures storage for container images.</p>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: ContainerRuntimeConfig
+metadata:
+  name: shared-image-cache
+spec:
+  machineConfigPoolSelector:
+    matchLabels:
+      pools.operator.machineconfiguration.openshift.io/worker: ""
+  containerRuntimeConfig:
+    additionalImageStores:
+      - path: /mnt/nfs-image-cache
+      - path: /mnt/ssd-images</codeblock>
+          <p>When you create the container runtime config, the Machine Config Operator (MCO) writes the configuration to the <codeph>/etc/containers/storage.conf</codeph> file on the target nodes.</p>
+        </dd>
+      </dlentry>
+      <dlentry>
+        <dt>Additional container image layers for lazy pulling</dt>
+        <dd>
+          <p>Use the <codeph>additionalLayerStores</codeph> field to enable lazy pulling through a third-party Bring Your Own Storage (BYOS) plugin. With lazy pulling, you can start a container without waiting for the entire image to be downloaded. Instead, the necessary parts of the image are fetched on-demand during runtime using FUSE.</p>
+          <p>External BYOS plugins, such as stargz-snapshotter and nydus-storage-plugin, serve container image layers on-demand through a FUSE file system. The <codeph>additionalLayerStores</codeph> field configures the FUSE mount paths for CRI-O.</p>
+          <p>When CRI-O needs an image, it accesses the plugin’s FUSE file system, triggering metadata download and lazy pulling. The container starts after downloading only the required chunks.</p>
+          <note type="note">
+            <p>If you are using the Linux native zstd:chunked format for partial pulling, you do not need to configure the <codeph>additionalLayerStores</codeph> field. With partial pulling, CRI-O retrieves the chunk metadata, determines which chunks are needed, and fetches only those chunks by using HTTP range requests rather than downloading the entire compressed layer.</p>
+          </note>
+          <p>To use lazy pulling, you must install a BYOS plugin on your nodes. Then, create a container runtime config to configure the FUSE mount paths.</p>
+          <p>The following example container runtime config configures container image layers for lazy pulling.</p>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: ContainerRuntimeConfig
+metadata:
+  name: lazy-pulling
+spec:
+  machineConfigPoolSelector:
+    matchLabels:
+      pools.operator.machineconfiguration.openshift.io/worker: ""
+  containerRuntimeConfig:
+    additionalLayerStores:
+      - path: /var/lib/stargz-store</codeblock>
+          <p>When you create the container runtime config, the Machine Config Operator (MCO) writes the configuration to the <codeph>/etc/containers/storage.conf</codeph> file on the target nodes.</p>
+        </dd>
+      </dlentry>
+    </dl>
+  </conbody>
+</concept>

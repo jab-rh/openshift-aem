@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-agentserviceconfig">
+  <title>Deploying AgentServiceConfig resources</title>
+  <shortdesc>The <codeph>AgentServiceConfig</codeph> custom resource (CR) is an essential component of the Assisted Service add-on that is part of multicluster engine Operator. The CR is responsible for bare-metal cluster deployment. When the add-on is enabled, you deploy the <codeph>AgentServiceConfig</codeph> resource to configure the add-on.</shortdesc>
+  <taskbody>
+    <context>
+      <p>In addition to configuring the <codeph>AgentServiceConfig</codeph> resource, you need to include additional config maps to ensure that multicluster engine Operator functions properly in a disconnected environment.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Configure the custom registries by adding the following config map, which has the disconnected details to customize the deployment:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: custom-registries
+  namespace: multicluster-engine
+  labels:
+    app: assisted-service
+data:
+  ca-bundle.crt: |
+    -----BEGIN CERTIFICATE-----
+    -----END CERTIFICATE-----
+  registries.conf: |
+    unqualified-search-registries = ["registry.access.redhat.com", "docker.io"]
+
+    [[registry]]
+    prefix = ""
+    location = "registry.redhat.io/openshift4"
+    mirror-by-digest-only = true
+
+    [[registry.mirror]]
+      location = "registry.dns.base.domain.name:5000/openshift4"
+
+    [[registry]]
+    prefix = ""
+    location = "registry.redhat.io/rhacm2"
+    mirror-by-digest-only = true
+    # ...
+    # ...</codeblock>
+          <ul>
+            <li>The <codeph>ca-bundle.crt</codeph> field has the Certificate Authorities (CAs) that are loaded into the various processes of the deployment.</li>
+            <li>The <codeph>registries.conf</codeph> field has information about images and namespaces that need to be consumed from a mirror registry rather than the original source registry.</li>
+            <li>Replace the <codeph>dns.base.domain.name</codeph> in the <codeph>registry.mirror</codeph> container reference with the DNS base domain name.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the Assisted Service by adding the <codeph>AssistedServiceConfig</codeph> object, as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: agent-install.openshift.io/v1beta1
+kind: AgentServiceConfig
+metadata:
+  annotations:
+    unsupported.agent-install.openshift.io/assisted-service-configmap: assisted-service-config
+  name: agent
+  namespace: multicluster-engine
+spec:
+  mirrorRegistryRef:
+    name: custom-registries
+  databaseStorage:
+    storageClassName: lvms-vg1
+    accessModes:
+    - ReadWriteOnce
+    resources:
+      requests:
+        storage: 10Gi
+  filesystemStorage:
+    storageClassName: lvms-vg1
+    accessModes:
+    - ReadWriteOnce
+    resources:
+      requests:
+        storage: 20Gi
+  osImages:
+  - cpuArchitecture: x86_64
+    openshiftVersion: "4.14"
+    rootFSUrl: http://registry.dns.base.domain.name:8080/images/rhcos-414.92.202308281054-0-live-rootfs.x86_64.img
+    url: http://registry.dns.base.domain.name:8080/images/rhcos-414.92.202308281054-0-live.x86_64.iso
+    version: 414.92.202308281054-0
+  - cpuArchitecture: x86_64
+    openshiftVersion: "4.15"
+    rootFSUrl: http://registry.dns.base.domain.name:8080/images/rhcos-415.92.202403270524-0-live-rootfs.x86_64.img
+    url: http://registry.dns.base.domain.name:8080/images/rhcos-415.92.202403270524-0-live.x86_64.iso
+    version: 415.92.202403270524-0</codeblock>
+          <ul>
+            <li>The <codeph>metadata.annotations["unsupported.agent-install.openshift.io/assisted-service-configmap"]</codeph> annotation references the config map name that the Operator consumes to customize behavior.</li>
+            <li>The <codeph>spec.mirrorRegistryRef.name</codeph> field points to the <codeph>ConfigMap</codeph> CR that has the disconnected registry information that the Assisted Service Operator consumes. This config map adds those resources during the deployment process.</li>
+            <li>The <codeph>spec.osImages</codeph> field contains different versions available for deployment by this Operator. This field is mandatory. This example assumes that you already downloaded the <codeph>RootFS</codeph> and <codeph>LiveISO</codeph> files.</li>
+            <li>The <codeph>cpuArchitecture</codeph> field is added for every OpenShift Container Platform release that you want to deploy. In this example, <codeph>cpuArchitecture</codeph> subsections are included for 4.14 and 4.15.</li>
+            <li>The <codeph>osImages.rootFSUrl</codeph> field includes <codeph>dns.base.domain.name</codeph>. Replace that value with the DNS base domain name.</li>
+            <li>The <codeph>osImages.url</codeph> field includes <codeph>dns.base.domain.name</codeph>. Replace that value with the DNS base domain name.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Deploy all of the objects by concatenating them into a single file and applying them to the management cluster. To do so, enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f agentServiceConfig.yaml</codeblock>
+          <p>The command triggers two pods.</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">assisted-image-service-0                               1/1     Running   2             11d
+assisted-service-668b49548-9m7xw                       2/2     Running   5             11d</codeblock>
+          <ul>
+            <li>The <codeph>assisted-image-service</codeph> pod is responsible for creating the Red Hat Enterprise Linux CoreOS (RHCOS) boot image template, which is customized for each cluster that you deploy.</li>
+            <li>The <codeph>assisted-service</codeph> refers to the Operator.</li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <postreq>
+      <p>Configure TLS certificates.</p>
+    </postreq>
+  </taskbody>
+</task>

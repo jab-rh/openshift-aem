@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-disabling-interrupt-processing-for-individual-pods">
+  <title>Configure interrupt processing for individual pods</title>
+  <shortdesc>To achieve low latency for workloads, some containers require that the CPUs they are pinned to do not process device interrupts. You can use the <codeph>irq-load-balancing.crio.io</codeph> pod annotation to control whether device interrupts are processed on CPUs where the pinned containers are running.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You configured a performance profile for the node.</li>
+        <li>You set the <codeph>globallyDisableIrqLoadBalancing</codeph> field to <codeph>false</codeph> in the performance profile.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The annotation supports the following values:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>disable</codeph>
+          </dt>
+          <dd>Disables IRQ load balancing for all CPUs allocated to the container. Use this value for latency-sensitive workloads when you want to exclude container CPUs from interrupt handling.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>housekeeping</codeph>
+          </dt>
+          <dd>Preserves IRQ handling on the first CPU that is allocated to the container, including that CPU’s thread siblings. The subsequent CPUs allocated to the container are excluded from interrupt processing. This configuration also injects the <codeph>OPENSHIFT_HOUSEKEEPING_CPUS</codeph> environment variable into the container. Use this variable to see which CPUs are designated for housekeeping tasks.</dd>
+        </dlentry>
+      </dl>
+      <p>You can use the <codeph>housekeeping</codeph> value to reduce the overall CPU footprint by allowing a small subset of container CPUs to handle both application housekeeping work and system interrupts.</p>
+      <note type="note">
+        <p>When using the <codeph>housekeeping</codeph> value, the CPUs designated for housekeeping handle interrupts for the entire system.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>Pod</codeph> resource and configure the <codeph>irq-load-balancing.crio.io</codeph> annotation:
+</cmd>
+        <info>
+          <p>
+            <b>Example pod specification</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: dpdk-workload
+  annotations:
+    irq-load-balancing.crio.io: "disable"
+spec:
+  runtimeClassName: performance-&lt;profile_name&gt;
+  containers:
+  - name: app
+    image: example-image
+    resources:
+      requests:
+        cpu: "8"
+        memory: "4Gi"
+      limits:
+        cpu: "8"
+        memory: "4Gi"</codeblock>
+          <ul>
+            <li><codeph>metadata.annotations.irq-load-balancing.crio.io</codeph>: Specifies if device interrupts are processed on the container CPUs. Set to <codeph>disable</codeph> to prevent all container CPUs from handling IRQs, or set to <codeph>housekeeping</codeph> to allow the first allocated CPU and its thread siblings to handle IRQs while excluding the remaining CPUs from IRQ handling.</li>
+            <li><codeph>spec.runtimeClassName</codeph>: Specifies the runtime class for the performance profile. Replace <codeph>&lt;profile_name&gt;</codeph> with the name of your performance profile.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>Pod</codeph> resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f pod.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify the CPUs assigned to the pod:
+<codeblock outputclass="language-terminal">$ oc exec &lt;pod_name&gt; -- cat /sys/fs/cgroup/cpuset.cpus</codeblock></li>
+        <li>For pods using the <codeph>housekeeping</codeph> annotation, verify the housekeeping CPU environment variable:
+<codeblock outputclass="language-terminal">$ oc exec &lt;pod_name&gt; -- printenv OPENSHIFT_HOUSEKEEPING_CPUS</codeblock><p>Replace <codeph>&lt;pod_name&gt;</codeph> with the name of the pod.</p></li>
+        <li>On the worker node, verify the CPUs excluded from IRQ handling:
+<codeblock outputclass="language-terminal">$ grep IRQBALANCE_BANNED_CPUS /etc/sysconfig/irqbalance</codeblock><p>The output is a hexadecimal bitmask representing the CPUs excluded from IRQ handling.</p></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

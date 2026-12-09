@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-vmfr-accessing-files-ssh">
+  <title>Access restored files through SSH</title>
+  <shortdesc>Access restored virtual machine (VM) files through SSH by using <codeph>rsync</codeph>, <codeph>scp</codeph>, or <codeph>sftp</codeph> with the <codeph>VirtualMachineFileRestore</codeph> (VMFR) custom resource (CR). You can transfer files from VM backups efficiently.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are logged in to the cluster with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have created a <codeph>VirtualMachineFileRestore</codeph> (VMFR) CR with the <codeph>fileAccess.ssh</codeph> section configured.</li>
+        <li>The VMFR CR <codeph>status.phase</codeph> is <codeph>Completed</codeph>.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>When you configure SSH access, the VMFR controller autogenerates an SSH key pair and stores it in a Kubernetes secret. The default SSH username is <codeph>oadp</codeph>. The SSH file server listens on port <codeph>2222</codeph>.</p>
+      <p>The remote path for restored files follows the format <codeph>/restores/&lt;date&gt;/&lt;backup_name&gt;/&lt;vm_name&gt;/&lt;path_to_file&gt;</codeph>.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>To retrieve the SSH access information, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get vmfr &lt;vmfr_cr_name&gt; -o jsonpath='{.status.fileServingInfo.ssh}' | jq</codeblock>
+          <p>Replace <codeph>&lt;vmfr_cr_name&gt;</codeph> with the name of the VMFR CR. The output includes the <codeph>clusterAccess</codeph> URL and <codeph>credentialsSecretRef</codeph> containing the name and namespace of the generated SSH key secret.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Retrieve the private key from the generated secret and save it to a file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get secret &lt;secret_name&gt; -n &lt;secret_namespace&gt; -o jsonpath='{.data.privateKey}' | base64 -d &gt; id-rsa</codeblock>
+          <p>Replace <codeph>&lt;secret_name&gt;</codeph> and <codeph>&lt;secret_namespace&gt;</codeph> with the values from the <codeph>status.fileServingInfo.ssh.credentialsSecretRef</codeph> field.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the correct permissions on the private key file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ chmod 600 id-rsa</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the name of the file server service created in the VMFR namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get svc -n &lt;created_namespace&gt; | grep fileserver</codeblock>
+          <p>Replace <codeph>&lt;created_namespace&gt;</codeph> with the value from the <codeph>status.createdNamespace</codeph> field of the VMFR CR.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>To copy a file from the backup by using <codeph>scp</codeph>, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ scp -P 2222 -i id-rsa \
+  -o StrictHostKeyChecking=no \
+  -o UserKnownHostsFile=/dev/null \
+  oadp@&lt;fileserver_svc&gt;.&lt;created_namespace&gt;.svc.cluster.local:&lt;remote_path&gt; \
+  &lt;local_destination&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;fileserver_svc&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the file server service.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;created_namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace from the <codeph>status.createdNamespace</codeph> field.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;remote_path&gt;</codeph>
+              </dt>
+              <dd>Specifies the path to the file in the format <codeph>/restores/&lt;date&gt;/&lt;backup_name&gt;/&lt;vm_name&gt;/&lt;path_to_file&gt;</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;local_destination&gt;</codeph>
+              </dt>
+              <dd>Specifies the local file path to save the restored file.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>To start an interactive SFTP session, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sftp -P 2222 -i id-rsa \
+  -o StrictHostKeyChecking=no \
+  oadp@&lt;fileserver_svc&gt;.&lt;created_namespace&gt;.svc.cluster.local</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

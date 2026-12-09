@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-remove-a-worker-node">
+  <title>Remove a worker node from a provisioned cluster</title>
+  <shortdesc>To reduce compute capacity, you can remove a worker node from a multi-node cluster by removing its entry from the <codeph>ProvisioningRequest</codeph> custom resource (CR). The O-Cloud Manager coordinates the drain, resource cleanup, and hardware deallocation automatically.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The cluster is fully provisioned with <codeph>ClusterProvisioned=Completed</codeph> status on the <codeph>ProvisioningRequest</codeph> CR.</li>
+        <li>No upgrade operation is in progress on the cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>Only worker nodes can be removed. Attempting to remove a control-plane node is rejected by the O-Cloud Manager. Node removal and upgrade operations cannot run concurrently on the same cluster.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Edit the <codeph>ProvisioningRequest</codeph> CR to remove the target worker node from the worker group by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit provisioningrequests.clcm.openshift.io &lt;uuid&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;uuid&gt;</codeph>
+              </dt>
+              <dd>Specifies the UUID of the <codeph>ProvisioningRequest</codeph> CR for the target cluster.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove the target worker node entry from the <codeph>worker</codeph> node group in <codeph>spec.templateParameters.clusterInstanceParameters.nodeGroups</codeph>. The following example removes <codeph>worker-3.cluster.example.com</codeph>, scaling from 3 workers to 2 workers:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml"># ...
+spec:
+  templateParameters:
+    clusterInstanceParameters:
+      nodeGroups:
+        - name: master
+          nodes:
+            - hostName: master-1.cluster.example.com
+              nodeNetwork:
+                interfaces:
+                  - name: eno1
+                    addresses:
+                      ipv4: ["192.0.2.11/24"]
+            - hostName: master-2.cluster.example.com
+              nodeNetwork:
+                interfaces:
+                  - name: eno1
+                    addresses:
+                      ipv4: ["192.0.2.12/24"]
+            - hostName: master-3.cluster.example.com
+              nodeNetwork:
+                interfaces:
+                  - name: eno1
+                    addresses:
+                      ipv4: ["192.0.2.13/24"]
+        - name: worker
+          nodes:
+            - hostName: worker-1.cluster.example.com
+              nodeNetwork:
+                interfaces:
+                  - name: eno1
+                    addresses:
+                      ipv4: ["192.0.2.21/24"]
+            - hostName: worker-2.cluster.example.com
+              nodeNetwork:
+                interfaces:
+                  - name: eno1
+                    addresses:
+                      ipv4: ["192.0.2.22/24"]
+        # ...</codeblock>
+          <note type="note">
+            <p>To remove all worker nodes and scale back to a 3-node cluster, either clear the worker group’s <codeph>nodes</codeph> list or remove the entire <codeph>worker</codeph> node group from the <codeph>ProvisioningRequest</codeph> CR.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the updated <codeph>ProvisioningRequest</codeph> CR to the hub cluster, or commit it to the GitOps repository for ArgoCD synchronization.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the <codeph>ProvisioningRequest</codeph> CR returns to <codeph>fulfilled</codeph> after the node is removed by running the following command:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt; -o jsonpath='{.status.provisioningStatus.provisioningPhase}'</codeblock></li>
+        <li><codeph>&lt;uuid&gt;</codeph>:: Specifies the UUID of the <codeph>ProvisioningRequest</codeph> CR for the target cluster.
+<p>The <codeph>ProvisioningRequest</codeph> CR transitions from <codeph>fulfilled</codeph> to <codeph>pending</codeph> to <codeph>progressing</codeph> and back to <codeph>fulfilled</codeph> once the node removal completes and the deprovisioned server returns to <codeph>available</codeph> state.</p></li>
+      </ul>
+    </result>
+    <tasktroubleshooting>
+      <ul>
+        <li>If the <codeph>provisioningPhase</codeph> shows <codeph>failed</codeph>, identify which phase encountered an error by running the following command:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt; \
+  -o jsonpath='{.status.conditions}' | jq '.[] | select(.status=="False")'</codeblock><p>The output shows the condition that failed, with a <codeph>message</codeph> field describing the cause.</p></li>
+      </ul>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

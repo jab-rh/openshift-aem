@@ -1,0 +1,563 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-dynamic-admission">
+  <title>Configure dynamic admission</title>
+  <shortdesc>You can complete high-level steps to configure dynamic admission. These steps extend the admission chain by configuring a webhook admission plugin to call out to a webhook server.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>An OpenShift Container Platform account with cluster administrator access.</li>
+        <li>The OpenShift Container Platform OpenShift CLI (<codeph>oc</codeph>) installed.</li>
+        <li>A published webhook server container image.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The webhook server is also configured as an aggregated API server. This allows other OpenShift Container Platform components to communicate with the webhook that uses internal credentials and facilitates testing that uses the <codeph>oc</codeph> command. Additionally, this enables role-based access control (RBAC) into the webhook and prevents token information from other API servers from being disclosed to the webhook.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Build a webhook server container image and make it available to the cluster by using an image registry.</cmd>
+      </step>
+      <step>
+        <cmd>Create a local CA key and certificate and use them to sign the webhook server’s certificate signing request (CSR).</cmd>
+      </step>
+      <step>
+        <cmd>Create a new project for webhook resources:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project my-webhook-namespace</codeblock>
+          <ul>
+            <li>Note that the webhook server might expect a specific name.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Define RBAC rules for the aggregated API service in a file called <codeph>rbac.yaml</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: List
+items:
+
+- apiVersion: rbac.authorization.k8s.io/v1
+  kind: ClusterRoleBinding
+  metadata:
+    name: auth-delegator-my-webhook-namespace
+  roleRef:
+    kind: ClusterRole
+    apiGroup: rbac.authorization.k8s.io
+    name: system:auth-delegator
+  subjects:
+  - kind: ServiceAccount
+    namespace: my-webhook-namespace
+    name: server
+
+- apiVersion: rbac.authorization.k8s.io/v1
+  kind: ClusterRole
+  metadata:
+    annotations:
+    name: system:openshift:online:my-webhook-server
+  rules:
+  - apiGroups:
+    - online.openshift.io
+    resources:
+    - namespacereservations
+    verbs:
+    - get
+    - list
+    - watch
+
+- apiVersion: rbac.authorization.k8s.io/v1
+  kind: ClusterRole
+  metadata:
+    name: system:openshift:online:my-webhook-requester
+  rules:
+  - apiGroups:
+    - admission.online.openshift.io
+    resources:
+    - namespacereservations
+    verbs:
+    - create
+
+- apiVersion: rbac.authorization.k8s.io/v1
+  kind: ClusterRoleBinding
+  metadata:
+    name: my-webhook-server-my-webhook-namespace
+  roleRef:
+    kind: ClusterRole
+    apiGroup: rbac.authorization.k8s.io
+    name: system:openshift:online:my-webhook-server
+  subjects:
+  - kind: ServiceAccount
+    namespace: my-webhook-namespace
+    name: server
+
+- apiVersion: rbac.authorization.k8s.io/v1
+  kind: RoleBinding
+  metadata:
+    namespace: kube-system
+    name: extension-server-authentication-reader-my-webhook-namespace
+  roleRef:
+    kind: Role
+    apiGroup: rbac.authorization.k8s.io
+    name: extension-apiserver-authentication-reader
+  subjects:
+  - kind: ServiceAccount
+    namespace: my-webhook-namespace
+    name: server
+
+- apiVersion: rbac.authorization.k8s.io/v1
+  kind: ClusterRole
+  metadata:
+    name: my-cluster-role
+  rules:
+  - apiGroups:
+    - admissionregistration.k8s.io
+    resources:
+    - validatingwebhookconfigurations
+    - mutatingwebhookconfigurations
+    verbs:
+    - get
+    - list
+    - watch
+  - apiGroups:
+    - ""
+    resources:
+    - namespaces
+    verbs:
+    - get
+    - list
+    - watch
+
+- apiVersion: rbac.authorization.k8s.io/v1
+  kind: ClusterRoleBinding
+  metadata:
+    name: my-cluster-role
+  roleRef:
+    kind: ClusterRole
+    apiGroup: rbac.authorization.k8s.io
+    name: my-cluster-role
+  subjects:
+  - kind: ServiceAccount
+    namespace: my-webhook-namespace
+    name: server</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>apiVersion: rbac.authorization.k8s.io/v1</codeph>
+                </dt>
+                <dd>For <codeph>ClusterRoleBinding</codeph>, specifies authentication and authorization metadata to the webhook server API.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>apiVersion: rbac.authorization.k8s.io/v1</codeph>
+                </dt>
+                <dd>For <codeph>ClusterRole</codeph>, specifies the webhook server that is allowed access cluster resources.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>rules.resources</codeph>
+                </dt>
+                <dd>For <codeph>ClusterRole</codeph>, specifies the location to resources. This example points to the <codeph>namespacereservations</codeph> resource.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>apiVersion: rbac.authorization.k8s.io/v1</codeph>
+                </dt>
+                <dd>For <codeph>ClusterRole</codeph>, specifies the enablement of the aggregated API server to create admission reviews.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>apiVersion: rbac.authorization.k8s.io/v1</codeph>
+                </dt>
+                <dd>For <codeph>ClusterRoleBinding</codeph>, specifies the enablement of the webhook server to access cluster resources.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>apiVersion: rbac.authorization.k8s.io/v1</codeph>
+                </dt>
+                <dd>For <codeph>RoleBinding</codeph>, specifies role binding to read the configuration for terminating authentication.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>apiVersion: rbac.authorization.k8s.io/v1</codeph>
+                </dt>
+                <dd>For <codeph>ClusterRole</codeph>, specifies the default cluster role and cluster role bindings for an aggregated API server.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply those RBAC rules to the cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc auth reconcile -f rbac.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file called <codeph>webhook-daemonset.yaml</codeph> that is used to deploy a webhook as a daemon set server in a namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  namespace: my-webhook-namespace
+  name: server
+  labels:
+    server: "true"
+spec:
+  selector:
+    matchLabels:
+      server: "true"
+  template:
+    metadata:
+      name: server
+      labels:
+        server: "true"
+    spec:
+      serviceAccountName: server
+      containers:
+      - name: my-webhook-container
+        image: &lt;image_registry_username&gt;/&lt;image_path&gt;:&lt;tag&gt;
+        imagePullPolicy: IfNotPresent
+        command:
+        - &lt;container_commands&gt;
+        ports:
+        - containerPort: 8443
+        volumeMounts:
+        - mountPath: /var/serving-cert
+          name: serving-cert
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8443
+            scheme: HTTPS
+      volumes:
+      - name: serving-cert
+        secret:
+          defaultMode: 420
+          secretName: server-serving-cert</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>spec.template.spec.name</codeph>
+                </dt>
+                <dd>Specifies the container name. Note that the webhook server might expect a specific container name.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.template.spec.image</codeph>
+                </dt>
+                <dd>Specifies the path to a webhook server container image. Replace <codeph>&lt;image_registry_username&gt;/&lt;image_path&gt;:&lt;tag&gt;</codeph> with the appropriate value.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.template.spec.command</codeph>
+                </dt>
+                <dd>Specifies webhook container run commands. Replace <codeph>&lt;container_commands&gt;</codeph> with the appropriate value.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.template.spec.ports.containerPort</codeph>
+                </dt>
+                <dd>Specifies the target port within pods. This example uses port 8443.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.template.spec.readinessProbe.port</codeph>
+                </dt>
+                <dd>Specifies the port used by the readiness probe. This example uses port 8443.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Deploy the daemon set:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f webhook-daemonset.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Define a secret for the service serving certificate signer, within a YAML file called <codeph>webhook-secret.yaml</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Secret
+metadata:
+  namespace: my-webhook-namespace
+  name: server-serving-cert
+type: kubernetes.io/tls
+data:
+  tls.crt: &lt;server_certificate&gt;
+  tls.key: &lt;server_key&gt;</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>data.tls.crt</codeph>
+                </dt>
+                <dd>References the signed webhook server certificate. Replace <codeph>&lt;server_certificate&gt;</codeph> with the appropriate certificate in base64 format.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>data.tls.key</codeph>
+                </dt>
+                <dd>References the signed webhook server key. Replace <codeph>&lt;server_key&gt;</codeph> with the appropriate key in base64 format.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the secret:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f webhook-secret.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Define a service account and service, within a YAML file called <codeph>webhook-service.yaml</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: List
+items:
+
+- apiVersion: v1
+  kind: ServiceAccount
+  metadata:
+    namespace: my-webhook-namespace
+    name: server
+
+- apiVersion: v1
+  kind: Service
+  metadata:
+    namespace: my-webhook-namespace
+    name: server
+    annotations:
+      service.beta.openshift.io/serving-cert-secret-name: server-serving-cert
+  spec:
+    selector:
+      server: "true"
+    ports:
+    - port: 443
+      targetPort: 8443</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>spec.ports.port</codeph>
+                </dt>
+                <dd>Specifies the port that the service listens on. This example uses port 443.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.ports.targetPort</codeph>
+                </dt>
+                <dd>Specifies the target port within pods that the service forwards connections to. This example uses port 8443.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Expose the webhook server within the cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f webhook-service.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Define a custom resource definition for the webhook server, in a file called <codeph>webhook-crd.yaml</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: apiextensions.k8s.io/v1beta1
+kind: CustomResourceDefinition
+metadata:
+  name: namespacereservations.online.openshift.io
+spec:
+  group: online.openshift.io
+  version: v1alpha1
+  scope: Cluster
+  names:
+    plural: namespacereservations
+    singular: namespacereservation
+    kind: NamespaceReservation</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.name</codeph>
+                </dt>
+                <dd>Reflects <codeph>CustomResourceDefinition</codeph><codeph>spec</codeph> values and is in the format <codeph>&lt;plural&gt;.&lt;group&gt;</codeph>. This example uses the <codeph>namespacereservations</codeph> resource.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.group</codeph>
+                </dt>
+                <dd>Specifies the REST API group name.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.version</codeph>
+                </dt>
+                <dd>Specifies the REST API version name.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.scope</codeph>
+                </dt>
+                <dd>Specifies accepted values are <codeph>Namespaced</codeph> or <codeph>Cluster</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.names.plural</codeph>
+                </dt>
+                <dd>Specifies the plural name to be included in URL.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.names.singular</codeph>
+                </dt>
+                <dd>Specifies the alias seen in <codeph>oc</codeph> output.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.names.kind</codeph>
+                </dt>
+                <dd>Specifies the reference for resource manifests.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the custom resource definition:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f webhook-crd.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the webhook server also as an aggregated API server, within a file called <codeph>webhook-api-service.yaml</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: apiregistration.k8s.io/v1beta1
+kind: APIService
+metadata:
+  name: v1beta1.admission.online.openshift.io
+spec:
+  caBundle: &lt;ca_signing_certificate&gt;
+  group: admission.online.openshift.io
+  groupPriorityMinimum: 1000
+  versionPriority: 15
+  service:
+    name: server
+    namespace: my-webhook-namespace
+  version: v1beta1</codeblock>
+          <ul>
+            <li>The <codeph>spec.caBundle</codeph> field specifies a PEM-encoded CA certificate that signs the server certificate. This certificate is used by the webhook server. Replace <codeph>&lt;ca_signing_certificate&gt;</codeph> with the appropriate certificate in base64 format.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Deploy the aggregated API service:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f webhook-api-service.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Define the webhook admission plugin configuration within a file called <codeph>webhook-config.yaml</codeph>. This example uses the validating admission plugin:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: admissionregistration.k8s.io/v1beta1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: namespacereservations.admission.online.openshift.io
+webhooks:
+- name: namespacereservations.admission.online.openshift.io
+  clientConfig:
+    service:
+      namespace: default
+      name: kubernetes
+      path: /apis/admission.online.openshift.io/v1beta1/namespacereservations
+    caBundle: &lt;ca_signing_certificate&gt;
+  rules:
+  - operations:
+    - CREATE
+    apiGroups:
+    - project.openshift.io
+    apiVersions:
+    - "*"
+    resources:
+    - projectrequests
+  - operations:
+    - CREATE
+    apiGroups:
+    - ""
+    apiVersions:
+    - "*"
+    resources:
+    - namespaces
+  failurePolicy: Fail</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.name</codeph>
+                </dt>
+                <dd>Specifies the name for the <codeph>ValidatingWebhookConfiguration</codeph> object. This example uses the <codeph>namespacereservations</codeph> resource.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>webhooks.name</codeph>
+                </dt>
+                <dd>Specifies the name of the webhook to call. This example uses the <codeph>namespacereservations</codeph> resource.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>name.clientConfig.service</codeph>
+                </dt>
+                <dd>Enables access to the webhook server through the aggregated API.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>name.clientConfig.service.path</codeph>
+                </dt>
+                <dd>Specifies the webhook URL used for admission requests. This example uses the <codeph>namespacereservation</codeph> resource.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>name.clientConfig.caBundle</codeph>
+                </dt>
+                <dd>Specifies a PEM-encoded CA certificate that signs the server certificate that is used by the webhook server. Replace <codeph>&lt;ca_signing_certificate&gt;</codeph> with the appropriate certificate in base64 format.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Deploy the webhook:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f webhook-config.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the webhook is functioning as expected. For example, if you have configured dynamic admission to reserve specific namespaces, confirm that requests to create those namespaces are rejected and that requests to create non-reserved namespaces succeed.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="olm-upgrades">
+  <title>Operator installation and upgrade workflow in OLM</title>
+  <shortdesc>In the Operator Lifecycle Manager (OLM) ecosystem, the <codeph>ClusterServiceVersion</codeph> (CSV), <codeph>CatalogSource</codeph>, and <codeph>Subscription</codeph> resources are used to resolve Operator installations and upgrades.</shortdesc>
+  <refbody>
+    <section>
+      <p>The following resources are used to resolve Operator installations and upgrades:</p>
+      <ul>
+        <li><codeph>ClusterServiceVersion</codeph> (CSV)</li>
+        <li>
+          <codeph>CatalogSource</codeph>
+        </li>
+        <li>
+          <codeph>Subscription</codeph>
+        </li>
+      </ul>
+      <p>Operator metadata, defined in CSVs, can be stored in a collection called a catalog source. OLM uses catalog sources, which use the <xref format="html" href="https://github.com/operator-framework/operator-registry" scope="external">Operator Registry API</xref>, to query for available Operators as well as upgrades for installed Operators.</p>
+      <fig>
+        <title>Catalog source overview</title>
+        <image href="../images/olm-catalogsource.png" placement="break">
+          <alt>olm catalogsource</alt>
+        </image>
+      </fig>
+      <p>Within a catalog source, Operators are organized into <i>packages</i> and streams of updates called <i>channels</i>, which should be a familiar update pattern from OpenShift Container Platform or other software on a continuous release cycle like web browsers.</p>
+      <fig>
+        <title>Packages and channels in a Catalog source</title>
+        <image href="../images/olm-channels.png" placement="break">
+          <alt>olm channels</alt>
+        </image>
+      </fig>
+      <p>A user indicates a particular package and channel in a particular catalog source in a <i>subscription</i>, for example an <codeph>etcd</codeph> package and its <codeph>alpha</codeph> channel. If a subscription is made to a package that has not yet been installed in the namespace, the latest Operator for that package is installed.</p>
+      <note type="note">
+        <p>OLM deliberately avoids version comparisons, so the "latest" or "newest" Operator available from a given <i>catalog</i> → <i>channel</i> → <i>package</i> path does not necessarily need to be the highest version number. It should be thought of more as the <i>head</i> reference of a channel, similar to a Git repository.</p>
+      </note>
+      <p>Each CSV has a <codeph>replaces</codeph> parameter that indicates which Operator it replaces. This builds a graph of CSVs that can be queried by OLM, and updates can be shared between channels. Channels can be thought of as entry points into the graph of updates:</p>
+      <fig>
+        <title>OLM graph of available channel updates</title>
+        <image href="../images/olm-replaces.png" placement="break">
+          <alt>olm replaces</alt>
+        </image>
+      </fig>
+      <p>
+        <b>Example channels in a package</b>
+      </p>
+      <codeblock outputclass="language-yaml">packageName: example
+channels:
+- name: alpha
+  currentCSV: example.v0.1.2
+- name: beta
+  currentCSV: example.v0.1.3
+defaultChannel: alpha</codeblock>
+      <p>For OLM to successfully query for updates, given a catalog source, package, channel, and CSV, a catalog must be able to return, unambiguously and deterministically, a single CSV that <codeph>replaces</codeph> the input CSV.</p>
+    </section>
+    <section id="olm-upgrades-example-upgrade-path">
+      <title>Example upgrade path</title>
+      <p>For an example upgrade scenario, consider an installed Operator corresponding to CSV version <codeph>0.1.1</codeph>. OLM queries the catalog source and detects an upgrade in the subscribed channel with new CSV version <codeph>0.1.3</codeph> that replaces an older but not-installed CSV version <codeph>0.1.2</codeph>, which in turn replaces the older and installed CSV version <codeph>0.1.1</codeph>.</p>
+      <p>OLM walks back from the channel head to previous versions via the <codeph>replaces</codeph> field specified in the CSVs to determine the upgrade path <codeph>0.1.3</codeph> → <codeph>0.1.2</codeph> → <codeph>0.1.1</codeph>; the direction of the arrow indicates that the former replaces the latter. OLM upgrades the Operator one version at the time until it reaches the channel head.</p>
+      <p>For this given scenario, OLM installs Operator version <codeph>0.1.2</codeph> to replace the existing Operator version <codeph>0.1.1</codeph>. Then, it installs Operator version <codeph>0.1.3</codeph> to replace the previously installed Operator version <codeph>0.1.2</codeph>. At this point, the installed operator version <codeph>0.1.3</codeph> matches the channel head and the upgrade is completed.</p>
+    </section>
+    <section id="olm-upgrades-skipping">
+      <title>Skipping upgrades</title>
+      <p>The basic path for upgrades in OLM is:</p>
+      <ul>
+        <li>A catalog source is updated with one or more updates to an Operator.</li>
+        <li>OLM traverses every version of the Operator until reaching the latest version the catalog source contains.</li>
+      </ul>
+      <p>However, sometimes this is not a safe operation to perform. There will be cases where a published version of an Operator should never be installed on a cluster if it has not already, for example because a version introduces a serious vulnerability.</p>
+      <p>In those cases, OLM must consider two cluster states and provide an update graph that supports both:</p>
+      <ul>
+        <li>The "bad" intermediate Operator has been seen by the cluster and installed.</li>
+        <li>The "bad" intermediate Operator has not yet been installed onto the cluster.</li>
+      </ul>
+      <p>By shipping a new catalog and adding a <i>skipped</i> release, OLM is ensured that it can always get a single unique update regardless of the cluster state and whether it has seen the bad update yet.</p>
+      <p>
+        <b>Example CSV with skipped release</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  name: etcdoperator.v0.9.2
+  namespace: placeholder
+  annotations:
+spec:
+    displayName: etcd
+    description: Etcd Operator
+    replaces: etcdoperator.v0.9.0
+    skips:
+    - etcdoperator.v0.9.1</codeblock>
+      <p>Consider the following example of <b>Old CatalogSource</b> and <b>New CatalogSource</b>.</p>
+      <fig>
+        <title>Skipping updates</title>
+        <image href="../images/olm-skipping-updates.png" placement="break">
+          <alt>olm skipping updates</alt>
+        </image>
+      </fig>
+      <p>This graph maintains that:</p>
+      <ul>
+        <li>Any Operator found in <b>Old CatalogSource</b> has a single replacement in <b>New CatalogSource</b>.</li>
+        <li>Any Operator found in <b>New CatalogSource</b> has a single replacement in <b>New CatalogSource</b>.</li>
+        <li>If the bad update has not yet been installed, it will never be.</li>
+      </ul>
+    </section>
+    <section id="olm-upgrades-replacing-multiple">
+      <title>Replacing multiple Operators</title>
+      <p>Creating <b>New CatalogSource</b> as described requires publishing CSVs that <codeph>replace</codeph> one Operator, but can <codeph>skip</codeph> several. This can be accomplished using the <codeph>skipRange</codeph> annotation:</p>
+      <codeblock outputclass="language-yaml">olm.skipRange: &lt;semver_range&gt;</codeblock>
+      <p>where <codeph>&lt;semver_range&gt;</codeph> has the version range format supported by the <xref format="html" href="https://github.com/blang/semver#ranges" scope="external">semver library</xref>.</p>
+      <p>When searching catalogs for updates, if the head of a channel has a <codeph>skipRange</codeph> annotation and the currently installed Operator has a version field that falls in the range, OLM updates to the latest entry in the channel.</p>
+      <p>The order of precedence is:</p>
+      <ol>
+        <li>Channel head in the source specified by <codeph>sourceName</codeph> on the subscription, if the other criteria for skipping are met.</li>
+        <li>The next Operator that replaces the current one, in the source specified by <codeph>sourceName</codeph>.</li>
+        <li>Channel head in another source that is visible to the subscription, if the other criteria for skipping are met.</li>
+        <li>The next Operator that replaces the current one in any source visible to the
+subscription.</li>
+      </ol>
+      <p>
+        <b>Example CSV with <codeph>skipRange</codeph></b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+    name: elasticsearch-operator.v4.1.2
+    namespace: &lt;namespace&gt;
+    annotations:
+        olm.skipRange: '&gt;=4.1.0 &lt;4.1.2'</codeblock>
+    </section>
+    <section id="olm-upgrades-z-stream">
+      <title>Z-stream support</title>
+      <p>A <i>z-stream</i>, or patch release, must replace all previous z-stream releases for the same minor version. OLM does not consider major, minor, or patch versions, it just needs to build the correct graph in a catalog.</p>
+      <p>In other words, OLM must be able to take a graph as in <b>Old CatalogSource</b> and, similar to before, generate a graph as in <b>New CatalogSource</b>:</p>
+      <fig>
+        <title>Replacing several Operators</title>
+        <image href="../images/olm-z-stream.png" placement="break">
+          <alt>olm z stream</alt>
+        </image>
+      </fig>
+      <p>This graph maintains that:</p>
+      <ul>
+        <li>Any Operator found in <b>Old CatalogSource</b> has a single replacement in <b>New CatalogSource</b>.</li>
+        <li>Any Operator found in <b>New CatalogSource</b> has a single replacement in <b>New CatalogSource</b>.</li>
+        <li>Any z-stream release in <b>Old CatalogSource</b> will update to the latest z-stream release in <b>New CatalogSource</b>.</li>
+        <li>Unavailable releases can be considered "virtual" graph nodes; their content does not need to exist, the registry just needs to respond as if the graph looks like this.</li>
+      </ul>
+    </section>
+  </refbody>
+</reference>

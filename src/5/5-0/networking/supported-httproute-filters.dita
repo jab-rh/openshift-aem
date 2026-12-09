@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="supported-httproute-filters">
+  <title>Supported HTTPRoute filters</title>
+  <shortdesc>Filters apply processing directions to the HTTP request, such as header modification or redirect to another URL. You can specify up to 16 filters in a rule and combine most filter types except <codeph>urlRewrite</codeph> and <codeph>requestRedirect</codeph>.</shortdesc>
+  <refbody>
+    <section>
+      <p>You can apply the following filter types to a rule:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>requestRedirect</codeph>
+          </dt>
+          <dd>Responds to an HTTP request with an HTTP 3xx code, instructing the client to retrieve another URL. Optional fields include scheme (<codeph>http | https</codeph>), <codeph>hostname</codeph>, <codeph>path</codeph> (<codeph>type: replaceFullPath | replacePrefixMatch</codeph>, string values for <codeph>replaceFullPath</codeph> or <codeph>replacePrefixMatch</codeph>), <codeph>port</codeph>, and <codeph>statusCode</codeph> (<codeph>301 | 302 | 303 | 307 | 308</codeph>).</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>requestHeaderModifier</codeph>
+          </dt>
+          <dd>Modifies an HTTP request’s headers. Only one modifier per header may be specified. Multiple values for a header must be comma-separated. Up to 16 header filters may be listed. Fields are one of <codeph>Set</codeph>, <codeph>Add</codeph>, <codeph>Remove</codeph>. These fields can modify, add, and remove up to 16 header values that match a given name.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>responseHeaderModifier</codeph>
+          </dt>
+          <dd>Available on Red Hat OpenShift Service Mesh, this extended filter modifies an HTTP response’s headers with the same constraints as <codeph>requestHeaderModifier</codeph>.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>requestMirror</codeph>
+          </dt>
+          <dd>Available on Red Hat OpenShift Service Mesh, this extended filter mirrors (sends duplicate) requests to specified destinations (<codeph>backendRef</codeph>). Fields include: <codeph>backendRef</codeph>, and the optional percent or fraction to specify the portion of requests that should be mirrored. If neither percent nor fraction are specified, then 100% of requests are mirrored.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>urlRewrite</codeph>
+          </dt>
+          <dd>Available on Red Hat OpenShift Service Mesh, this extended filter modifies an HTTP request’s hostname, path, or both. The filter cannot be used in combination with the <codeph>requestRedirect</codeph> filter. However, the path semantics for <codeph>requestRedirect</codeph> can be used for <codeph>urlRewrite</codeph>. For example, you can specify <codeph>type: replaceFullPath | replacePrefixMatch</codeph>, string values for <codeph>replaceFullPath</codeph> or <codeph>replacePrefixMatch</codeph>.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>cors</codeph>
+          </dt>
+          <dd>Available on Red Hat OpenShift Service Mesh and this extended filter configures Cross-Origin Resource Sharing (CORS). CORS lets a browser permit a web application from one origin to access resources from a different origin. Use a CORS filter when a browser-based application needs to request resources from a different origin. The gateway applies the policy and answers pre-flight requests directly, so your backend services do not have to implement CORS themselves. Fields include <codeph>allowOrigins</codeph>, <codeph>allowMethods</codeph>, <codeph>allowHeaders</codeph>, <codeph>exposeHeaders</codeph>, <codeph>allowCredentials</codeph>, and <codeph>maxAge</codeph>. For information, see "Cross-Origin Resource Sharing".</dd>
+        </dlentry>
+      </dl>
+      <p>The following example demonstrates a complete <codeph>HTTPRoute</codeph> custom resource (CR) with a <codeph>requestRedirect</codeph> filter that issues a permanent redirect (301) from HTTP to HTTPS:</p>
+      <codeblock outputclass="language-yaml">apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: &lt;http_filter_example&gt;
+  namespace: &lt;example_application&gt;
+spec:
+  parentRefs:
+  - name: &lt;example_gateway&gt;
+    namespace: openshift-ingress
+  hostnames:
+  - "&lt;example.com&gt;"
+  rules:
+  - filters:
+    - type: RequestRedirect
+      requestRedirect:
+        scheme: https
+        statusCode: 301</codeblock>
+      <ul>
+        <li><codeph>hostnames</codeph> defines the domain, such as <codeph>&lt;example.com&gt;</codeph>, that this route applies to.</li>
+        <li><codeph>filters</codeph> specifies the processing logic. In this example, the <codeph>RequestRedirect</codeph> type is used.</li>
+        <li><codeph>scheme: https</codeph> instructs the gateway to redirect the client to the secure version of the URL.</li>
+        <li><codeph>statusCode: 301</codeph> indicates a permanent redirect.</li>
+      </ul>
+      <p>The following snippet demonstrates how to configure a <codeph>requestHeaderModifier</codeph> filter that adds a new header, modifies an existing header, and removes a specific header:</p>
+      <codeblock outputclass="language-yaml">spec:
+  rules:
+  - filters:
+    - type: RequestHeaderModifier
+      requestHeaderModifier:
+        add:
+        - name: &lt;my_header_name&gt;
+          value: &lt;my_header_value&gt;
+    - type: RequestHeaderModifier
+      requestHeaderModifier:
+        set:
+        - name: &lt;old_header&gt;
+          value: &lt;new_header_value&gt;
+    - type: RequestHeaderModifier
+      requestHeaderModifier:
+        remove: ["x-request-id"]</codeblock>
+      <p>The following snippet demonstrates how to configure a <codeph>cors</codeph> filter that allows a browser-based application served from a different origin to call your backend:</p>
+      <codeblock outputclass="language-yaml">spec:
+  rules:
+  - filters:
+    - type: CORS
+      cors:
+        allowOrigins:
+        - "https://&lt;trusted_origin.com&gt;"
+        allowMethods:
+        - GET
+        - POST
+        allowHeaders:
+        - Content-Type
+        exposeHeaders:
+        - X-Custom-Response-Header
+        allowCredentials: true
+        maxAge: 3600</codeblock>
+      <ul>
+        <li><codeph>allowOrigins</codeph> lists the origins the browser is permitted to make cross-origin requests from, such as <codeph>https://&lt;trusted_origin.com&gt;</codeph>.</li>
+        <li><codeph>allowMethods</codeph> lists the HTTP methods allowed for cross-origin requests.</li>
+        <li><codeph>allowHeaders</codeph> lists the request headers a client is allowed to send.</li>
+        <li><codeph>exposeHeaders</codeph> lists the response headers the browser is allowed to read.</li>
+        <li><codeph>allowCredentials</codeph> when set to <codeph>true</codeph> allows the browser to include credentials, such as cookies, in the request.</li>
+        <li><codeph>maxAge</codeph> specifies for how long the browser caches the pre-flight response in seconds.</li>
+      </ul>
+    </section>
+  </refbody>
+</reference>

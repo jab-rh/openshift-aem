@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="hcp-autoscaling-to-from-zero">
+  <title>Autoscaling to and from zero on hosted control planes node pools</title>
+  <shortdesc>You can configure hosted control planes node pools to autoscale down to zero compute nodes when no schedulable workloads remain on the pool and to provision nodes on-demand when pending pods require capacity.</shortdesc>
+  <conbody>
+    <p>This capability reduces idle compute costs for variable workloads while the hosted control plane stays available.</p>
+    <note type="note">
+      <p>Scale-from-zero autoscaling is available on OpenShift Container Platform 4.18 and later for eligible hosted control planes deployments on Amazon Web Services (AWS) and Azure.
+Platform validation and HyperShift Operator configuration determine whether a node pool can use <codeph>spec.autoScaling.min: 0</codeph>.</p>
+    </note>
+    <p>When you enable autoscaling on a <codeph>NodePool</codeph> object, you set <codeph>spec.autoScaling.min</codeph> to <codeph>0</codeph> and omit <codeph>spec.replicas</codeph>. The cluster autoscaler then manages pool size instead of a fixed replica count.</p>
+    <p>The cluster autoscaler scales up from zero differently than it scales pools that already have nodes. When a pool has zero nodes, the autoscaler cannot observe utilization on existing compute nodes. Instead, it uses instance-type metadata from the cloud provider (CPU, memory, and GPU capacity for the <codeph>NodePool</codeph> platform configuration) to decide how many nodes to provision for pending pods.</p>
+    <p>This behavior contrasts with classic fixed-minimum autoscaling, where <codeph>spec.autoScaling.min</codeph> is at least <codeph>1</codeph>. With a minimum of one or more replicas, the pool always retains at least one node even when workloads are idle.</p>
+    <p>The hosted control plane remains operational when compute node pools scale to zero. Control plane pods continue running on the management cluster. Workloads that target a scale-to-zero pool remain unschedulable until the autoscaler provisions new nodes.</p>
+    <section id="hcp-autoscaling-terminology">
+      <title>Terminology</title>
+      <dl>
+        <dlentry>
+          <dt><codeph>AutoscalingEnabled</codeph> condition</dt>
+          <dd>A <codeph>NodePool</codeph> status condition that reports whether autoscaling is correctly configured and active on the pool.
+Verify that this condition is <codeph>True</codeph> after you enable autoscaling.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>minimum replicas</dt>
+          <dd>The <codeph>spec.autoScaling.min</codeph> value on a <codeph>NodePool</codeph> object. When autoscaling is enabled, this value is the lowest number of nodes the autoscaler can scale the pool to.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>non-tainted pools</dt>
+          <dd>Node pools without taints that can accept system and user workloads. These pools must keep baseline capacity for highly available platform Operators.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>scale-from-zero</dt>
+          <dd>Provisioning the first node in a pool that currently has zero nodes because pending pods require capacity.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>scale-to-zero</dt>
+          <dd>Reducing a pool to zero nodes when no schedulable workloads remain on that pool and autoscaling minimum is <codeph>0</codeph>.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>tainted pools</dt>
+          <dd>Node pools with taints that restrict which pods can schedule on them. Tainted workload pools are typical candidates for <codeph>spec.autoScaling.min: 0</codeph>.</dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="hcp-scale-to-zero-use-cases">
+      <title>Use cases for scale-to-zero autoscaling</title>
+      <p>Scale-to-zero autoscaling is appropriate for the following scenarios:</p>
+      <ul>
+        <li>Development and test node pools that are idle outside business hours</li>
+        <li>Batch or burst workload pools that run jobs periodically</li>
+        <li>GPU or specialized instance pools that are expensive when idle</li>
+        <li>Tainted workload pools that isolate optional capacity from system workloads</li>
+      </ul>
+      <p>In each case, keep separate baseline pools for platform Operators and confine scale-to-zero configuration to pools that tolerate cold-start latency.</p>
+      <p>Do not use scale-to-zero autoscaling in the following scenarios:</p>
+      <ul>
+        <li>Do not configure scale-to-zero on pools that must always accept system or highly available platform workloads.</li>
+        <li>Scaling all non-tainted node pools to zero violates the cluster-level minimum replica constraint and can prevent system pods from scheduling.</li>
+        <li>Do not use scale-to-zero as a substitute for full cluster hibernation.</li>
+        <li>Data-plane node pool autoscaling removes compute nodes only; the hosted control plane and management infrastructure remain active.</li>
+      </ul>
+    </section>
+    <section id="hcp-scale-to-zero-best-practices">
+      <title>Best practices for scale-to-zero autoscaling</title>
+      <dl>
+        <dlentry>
+          <dt>Base and burst pool architecture</dt>
+          <dd>
+            <p>Keep at least two non-tainted compute nodes across baseline pools for highly available platform Operators. Confine <codeph>spec.autoScaling.min: 0</codeph> to tainted burst pools that run dev, test, batch, or specialized workloads.</p>
+            <p>Do not scale all non-tainted pools to zero. Use taints and tolerations to isolate burst capacity from system scheduling requirements.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Platform and version eligibility</dt>
+          <dd>
+            <p>Configure scale-to-zero only on AWS or Azure hosted clusters running OpenShift Container Platform 4.18 or later with a HyperShift Operator release that includes the backport.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Drain timeout tuning</dt>
+          <dd>
+            <p>Set <codeph>nodeDrainTimeout</codeph> and <codeph>nodeVolumeDetachTimeout</codeph> to positive values when workloads use persistent storage or long termination grace periods. Zero values block drain and detach operations and can leave nodes stuck during scale-down.</p>
+            <p>Tune timeouts for cost-optimization patterns such as nightly scale-down of dev pools.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Scale-up latency planning</dt>
+          <dd>
+            <p>Expect cold-start delay when pools scale from zero. Nodes must provision, join the cluster, and pull images before pending pods schedule.</p>
+            <p>Plan batch jobs and interactive workloads to tolerate this latency, or keep a small nonzero minimum on latency-sensitive pools.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Distinguish autoscaling from hibernation</dt>
+          <dd>
+            <p>Data-plane node pool autoscaling removes compute nodes only. The hosted control plane remains active on the management cluster. Full cluster hibernation is a separate operational pattern.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Cluster-level minimum replica constraint</dt>
+          <dd>
+            <p>The sum of <codeph>spec.autoScaling.min</codeph> (or fixed <codeph>spec.replicas</codeph> when autoscaling is disabled) across all non-tainted node pools must be at least <codeph>2</codeph>.</p>
+            <p>This constraint ensures highly available platform Operators, such as ingress, console, monitoring, and image registry, can schedule second replicas that require anti-affinity across compute nodes.</p>
+            <p>Tainted workload pools might use <codeph>spec.autoScaling.min: 0</codeph> because taints prevent system pods from scheduling on those nodes.
+Baseline non-tainted pools must retain enough minimum capacity to satisfy the cluster-wide constraint.</p>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+  </conbody>
+</concept>

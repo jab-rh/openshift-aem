@@ -1,0 +1,339 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-about-topology-aware-lifecycle-manager-blocking-crs">
+  <title>Blocking ClusterGroupUpgrade CRs</title>
+  <shortdesc>You can create multiple <codeph>ClusterGroupUpgrade</codeph> CRs and control their order of application.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the Topology Aware Lifecycle Manager (TALM).</li>
+        <li>Provision one or more managed clusters.</li>
+        <li>Log in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>Create RHACM policies in the hub cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>For example, if you create <codeph>ClusterGroupUpgrade</codeph> CR C that blocks the start of <codeph>ClusterGroupUpgrade</codeph> CR A, then <codeph>ClusterGroupUpgrade</codeph> CR A cannot start until the status of <codeph>ClusterGroupUpgrade</codeph> CR C becomes <codeph>UpgradeComplete</codeph>.</p>
+      <p>One <codeph>ClusterGroupUpgrade</codeph> CR can have multiple blocking CRs. In this case, all the blocking CRs must complete before the upgrade for the current CR can start.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Save the content of the <codeph>ClusterGroupUpgrade</codeph> CRs in the <codeph>cgu-a.yaml</codeph>, <codeph>cgu-b.yaml</codeph>, and <codeph>cgu-c.yaml</codeph> files.
+</cmd>
+        <info>
+          <div>
+            <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: cgu-a
+  namespace: default
+spec:
+  blockingCRs:
+  - name: cgu-c
+    namespace: default
+  clusters:
+  - spoke1
+  - spoke2
+  - spoke3
+  enable: false
+  managedPolicies:
+  - policy1-common-cluster-version-policy
+  - policy2-common-pao-sub-policy
+  - policy3-common-ptp-sub-policy
+  remediationStrategy:
+    canaries:
+    - spoke1
+    maxConcurrency: 2
+    timeout: 240
+status:
+  conditions:
+  - message: The ClusterGroupUpgrade CR is not enabled
+    reason: UpgradeNotStarted
+    status: "False"
+    type: Ready
+  managedPoliciesForUpgrade:
+  - name: policy1-common-cluster-version-policy
+    namespace: default
+  - name: policy2-common-pao-sub-policy
+    namespace: default
+  - name: policy3-common-ptp-sub-policy
+    namespace: default
+  placementBindings:
+  - cgu-a-policy1-common-cluster-version-policy
+  - cgu-a-policy2-common-pao-sub-policy
+  - cgu-a-policy3-common-ptp-sub-policy
+  placementRules:
+  - cgu-a-policy1-common-cluster-version-policy
+  - cgu-a-policy2-common-pao-sub-policy
+  - cgu-a-policy3-common-ptp-sub-policy
+  remediationPlan:
+  - - spoke1
+  - - spoke2</codeblock>
+            <ul>
+              <li><codeph>spec.blockingCRs.name</codeph> defines the blocking CRs. The <codeph>cgu-a</codeph> update cannot start until <codeph>cgu-c</codeph> is complete.</li>
+            </ul>
+            <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: cgu-b
+  namespace: default
+spec:
+  blockingCRs:
+  - name: cgu-a
+    namespace: default
+  clusters:
+  - spoke4
+  - spoke5
+  enable: false
+  managedPolicies:
+  - policy1-common-cluster-version-policy
+  - policy2-common-pao-sub-policy
+  - policy3-common-ptp-sub-policy
+  - policy4-common-sriov-sub-policy
+  remediationStrategy:
+    maxConcurrency: 1
+    timeout: 240
+status:
+  conditions:
+  - message: The ClusterGroupUpgrade CR is not enabled
+    reason: UpgradeNotStarted
+    status: "False"
+    type: Ready
+  managedPoliciesForUpgrade:
+  - name: policy1-common-cluster-version-policy
+    namespace: default
+  - name: policy2-common-pao-sub-policy
+    namespace: default
+  - name: policy3-common-ptp-sub-policy
+    namespace: default
+  - name: policy4-common-sriov-sub-policy
+    namespace: default
+  placementBindings:
+  - cgu-b-policy1-common-cluster-version-policy
+  - cgu-b-policy2-common-pao-sub-policy
+  - cgu-b-policy3-common-ptp-sub-policy
+  - cgu-b-policy4-common-sriov-sub-policy
+  placementRules:
+  - cgu-b-policy1-common-cluster-version-policy
+  - cgu-b-policy2-common-pao-sub-policy
+  - cgu-b-policy3-common-ptp-sub-policy
+  - cgu-b-policy4-common-sriov-sub-policy
+  remediationPlan:
+  - - spoke4
+  - - spoke5
+  status: {}</codeblock>
+            <p>The <codeph>cgu-b</codeph> update cannot start until <codeph>cgu-a</codeph> is complete.</p>
+            <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: cgu-c
+  namespace: default
+spec:
+  clusters:
+  - spoke6
+  enable: false
+  managedPolicies:
+  - policy1-common-cluster-version-policy
+  - policy2-common-pao-sub-policy
+  - policy3-common-ptp-sub-policy
+  - policy4-common-sriov-sub-policy
+  remediationStrategy:
+    maxConcurrency: 1
+    timeout: 240
+status:
+  conditions:
+  - message: The ClusterGroupUpgrade CR is not enabled
+    reason: UpgradeNotStarted
+    status: "False"
+    type: Ready
+  managedPoliciesCompliantBeforeUpgrade:
+  - policy2-common-pao-sub-policy
+  - policy3-common-ptp-sub-policy
+  managedPoliciesForUpgrade:
+  - name: policy1-common-cluster-version-policy
+    namespace: default
+  - name: policy4-common-sriov-sub-policy
+    namespace: default
+  placementBindings:
+  - cgu-c-policy1-common-cluster-version-policy
+  - cgu-c-policy4-common-sriov-sub-policy
+  placementRules:
+  - cgu-c-policy1-common-cluster-version-policy
+  - cgu-c-policy4-common-sriov-sub-policy
+  remediationPlan:
+  - - spoke6
+  status: {}</codeblock>
+            <p>The <codeph>cgu-c</codeph> update does not have any blocking CRs. TALM starts the <codeph>cgu-c</codeph> update when the <codeph>enable</codeph> field is set to <codeph>true</codeph>.</p>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ClusterGroupUpgrade</codeph> CRs by running the following command for each relevant CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;name&gt;.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Start the update process by running the following command for each relevant CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --namespace=default patch clustergroupupgrade.ran.openshift.io/&lt;name&gt; \
+--type merge -p '{"spec":{"enable":true}}'</codeblock>
+          <p>The following examples show <codeph>ClusterGroupUpgrade</codeph> CRs where the <codeph>enable</codeph> field is set to <codeph>true</codeph>:</p>
+          <div>
+            <p>Example for <codeph>cgu-a</codeph> with blocking CRs:</p>
+            <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: cgu-a
+  namespace: default
+spec:
+  blockingCRs:
+  - name: cgu-c
+    namespace: default
+  clusters:
+  - spoke1
+  - spoke2
+  - spoke3
+  enable: true
+  managedPolicies:
+  - policy1-common-cluster-version-policy
+  - policy2-common-pao-sub-policy
+  - policy3-common-ptp-sub-policy
+  remediationStrategy:
+    canaries:
+    - spoke1
+    maxConcurrency: 2
+    timeout: 240
+status:
+  conditions:
+  - message: 'The ClusterGroupUpgrade CR is blocked by other CRs that have not yet
+      completed: [cgu-c]'
+    reason: UpgradeCannotStart
+    status: "False"
+    type: Ready
+  managedPoliciesForUpgrade:
+  - name: policy1-common-cluster-version-policy
+    namespace: default
+  - name: policy2-common-pao-sub-policy
+    namespace: default
+  - name: policy3-common-ptp-sub-policy
+    namespace: default
+  placementBindings:
+  - cgu-a-policy1-common-cluster-version-policy
+  - cgu-a-policy2-common-pao-sub-policy
+  - cgu-a-policy3-common-ptp-sub-policy
+  placementRules:
+  - cgu-a-policy1-common-cluster-version-policy
+  - cgu-a-policy2-common-pao-sub-policy
+  - cgu-a-policy3-common-ptp-sub-policy
+  remediationPlan:
+  - - spoke1
+  - - spoke2
+  status: {}</codeblock>
+            <p>Shows the list of blocking CRs.</p>
+            <p>Example for <codeph>cgu-b</codeph> with blocking CRs:</p>
+            <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: cgu-b
+  namespace: default
+spec:
+  blockingCRs:
+  - name: cgu-a
+    namespace: default
+  clusters:
+  - spoke4
+  - spoke5
+  enable: true
+  managedPolicies:
+  - policy1-common-cluster-version-policy
+  - policy2-common-pao-sub-policy
+  - policy3-common-ptp-sub-policy
+  - policy4-common-sriov-sub-policy
+  remediationStrategy:
+    maxConcurrency: 1
+    timeout: 240
+status:
+  conditions:
+  - message: 'The ClusterGroupUpgrade CR is blocked by other CRs that have not yet
+      completed: [cgu-a]'
+    reason: UpgradeCannotStart
+    status: "False"
+    type: Ready
+  managedPoliciesForUpgrade:
+  - name: policy1-common-cluster-version-policy
+    namespace: default
+  - name: policy2-common-pao-sub-policy
+    namespace: default
+  - name: policy3-common-ptp-sub-policy
+    namespace: default
+  - name: policy4-common-sriov-sub-policy
+    namespace: default
+  placementBindings:
+  - cgu-b-policy1-common-cluster-version-policy
+  - cgu-b-policy2-common-pao-sub-policy
+  - cgu-b-policy3-common-ptp-sub-policy
+  - cgu-b-policy4-common-sriov-sub-policy
+  placementRules:
+  - cgu-b-policy1-common-cluster-version-policy
+  - cgu-b-policy2-common-pao-sub-policy
+  - cgu-b-policy3-common-ptp-sub-policy
+  - cgu-b-policy4-common-sriov-sub-policy
+  remediationPlan:
+  - - spoke4
+  - - spoke5
+  status: {}</codeblock>
+            <p>Shows the list of blocking CRs.</p>
+            <p>Example for <codeph>cgu-c</codeph> with blocking CRs:</p>
+            <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: cgu-c
+  namespace: default
+spec:
+  clusters:
+  - spoke6
+  enable: true
+  managedPolicies:
+  - policy1-common-cluster-version-policy
+  - policy2-common-pao-sub-policy
+  - policy3-common-ptp-sub-policy
+  - policy4-common-sriov-sub-policy
+  remediationStrategy:
+    maxConcurrency: 1
+    timeout: 240
+status:
+  conditions:
+  - message: The ClusterGroupUpgrade CR has upgrade policies that are still non compliant
+    reason: UpgradeNotCompleted
+    status: "False"
+    type: Ready
+  managedPoliciesCompliantBeforeUpgrade:
+  - policy2-common-pao-sub-policy
+  - policy3-common-ptp-sub-policy
+  managedPoliciesForUpgrade:
+  - name: policy1-common-cluster-version-policy
+    namespace: default
+  - name: policy4-common-sriov-sub-policy
+    namespace: default
+  placementBindings:
+  - cgu-c-policy1-common-cluster-version-policy
+  - cgu-c-policy4-common-sriov-sub-policy
+  placementRules:
+  - cgu-c-policy1-common-cluster-version-policy
+  - cgu-c-policy4-common-sriov-sub-policy
+  remediationPlan:
+  - - spoke6
+  status:
+    currentBatch: 1
+    remediationPlanForBatch:
+      spoke6: 0</codeblock>
+            <p>The <codeph>cgu-c</codeph> update does not have any blocking CRs.</p>
+          </div>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

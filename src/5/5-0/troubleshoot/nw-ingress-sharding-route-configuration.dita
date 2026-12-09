@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-ingress-sharding-route-configuration">
+  <title>Creating a route for Ingress Controller sharding</title>
+  <shortdesc>Ingress Controller sharding balances incoming traffic among a set of Ingress Controllers and can isolate traffic to a specific Ingress Controller. You create a route to direct traffic to the appropriate shard.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You are logged in as a project administrator.</li>
+        <li>You have a web application that exposes a port and an HTTP or TLS endpoint listening for traffic on the port.</li>
+        <li>You have configured the Ingress Controller for sharding.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a project called <codeph>hello-openshift</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project hello-openshift</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a pod in the project by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f https://raw.githubusercontent.com/openshift/origin/master/examples/hello-openshift/hello-pod.json</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a service called <codeph>hello-openshift</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc expose pod/hello-openshift</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a route definition called <codeph>hello-openshift-route.yaml</codeph>:
+</cmd>
+        <info>
+          <p>
+            <b>YAML definition of the created route for sharding</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  labels:
+    type: sharded
+  name: hello-openshift-edge
+  namespace: hello-openshift
+spec:
+  subdomain: hello-openshift
+  tls:
+    termination: edge
+  to:
+    kind: Service
+    name: hello-openshift</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>type</codeph>
+              </dt>
+              <dd>Specifies both the label key and its corresponding label value must match the ones specified in the Ingress Controller. In this example, the Ingress Controller has the label key and value <codeph>type: sharded</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>subdomain</codeph>
+              </dt>
+              <dd>Specifies the route gets exposed by using the value of the <codeph>subdomain</codeph> field. When you specify the <codeph>subdomain</codeph> field, you must leave the hostname unset. If you specify both the <codeph>host</codeph> and <codeph>subdomain</codeph> fields, then the route uses the value of the <codeph>host</codeph> field, and ignore the <codeph>subdomain</codeph> field.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Use <codeph>hello-openshift-route.yaml</codeph> to create a route to the <codeph>hello-openshift</codeph> application by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n hello-openshift create -f hello-openshift-route.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Get the status of the route with the following command:
+<codeblock outputclass="language-terminal">$ oc -n hello-openshift get routes/hello-openshift-edge -o yaml</codeblock><p>The resulting <codeph>Route</codeph> resource should look similar to the following:</p><p><b>Example output</b></p><codeblock outputclass="language-yaml">apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  labels:
+    type: sharded
+  name: hello-openshift-edge
+  namespace: hello-openshift
+spec:
+  subdomain: hello-openshift
+  tls:
+    termination: edge
+  to:
+    kind: Service
+    name: hello-openshift
+status:
+  ingress:
+  - host: hello-openshift.&lt;apps-sharded.basedomain.example.net&gt;
+    routerCanonicalHostname: router-sharded.&lt;apps-sharded.basedomain.example.net&gt;
+    routerName: sharded</codeblock><p>where:</p><dl><dlentry><dt><codeph>host</codeph></dt><dd>Specifies the hostname the Ingress Controller, or router, uses to expose the route. The value of the <codeph>host</codeph> field is automatically determined by the Ingress Controller, and uses its domain. In this example, the domain of the Ingress Controller is <codeph>&lt;apps-sharded.basedomain.example.net&gt;</codeph>.</dd></dlentry><dlentry><dt><codeph>&lt;apps-sharded.basedomain.example.net&gt;</codeph></dt><dd>Specifies the hostname of the Ingress Controller. If the hostname is not set, the route can use a subdomain instead. When you specify a subdomain, you automatically use the domain of the Ingress Controller that exposes the route. When a route is exposed by multiple Ingress Controllers, the route is hosted at multiple URLs.</dd></dlentry><dlentry><dt><codeph>routerName</codeph></dt><dd>Specifies the name of the Ingress Controller. In this example, the Ingress Controller has the name <codeph>sharded</codeph>.</dd></dlentry></dl></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

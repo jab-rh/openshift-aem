@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="multi-architecture-modify-machine-set-azure">
+  <title>Adding a multi-architecture compute machine set to your Azure cluster</title>
+  <shortdesc>After creating a multi-architecture cluster, you can add nodes with different architectures.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You created a 64-bit ARM or 64-bit x86 boot image.</li>
+        <li>You used the installation program to create a 64-bit ARM or 64-bit x86 single-architecture cluster with the multi-architecture installer binary.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can add multi-architecture compute machines to a multi-architecture cluster in the following ways:</p>
+      <ul>
+        <li>Adding 64-bit x86 compute machines to a cluster that uses 64-bit ARM control plane machines and already includes 64-bit ARM compute machines. In this case, 64-bit x86 is considered the secondary architecture.</li>
+        <li>Adding 64-bit ARM compute machines to a cluster that uses 64-bit x86 control plane machines and already includes 64-bit x86 compute machines. In this case, 64-bit ARM is considered the secondary architecture.</li>
+      </ul>
+      <p>To create a custom compute machine set on Azure, see "Creating a compute machine set on Azure".</p>
+      <note type="note">
+        <p>Before adding a secondary architecture node to your cluster, it is recommended to install the Multiarch Tuning Operator, and deploy a <codeph>ClusterPodPlacementConfig</codeph> custom resource. For more information, see "Managing workloads on multi-architecture clusters by using the Multiarch Tuning Operator".</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Log in to the OpenShift CLI (<codeph>oc</codeph>).</cmd>
+      </step>
+      <step>
+        <cmd>Create a YAML file and add the configuration to create a compute machine set to control the 64-bit ARM or 64-bit x86 compute nodes in your cluster.
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>MachineSet</codeph> object for an Azure 64-bit ARM or x86 compute node</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+metadata:
+  labels:
+    machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+    machine.openshift.io/cluster-api-machine-role: worker
+    machine.openshift.io/cluster-api-machine-type: worker
+  name: &lt;infrastructure_id&gt;-machine-set-0
+  namespace: openshift-machine-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+      machine.openshift.io/cluster-api-machineset: &lt;infrastructure_id&gt;-machine-set-0
+  template:
+    metadata:
+      labels:
+        machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+        machine.openshift.io/cluster-api-machine-role: worker
+        machine.openshift.io/cluster-api-machine-type: worker
+        machine.openshift.io/cluster-api-machineset: &lt;infrastructure_id&gt;-machine-set-0
+    spec:
+      lifecycleHooks: {}
+      metadata: {}
+      providerSpec:
+        value:
+          acceleratedNetworking: true
+          apiVersion: machine.openshift.io/v1beta1
+          credentialsSecret:
+            name: azure-cloud-credentials
+            namespace: openshift-machine-api
+          image:
+            offer: ""
+            publisher: ""
+            resourceID: /resourceGroups/${RESOURCE_GROUP}/providers/Microsoft.Compute/galleries/${GALLERY_NAME}/images/rhcos-arm64/versions/1.0.0
+            sku: ""
+            version: ""
+          kind: AzureMachineProviderSpec
+          location: &lt;region&gt;
+          managedIdentity: &lt;infrastructure_id&gt;-identity
+          networkResourceGroup: &lt;infrastructure_id&gt;-rg
+          osDisk:
+            diskSettings: {}
+            diskSizeGB: 128
+            managedDisk:
+              storageAccountType: Premium_LRS
+            osType: Linux
+          publicIP: false
+          publicLoadBalancer: &lt;infrastructure_id&gt;
+          resourceGroup: &lt;infrastructure_id&gt;-rg
+          subnet: &lt;infrastructure_id&gt;-worker-subnet
+          userDataSecret:
+            name: worker-user-data
+          vmSize: Standard_D4ps_v5
+          vnet: &lt;infrastructure_id&gt;-vnet
+          zone: "&lt;zone&gt;"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>image.resourceID</codeph>
+              </dt>
+              <dd>Specifies the boot image, such as <codeph>arm64</codeph> or <codeph>amd64</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>vmSize</codeph>
+              </dt>
+              <dd>Specifies the instance type used in your installation. Some example instance types are <codeph>Standard_D4ps_v5</codeph> or <codeph>D8ps</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the compute machine set by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;file_name&gt;</codeblock>
+          <ul>
+            <li>Replace <codeph>&lt;file_name&gt;</codeph> with the name of the YAML file with compute machine set configuration. For example: <codeph>arm64-machine-set-0.yaml</codeph>, or <codeph>amd64-machine-set-0.yaml</codeph>.</li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the new machines are running by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machineset -n openshift-machine-api</codeblock><p>The output must include the machine set that you created.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                                DESIRED  CURRENT  READY  AVAILABLE  AGE
+&lt;infrastructure_id&gt;-machine-set-0                   2        2      2          2  10m</codeblock></li>
+        <li>You can check if the nodes are ready and schedulable by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nodes</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

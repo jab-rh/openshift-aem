@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hosted-cluster-etcd-restore-on-premise">
+  <title>Restoring etcd on a hosted cluster</title>
+  <shortdesc>Fix failures by restoring a snapshot of etcd on a hosted cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You completed the steps in "Backing up etcd on a hosted cluster". Ensure that you meet the prerequisites listed in that procedure.</li>
+      </ul>
+      <note type="important">
+        <p>After you back up the hosted cluster, Red Hat recommends to also back up any workloads running in the data plane cluster before proceeding with the restore process. While the etcd backup captures the control plane state, the backup does not include application data or persistent volumes in the data plane.</p>
+      </note>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>If you are working in a new terminal session from the session you used to complete the steps in "Backing up etcd on a hosted cluster", set the environment variables again as described in the backup procedure.</cmd>
+      </step>
+      <step>
+        <cmd>Scale down the etcd statefulset by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc scale -n ${CONTROL_PLANE_NAMESPACE} statefulset/etcd --replicas=0</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete volumes for second and third members by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete -n ${CONTROL_PLANE_NAMESPACE} pvc/data-etcd-1 pvc/data-etcd-2</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a pod to access the first etcd member’s data:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Get the etcd image by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ETCD_IMAGE=$(oc get -n ${CONTROL_PLANE_NAMESPACE} statefulset/etcd \
+  -o jsonpath='{ .spec.template.spec.containers[0].image }')</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a pod that allows access to etcd data:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">$ cat &lt;&lt; EOF | oc apply -n ${CONTROL_PLANE_NAMESPACE} -f -
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: etcd-data
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: etcd-data
+  template:
+    metadata:
+      labels:
+        app: etcd-data
+    spec:
+      containers:
+      - name: access
+        image: $ETCD_IMAGE
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib
+        command:
+        - /usr/bin/bash
+        args:
+        - -c
+        - |-
+          while true; do
+            sleep 1000
+          done
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: data-etcd-0
+    EOF</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Check the status of the <codeph>etcd-data</codeph> pod and wait for it to be running by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get -n ${CONTROL_PLANE_NAMESPACE} pods -l app=etcd-data</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Get the name of the <codeph>etcd-data</codeph> pod by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ DATA_POD=$(oc get -n ${CONTROL_PLANE_NAMESPACE} pods --no-headers \
+  -l app=etcd-data -o name | cut -d/ -f2)</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Copy an etcd snapshot into the pod by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc cp /tmp/etcd.snapshot.db \
+  ${CONTROL_PLANE_NAMESPACE}/${DATA_POD}:/var/lib/restored.snap.db</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove old data from the <codeph>etcd-data</codeph> pod by entering the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc exec -n ${CONTROL_PLANE_NAMESPACE} ${DATA_POD} -- rm -rf /var/lib/data</codeblock>
+          <codeblock outputclass="language-terminal">$ oc exec -n ${CONTROL_PLANE_NAMESPACE} ${DATA_POD} -- mkdir -p /var/lib/data</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Restore the etcd snapshot by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc exec -n ${CONTROL_PLANE_NAMESPACE} ${DATA_POD} -- \
+     etcdutl snapshot restore /var/lib/restored.snap.db \
+     --data-dir=/var/lib/data --skip-hash-check \
+     --name etcd-0 \
+     --initial-cluster-token=etcd-cluster \
+     --initial-cluster etcd-0=https://etcd-0.etcd-discovery.${CONTROL_PLANE_NAMESPACE}.svc:2380,etcd-1=https://etcd-1.etcd-discovery.${CONTROL_PLANE_NAMESPACE}.svc:2380,etcd-2=https://etcd-2.etcd-discovery.${CONTROL_PLANE_NAMESPACE}.svc:2380 \
+     --initial-advertise-peer-urls https://etcd-0.etcd-discovery.${CONTROL_PLANE_NAMESPACE}.svc:2380</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove the temporary etcd snapshot from the pod by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc exec -n ${CONTROL_PLANE_NAMESPACE} ${DATA_POD} -- \
+  rm /var/lib/restored.snap.db</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete data access deployment by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete -n ${CONTROL_PLANE_NAMESPACE} deployment/etcd-data</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Scale up the etcd cluster by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc scale -n ${CONTROL_PLANE_NAMESPACE} statefulset/etcd --replicas=3</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the etcd member pods to return and report as available by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get -n ${CONTROL_PLANE_NAMESPACE} pods -l app=etcd -w</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Restore reconciliation of the hosted cluster by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch -n ${HOSTED_CLUSTER_NAMESPACE} hostedclusters/${CLUSTER_NAME} \
+  -p '{"spec":{"pausedUntil":"null"}}' --type=merge</codeblock>
+          <p>This command uses the <codeph>"null"</codeph> string. When you use that string, the controller treats unrecognized strings as not paused, but it logs an error. Instead of <codeph>"null"</codeph>, you can also use <codeph>"false"</codeph>, which is valid per Common Expression Language (CEL) validation, or JSON <codeph>null</codeph>, which removes the field.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Manually roll out the hosted cluster by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc annotate hostedcluster -n \
+  &lt;hosted_cluster_namespace&gt; &lt;hosted_cluster_name&gt; \
+  hypershift.openshift.io/restart-date=$(date --iso-8601=seconds)</codeblock>
+          <p>The Multus admission controller and network node identity pods do not start yet.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the pods for the second and third members of etcd and their PVCs by entering the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete -n ${CONTROL_PLANE_NAMESPACE} pvc/data-etcd-1 pod/etcd-1 --wait=false</codeblock>
+          <codeblock outputclass="language-terminal">$ oc delete -n ${CONTROL_PLANE_NAMESPACE} pvc/data-etcd-2 pod/etcd-2 --wait=false</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Manually roll out the hosted cluster again by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc annotate hostedcluster -n \
+  &lt;hosted_cluster_namespace&gt; &lt;hosted_cluster_name&gt; \
+  hypershift.openshift.io/restart-date=$(date --iso-8601=seconds) \
+  --overwrite</codeblock>
+          <p>After a few minutes, the control plane pods start running.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>If your hosted cluster is on AWS and you need to apply OIDC fixes after the restore process, enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ hcp fix dr-oidc-iam --hc-name &lt;hosted_cluster_name&gt; --hc-namespace &lt;hosted_cluster_namespace&gt; --aws-creds ~/.aws/credentials</codeblock>
+          <p>This command regenerates the OIDC in S3 in case OIDC is deleted.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

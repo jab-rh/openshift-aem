@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="olm-pruning-index-image">
+  <title>Filtering a SQLite-based index image</title>
+  <shortdesc>An index image, based on the Operator bundle format, is a containerized snapshot of an Operator catalog. You can filter, or <i>prune</i>, an index of all but a specified list of packages, which creates a copy of the source index containing only the Operators that you want.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have <codeph>podman</codeph> version 1.9.3+.</li>
+        <li>You have <xref format="html" href="https://github.com/fullstorydev/grpcurl" scope="external"><codeph>grpcurl</codeph></xref> (third-party command-line tool).</li>
+        <li>You have installed the <codeph>opm</codeph> CLI.</li>
+        <li>You have access to a registry that supports
+<xref format="html" href="https://docs.docker.com/registry/spec/manifest-v2-2/" scope="external">Docker v2-2</xref>.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Authenticate with your target registry:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ podman login &lt;target_registry&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Determine the list of packages you want to include in your pruned index.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Run the source index image that you want to prune in a container. For example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ podman run -p50051:50051 \
+    -it registry.redhat.io/redhat/redhat-operator-index:v5.0</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">Trying to pull registry.redhat.io/redhat/redhat-operator-index:v5.0...
+Getting image source signatures
+Copying blob ae8a0c23f5b1 done
+...
+INFO[0000] serving registry                              database=/database/index.db port=50051</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>In a separate terminal session, use the <codeph>grpcurl</codeph> command to get a list of the packages provided by the index:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ grpcurl -plaintext localhost:50051 api.Registry/ListPackages &gt; packages.out</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Inspect the <codeph>packages.out</codeph> file and identify which package names from this list you want to keep in your pruned index. For example:
+</cmd>
+            <info>
+              <p>
+                <b>Example snippets of packages list</b>
+              </p>
+              <codeblock outputclass="language-text">...
+{
+  "name": "advanced-cluster-management"
+}
+...
+{
+  "name": "jaeger-product"
+}
+...
+{
+{
+  "name": "quay-operator"
+}
+...</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>In the terminal session where you executed the <codeph>podman run</codeph> command, press <uicontrol outputclass="key">Ctrl</uicontrol> and <uicontrol outputclass="key">C</uicontrol> to stop the container process.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Run the following command to prune the source index of all but the specified packages:
+</cmd>
+        <info>
+          <codeblock outputclass="language-text">$ opm index prune \
+    -f registry.redhat.io/redhat/redhat-operator-index:v5.0 \
+    -p advanced-cluster-management,jaeger-product,quay-operator \
+    [-i registry.redhat.io/openshift4/ose-operator-registry-rhel9:v5.0] \
+    -t &lt;target_registry&gt;:&lt;port&gt;/&lt;namespace&gt;/redhat-operator-index:v5.0</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>-f</codeph>
+              </dt>
+              <dd>Specifies the index to prune.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>-p</codeph>
+              </dt>
+              <dd>Specifies a comma-separated list of packages to keep.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>-i</codeph>
+              </dt>
+              <dd>Required only for IBM Power® and IBM Z® images: Specifies the Operator Registry base image with the tag that matches the target OpenShift Container Platform cluster major and minor version.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>-t</codeph>
+              </dt>
+              <dd>Specifies the custom tag for the new index image being built.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to push the new index image to your target registry:
+</cmd>
+        <info>
+          <codeblock outputclass="language-text">$ podman push &lt;target_registry&gt;:&lt;port&gt;/&lt;namespace&gt;/redhat-operator-index:v5.0</codeblock>
+          <p>where <codeph>&lt;namespace&gt;</codeph> is any existing namespace on the registry.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,397 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="proc_virt-installing-kubevirt-redfish_vcp-prepare-environment">
+  <title>Install KubeVirt Redfish</title>
+  <shortdesc>Install KubeVirt Redfish on your {VirtProductName} cluster by applying a series of custom resources (CRs).
+These CRs create the namespace, permissions, configuration, and deployment required to expose VMs through the Redfish API.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have a OpenShift Container Platform cluster with {VirtProductName} installed.</li>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You logged in to OpenShift Container Platform as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>Namespace</codeph> CR for KubeVirt Redfish by creating a YAML file with content such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Namespace
+metadata:
+  name: kubevirt-redfish
+  labels:
+    app.kubernetes.io/name: kubevirt-redfish</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f namespace.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ServiceAccount</codeph> CR by creating a YAML file with content such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubevirt-redfish
+  namespace: kubevirt-redfish
+  labels:
+    app.kubernetes.io/name: kubevirt-redfish
+    app.kubernetes.io/component: rbac</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f serviceaccount.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ClusterRole</codeph> CR with required permissions by creating a YAML file with content such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubevirt-redfish-role
+  labels:
+    app.kubernetes.io/name: kubevirt-redfish
+    app.kubernetes.io/component: rbac
+rules:
+  - apiGroups: ["kubevirt.io"]
+    resources: ["virtualmachines", "virtualmachineinstances"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["kubevirt.io"]
+    resources: ["virtualmachines/status", "virtualmachineinstances/status"]
+    verbs: ["get", "list", "watch", "patch"]
+  - apiGroups: ["kubevirt.io"]
+    resources: ["virtualmachines/restart", "virtualmachines/start", "virtualmachines/stop"]
+    verbs: ["create"]
+  - apiGroups: ["subresources.kubevirt.io"]
+    resources: ["virtualmachineinstances/pause", "virtualmachineinstances/unpause"]
+    verbs: ["create", "update"]
+  - apiGroups: [""]
+    resources: ["pods", "services", "configmaps", "secrets"]
+    verbs: ["get", "list", "watch", "create", "update", "delete"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list"]
+  - apiGroups: ["cdi.kubevirt.io"]
+    resources: ["datavolumes", "volumeimportsources"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "create", "update", "patch", "delete", "watch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list"]</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f clusterrole.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ClusterRoleBinding</codeph> CR by creating a YAML file with content such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kubevirt-redfish-binding
+  labels:
+    app.kubernetes.io/name: kubevirt-redfish
+    app.kubernetes.io/component: rbac
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubevirt-redfish-role
+subjects:
+  - kind: ServiceAccount
+    name: kubevirt-redfish
+    namespace: kubevirt-redfish</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f clusterrolebinding.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Secret</codeph> CR to enable the Redfish API to manage specific VMs:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Generate a <codeph>bcrypt</codeph> hashed password for the Redfish API by running the following command in a Linux terminal:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ htpasswd -nbB "" '&lt;password&gt;' | cut -d: -f2</codeblock>
+              <ul>
+                <li><codeph>&lt;password&gt;</codeph> is the password you want to use for the Redfish API.
+<p>The output is a <codeph>bcrypt</codeph> hashed password beginning with <codeph>$2a$</codeph>, <codeph>$2b$</codeph>, or <codeph>$2y$</codeph>.</p><note type="note"><p>In earlier Technology Preview releases, plain text passwords were used. Use <codeph>bcrypt</codeph> hashed passwords for improved security.</p></note></li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>Secret</codeph> CR containing the configuration with content such as the following example.
+Edit the <codeph>config.yaml</codeph> section to match your environment:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Secret
+metadata:
+  name: kubevirt-redfish-secret
+  namespace: kubevirt-redfish
+  labels:
+    app.kubernetes.io/name: kubevirt-redfish
+    app.kubernetes.io/component: config
+type: Opaque
+stringData:
+  config.yaml: |
+    server:
+      host: "0.0.0.0"
+      port: 8443
+      tls:
+        enabled: false
+    system_id_convention: "enhanced"
+    chassis:
+      - name: "&lt;chassis_name&gt;"
+        namespace: "&lt;vm_namespace&gt;"
+        service_account: "kubevirt-redfish"
+        vm_selector:
+          labels:
+            redfish-enabled: "true"
+    authentication:
+      users:
+        - username: "admin"
+          password:
+            hash: "&lt;bcrypt_password&gt;"
+          chassis: ["&lt;chassis_name&gt;"]
+    datavolume:
+      storage_class: "&lt;storage_class&gt;"
+      storage_size: "3Gi"</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>system_id_convention</codeph>
+                  </dt>
+                  <dd>Specifies the format for Redfish system IDs. The recommended setting is <codeph>enhanced</codeph> to use <codeph>&lt;namespace&gt;.&lt;vm-name&gt;</codeph> format. The <codeph>legacy</codeph> setting uses <codeph>&lt;vm-name&gt;</codeph> only.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>chassis</codeph>
+                  </dt>
+                  <dd>Specifies the namespaces where VMs are deployed. Replace <codeph>&lt;chassis_name&gt;</codeph> with a name for this chassis configuration and <codeph>&lt;vm_namespace&gt;</codeph> with the namespace containing your VMs. The <codeph>vm_selector</codeph> labels identify which VMs in the namespace are exposed through Redfish. Only VMs with matching labels are visible. You can configure multiple chassis entries to expose different subsets of VMs in the same namespace, each with different authentication users.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>authentication</codeph>
+                  </dt>
+                  <dd>Specifies the username and password required to validate requests to the Redfish API. Replace <codeph>&lt;bcrypt_password&gt;</codeph> with the <codeph>bcrypt</codeph> hashed password that you generated.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>datavolume</codeph>
+                  </dt>
+                  <dd>Specifies storage for virtual media operations. KubeVirt Redfish uses this storage to create a data volume, download the installation ISO into that volume, and attach the volume to the VM as virtual media. Replace <codeph>&lt;storage_class&gt;</codeph> with a storage class that points to a shared storage location accessible from all nodes in the hosting cluster. Do not use a node-local storage class such as LVM Storage for this volume. For more information about storage options, see <i>Storage requirements</i> in "Prerequisites for virtualized control planes".</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Apply the resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f secret.yaml</codeblock>
+          <note type="warning">
+            <p>The credentials defined in this <codeph>Secret</codeph> CR enable full management control over the VMs exposed through KubeVirt Redfish, independently of any OpenShift Container Platform privileges.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Deployment</codeph> CR by creating a YAML file with content such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kubevirt-redfish
+  namespace: kubevirt-redfish
+  labels:
+    app.kubernetes.io/name: kubevirt-redfish
+    app.kubernetes.io/component: server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kubevirt-redfish
+      app.kubernetes.io/component: server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kubevirt-redfish
+        app.kubernetes.io/component: server
+    spec:
+      serviceAccountName: kubevirt-redfish
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: kubevirt-redfish
+          image: registry.redhat.io/container-native-virtualization/kubevirt-redfish-rhel9:v5.0
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8443
+              protocol: TCP
+          env:
+            - name: CONFIG_PATH
+              value: "/app/config/config.yaml"
+            - name: LOG_LEVEL
+              value: "info"
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "100m"
+            limits:
+              memory: "2Gi"
+              cpu: "500m"
+          livenessProbe:
+            httpGet:
+              path: /redfish/v1/
+              port: 8443
+              scheme: HTTP
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /redfish/v1/
+              port: 8443
+              scheme: HTTP
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: config-volume
+              mountPath: /app/config
+              readOnly: true
+      volumes:
+        - name: config-volume
+          secret:
+            secretName: kubevirt-redfish-secret</codeblock>
+          <p>where:</p>
+          <ul>
+            <li>The <codeph>image</codeph> field specifies the KubeVirt Redfish container image.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f deployment.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Service</codeph> CR by creating a YAML file with content such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Service
+metadata:
+  name: kubevirt-redfish
+  namespace: kubevirt-redfish
+  labels:
+    app.kubernetes.io/name: kubevirt-redfish
+    app.kubernetes.io/component: server
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8443
+      targetPort: 8443
+      protocol: TCP
+  selector:
+    app.kubernetes.io/name: kubevirt-redfish
+    app.kubernetes.io/component: server</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f service.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Route</codeph> CR to expose the Redfish API externally by creating a YAML file with content such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: kubevirt-redfish
+  namespace: kubevirt-redfish
+  labels:
+    app.kubernetes.io/name: kubevirt-redfish
+    app.kubernetes.io/component: server
+spec:
+  port:
+    targetPort: http
+  to:
+    kind: Service
+    name: kubevirt-redfish
+    weight: 100
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f route.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the pods are running by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -n kubevirt-redfish</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                READY   STATUS    RESTARTS   AGE
+kubevirt-redfish-587cd94988-xthml   1/1     Running   0          2m</codeblock></li>
+        <li>Get the route hostname by running the following command:
+<codeblock outputclass="language-terminal">$ oc get route kubevirt-redfish -n kubevirt-redfish -o jsonpath='{.spec.host}'</codeblock></li>
+        <li>Test the Redfish endpoint by running the following command:
+<codeblock outputclass="language-terminal">$ curl -sk -u "admin:&lt;password&gt;" https://&lt;route_hostname&gt;/redfish/v1/</codeblock><p>A successful response returns JSON with the Redfish service root:</p><codeblock outputclass="language-json">{
+  "@odata.id": "/redfish/v1",
+  "@odata.type": "#ServiceRoot.v1_0_0.ServiceRoot",
+  "Id": "RootService",
+  "Name": "Root Service",
+  "Systems": {
+    "@odata.id": "/redfish/v1/Systems"
+  }
+}</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ai-app-mcp-server-setup-authorization">
+  <title>Set up MCP gateway authorization</title>
+  <shortdesc>Set up tool-level authorization for the Model Context Protocol (MCP) gateway to control which users can access specific MCP server tools, ensuring that each user can only use the operations permitted by their role.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to OpenShift console with admin rights.</li>
+        <li>MCP gateway is installed.</li>
+        <li>MCP Lifecycle Operator is enabled.</li>
+        <li>The MCP server is installed.</li>
+        <li>MCP gateway is configured and verified.</li>
+        <li>MCP-compatible client connected.</li>
+        <li>RBAC is configured.</li>
+        <li>You have revoked access to specific Custom Resources (CRs) as needed.</li>
+        <li>MCP gateway authentication is configured.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Ensure that your identity provider includes necessary group/role claims in the issued JWT tokens.
+</cmd>
+        <info>
+          <p>The issued OAuth token should include claims similar to:</p>
+          <p>
+            <b>Example</b>
+          </p>
+          <codeblock outputclass="language-json">{
+  "resource_access": {
+    "mcp-ns/openshift-mcp-server": {
+      "roles": ["pods_list", "events_list", "nodes_list", "deployments_get"]
+    },
+    "mcp-ns/geometry-mcp-server": {
+      "roles": ["pods_list", "events_list", "nodes_list", "deployments_get"]
+    }
+  }
+}</codeblock>
+          <ul>
+            <li>The namespace should match the namespace of the <codeph>MCPServerRegistration</codeph> CR.</li>
+            <li>The “roles” represent the allowed tools. In this example, pods_list, events_list, nodes_list, deployments_get.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure tool-level authorization by applying an AuthPolicy that enforces tool-level access control by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f - &lt;&lt;EOF
+apiVersion: kuadrant.io/v1
+kind: AuthPolicy
+metadata:
+  name: mcp-tool-auth-policy
+  namespace: openshift-mcp-server
+spec:
+  targetRef:
+    group: gateway.networking.k8s.io
+    kind: Gateway
+    name: mcp-gateway
+    sectionName: mcp
+  rules:
+    authentication:
+      'idp':
+        jwt:
+          issuerUrl: &lt;authorization_server_url&gt;
+    authorization:
+      'tool-access-check':
+        patternMatching:
+          patterns:
+            - predicate: |
+                request.headers['x-mcp-toolname'] in (has(auth.identity.resource_access) &amp;&amp; auth.identity.resource_access.exists(p, p == request.headers['x-mcp-servername']) ? auth.identity.resource_access[request.headers['x-mcp-servername']].roles : [])
+    response:
+      unauthenticated:
+        headers:
+          'WWW-Authenticate':
+            value: Bearer resource_metadata=https://&lt;mcp_gateway_host&gt;/.well-known/oauth-protected-resource/mcp
+        body:
+          value: |
+            {
+              "error": "Unauthorized",
+              "message": "MCP Tool Access denied: Authentication required."
+            }
+      unauthorized:
+        body:
+          value: |
+            {
+              "error": "Forbidden",
+              "message": "MCP Tool Access denied: Insufficient permissions for this tool."
+            }
+EOF</codeblock>
+          <ul>
+            <li>For <codeph>&lt;authorization_server_url&gt;</codeph> use either:
+<ul><li>Entra ID: login.microsoftonline.com/&lt;tenant-id&gt;/v2.0</li><li>Keycloak: https://&lt;keycloak_host&gt;/realms/&lt;realm&gt;</li></ul></li>
+            <li><codeph>spec.sectionName</codeph> targets the MCP server Listener.</li>
+            <li><codeph>&lt;cluster-name&gt;.&lt;domain-name&gt;</codeph> is the name and domain of your cluster.</li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Test that authorization now controls tool access by setting up the MCP Inspector:
+<ol><li>Start MCP Inspector (requires Node.js/npm) by running the following command:
+<codeblock outputclass="language-terminal">$ npx @modelcontextprotocol/inspector@latest &amp;
+INSPECTOR_PID=$!</codeblock></li><li>Wait for services to start by running the following command:
+<codeblock outputclass="language-terminal">$ sleep 3</codeblock></li><li>Open MCP Inspector by going to the following URL: http://localhost:6274/?transport=streamable-http&amp;serverUrl=https://&lt;mcp_gateway_host&gt;/mcp.
+<p>Replace <codeph>&lt;mcp_gateway_host&gt;</codeph> with the fully qualified domain name of your MCP gateway</p></li></ol></li>
+        <li>To stop the services later, run the following command:
+<codeblock outputclass="language-terminal">$ kill $INSPECTOR_PID</codeblock></li>
+        <li>Authenticate using a user account configured with the required role claims in your identity provider.</li>
+        <li>Try the following allowed tools:
+<ul><li><codeph>pods_list</codeph></li><li><codeph>events_list</codeph></li><li><codeph>nodes_list</codeph></li><li><codeph>deployments_get</codeph></li></ul></li>
+        <li>Try this restricted tool: <codeph>pods_delete</codeph><p>Since this tool is restricted, you should get a 403 Forbidden error.</p></li>
+        <li>Monitor authorization decisions:
+<ol><li>Check the AuthPolicy status by running the following command:
+<codeblock outputclass="language-terminal">$ oc get authpolicy -A</codeblock></li><li>View the authorization logs by running the following command:
+<codeblock outputclass="language-terminal">$ oc logs -n kuadrant-system -l authorino-resource=authorino</codeblock></li></ol></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="compliance-review">
+  <title>Review a remediation</title>
+  <shortdesc>You can review a <codeph>ComplianceRemediation</codeph> object and the <codeph>ComplianceCheckResult</codeph> object to understand what a check verifies, its severity and security controls, and how the remediation fixes the issue. After the first scan, check for remediations with the state <codeph>MissingDependencies</codeph>.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The <codeph>ComplianceCheckResult</codeph> object includes human-readable descriptions of what the check does and what security hardening it enforces.</p>
+      <p>The remediation payload is stored in the <codeph>spec.current</codeph> attribute. The payload can be any Kubernetes object, but because this remediation was produced by a node scan, the remediation payload in the following example is a <codeph>MachineConfig</codeph> object. For Platform scans, the remediation payload is often a different kind of an object (for example, a <codeph>ConfigMap</codeph> or <codeph>Secret</codeph> object). Typically, applying that remediation is up to the administrator. Otherwise, the Compliance Operator would have required a very broad set of permissions to manipulate any generic Kubernetes object. An example of remediating a Platform check is provided later in the text.</p>
+      <p>To see exactly what the remediation does when applied, the <codeph>MachineConfig</codeph> object contents use the Ignition objects for the configuration. See the link to "Ignition specification" in Additional resources for further information about the format. In the following example, the <codeph>spec.config.storage.files[0].path</codeph> attribute specifies the file that is being created by this remediation (<codeph>/etc/sysctl.d/75-sysctl_net_ipv4_conf_all_accept_redirects.conf</codeph>) and the <codeph>spec.config.storage.files[0].contents.source</codeph> attribute specifies the contents of that file.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Review the example of a check and a remediation called <codeph>sysctl-net-ipv4-conf-all-accept-redirects</codeph>. This example is redacted to only show <codeph>spec</codeph> and <codeph>status</codeph> and omits <codeph>metadata</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">spec:
+  apply: false
+  current:
+  object:
+    apiVersion: machineconfiguration.openshift.io/v1
+    kind: MachineConfig
+    spec:
+      config:
+        ignition:
+          version: 3.2.0
+        storage:
+          files:
+            - path: /etc/sysctl.d/75-sysctl_net_ipv4_conf_all_accept_redirects.conf
+              mode: 0644
+              contents:
+                source: data:,net.ipv4.conf.all.accept_redirects%3D0
+  outdated: {}
+status:
+  applicationState: NotApplied</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Use the following Python script to view the contents:
+</cmd>
+        <info>
+          <note type="note">
+            <p>The contents of the files are URL-encoded.</p>
+          </note>
+          <codeblock outputclass="language-terminal">$ echo "net.ipv4.conf.all.accept_redirects%3D0" | python3 -c "import sys, urllib.parse; print(urllib.parse.unquote(''.join(sys.stdin.readlines())))"</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">net.ipv4.conf.all.accept_redirects=0</codeblock>
+          <note type="important">
+            <p>The Compliance Operator does not automatically resolve dependency issues that can occur between remediations. Users should perform a rescan after remediations are applied to ensure accurate results.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

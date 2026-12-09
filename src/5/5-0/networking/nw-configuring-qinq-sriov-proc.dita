@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-configuring-qinq-sriov-proc">
+  <title>Configure QinQ support for SR-IOV enabled workloads</title>
+  <shortdesc>Configure QinQ support for SR-IOV enabled workloads to enable double VLAN tagging on your cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the SR-IOV Network Operator.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a file named <codeph>sriovnetpolicy-810-sriov-node-network.yaml</codeph> by using the following content:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetworkNodePolicy
+metadata:
+  name: sriovnetpolicy-810
+  namespace: openshift-sriov-network-operator
+spec:
+  deviceType: netdevice
+  nicSelector:
+    pfNames:
+      - ens5f0#0-9
+  nodeSelector:
+    node-role.kubernetes.io/worker-cnf: ""
+  numVfs: 10
+  priority: 99
+  resourceName: resource810</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetworkNodePolicy</codeph> object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f sriovnetpolicy-810-sriov-node-network.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Open a separate terminal window and monitor the synchronization status of the SR-IOV network node state for the node specified in the <codeph>openshift-sriov-network-operator</codeph> namespace by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ watch -n 1 'oc get sriovnetworknodestates -n openshift-sriov-network-operator &lt;node_name&gt; -o jsonpath="{.status.syncStatus}"'</codeblock>
+          <p>The synchronization status indicates a change from <codeph>InProgress</codeph> to <codeph>Succeeded</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>SriovNetwork</codeph> object, and set the outer VLAN called the S-tag, or <codeph>Service Tag</codeph>, as it belongs to the infrastructure.
+</cmd>
+        <info>
+          <note type="important">
+            <p>You must configure the VLAN on the trunk interface of the switch. In addition, you might need to further configure some switches to support QinQ tagging.</p>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Create a file named <codeph>nad-sriovnetwork-1ad-810.yaml</codeph> by using the following content:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetwork
+metadata:
+  name: sriovnetwork-1ad-810
+  namespace: openshift-sriov-network-operator
+spec:
+  ipam: '{}'
+  vlan: &lt;vlan_id&gt;
+  vlanProto: &lt;vlan_protocol&gt;
+  networkNamespace: default
+  resourceName: resource810</codeblock>
+              <div>
+                <ul>
+                  <li><codeph>&lt;vlan_id&gt;</codeph> specifies the S-tag VLAN tag, for example <codeph>171</codeph>.</li>
+                  <li><codeph>&lt;vlan_protocol&gt;</codeph> specifies the VLAN protocol to assign to the virtual function (VF). Supported values are <codeph>802.1ad</codeph> and <codeph>802.1q</codeph>. The default value is <codeph>802.1q</codeph>.</li>
+                </ul>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the object by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f nad-sriovnetwork-1ad-810.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a <codeph>NetworkAttachmentDefinition</codeph> object with an inner VLAN. The inner VLAN is often referred to as the C-tag, or <codeph>Customer Tag</codeph>, as it belongs to the Network Function:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file named <codeph>nad-cvlan100.yaml</codeph> by using the following content:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: nad-cvlan100
+  namespace: default
+spec:
+  config: '{
+    "name": "vlan-100",
+    "cniVersion": "0.3.1",
+    "type": "vlan",
+    "linkInContainer": true,
+    "master": "&lt;vf_interface&gt;",
+    "vlanId": 100,
+    "ipam": {"type": "static"}
+  }'</codeblock>
+              <div>
+                <ul>
+                  <li><codeph>&lt;vf_interface&gt;</codeph> specifies the VF interface inside the pod. The default name is <codeph>net1</codeph> because the name is not set in the pod annotation.</li>
+                </ul>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f nad-cvlan100.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify QinQ is active on the node by following this procedure:
+<ol><li>Create a file named <codeph>test-qinq-pod.yaml</codeph> by using the following content:
+<codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: test-pod
+  annotations:
+    k8s.v1.cni.cncf.io/networks: sriovnetwork-1ad-810, nad-cvlan100
+spec:
+  containers:
+    - name: test-container
+      image: quay.io/ocp-edge-qe/cnf-gotests-client:v4.10
+      imagePullPolicy: Always
+      securityContext:
+        privileged: true</codeblock></li><li>Create the test pod by running the following command:
+<codeblock outputclass="language-terminal">$ oc create -f test-qinq-pod.yaml</codeblock></li><li>Enter into a debug session on the target node where the pod is present and display information about the network interface <codeph>ens5f0</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/my-cluster-node -- bash -c "ip link show ens5f0"</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">6: ens5f0: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 1500 qdisc mq state UP mode DEFAULT group default qlen 1000
+link/ether b4:96:91:a5:22:10 brd ff:ff:ff:ff:ff:ff
+vf 0 link/ether a2:81:ba:d0:6f:f3 brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off
+vf 1 link/ether 8a:bb:0a:36:f2:ed brd ff:ff:ff:ff:ff:ff, vlan 171, vlan protocol 802.1ad, spoof checking on, link-state auto, trust off
+vf 2 link/ether ca:0e:e1:5b:0c:d2 brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off
+vf 3 link/ether ee:6c:e2:f5:2c:70 brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off
+vf 4 link/ether 0a:d6:b7:66:5e:e8 brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off
+vf 5 link/ether da:d5:e7:14:4f:aa brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off
+vf 6 link/ether d6:8e:85:75:12:5c brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off
+vf 7 link/ether d6:eb:ce:9c:ea:78 brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off
+vf 8 link/ether 5e:c5:cc:05:93:3c brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust on
+vf 9 link/ether a6:5a:7c:1c:2a:16 brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off</codeblock><p>The <codeph>vlan protocol 802.1ad</codeph> ID in the output indicates that the interface supports VLAN tagging with protocol 802.1ad (QinQ). The VLAN ID is 171.</p></li></ol></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

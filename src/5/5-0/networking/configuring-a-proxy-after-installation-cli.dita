@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-a-proxy-after-installation-cli">
+  <title>Configure a proxy after installation using the CLI</title>
+  <shortdesc>You can use the ROSA CLI (<codeph>rosa</codeph>) to add a cluster-wide proxy configuration to an existing ROSA cluster in a Virtual Private Cloud (VPC).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed and configured the latest ROSA (<codeph>rosa</codeph>) and OpenShift (<codeph>oc</codeph>) command-line interfaces (CLIs) on your installation host.</li>
+        <li>You have deployed your OpenShift Container Platform cluster in a VPC.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can also use <codeph>rosa</codeph> to update an existing cluster-wide proxy configuration. For example, you might need to update the network address for the proxy or replace the additional trust bundle if any of the certificate authorities for the proxy expire.</p>
+      <note type="important">
+        <p>The cluster applies the proxy configuration to the control plane and compute nodes. While applying the configuration, each cluster node is temporarily placed in an unschedulable state and drained of its workloads. The process restarts each node.</p>
+      </note>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>Edit the cluster configuration to add or update the cluster-wide proxy details:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ rosa edit cluster \
+ --cluster $CLUSTER_NAME \
+ --additional-trust-bundle-file &lt;path_to_ca_bundle_file&gt; \
+ --http-proxy http://&lt;username&gt;:&lt;password&gt;@&lt;ip&gt;:&lt;port&gt; \
+ --https-proxy https://&lt;username&gt;:&lt;password&gt;@&lt;ip&gt;:&lt;port&gt; \
+  --no-proxy example.com</codeblock>
+          <div>
+            <p>where:</p>
+            <ul>
+              <li>The <codeph>additional-trust-bundle-file</codeph>, <codeph>http-proxy</codeph>, and <codeph>https-proxy</codeph> arguments are all optional.</li>
+              <li>The <codeph>additional-trust-bundle-file</codeph> argument is a file path pointing to a bundle of PEM-encoded X.509 certificates, which are all concatenated together. The <codeph>additional-trust-bundle-file</codeph> argument is required for users who use a TLS-inspecting proxy unless the identity certificate for the proxy is signed by an authority from the Red Hat Enterprise Linux CoreOS (RHCOS) trust bundle. This applies regardless of whether the proxy is transparent or requires explicit configuration using the <codeph>http-proxy</codeph> and <codeph>https-proxy</codeph> arguments.
+<note type="important"><p>Do not attempt to change the proxy or additional trust bundle configuration on the cluster directly. Any changes must be applied by using the ROSA CLI (<codeph>rosa</codeph>) or Red Hat OpenShift Cluster Manager. Any changes made directly to managed resources on the cluster are reverted automatically.</p></note></li>
+              <li>The <codeph>http-proxy</codeph> and <codeph>https-proxy</codeph> arguments must point to a valid URL.</li>
+              <li>A comma-separated list of destination domain names, IP addresses, or network CIDRs to exclude proxying.</li>
+              <li>Preface a domain with <codeph>.</codeph> to match subdomains only. For example, <codeph>.y.com</codeph> matches <codeph>x.y.com</codeph>, but not <codeph>y.com</codeph>. Use <codeph>*</codeph> to bypass proxy for all destinations.</li>
+              <li>If you scale up workers that are not included in the network defined by the <codeph>networking.machineNetwork[].cidr</codeph> field from the installation configuration, you must add them to this list to prevent connection issues.</li>
+              <li>This field is ignored if neither the <codeph>httpProxy</codeph> nor <codeph>httpsProxy</codeph> fields are set.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+    </steps-unordered>
+    <result>
+      <ol>
+        <li product="openshift-rosa">List the status of the machine config pools and verify that they are updated:
+<codeblock outputclass="language-terminal">$ oc get machineconfigpools</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME     CONFIG                                             UPDATED   UPDATING   DEGRADED   MACHINECOUNT   READYMACHINECOUNT   UPDATEDMACHINECOUNT   DEGRADEDMACHINECOUNT   AGE
+master   rendered-master-d9a03f612a432095dcde6dcf44597d90   True      False      False      3              3                   3                     0                      31h
+worker   rendered-worker-f6827a4efe21e155c25c21b43c46f65e   True      False      False      6              6                   6                     0                      31h</codeblock></li>
+        <li>Display the proxy configuration for your cluster and verify that the details are as expected:
+<codeblock outputclass="language-terminal">$ oc get proxy cluster -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">apiVersion: config.openshift.io/v1
+kind: Proxy
+spec:
+  httpProxy: http://proxy.host.domain:&lt;port&gt;
+  httpsProxy: https://proxy.host.domain:&lt;port&gt;
+  &lt;...more...&gt;
+status:
+  httpProxy: http://proxy.host.domain:&lt;port&gt;
+  httpsProxy: https://proxy.host.domain:&lt;port&gt;
+  &lt;...more...&gt;</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

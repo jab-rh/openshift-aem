@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="virt-troubleshooting-incorrect-policy-config">
+  <title>Troubleshoot an incorrect node network configuration policy configuration</title>
+  <shortdesc>You can apply changes to the node network configuration across your entire cluster by applying a node network configuration policy. If you applied an incorrect configuration, you can use the following example to troubleshoot and correct the failed node network policy.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You ensured that an <codeph>ens01</codeph> interface does not exist on your Linux system.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The example attempts to apply a Linux bridge policy to a cluster that has three control plane nodes and three compute nodes. The policy is not applied because the policy references the wrong interface.</p>
+      <p>To find an error, you need to investigate the available NMState resources. You can then update the policy with the correct configuration.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a policy on your cluster. The following example creates a simple bridge, <codeph>br1</codeph> that has <codeph>ens01</codeph> as its member:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: ens01-bridge-testfail
+spec:
+  desiredState:
+    interfaces:
+      - name: br1
+        description: Linux bridge with the wrong port
+        type: linux-bridge
+        state: up
+        ipv4:
+          dhcp: true
+          enabled: true
+        bridge:
+          options:
+            stp:
+              enabled: false
+          port:
+            - name: ens01
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the policy to your network interface:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f ens01-bridge-testfail.yaml</codeblock>
+          <p>Example output:</p>
+          <codeblock outputclass="language-terminal">nodenetworkconfigurationpolicy.nmstate.io/ens01-bridge-testfail created</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the status of the policy by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nncp</codeblock>
+          <p>The output shows that the policy failed:</p>
+          <codeblock outputclass="language-terminal">NAME                    STATUS
+ens01-bridge-testfail   FailedToConfigure</codeblock>
+          <p>The policy status alone does not indicate if it failed on all nodes or a subset of nodes.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>List the node network configuration enactments to see if the policy was successful on any of the nodes. If the policy failed for only a subset of nodes, the output suggests that the problem is with a specific node configuration. If the policy failed on all nodes, the output suggests that the problem is with the policy.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nnce</codeblock>
+          <p>The output shows that the policy failed on all nodes:</p>
+          <codeblock outputclass="language-terminal">NAME                                         STATUS
+control-plane-1.ens01-bridge-testfail        FailedToConfigure
+control-plane-2.ens01-bridge-testfail        FailedToConfigure
+control-plane-3.ens01-bridge-testfail        FailedToConfigure
+compute-1.ens01-bridge-testfail              FailedToConfigure
+compute-2.ens01-bridge-testfail              FailedToConfigure
+compute-3.ens01-bridge-testfail              FailedToConfigure</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View one of the failed enactments. The following command uses the output tool <codeph>jsonpath</codeph> to filter the output:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nnce compute-1.ens01-bridge-testfail -o jsonpath='{.status.conditions[?(@.type=="Failing")].message}'</codeblock>
+          <p>Example output:</p>
+          <codeblock outputclass="language-terminal">[2024-10-10T08:40:46Z INFO  nmstatectl] Nmstate version: 2.2.37
+NmstateError: InvalidArgument: Controller interface br1 is holding unknown port ens01</codeblock>
+          <p>The previous example shows the output from an <codeph>InvalidArgument</codeph> error that indicates that the <codeph>ens01</codeph> is an unknown port. For this example, you might need to change the port configuration in the policy configuration file.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>To ensure that the policy is configured properly, view the network configuration for one or all of the nodes by requesting the <codeph>NodeNetworkState</codeph> object. The following command returns the network configuration for the <codeph>control-plane-1</codeph> node:
+</cmd>
+        <info>
+          <codeblock>$ oc get nns control-plane-1 -o yaml</codeblock>
+          <p>The output shows that the interface name on the nodes is <codeph>ens1</codeph> but the failed policy incorrectly uses <codeph>ens01</codeph>:</p>
+          <codeblock outputclass="language-yaml">   - ipv4:
+# ...
+      name: ens1
+      state: up
+      type: ethernet</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Correct the error by editing the existing policy:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit nncp ens01-bridge-testfail</codeblock>
+          <codeblock outputclass="language-yaml"># ...
+          port:
+            - name: ens1</codeblock>
+          <p>Save the policy to apply the correction.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the status of the policy to ensure it updated successfully:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nncp</codeblock>
+          <p>Example output:</p>
+          <codeblock outputclass="language-terminal">NAME                    STATUS
+ens01-bridge-testfail   SuccessfullyConfigured</codeblock>
+          <p>The updated policy is successfully configured on all nodes in the cluster.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

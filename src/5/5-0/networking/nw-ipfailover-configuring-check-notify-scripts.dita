@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-ipfailover-configuring-check-notify-scripts">
+  <title>Configure check and notify scripts</title>
+  <shortdesc>To customize health monitoring for IP failover and receive notifications when VIP state changes in OpenShift Container Platform, you can configure check and notify scripts by using <codeph>ConfigMap</codeph> objects.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You are logged in to the cluster with a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The check and notify scripts run inside the IP failover pod and use the pod file system rather than the host file system. The host file system is available to the pod under the <codeph>/hosts</codeph> mount path. When configuring a check or notify script, you must provide the full path to the script.</p>
+      <p>Each IP failover pod manages a Keepalived daemon that controls one or more virtual IP (VIP) addresses on the node where the pod is running. Keepalived tracks the state of each VIP on the node, which can be <codeph>master</codeph>, <codeph>backup</codeph>, or <codeph>fault</codeph>.</p>
+      <p>The full path names of the check and notify scripts are added to the Keepalived configuration file, <codeph>/etc/keepalived/keepalived.conf</codeph>, which is loaded each time Keepalived starts. You add the scripts to the pod by using a <codeph>ConfigMap</codeph> object, as described in the following sections.</p>
+      <dl>
+        <dlentry>
+          <dt>Check script</dt>
+          <dd>
+            <p>Keepalived monitors application health by periodically running an optional, user-supplied check script. For example, the script can test a web server by issuing a request and verifying the response. If you do not provide a check script, Keepalived runs a default script that tests the TCP connection. This default test is suppressed when the monitor port is set to <codeph>0</codeph>.</p>
+            <p>If the check script returns a non-zero value, the node enters the <codeph>backup</codeph> state and any VIPs that it holds are reassigned.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Notify script</dt>
+          <dd>
+            <p>As a cluster administrator, you can provide an optional notify script that Keepalived calls whenever the VIP state changes. Keepalived passes the following parameters to the notify script:</p>
+            <ul>
+              <li><codeph>$1</codeph> — <codeph>group</codeph> or <codeph>instance</codeph></li>
+              <li><codeph>$2</codeph> — Name of the <codeph>group</codeph> or <codeph>instance</codeph></li>
+              <li><codeph>$3</codeph> — New state: <codeph>master</codeph>, <codeph>backup</codeph>, or <codeph>fault</codeph></li>
+            </ul>
+          </dd>
+        </dlentry>
+      </dl>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the desired script and create a <codeph>ConfigMap</codeph> object to hold it. The script has no input arguments and must return <codeph>0</codeph> for <codeph>OK</codeph> and <codeph>1</codeph> for <codeph>fail</codeph>.
+</cmd>
+        <info>
+          <p>The check script, <codeph><i>mycheckscript.sh</i></codeph>:</p>
+          <codeblock outputclass="language-bash">#!/bin/bash
+    # Whatever tests are needed
+    # E.g., send request and verify response
+exit 0</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ConfigMap</codeph> object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create configmap mycustomcheck --from-file=mycheckscript.sh</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the script to the pod. The <codeph>defaultMode</codeph> for the mounted <codeph>ConfigMap</codeph> object files must able to run by using <codeph>oc</codeph> commands or by editing the IP failover configuration.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Add the script to the pod by running the following command. A value of <codeph>0755</codeph>, <codeph>493</codeph> decimal, is typical. For example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc set env deploy/ipfailover-keepalived \
+    OPENSHIFT_HA_CHECK_SCRIPT=/etc/keepalive/mycheckscript.sh</codeblock>
+              <codeblock outputclass="language-terminal">$ oc set volume deploy/ipfailover-keepalived --add --overwrite \
+    --name=config-volume \
+    --mount-path=/etc/keepalive \
+    --source='{"configMap": { "name": "mycustomcheck", "defaultMode": 493}}'</codeblock>
+              <note type="note">
+                <p>The <codeph>oc set env</codeph> command is whitespace sensitive. There must be no whitespace on either side of the <codeph>=</codeph> sign.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Alternatively, edit the <codeph>ipfailover-keepalived</codeph> configuration by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc edit deploy ipfailover-keepalived</codeblock>
+              <p>
+                <b>Example <codeph>ipfailover-keepalived</codeph> configuration</b>
+              </p>
+              <codeblock outputclass="language-yaml">    spec:
+      containers:
+      - env:
+        - name: OPENSHIFT_HA_CHECK_SCRIPT
+          value: /etc/keepalive/mycheckscript.sh
+...
+        volumeMounts:
+        - mountPath: /etc/keepalive
+          name: config-volume
+      dnsPolicy: ClusterFirst
+...
+      volumes:
+      - configMap:
+          defaultMode: 0755
+          name: customrouter
+        name: config-volume
+...</codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.container.env.name</codeph>
+                    </dt>
+                    <dd>Specifies the <codeph>OPENSHIFT_HA_CHECK_SCRIPT</codeph> environment variable to point to the mounted script file.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.container.volumeMounts</codeph>
+                    </dt>
+                    <dd>Specifies the <codeph>spec.container.volumeMounts</codeph> field to create the mount point.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.volumes</codeph>
+                    </dt>
+                    <dd>Specifies a new <codeph>spec.volumes</codeph> field to mention the config map.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.volumes.configMap.defaultMode</codeph>
+                    </dt>
+                    <dd>Specifies run permission on the files. When read back, it is displayed in decimal, <codeph>493</codeph>.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Save the changes and exit the editor. This restarts the <codeph>ipfailover-keepalived</codeph> configuration.</cmd>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

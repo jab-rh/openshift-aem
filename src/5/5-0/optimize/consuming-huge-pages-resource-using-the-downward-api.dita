@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="consuming-huge-pages-resource-using-the-downward-api">
+  <title>Consume huge pages resources using the Downward API</title>
+  <shortdesc>To inject information about the huge pages resources consumed by a container, use the Downward API.</shortdesc>
+  <taskbody>
+    <context>
+      <p>You can inject the resource allocation as environment variables, a volume plugin, or both. Applications that you develop and run in the container can determine the resources that are available by reading the environment variables or files in the specified volumes.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>hugepages-volume-pod.yaml</codeph> file that is similar to the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  generateName: hugepages-volume-
+  labels:
+    app: hugepages-example
+spec:
+  containers:
+  - securityContext:
+      capabilities:
+        add: [ "IPC_LOCK" ]
+    image: rhel7:latest
+    command:
+    - sleep
+    - inf
+    name: example
+    volumeMounts:
+    - mountPath: /dev/hugepages
+      name: hugepage
+    - mountPath: /etc/podinfo
+      name: podinfo
+    resources:
+      limits:
+        hugepages-1Gi: 2Gi
+        memory: "1Gi"
+        cpu: "1"
+      requests:
+        hugepages-1Gi: 2Gi
+    env:
+    - name: REQUESTS_HUGEPAGES_1GI
+      valueFrom:
+        resourceFieldRef:
+          containerName: example
+          resource: requests.hugepages-1Gi
+  volumes:
+  - name: hugepage
+    emptyDir:
+      medium: HugePages
+  - name: podinfo
+    downwardAPI:
+      items:
+        - path: "hugepages_1G_request"
+          resourceFieldRef:
+            containerName: example
+            resource: requests.hugepages-1Gi
+            divisor: 1Gi</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.securityContext.env.name</codeph>
+              </dt>
+              <dd>Specifies what resource to read and use from <codeph>requests.hugepages-1Gi</codeph> and expose the value as the <codeph>REQUESTS_HUGEPAGES_1GI</codeph> environment variable.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.volumes.name.items.path</codeph>
+              </dt>
+              <dd>Specifies what resource to read and use from <codeph>requests.hugepages-1Gi</codeph> and expose the value as the file <codeph>/etc/podinfo/hugepages_1G_request</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the pod from the <codeph>hugepages-volume-pod.yaml</codeph> file by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f hugepages-volume-pod.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Check the value of the <codeph>REQUESTS_HUGEPAGES_1GI</codeph> environment variable:
+<codeblock outputclass="language-terminal">$ oc exec -it $(oc get pods -l app=hugepages-example -o jsonpath='{.items[0].metadata.name}') \
+     -- env | grep REQUESTS_HUGEPAGES_1GI</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">REQUESTS_HUGEPAGES_1GI=2147483648</codeblock></li>
+        <li>Check the value of the <codeph>/etc/podinfo/hugepages_1G_request</codeph> file:
+<codeblock outputclass="language-terminal">$ oc exec -it $(oc get pods -l app=hugepages-example -o jsonpath='{.items[0].metadata.name}') \
+     -- cat /etc/podinfo/hugepages_1G_request</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">2</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="coreos-layering-configuring-on-proc">
+  <title>Using the on-cluster image mode to apply a custom layered image</title>
+  <shortdesc>You can use the on-cluster build process to apply a custom layered image to your cluster by creating a <codeph>MachineOSConfig</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have the pull secret in the <codeph>openshift-machine-config-operator</codeph> namespace that the Machine Config Operator (MCO) needs in order to pull the base operating system image from your repository. By default, the MCO uses the cluster global pull secret, which it synchronizes into the <codeph>openshift-machine-config-operator</codeph> namespace. You can add your pull secret to the OpenShift Container Platform global pull secret or you can use a different pull secret. For information on modifying the global pull secret, see "Updating the global cluster pull secret".</li>
+        <li>You have the push secret of the registry that the MCO needs to push the new custom layered image to. The credentials provided by the secret must also grant permission to delete an image from the registry.
+<note type="note"><p>In a disconnected environment, ensure that the disconnected cluster can access the registry where you want to push the image. Image mirroring applies only to pulling images.</p></note></li>
+        <li>You have the pull secret that your nodes need to pull the new custom layered image from your registry. This should be a different secret than the one used to push the image to the repository.</li>
+        <li>You are familiar with how to configure a Containerfile. Instructions on how to create a Containerfile are beyond the scope of this documentation.</li>
+        <li>Optional: You have a separate machine config pool for the nodes where you want to apply the custom layered image. One benefit to having a custom machine config pool for the nodes it that you can easily revert to the base image, if needed. For more information, see "Reverting an on-cluster layered node".</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The <codeph>MachineOSConfig</codeph> CR specifies the following parameters:</p>
+      <ul>
+        <li>the Containerfile to build</li>
+        <li>the machine config pool to associate the build</li>
+        <li>where the final image should be pushed and pulled from</li>
+        <li>the push and pull secrets to use</li>
+      </ul>
+      <p>You can create only one <codeph>MachineOSConfig</codeph> CR for each machine config pool.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>MachineOSconfig</codeph> object:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file similar to the following:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineOSConfig
+metadata:
+  name: layered-image
+spec:
+  machineConfigPool:
+    name: layered-image
+  containerFile:
+  - containerfileArch: NoArch
+    content: |-
+      FROM configs AS final
+      RUN dnf install -y cowsay &amp;&amp; \
+        dnf clean all &amp;&amp; \
+        bootc container lint
+  imageBuilder:
+    imageBuilderType: Job
+  baseImagePullSecret:
+    name: global-pull-secret-copy
+  renderedImagePushSpec: image-registry.openshift-image-registry.svc:5000/openshift/os-image:latest
+  renderedImagePushSecret:
+    name: builder-dockercfg-mtcl23</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>apiVersion</codeph>
+                  </dt>
+                  <dd>Specifies the <codeph>machineconfiguration.openshift.io/v1</codeph> API that is required for <codeph>MachineConfig</codeph> CRs.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>metadata.name</codeph>
+                  </dt>
+                  <dd>Specifies a name for the <codeph>MachineOSConfig</codeph> object. The name must match the name of the associated machine config pool. This name is used with other on-cluster image mode resources. The examples in this documentation use the name <codeph>layered-image</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.machineConfigPool.name</codeph>
+                  </dt>
+                  <dd>Specifies the name of the machine config pool associated with the nodes where you want to deploy the custom layered image. The examples in this documentation use the <codeph>layered-image</codeph> machine config pool.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.containerFile</codeph>
+                  </dt>
+                  <dd>Specifies the Containerfile to configure the custom layered image.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.containerFile.containerfileArch</codeph>
+                  </dt>
+                  <dd>Specifies the architecture this containerfile is to be built for: <codeph>ARM64</codeph>, <codeph>AMD64</codeph>, <codeph>PPC64LE</codeph>, <codeph>S390X</codeph>, or <codeph>NoArch</codeph>. The default is <codeph>NoArch</codeph>, which defines a Containerfile that can be applied to any architecture.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.imageBuilder</codeph>
+                  </dt>
+                  <dd>Specifies the name of the image builder to use. This must be <codeph>Job</codeph>, which is a reference to the <codeph>job</codeph> object that is managing the image build.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.baseImagePullSecret</codeph>
+                  </dt>
+                  <dd>Specifies the name of the pull secret that the MCO needs to pull the base operating system image from the registry. By default, the global pull secret is used. This parameter is optional.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.renderedImagePushSpec</codeph>
+                  </dt>
+                  <dd>Specifies the image registry to push the newly-built custom layered image to. This can be any registry that your cluster has access to in the <codeph>host[:port][/namespace]/name</codeph> or <codeph>svc_name.namespace.svc[:port]/repository/name:&lt;tag&gt;</codeph> format. This example uses the internal OpenShift Container Platform registry. You can specify a mirror registry if you cluster is properly configured to use a mirror registry.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.renderedImagePushSecret</codeph>
+                  </dt>
+                  <dd>Specifies the name of the push secret that the MCO needs to push the newly-built custom layered image to that registry.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>MachineOSConfig</codeph> object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f &lt;filename&gt;.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If necessary, when the <codeph>MachineOSBuild</codeph> object has been created and is in the <codeph>READY</codeph> state, modify the node spec for the nodes where you want to use the new custom layered image:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Check that the <codeph>MachineOSBuild</codeph> object is ready, by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get machineosbuild</codeblock>
+              <p>When the <codeph>SUCCEEDED</codeph> value is <codeph>True</codeph>, the build is complete:</p>
+              <p>
+                <b>Example output showing that the <codeph>MachineOSBuild</codeph> object is ready</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                                                     PREPARED   BUILDING   SUCCEEDED   INTERRUPTED   FAILED   AGE
+layered-image-ad5a3cad36303c363cf458ab0524e7c0-builder   False      False      True        False         False    43s</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Edit the nodes where you want to deploy the custom layered image by adding a label for the machine config pool you specified in the <codeph>MachineOSConfig</codeph> object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc label node &lt;node_name&gt; 'node-role.kubernetes.io/&lt;mcp_name&gt;='</codeblock>
+              <div>
+                <p>where:</p>
+                <dl>
+                  <dlentry>
+                    <dt>node-role.kubernetes.io/&lt;mcp_name&gt;=</dt>
+                    <dd>Specifies a node selector that identifies the nodes to deploy the custom layered image.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+              <p>When you save the changes, the MCO drains, cordons, and reboots the nodes. After the reboot, the node uses the new custom layered image.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the new pods are ready by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -n openshift-machine-config-operator</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                                                    READY   STATUS    RESTARTS   AGE
+build-layered-image-ad5a3cad36303c363cf458ab0524e7c0-hxrws              2/2     Running   0          2m40s
+# ...
+machine-os-builder-6fb66cfb99-zcpvq                                     1/1     Running   0          2m42s</codeblock><p>The build pod where the custom layered image is building is named in the <codeph>build-&lt;MachineOSConfig_CR_name&gt;-&lt;hash&gt;</codeph> format. The <codeph>machine-os-builder-*</codeph> pod can be used for troubleshooting.</p></li>
+        <li>Verify the custom layered image build by running a command similar to the following:
+<codeblock outputclass="language-terminal">$ oc get machineconfigpool &lt;mcp_name&gt; -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfigPool
+metadata:
+  labels:
+    machineconfiguration.openshift.io/mco-built-in: ""
+    pools.operator.machineconfiguration.openshift.io/layered: ""
+  name: layered
+# ...
+status:
+# ...
+  conditions
+# ...
+  - lastTransitionTime: "2025-09-09T13:43:35Z"
+    message: 'Failed to build OS image for pool worker (MachineOSBuild: worker-2d03dc921ff0c242c5892a3ef1ed1608):
+      Failed: Build Failed'
+    reason: BuildFailed
+    status: "True"
+    type: ImageBuildDegraded</codeblock><p>The <codeph>reason: BuildFailed</codeph> status indicates whether the custom layered image build failed. If <codeph>False</codeph>, the build succeeded. If <codeph>True</codeph>, the build failed. You can use the build pod logs to troubleshoot any build failures.</p></li>
+        <li>Verify the current stage of your layered build by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machineosbuilds</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                             PREPARED   BUILDING   SUCCEEDED   INTERRUPTED   FAILED   AGE
+layered-image-ad5a3cad36303c363cf458ab0524e7c0   False      True       False       False         False    12m</codeblock><p>The <codeph>MachineOSBuild</codeph> object is named in the <codeph>&lt;MachineOSConfig_CR_name&gt;-&lt;hash&gt;</codeph> format.</p><p>The build is complete when <codeph>BUILDING</codeph> is <codeph>False</codeph> and <codeph>SUCCEEDED</codeph> is <codeph>True</codeph>.</p></li>
+        <li>When the build is complete, verify that the image has been applied to the nodes in the affected pool by running a command similar to the following:
+<codeblock outputclass="language-terminal">$ oc describe machineconfignode/&lt;machine_config_node_name&gt;</codeblock><div><p><b>Example machine config node output</b></p><codeblock outputclass="language-terminal">Name:         ip-10-0-14-86.us-west-1.compute.internal
+API Version:  machineconfiguration.openshift.io/v1
+Kind:         MachineConfigNode
+# ...
+Spec:
+  Config Image:
+    Desired Image:  image-registry.openshift-image-registry.svc:5000/openshift-machine-config-operator/ocb-image@sha256:b485378fd8f7963ed74f14ce64f4f1e511e1601d49302b3046b1b78a83f539e3
+  Config Version:
+    Desired:  rendered-worker-d63c7736923b60b8b82492ae9a1eef40
+  Node:
+    Name:  ip-10-0-14-86.us-west-1.compute.internal
+  Pool:
+    Name:  worker
+# ...
+Status:
+  Conditions:
+# ...
+    Message:               Action during update to image-registry.openshift-image-registry.svc:5000/openshift-machine-config-operator/ocb-image@sha256:b485378fd8f7963ed74f14ce64f4f1e511e1601d49302b3046b1b78a83f539e3: Successfully pulled OS image image-registry.openshift-image-registry.svc:5000/openshift-machine-config-operator/ocb-image@sha256:b485378fd8f7963ed74f14ce64f4f1e511e1601d49302b3046b1b78a83f539e3 from registry
+    Reason:                ImagePulledFromRegistry
+    Status:                False
+    Type:                  ImagePulledFromRegistry
+# ...
+  Config Image:
+    Current Image:  image-registry.openshift-image-registry.svc:5000/openshift-machine-config-operator/ocb-image@sha256:b485378fd8f7963ed74f14ce64f4f1e511e1601d49302b3046b1b78a83f539e3
+    Desired Image:  image-registry.openshift-image-registry.svc:5000/openshift-machine-config-operator/ocb-image@sha256:b485378fd8f7963ed74f14ce64f4f1e511e1601d49302b3046b1b78a83f539e3
+# ...</codeblock><p>The digested image pull spec for the new custom layered image is in the <codeph>Spec.Config Image.Desired Image</codeph> parameter.</p></div><div><p>The <codeph>ImagePulledFromRegistry</codeph> condition is a Technology Preview feature only.</p><note type="important"><p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p><p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p></note></div></li>
+        <li>Verify that the <codeph>MachineOSConfig</codeph> object contains a reference to the new custom layered image by running the following command:
+<codeblock outputclass="language-terminal">$ oc describe machineosconfig &lt;object_name&gt;</codeblock><p><b>Example digested image pull spec</b></p><codeblock outputclass="language-terminal">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineOSConfig
+metadata:
+  annotations:
+    machineconfiguration.openshift.io/current-machine-os-build: layered-9a8f89455246fa0c42ecee6ff1fa1a45
+  labels:
+    machineconfiguration.openshift.io/createdByOnClusterBuildsHelper: ""
+  name: layered-image
+# ...
+status:
+  currentImagePullSpec: image-registry.openshift-image-registry.svc:5000/openshift-machine-config-operator/os-image@sha256:3c8fc667adcb432ce0c83581f16086afec08a961dd28fed69bb6bad6db0a0754</codeblock><p>where:</p><dl><dlentry><dt><codeph>status.currentImagePullSpec</codeph></dt><dd>Specifies the digested image pull spec for the new custom layered image.</dd></dlentry></dl></li>
+        <li>Verify that the appropriate nodes are using the new custom layered image:
+<ol><li>Start a debug session as root for a control plane node by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock></li><li>Set <codeph>/host</codeph> as the root directory within the debug shell:
+<codeblock outputclass="language-terminal">sh-4.4# chroot /host</codeblock></li><li>Run the <codeph>rpm-ostree status</codeph> command to view that the custom layered image is in use:
+<codeblock outputclass="language-terminal">sh-5.1# rpm-ostree status</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal"># ...
+Deployments:
+* ostree-unverified-registry:image-registry.openshift-image-registry.svc:5000/openshift-machine-config-operator/os-images@sha256:3c8fc667adcb432ce0c83581f16086afec08a961dd28fed69bb6bad6db0a0754
+                   Digest: sha256:3c8fc667adcb432ce0c83581f16086afec08a961dd28fed69bb6bad6db0a0754
+                  Version: 419.94.202502100215-0 (2025-02-12T19:20:44Z)</codeblock><p>The <codeph>Deployments</codeph> stanza includes the digested image pull spec for the new custom layered image.</p></li></ol></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

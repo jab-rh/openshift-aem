@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="pruning-images-troubleshooting">
+  <title>Image pruning issues</title>
+  <shortdesc>Identify the image pruning issues in your cluster to diagnose unpruned images, manage tag revision thresholds, and fix connection or certificate authority errors between the CLI client and registry.</shortdesc>
+  <refbody>
+    <section>
+      <dl>
+        <dlentry>
+          <dt>Images not being pruned</dt>
+          <dd>
+            <p>If your images keep accumulating and the <codeph>prune</codeph> command removes just a small
+portion of what you expect, ensure that you understand the image prune
+conditions that must apply for an image to be considered a candidate for
+pruning.</p>
+            <p>Ensure that images you want removed occur at higher positions in each tag
+history than your chosen tag revisions threshold. For example, consider an old
+and obsolete image named <codeph>sha256:abz</codeph>. By running the following command in your
+namespace, where the image is tagged, the image is tagged three times in a
+single image stream named <codeph>myapp</codeph>:</p>
+            <codeblock outputclass="language-terminal">$ oc get is -n &lt;namespace&gt; -o go-template='{{range $isi, $is := .items}}{{range $ti, $tag := $is.status.tags}}'\
+'{{range $ii, $item := $tag.items}}{{if eq $item.image "sha256:&lt;hash&gt;"}}{{$is.metadata.name}}:{{$tag.tag}} at position {{$ii}} out of {{len $tag.items}}\n'\
+'{{end}}{{end}}{{end}}{{end}}'</codeblock>
+            <p>
+              <b>Example output</b>
+            </p>
+            <codeblock outputclass="language-terminal">myapp:v2 at position 4 out of 5
+myapp:v2.1 at position 2 out of 2
+myapp:v2.1-may-2016 at position 0 out of 1</codeblock>
+            <p>When default options are used, the image is never pruned because it occurs at
+position <codeph>0</codeph> in a history of <codeph>myapp:v2.1-may-2016</codeph> tag. For an image to be
+considered for pruning, the administrator must either:</p>
+            <ul>
+              <li>Specify <codeph>--keep-tag-revisions=0</codeph> with the <codeph>oc adm prune images</codeph> command.
+<note type="warning"><p>This action removes all the tags from all the namespaces with underlying images, unless they are younger or they are referenced by objects younger than the specified threshold.</p></note></li>
+              <li>Delete all the <codeph>istags</codeph> where the position is below the revision threshold,
+which means <codeph>myapp:v2.1</codeph> and <codeph>myapp:v2.1-may-2016</codeph>.</li>
+              <li>Move the image further in the history, either by running new builds pushing to
+the same <codeph>istag</codeph>, or by tagging other image. This is not always
+desirable for old release tags.
+<p>Tags having a date or time of a particular image’s build in their names should
+be avoided, unless the image must be preserved for an undefined amount of time.
+Such tags tend to have just one image in their history, which prevents
+them from ever being pruned.</p></li>
+            </ul>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Secure connection to an insecure registry</dt>
+          <dd>
+            <p>If you see a message similar to the following in the output of the <codeph>oc adm prune images</codeph>
+command, then your registry is not secured and the <codeph>oc adm prune images</codeph>
+client attempts to use a secure connection:</p>
+            <codeblock outputclass="language-terminal">error: error communicating with registry: Get https://172.30.30.30:5000/healthz: http: server gave HTTP response to HTTPS client</codeblock>
+            <ul>
+              <li>The recommended solution is to secure the registry. Otherwise, you can force the
+client to use an insecure connection by appending <codeph>--force-insecure</codeph>  to the
+command; however, this is not recommended.</li>
+            </ul>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Insecure connection to a secured registry</dt>
+          <dd>
+            <p>If you see one of the following errors in the output of the <codeph>oc adm prune images</codeph>
+command, it means that your registry is secured using a certificate signed by a
+certificate authority other than the one used by <codeph>oc adm prune images</codeph> client for
+connection verification:</p>
+            <codeblock outputclass="language-terminal">error: error communicating with registry: Get http://172.30.30.30:5000/healthz: malformed HTTP response "\x15\x03\x01\x00\x02\x02"
+error: error communicating with registry: [Get https://172.30.30.30:5000/healthz: x509: certificate signed by unknown authority, Get http://172.30.30.30:5000/healthz: malformed HTTP response "\x15\x03\x01\x00\x02\x02"]</codeblock>
+            <p>By default, the certificate authority data stored in the user’s configuration files is used; the same is true for communication with the control plane API.</p>
+            <p>Use the <codeph>--certificate-authority</codeph> option to provide the right certificate authority for the container image registry server.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Wrong certificate authority</dt>
+          <dd>
+            <p>The following error means that the certificate authority used to sign the certificate of the secured container image registry is different from the authority used by the client:</p>
+            <codeblock outputclass="language-terminal">error: error communicating with registry: Get https://172.30.30.30:5000/: x509: certificate signed by unknown authority</codeblock>
+            <p>Make sure to provide the right one with the flag <codeph>--certificate-authority</codeph>.</p>
+            <p>As a workaround, the <codeph>--force-insecure</codeph> flag can be added instead. However, this is not recommended.</p>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+  </refbody>
+</reference>

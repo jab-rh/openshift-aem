@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-control-dns-records-public-managed-zone-gcp">
+  <title>Create DNS records on a public managed zone for Google Cloud</title>
+  <shortdesc>To create DNS records on Google Cloud, use the External DNS Operator. The DNS Operator manages external name resolution for your cluster services.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You must have administrator privileges.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Copy the <codeph>gcp-credentials</codeph> secret in the <codeph>encoded-gcloud.json</codeph> file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get secret gcp-credentials -n kube-system --template='{{$v := index .data "service_account.json"}}{{$v}}' | base64 -d - &gt; decoded-gcloud.json</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Export your Google credentials by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export GOOGLE_CREDENTIALS=decoded-gcloud.json</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Activate your account by using the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud auth activate-service-account  &lt;client_email as per decoded-gcloud.json&gt; --key-file=decoded-gcloud.json</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set your project by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud config set project &lt;project_id as per decoded-gcloud.json&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get a list of routes by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get routes --all-namespaces | grep console</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">openshift-console          console             console-openshift-console.apps.test.gcp.example.com                       console             https   reencrypt/Redirect     None
+openshift-console          downloads           downloads-openshift-console.apps.test.gcp.example.com                     downloads           http    edge/Redirect          None</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get a list of managed zones, such as <codeph>qe-cvs4g-private-zone test.gcp.example.com</codeph>, by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud dns managed-zones list | grep test.gcp.example.com</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file, for example, <codeph>external-dns-sample-gcp.yaml</codeph>, that defines the <codeph>ExternalDNS</codeph> object:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>external-dns-sample-gcp.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: externaldns.olm.openshift.io/v1beta1
+kind: ExternalDNS
+metadata:
+  name: sample-gcp
+spec:
+  domains:
+    - filterType: Include
+      matchType: Exact
+      name: test.gcp.example.com
+  provider:
+    type: GCP
+  source:
+    openshiftRouteOptions:
+      routerName: default
+    type: OpenShiftRoute
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies the External DNS name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.domains.filterType</codeph>
+              </dt>
+              <dd>By default, all hosted zones are selected as potential targets. You can include your hosted zone.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.domains.matchType</codeph>
+              </dt>
+              <dd>Specifies the domain of the target that must match the string defined by the <codeph>name</codeph> key.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.domains.name</codeph>
+              </dt>
+              <dd>Specifies the exact domain of the zone you want to update. The hostname of the routes must be subdomains of the specified domain.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.provider.type</codeph>
+              </dt>
+              <dd>Specifies the provider type.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>source.openshiftRouteOptions</codeph>
+              </dt>
+              <dd>Specifies options for the source of DNS records.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>openshiftRouteOptions.routerName</codeph>
+              </dt>
+              <dd>If the source type is <codeph>OpenShiftRoute</codeph>, you can pass the OpenShift Ingress Controller name. External DNS selects the canonical hostname of that router as the target while creating a CNAME record.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>type</codeph>
+              </dt>
+              <dd>Specifies the <codeph>route</codeph> resource as the source for Google Cloud DNS records.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the DNS records created for OpenShift Container Platform routes by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud dns record-sets list --zone=qe-cvs4g-private-zone | grep console</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

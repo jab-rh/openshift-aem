@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="pod-short-term-auth-gcp-cluster-sa">
+  <title>Create an OpenShift Container Platform service account for Google Cloud</title>
+  <shortdesc>You create an OpenShift Container Platform service account and annotate it to impersonate a Google Cloud service account.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Your Google Cloud cluster uses GCP Workload Identity.</li>
+        <li>You have created a federated Google Cloud service account.</li>
+        <li>You have access to the OpenShift CLI (<codeph>oc</codeph>) as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have access to the Google Cloud CLI (<codeph>gcloud</codeph>) as a user with privileges to manage Identity and Access Management (IAM) and workload identity configurations.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create an OpenShift Container Platform service account to use for GCP Workload Identity pod authentication by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create serviceaccount &lt;service_account_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Annotate the service account with the identity provider and Google Cloud service account to impersonate by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch serviceaccount &lt;service_account_name&gt; -p '{"metadata": {"annotations": {"cloud.google.com/workload-identity-provider": "projects/&lt;project_number&gt;/locations/global/workloadIdentityPools/&lt;identity_pool&gt;/providers/&lt;identity_provider&gt;"}}}'</codeblock>
+          <p>Replace <codeph>&lt;project_number&gt;</codeph>, <codeph>&lt;identity_pool&gt;</codeph>, and <codeph>&lt;identity_provider&gt;</codeph> with the values for your configuration.</p>
+          <note type="note">
+            <p>For <codeph>&lt;project_number&gt;</codeph>, specify the Google Cloud project number, not the project ID.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Annotate the service account with the email address for the Google Cloud service account by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch serviceaccount &lt;service_account_name&gt; -p '{"metadata": {"annotations": {"cloud.google.com/service-account-email": "&lt;service_account_email&gt;"}}}'</codeblock>
+          <p>Replace <codeph>&lt;service_account_email&gt;</codeph> with the email address for the Google Cloud service account.</p>
+          <note type="tip">
+            <p>Google Cloud service account email addresses typically use the format <codeph>&lt;service_account_name&gt;@&lt;project_id&gt;.iam.gserviceaccount.com</codeph></p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Annotate the service account to use the <codeph>direct</codeph> external credentials configuration injection mode by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch serviceaccount &lt;service_account_name&gt; -p '{"metadata": {"annotations": {"cloud.google.com/injection-mode": "direct"}}}'</codeblock>
+          <p>In this mode, the Workload Identity Federation webhook controller directly generates the Google Cloud external credentials configuration and injects them into the pod.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Use the Google Cloud CLI (<codeph>gcloud</codeph>) to specify the permissions for the workload by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud projects add-iam-policy-binding &lt;project_id&gt; --member "&lt;service_account_email&gt;" --role "projects/&lt;project_id&gt;/roles/&lt;role_for_workload_permissions&gt;"</codeblock>
+          <p>Replace <codeph>&lt;role_for_workload_permissions&gt;</codeph> with the role for the workload.
+Specify a role that grants the permissions that your workload requires.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>To verify the service account configuration, inspect the <codeph>ServiceAccount</codeph> manifest by running the following command:
+<codeblock outputclass="language-terminal">$ oc get serviceaccount &lt;service_account_name&gt;</codeblock><p>In the following example, the <codeph>service-a/app-x</codeph> OpenShift Container Platform service account can impersonate a Google Cloud service account called <codeph>app-x</codeph>:</p><p><b>Example output</b></p><codeblock outputclass="language-yaml">apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: app-x
+  namespace: service-a
+  annotations:
+    cloud.google.com/workload-identity-provider: "projects/&lt;project_number&gt;/locations/global/workloadIdentityPools/&lt;identity_pool&gt;/providers/&lt;identity_provider&gt;"
+    cloud.google.com/service-account-email: "app-x@project.iam.googleapis.com"
+    cloud.google.com/audience: "sts.googleapis.com"
+    cloud.google.com/token-expiration: "86400"
+    cloud.google.com/gcloud-run-as-user: "1000"
+    cloud.google.com/injection-mode: "direct"</codeblock><p>where:</p><dl><dlentry><dt><codeph>metadata.annotations.cloud.google.com/workload-identity-provider</codeph></dt><dd>Specifies the workload identity provider for the service account of the cluster.</dd></dlentry><dlentry><dt><codeph>metadata.annotations.cloud.google.com/audience</codeph></dt><dd>Specifies the allowed audience for the workload identity provider.</dd></dlentry><dlentry><dt><codeph>metadata.annotations.cloud.google.com/token-expiration</codeph></dt><dd>Specifies the token expiration time period in seconds.</dd></dlentry><dlentry><dt><codeph>metadata.annotations.cloud.google.com/injection-mode</codeph></dt><dd>Specifies the <codeph>direct</codeph> external credentials configuration injection mode.</dd></dlentry></dl></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

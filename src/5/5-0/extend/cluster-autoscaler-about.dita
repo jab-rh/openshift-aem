@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="cluster-autoscaler-about">
+  <title>The cluster autoscaler</title>
+  <shortdesc>The cluster autoscaler adjusts the size of an OpenShift Container Platform cluster to meet its current deployment needs. It uses declarative, Kubernetes-style arguments to provide infrastructure management that does not rely on objects of a specific cloud provider.</shortdesc>
+  <conbody>
+    <p>
+      <ph product="openshift-rosa-hcp">In OpenShift Container Platform, the Cluster Autoscaler is fully managed, which means it is hosted along with the control plane.</ph>
+    </p>
+    <p>The cluster autoscaler increases the size of the cluster when there are pods that fail to schedule on any of the current worker nodes due to insufficient resources or when another node is necessary to meet deployment needs. The cluster autoscaler does not increase the cluster resources beyond the limits that you specify.</p>
+    <p product="openshift-rosa-hcp">The cluster autoscaler computes the total memory, CPU, and GPU only on the nodes that belong to autoscaling machine pools. All of the machine pool nodes that are not autoscaling are excluded from this aggregation. For example, if you set the <codeph>maxNodesTotal</codeph> to <codeph>50</codeph> on a OpenShift Container Platform cluster with three machine pools in which a single machine pool is not autoscaling, the cluster autoscaler restricts the total nodes to <codeph>50</codeph> in only those two machine pools that are autoscaling. The single manually scaling machine pool can have additional nodes, making the overall cluster nodes total more than <codeph>50</codeph>.</p>
+    <p product="openshift-enterprise openshift-origin microshift">The cluster autoscaler computes the total memory, CPU, and GPU on all nodes the cluster, even though it does not manage the control plane nodes. These values are not single-machine oriented. They are an aggregation of all the resources in the entire cluster. For example, if you set the maximum memory resource limit, the cluster autoscaler includes all the nodes in the cluster when calculating the current memory usage. That calculation is then used to determine if the cluster autoscaler has the capacity to add more worker resources.</p>
+    <p product="openshift-dedicated openshift-rosa">The cluster autoscaler computes the total memory and CPU on all nodes the cluster, even though it does not manage the control plane nodes. These values are not single-machine oriented. They are an aggregation of all the resources in the entire cluster. For example, if you set the maximum memory resource limit, the cluster autoscaler includes all the nodes in the cluster when calculating the current memory usage. That calculation is then used to determine if the cluster autoscaler has the capacity to add more worker resources.</p>
+    <note product="openshift-enterprise openshift-origin openshift-dedicated openshift-rosa microshift" type="important">
+      <p>Ensure that the <codeph>maxNodesTotal</codeph> value in the <codeph>ClusterAutoscaler</codeph> custom resource (CR) that you create is large enough to account for the total possible number of machines in your cluster. This value must encompass the number of control plane machines and the possible number of compute machines that you might scale to.</p>
+    </note>
+    <section id="cluster-autoscaler-scale-down">
+      <title>Automatic node removal</title>
+      <p>Every 10 seconds, the cluster autoscaler checks which nodes are unnecessary in the cluster and removes them. The cluster autoscaler considers a node for removal if the following conditions apply:</p>
+      <ul>
+        <li>The node utilization is less than the <i>node utilization level</i> threshold for the cluster. The node utilization level is the sum of the requested resources divided by the allocated resources for the node. If you do not specify a value in the <codeph>ClusterAutoscaler</codeph> custom resource, the cluster autoscaler uses a default value of <codeph>0.5</codeph>, which corresponds to 50% utilization.</li>
+        <li>The cluster autoscaler can move all pods running on the node to the other nodes. The Kubernetes scheduler is responsible for scheduling pods on the nodes.</li>
+        <li>The cluster autoscaler does not have scale down disabled annotation.</li>
+      </ul>
+      <p>If the following types of pods are present on a node, the cluster autoscaler will not remove the node:</p>
+      <ul>
+        <li>Pods with restrictive pod disruption budgets (PDBs).</li>
+        <li>Kube-system pods that do not run on the node by default.</li>
+        <li>Kube-system pods that do not have a PDB or have a PDB that is too restrictive.</li>
+        <li>Pods that are not backed by a controller object such as a deployment, replica set, or stateful set.</li>
+        <li>Pods with local storage.</li>
+        <li>Pods that cannot be moved elsewhere because of a lack of resources, incompatible node selectors or affinity, matching anti-affinity, and so on.</li>
+        <li>Unless they also have a <codeph>"cluster-autoscaler.kubernetes.io/safe-to-evict": "true"</codeph> annotation, pods that have a <codeph>"cluster-autoscaler.kubernetes.io/safe-to-evict": "false"</codeph> annotation.</li>
+      </ul>
+      <p>For example, you set the maximum CPU limit to 64 cores and configure the cluster autoscaler to only create machines that have 8 cores each. If your cluster starts with 30 cores, the cluster autoscaler can add up to 4 more nodes with 32 cores, for a total of 62.</p>
+      <note type="note">
+        <p>By default, when the cluster autoscaler removes a node, it does not cordon the node when draining the pods from the node. You can configure the cluster autoscaler to cordon the node before draining and moving the pods by setting the <codeph>spec.scaleDown.cordonNodeBeforeTerminating</codeph> parameter to <codeph>enabled</codeph> in the <codeph>ClusterAutoscaler</codeph> CR. This parameter is disabled by default. It is recommended to enable this parameter in production clusters because of the risk of data loss, application errors, pods getting stuck in the terminating state, or other issues if the cluster autoscaler removes a node when the parameter is disabled. Leaving this parameter disabled, which can result in faster node removal, might be appropriate in clusters that run only stateless workloads.</p>
+      </note>
+    </section>
+    <section id="cluster-autoscaler-limitations">
+      <title>Limitations</title>
+      <p>If you configure the cluster autoscaler, additional usage restrictions apply:</p>
+      <ul>
+        <li>Do not change the nodes that are in autoscaled node groups directly. All nodes within the same node group have the same capacity and labels and run the same system pods.</li>
+        <li>Specify requests for your pods.</li>
+        <li>If you have to prevent pods from being deleted too quickly, configure appropriate PDBs.</li>
+        <li>Confirm that your cloud provider quota is large enough to support the maximum node pools that you configure.</li>
+        <li>Do not run additional node group autoscalers, especially the ones offered by your cloud provider.</li>
+      </ul>
+      <note type="note">
+        <p>The cluster autoscaler only adds nodes in autoscaled node groups if doing so would result in a schedulable pod.
+If the available node types cannot meet the requirements for a pod request, or if the node groups that could meet these requirements are at their maximum size, the cluster autoscaler cannot scale up.</p>
+      </note>
+    </section>
+    <section id="cluster-autoscaler-interaction">
+      <title>Interaction with other scheduling features</title>
+      <p>The horizontal pod autoscaler (HPA) and the cluster autoscaler change cluster resources in different ways. The HPA changes the deployment’s or replica set’s number of replicas based on the current CPU load. If the load increases, the HPA creates new replicas, regardless of the amount of resources available to the cluster. If there are not enough resources, the cluster autoscaler adds resources so that the HPA-created pods can run. If the load decreases, the HPA stops some replicas. If this action causes some nodes to be underutilized or completely empty, the cluster autoscaler deletes the unnecessary nodes.</p>
+      <p>The cluster autoscaler takes pod priorities into account. The Pod Priority and Preemption feature enables scheduling pods based on priorities if the cluster does not have enough resources, but the cluster autoscaler ensures that the cluster has resources to run all pods. To honor the intention of both features, the cluster autoscaler includes a priority cutoff function. You can use this cutoff to schedule "best-effort" pods, which do not cause the cluster autoscaler to increase resources but instead run only when spare resources are available.</p>
+      <p>Pods with priority lower than the cutoff value do not cause the cluster to scale up or prevent the cluster from scaling down. No new nodes are added to run the pods, and nodes running these pods might be deleted to free resources.</p>
+    </section>
+  </conbody>
+</concept>

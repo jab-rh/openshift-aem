@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nw-metallb-bgp">
+  <title>MetalLB concepts for BGP mode</title>
+  <shortdesc>MetalLB in border gateway protocol (BGP) mode advertises load balancer IP addresses to BGP peers from each <codeph>speaker</codeph> pod. The router sends traffic to one of the nodes, so load is distributed across nodes and the router switches to another node when one becomes unavailable.</shortdesc>
+  <conbody>
+    <p>It is also possible to advertise the IPs coming from a given pool to a specific set of peers by adding an optional list of BGP peers.</p>
+    <p>BGP peers are commonly network routers that are configured to use the BGP protocol. When a router receives traffic for the load balancer IP address, the router picks one of the nodes with a <codeph>speaker</codeph> pod that advertised the IP address. The router sends the traffic to that node. After traffic enters the node, the service proxy for the CNI network plugin distributes the traffic to all the pods for the service.</p>
+    <p>The directly-connected router on the same layer 2 network segment as the cluster nodes can be configured as a BGP peer. If the directly-connected router is not configured as a BGP peer, you need to configure your network so that packets for load balancer IP addresses are routed between the BGP peers and the cluster nodes that run the <codeph>speaker</codeph> pods.</p>
+    <p>Each time a router receives new traffic for the load balancer IP address, it creates a new connection to a node. Each router manufacturer has an implementation-specific algorithm for choosing which node to initiate the connection with. However, the algorithms commonly are designed to distribute traffic across the available nodes for the purpose of balancing the network load.</p>
+    <p>If a node becomes unavailable, the router initiates a new connection with another node that has a <codeph>speaker</codeph> pod that advertises the load balancer IP address.</p>
+    <fig>
+      <title>MetalLB topology diagram for BGP mode</title>
+      <image href="../images/209_OpenShift_BGP_0122.png" placement="break">
+        <alt>Speaker pods on host network 10.0.1.0/24 use BGP to advertise the load balancer IP address, 203.0.113.200, to a router.</alt>
+      </image>
+    </fig>
+    <p>The preceding graphic shows the following concepts related to MetalLB:</p>
+    <ul>
+      <li>An application is available through a service that has an IPv4 cluster IP on the <codeph>172.130.0.0/16</codeph> subnet.
+That IP address is accessible from inside the cluster.
+The service also has an external IP address that MetalLB assigned to the service, <codeph>203.0.113.200</codeph>.</li>
+      <li>Nodes 2 and 3 have a pod for the application.</li>
+      <li>The <codeph>speaker</codeph> daemon set runs a pod on each node.
+The MetalLB Operator starts these pods.
+You can configure MetalLB to specify which nodes run the <codeph>speaker</codeph> pods.</li>
+      <li>Each <codeph>speaker</codeph> pod is a host-networked pod.
+The IP address for the pod is identical to the IP address for the node on the host network.</li>
+      <li>Each <codeph>speaker</codeph> pod starts a BGP session with all BGP peers and advertises the load balancer IP addresses or aggregated routes to the BGP peers.
+The <codeph>speaker</codeph> pods advertise that they are part of Autonomous System 65010.
+The diagram shows a router, R1, as a BGP peer within the same Autonomous System.
+However, you can configure MetalLB to start BGP sessions with peers that belong to other Autonomous Systems.</li>
+      <li>All the nodes with a <codeph>speaker</codeph> pod that advertises the load balancer IP address can receive traffic for the service.
+<ul><li>If the external traffic policy for the service is set to <codeph>cluster</codeph>, all the nodes where a speaker pod is running advertise the <codeph>203.0.113.200</codeph> load balancer IP address and all the nodes with a <codeph>speaker</codeph> pod can receive traffic for the service. The host prefix is advertised to the router peer only if the external traffic policy is set to cluster.</li><li>If the external traffic policy for the service is set to <codeph>local</codeph>, then all the nodes where a <codeph>speaker</codeph> pod is running and at least an endpoint of the service is running can advertise the <codeph>203.0.113.200</codeph> load balancer IP address. Only those nodes can receive traffic for the service. In the preceding graphic, nodes 2 and 3 would advertise <codeph>203.0.113.200</codeph>.</li></ul></li>
+      <li>You can configure MetalLB to control which <codeph>speaker</codeph> pods start BGP sessions with specific BGP peers by specifying a node selector when you add a BGP peer custom resource.</li>
+      <li>Any routers, such as R1, that are configured to use BGP can be set as BGP peers.</li>
+      <li>Client traffic is routed to one of the nodes on the host network.
+After traffic enters the node, the service proxy sends the traffic to the application pod on the same node or another node according to the external traffic policy that you set for the service.</li>
+      <li>If a node becomes unavailable, the router detects the failure and initiates a new connection with another node.
+You can configure MetalLB to use a Bidirectional Forwarding Detection (BFD) profile for BGP peers.
+BFD provides faster link failure detection so that routers can initiate new connections earlier than without BFD.</li>
+    </ul>
+  </conbody>
+</concept>

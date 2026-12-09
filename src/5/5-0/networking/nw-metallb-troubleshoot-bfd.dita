@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-metallb-troubleshoot-bfd">
+  <title>Troubleshoot BFD issues</title>
+  <shortdesc>To diagnose and resolve Bidirectional Forwarding Detection (BFD) issues, run commands directly within the <codeph>FRRouting</codeph> (FRR) container. By accessing the container, you can verify that BFD peers are correctly configured with established BGP sessions.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The BFD implementation that Red Hat supports uses <codeph>FRRouting</codeph> (FRR) in a container that exists in an <codeph>frr-k8s</codeph> pod in the <codeph>openshift-frr-k8s</codeph> namespace.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Display the names of the FRR-K8s pods by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n openshift-frr-k8s -l app=frr-k8s</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">NAME            READY   STATUS    RESTARTS   AGE
+frr-k8s-bz2dn   7/7     Running   0          106m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command against the <codeph>frr</codeph> container in the FRR-K8s pod to display the BFD peers:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc exec -n openshift-frr-k8s &lt;frr_k8s_pod_name&gt; -c frr -- vtysh -c "show bfd peers brief"</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock>Session count: 1
+SessionId  LocalAddress              PeerAddress              Status
+=========  ============              ===========              ======
+3909139637 10.0.1.2                  10.0.2.3                 up</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>up</codeph>
+              </dt>
+              <dd>Specifies that the <codeph>PeerAddress</codeph> column includes each BFD peer. If the output does not list a BFD peer IP address that you expected the output to include, troubleshoot BGP connectivity with the peer. If the status field indicates <codeph>down</codeph>, check for connectivity on the links and equipment between the node and the peer.
+You can determine the node name for the FRR-K8s pod with a command such as <codeph>oc get pods -n openshift-frr-k8s &lt;frr_k8s_pod_name&gt; -o jsonpath='{.spec.nodeName}'</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: To display detailed BFD peer information, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc exec -n openshift-frr-k8s &lt;frr_k8s_pod_name&gt; -c frr -- vtysh -c "show bfd peers"</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock>BFD Peers:
+	peer 10.0.2.3 local-address 10.0.1.2 vrf default interface br-ex
+		ID: 3909139637
+		Remote ID: 2819913327
+		Active mode
+		Status: up
+		Uptime: 1 hour(s), 12 minute(s), 30 second(s)
+		Diagnostics: ok
+		Remote diagnostics: ok
+		Peer Type: dynamic
+		RTT min/avg/max: 301/512/4191 usec
+		Local timers:
+			Detect-multiplier: 3
+			Receive interval: 300ms
+			Transmission interval: 300ms
+			Echo receive interval: 50ms
+			Echo transmission interval: disabled
+		Remote timers:
+			Detect-multiplier: 3
+			Receive interval: 300ms
+			Transmission interval: 300ms
+			Echo receive interval: disabled</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>Status</codeph>
+              </dt>
+              <dd>The current state of the BFD session. A value of <codeph>up</codeph> indicates that the session is established and the link is healthy. A value of <codeph>down</codeph> indicates that the session has failed.</dd>
+            </dlentry>
+            <dlentry>
+              <dt><codeph>Uptime</codeph> or <codeph>Downtime</codeph></dt>
+              <dd>The duration that the session has been in its current state.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>Remote ID</codeph>
+              </dt>
+              <dd>The session ID assigned by the remote peer. A value of <codeph>0</codeph> indicates that the remote peer has not responded.</dd>
+            </dlentry>
+            <dlentry>
+              <dt><codeph>Diagnostics</codeph> and <codeph>Remote diagnostics</codeph></dt>
+              <dd>The diagnostic codes for the local and remote peers. A value of <codeph>ok</codeph> indicates no errors.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>Detect-multiplier</codeph>
+              </dt>
+              <dd>The number of missed packets before the session is declared down. With a receive interval of <codeph>300ms</codeph> and a detect-multiplier of <codeph>3</codeph>, the session is declared down after <codeph>900ms</codeph> of missed packets.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>To confirm that BFD is functioning correctly, verify that all of the following conditions are met:</p>
+      <ul>
+        <li>The <codeph>show bfd peers brief</codeph> output lists each expected BFD peer with a <codeph>Status</codeph> of <codeph>up</codeph>.</li>
+        <li>The <codeph>show bfd peers</codeph> detailed output shows a nonzero <codeph>Remote ID</codeph>, which confirms that the remote peer has responded.</li>
+        <li>The <codeph>Diagnostics</codeph> and <codeph>Remote diagnostics</codeph> fields both display <codeph>ok</codeph>.</li>
+        <li>If a session shows <codeph>down</codeph>, check the <codeph>Downtime</codeph> duration and <codeph>Remote diagnostics</codeph> field for error codes, and verify network connectivity between the node and the peer.</li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

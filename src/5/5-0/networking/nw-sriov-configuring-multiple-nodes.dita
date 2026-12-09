@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configure-sr-iov-operator-parallel-nodes">
+  <title>Configure parallel node draining during SR-IOV network policy updates</title>
+  <shortdesc>By default, the SR-IOV Network Operator drains workloads from a node before every policy change. The Operator performs this action, one node at a time, to ensure that the reconfiguration does not impact workloads.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Log in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>Install the SR-IOV Network Operator.</li>
+        <li>Nodes have hardware that support SR-IOV.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>In large clusters, draining nodes sequentially can be time-consuming, taking hours or even days. In time-sensitive environments, you can enable parallel node draining in an <codeph>SriovNetworkPoolConfig</codeph> custom resource (CR) for faster rollouts of SR-IOV network configurations.</p>
+      <p>To configure parallel draining, use the <codeph>SriovNetworkPoolConfig</codeph> CR to create a node pool. You can then add nodes to the pool and define the maximum number of nodes in the pool that the Operator can drain in parallel. With this approach, you can enable parallel draining for faster reconfiguration while ensuring you still have enough nodes remaining in the pool to handle any running workloads.</p>
+      <note type="note">
+        <p>A node can only belong to one SR-IOV network pool configuration. If a node is not part of a pool, the node gets added to a virtual, default, pool that with a configuration for draining one node at a time only.</p>
+        <p>The node might restart during the draining process.</p>
+      </note>
+      <p>The procedure requires that you create SR-IOV resources and then parallel drain the nodes.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a YAML file that defines the <codeph>SriovNetworkPoolConfig</codeph> resource:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>sriov-nw-pool.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: SriovNetworkPoolConfig
+metadata:
+  name: pool-1
+  namespace: openshift-sriov-network-operator
+spec:
+  maxUnavailable: 2
+  nodeSelector:
+    matchLabels:
+      node-role.kubernetes.io/worker: ""</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>name</codeph>
+              </dt>
+              <dd>Specify the name of the <codeph>SriovNetworkPoolConfig</codeph> object.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>namespace</codeph>
+              </dt>
+              <dd>Specify namespace where the SR-IOV Network Operator is installed.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>maxUnavailable</codeph>
+              </dt>
+              <dd>Specify an integer number, or percentage value, for nodes that can be unavailable in the pool during an update. For example, if you have 10 nodes and you set the maximum unavailable to 2, then only 2 nodes can be drained in parallel at any time, leaving 8 nodes for handling workloads.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>nodeSelector</codeph>
+              </dt>
+              <dd>Specify the nodes to add the pool by using the node selector. This example adds all nodes with the <codeph>worker</codeph> role to the pool.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetworkPoolConfig</codeph> resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f sriov-nw-pool.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>sriov-test</codeph> namespace by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create namespace sriov-test</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file that defines the <codeph>SriovNetworkNodePolicy</codeph> resource, as demonstrated in the following example YAML file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetworkNodePolicy
+metadata:
+  name: sriov-nic-1
+  namespace: openshift-sriov-network-operator
+spec:
+  deviceType: netdevice
+  nicSelector:
+    pfNames: ["ens1"]
+  nodeSelector:
+    node-role.kubernetes.io/worker: ""
+  numVfs: 5
+  priority: 99
+  resourceName: sriov_nic_1</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetworkNodePolicy</codeph> resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f sriov-node-policy.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file that defines the <codeph>SriovNetwork</codeph> resource:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>sriov-network.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetwork
+metadata:
+  name: sriov-nic-1
+  namespace: openshift-sriov-network-operator
+spec:
+  linkState: auto
+  networkNamespace: sriov-test
+  resourceName: sriov_nic_1
+  capabilities: '{ "mac": true, "ips": true }'
+  ipam: '{ "type": "static" }'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetwork</codeph> resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f sriov-network.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the node pool you created by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get sriovNetworkpoolConfig -n openshift-sriov-network-operator</codeblock>
+          <p>Expected output shows the name of the node pool, such as <codeph>pool-1</codeph>, that includes all the node that have the <codeph>worker</codeph> role and the age of the node pool in seconds, such as <codeph>67s</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the number of virtual functions in the <codeph>SriovNetworkNodePolicy</codeph> resource to trigger workload draining in the cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch SriovNetworkNodePolicy sriov-nic-1 -n openshift-sriov-network-operator --type merge -p '{"spec": {"numVfs": 4}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the draining status on the target cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get sriovNetworkNodeState -n openshift-sriov-network-operator</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAMESPACE                          NAME       SYNC STATUS   DESIRED SYNC STATE   CURRENT SYNC STATE   AGE
+openshift-sriov-network-operator   worker-0   InProgress    Drain_Required       DrainComplete        3d10h
+openshift-sriov-network-operator   worker-1   InProgress    Drain_Required       DrainComplete        3d10h</codeblock>
+          <p>When the draining process completes, the <codeph>SYNC STATUS</codeph> changes to <codeph>Succeeded</codeph>, and the <codeph>DESIRED SYNC STATE</codeph> and <codeph>CURRENT SYNC STATE</codeph> values return to <codeph>IDLE</codeph>.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

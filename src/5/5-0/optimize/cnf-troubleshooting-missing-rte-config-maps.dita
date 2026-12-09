@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-troubleshooting-missing-rte-config-maps">
+  <title>Correct a missing resource topology exporter config map</title>
+  <shortdesc>To correct a missing config map for the resource topology exporter (RTE), resolve misconfigured settings in your cluster. Fixing this issue ensures the NUMA Resources Operator functions properly when the logs of the RTE daemon set pods indicate missing configurations.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Logged in as a user with cluster-admin privileges.</li>
+        <li>Installed the NUMA Resources Operator and deploy the NUMA-aware secondary scheduler.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The following example log message indicates a missing configuration:</p>
+      <codeblock outputclass="language-text">Info: couldn't find configuration in "/etc/resource-topology-exporter/config.yaml"</codeblock>
+      <p>The previous log message indicates that the <codeph>kubeletconfig</codeph> with the required configuration was not properly applied in the cluster, resulting in a missing RTE <codeph>configmap</codeph>. For example, the following cluster is missing a <codeph>numaresourcesoperator-worker</codeph><codeph>configmap</codeph> custom resource (CR):</p>
+      <codeblock outputclass="language-terminal">$ oc get configmap</codeblock>
+      <p>Example output:</p>
+      <codeblock outputclass="language-terminal">NAME                           DATA   AGE
+0e2a6bd3.openshift-kni.io      0      6d21h
+kube-root-ca.crt               1      6d21h
+openshift-service-ca.crt       1      6d21h
+topo-aware-scheduler-config    1      6d18h</codeblock>
+      <p>In a correctly configured cluster, <codeph>oc get configmap</codeph> also returns a <codeph>numaresourcesoperator-worker</codeph><codeph>configmap</codeph> CR.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Compare the values for <codeph>spec.machineConfigPoolSelector.matchLabels</codeph> in <codeph>kubeletconfig</codeph> and
+<codeph>metadata.labels</codeph> in the <codeph>MachineConfigPool</codeph> (<codeph>mcp</codeph>) worker CR using the following commands:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Check the <codeph>kubeletconfig</codeph> labels by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get kubeletconfig -o yaml</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-yaml">machineConfigPoolSelector:
+  matchLabels:
+    cnf-worker-tuning: enabled</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Check the <codeph>mcp</codeph> labels by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get mcp worker -o yaml</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-yaml">labels:
+  machineconfiguration.openshift.io/mco-built-in: ""
+  pools.operator.machineconfiguration.openshift.io/worker: ""</codeblock>
+              <p>The <codeph>cnf-worker-tuning: enabled</codeph> label is not present in the <codeph>MachineConfigPool</codeph> object.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Edit the <codeph>MachineConfigPool</codeph> CR to include the missing label, for example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit mcp worker -o yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-yaml">labels:
+  machineconfiguration.openshift.io/mco-built-in: ""
+  pools.operator.machineconfiguration.openshift.io/worker: ""
+  cnf-worker-tuning: enabled</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the label changes and wait for the cluster to apply the updated configuration.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Check that the missing <codeph>numaresourcesoperator-worker</codeph><codeph>configmap</codeph> CR is applied:
+<codeblock outputclass="language-terminal">$ oc get configmap</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                           DATA   AGE
+0e2a6bd3.openshift-kni.io      0      6d21h
+kube-root-ca.crt               1      6d21h
+numaresourcesoperator-worker   1      5m
+openshift-service-ca.crt       1      6d21h
+topo-aware-scheduler-config    1      6d18h</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

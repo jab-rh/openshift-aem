@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="understanding-file-integrity-custom-resource">
+  <title>Create the FileIntegrity custom resource</title>
+  <shortdesc>An instance of a <codeph>FileIntegrity</codeph> custom resource (CR) represents a set of continuous file integrity scans for one or more nodes.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Each <codeph>FileIntegrity</codeph> CR is backed by a daemon set running AIDE on the nodes matching the <codeph>FileIntegrity</codeph> CR specification.</p>
+      <note type="note">
+        <p>For all-in-one control plane and worker nodes, separate <codeph>FileIntegrity</codeph> CRs that use <codeph>node-role.kubernetes.io/master</codeph> and <codeph>node-role.kubernetes.io/worker</codeph> selectors can schedule many daemon sets that run Advanced Intrusion Detection Environment (AIDE) on the same nodes, because schedulable control plane nodes often have both labels. Redundant scans waste resources and can complicate file integrity monitoring. You can avoid this by using a single <codeph>FileIntegrity</codeph> CR whose <codeph>nodeSelector</codeph> targets each node only once for your cluster layout.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the following example <codeph>FileIntegrity</codeph> CR named <codeph>worker-fileintegrity.yaml</codeph> to enable scans on worker nodes:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: fileintegrity.openshift.io/v1alpha1
+kind: FileIntegrity
+metadata:
+  name: worker-fileintegrity
+  namespace: openshift-file-integrity
+spec:
+  nodeSelector:
+    node-role.kubernetes.io/worker: ""
+  tolerations:
+    key: "myNode"
+    operator: "Exists"
+    effect: "NoSchedule"
+  config:
+    name: "myconfig"
+    namespace: "openshift-file-integrity"
+    key: "config"
+    gracePeriod: 20
+    maxBackups: 5
+    initialDelay: 60
+  debug: false
+status:
+  phase: Active</codeblock>
+          <table outputclass="horizontal-dlist">
+            <tgroup cols="2">
+              <colspec colwidth="15*"/>
+              <colspec colwidth="85*"/>
+              <tbody>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>spec.nodeSelector</codeph>
+                    </b>
+                  </entry>
+                  <entry>Specifies the selector for scheduling node scans.</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>spec.tolerations</codeph>
+                    </b>
+                  </entry>
+                  <entry>Specify <codeph>tolerations</codeph> to schedule on nodes with custom taints. When not specified, a default toleration allowing running on main and infra nodes is applied.</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>spec.config</codeph>
+                    </b>
+                  </entry>
+                  <entry>Specify a <codeph>ConfigMap</codeph> containing an AIDE configuration to use.</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>spec.config.gracePeriod</codeph>
+                    </b>
+                  </entry>
+                  <entry>The number of seconds to pause in between AIDE integrity checks. Frequent AIDE checks on a node might be resource intensive, so it can be useful to specify a longer interval. Default is 900 seconds (15 minutes).</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>spec.config.maxBackups</codeph>
+                    </b>
+                  </entry>
+                  <entry>The maximum number of AIDE database and log backups (leftover from the re-init process) to keep on a node. Older backups beyond this number are automatically pruned by the daemon. Default is set to 5.</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>spec.config.initialDelay</codeph>
+                    </b>
+                  </entry>
+                  <entry>The number of seconds to wait before starting the first AIDE integrity check. Default is set to 0.</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>status.phase</codeph>
+                    </b>
+                  </entry>
+                  <entry>The running status of the <codeph>FileIntegrity</codeph> instance. Statuses are <codeph>Initializing</codeph>, <codeph>Pending</codeph>, or <codeph>Active</codeph>.</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>Initializing</codeph>
+                    </b>
+                  </entry>
+                  <entry>The <codeph>FileIntegrity</codeph> object is currently initializing or re-initializing the AIDE database.</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>Pending</codeph>
+                    </b>
+                  </entry>
+                  <entry>The <codeph>FileIntegrity</codeph> deployment is still being created.</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>Active</codeph>
+                    </b>
+                  </entry>
+                  <entry>The scans are active and ongoing.</entry>
+                </row>
+              </tbody>
+            </tgroup>
+          </table>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the YAML file to the <codeph>openshift-file-integrity</codeph> namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f worker-fileintegrity.yaml -n openshift-file-integrity</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Confirm the <codeph>FileIntegrity</codeph> object was created successfully by running the following command:
+<codeblock outputclass="language-terminal">$ oc get fileintegrities -n openshift-file-integrity</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                   AGE
+worker-fileintegrity   14s</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

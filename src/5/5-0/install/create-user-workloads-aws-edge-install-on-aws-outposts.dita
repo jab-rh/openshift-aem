@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="create-user-workloads-aws-edge_install-on-aws-outposts">
+  <title>Creating user workloads in an Outpost</title>
+  <shortdesc>After you extend a OpenShift Container Platform VPC cluster into an Amazon Web Services (AWS) Outpost, you can deploy user workloads to edge compute nodes that carry the <codeph>node-role.kubernetes.io/outposts</codeph> label.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have extended an AWS VPC cluster into an Outpost.</li>
+        <li>You have access to the cluster using an account with <codeph>cluster-admin</codeph> permissions.</li>
+        <li>You have installed the OpenShift CLI (oc).</li>
+        <li>You have created a compute machine set that deploys edge compute machines compatible with the Outpost environment.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Configure a <codeph>Deployment</codeph> resource file for an application that you want to deploy to the edge compute node in the edge subnet.
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>Deployment</codeph> manifest</b>
+          </p>
+          <codeblock outputclass="language-yaml">kind: Namespace
+apiVersion: v1
+metadata:
+  name: &lt;application_name&gt;
+---
+kind: PersistentVolumeClaim
+apiVersion: v1
+metadata:
+  name: &lt;application_name&gt;
+  namespace: &lt;application_namespace&gt;
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: gp2-csi
+  volumeMode: Filesystem
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: &lt;application_name&gt;
+  namespace: &lt;application_namespace&gt;
+spec:
+  selector:
+    matchLabels:
+      app: &lt;application_name&gt;
+  replicas: 1
+  template:
+    metadata:
+      labels:
+        app: &lt;application_name&gt;
+        location: outposts
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        node-role.kubernetes.io/outpost: ''
+      tolerations:
+      - key: "node-role.kubernetes.io/outposts"
+        operator: "Equal"
+        value: ""
+        effect: "NoSchedule"
+      containers:
+        - image: openshift/origin-node
+          command:
+           - "/bin/socat"
+          args:
+            - TCP4-LISTEN:8080,reuseaddr,fork
+            - EXEC:'/bin/bash -c \"printf \\\"HTTP/1.0 200 OK\r\n\r\n\\\"; sed -e \\\"/^\r/q\\\"\"'
+          imagePullPolicy: Always
+          name: &lt;application_name&gt;
+          ports:
+            - containerPort: 8080
+          volumeMounts:
+            - mountPath: "/mnt/storage"
+              name: data
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: &lt;application_name&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies a name for your application.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.namespace</codeph>
+              </dt>
+              <dd>Specifies a namespace for your application. The application namespace can be the same as the application name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.storageClassName</codeph>
+              </dt>
+              <dd>Specifies the storage class name. For an edge compute configuration, you must use the <codeph>gp2-csi</codeph> storage class.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.template.metadata.labels.location</codeph>
+              </dt>
+              <dd>Specifies a label to identify workloads deployed in the Outpost.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.template.spec.nodeSelector</codeph>
+              </dt>
+              <dd>Specifies the node selector label that targets edge compute nodes.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.template.spec.tolerations</codeph>
+              </dt>
+              <dd>Specifies tolerations that match the <codeph>key</codeph> and <codeph>effects</codeph> taints in the compute machine set for your edge compute machines. Set the <codeph>value</codeph> and <codeph>operator</codeph> tolerations as shown.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Deployment</codeph> resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;application_deployment&gt;.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure a <codeph>Service</codeph> object that exposes a pod from a targeted edge compute node to services that run inside your edge network.
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>Service</codeph> manifest</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Service
+metadata:
+  name:  &lt;application_name&gt;
+  namespace: &lt;application_namespace&gt;
+spec:
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+  type: NodePort
+  selector:
+    app: &lt;application_name&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>kind</codeph>
+              </dt>
+              <dd>Specifies the <codeph>Service</codeph> resource type.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.selector</codeph>
+              </dt>
+              <dd>Specifies the label type to apply to managed pods.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Service</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;application_service&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

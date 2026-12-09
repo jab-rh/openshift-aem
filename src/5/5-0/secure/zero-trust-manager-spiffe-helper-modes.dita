@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="zero-trust-manager-spiffe-helper-modes">
+  <title>SPIFFE Helper modes</title>
+  <shortdesc>SPIFFE Helper fetches credentials from the SPIFFE Workload API and writes them to disk for workloads that cannot call the API directly.</shortdesc>
+  <conbody>
+    <p>On OpenShift Container Platform, a pod typically uses non-daemon mode in an init container for initial certificates and daemon mode in a sidecar to rotate them before expiring.</p>
+    <p>SPIFFE Helper runs in one of two modes:</p>
+    <ul>
+      <li><b>Non-daemon mode</b> (<codeph>-daemon-mode=false</codeph> or <codeph>daemon_mode = false</codeph>): Fetches credentials once, writes files, and exits. Use this mode in an init container to bootstrap TLS before the main application starts. In this mode, <codeph>cmd</codeph> and <codeph>renew_signal</codeph> are ignored.</li>
+      <li><b>Daemon mode</b> (default): Stays running until the pod is terminated or an unrecoverable error occurs. Watches the Workload API and renews credentials before they expire. Supports <codeph>cmd</codeph>, <codeph>pid_file_name</codeph>, <codeph>renew_signal</codeph>, and optional HTTP health checks. SPIFFE Helper does not background itself like a traditional Unix daemon.</li>
+    </ul>
+    <p>On OpenShift Container Platform, a typical pod uses both modes:</p>
+    <ul>
+      <li>An init container runs SPIFFE Helper in non-daemon mode to populate a shared <codeph>emptyDir</codeph> volume with initial TLS material.</li>
+      <li>A sidecar container runs SPIFFE Helper in daemon mode to rotate certificates before they expire.</li>
+      <li>The main application container mounts the shared certificate directory and uses the files for TLS.</li>
+    </ul>
+    <p>The SPIFFE workload API is exposed through the SPIFFE container storage interface (CSI), which mounts the Workload API socket into the pod at a path such as <codeph>/spiffe-workload-api/spire-agent.sock</codeph>.</p>
+    <p>The following deployment excerpt shows the init container and sidecar pattern on OpenShift Container Platform:</p>
+    <codeblock outputclass="language-yaml">initContainers:
+- name: spiffe-helper-init
+  image: registry.redhat.io/zero-trust-workload-identity-manager/spiffe-helper-rhel9:&lt;version&gt;
+  args:
+  - '-config'
+  - /etc/spiffe-helper/helper.conf
+  - '-daemon-mode=false'
+  volumeMounts:
+  - name: spiffe-workload-api
+    readOnly: true
+    mountPath: /spiffe-workload-api
+  - name: postgresql-certs
+    mountPath: /opt/postgresql-certs
+  - name: spiffe-helper
+    mountPath: /etc/spiffe-helper
+containers:
+- name: spiffe-helper
+  image: registry.redhat.io/zero-trust-workload-identity-manager/spiffe-helper-rhel9:&lt;version&gt;
+  args:
+  - '-config'
+  - /etc/spiffe-helper/helper.conf
+  volumeMounts:
+  - name: spiffe-workload-api
+    readOnly: true
+    mountPath: /spiffe-workload-api
+  - name: postgresql-certs
+    mountPath: /opt/postgresql-certs
+  - name: spiffe-helper
+    mountPath: /etc/spiffe-helper
+volumes:
+- name: spiffe-workload-api
+  csi:
+    driver: csi.spiffe.io
+    readOnly: true
+- name: postgresql-certs
+  emptyDir:
+    medium: Memory
+- name: spiffe-helper
+  configMap:
+    name: spiffe-helper</codeblock>
+    <p>Replace <codeph>&lt;version&gt;</codeph> with the tag that matches your Zero Trust Workload Identity Manager installation.</p>
+  </conbody>
+</concept>

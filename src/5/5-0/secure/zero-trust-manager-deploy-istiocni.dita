@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="zero-trust-manager-deploy-istiocni">
+  <title>Deploying the Red Hat OpenShift Service Mesh CNI on both clusters</title>
+  <shortdesc>Deploy the <codeph>IstioCNI</codeph> CR and federated <codeph>ClusterSPIFFEID</codeph> resources on Cluster A and Cluster B. This configures Red Hat OpenShift Service Mesh CNI networking and federated SPIFFE trust for cross-cluster mesh workloads.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have configured Red Hat OpenShift Service Mesh for multi-cluster integration. For more information, see "Configuring Red Hat OpenShift Service Mesh for multi-cluster SPIFFE Runtime Environment integration".</li>
+        <li>The environment variables from the "Preparing the environment for multi-cluster SPIFFE Runtime Environment federation" and "Deploying SPIFFE Runtime Environment with federation on both clusters" procedures are set.</li>
+        <li>You have installed Red Hat OpenShift Service Mesh 2.6.11 on both clusters.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create the Red Hat OpenShift Service Mesh CNI namespace on Cluster A by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project "${OSSM_CNI}" --kubeconfig="${CLUSTER_A_KUBECONFIG}" 2&gt;/dev/null || true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Deploy the <codeph>IstioCNI</codeph> CR on Cluster A by running the following command:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>IstioCNI</codeph> CR on Cluster A:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: sailoperator.io/v1
+kind: IstioCNI
+metadata:
+  name: default
+spec:
+  namespace: ${OSSM_CNI}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster A by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_A_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>istio-cni-node</codeph> DaemonSet to be created on Cluster A by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ until oc get daemonset/istio-cni-node --kubeconfig="${CLUSTER_A_KUBECONFIG}" -n "${OSSM_CNI}" &amp;&gt; /dev/null; do
+  sleep 3
+done</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>IstioCNI</codeph> DaemonSet to become ready on Cluster A by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc rollout status daemonset/istio-cni-node --kubeconfig="${CLUSTER_A_KUBECONFIG}" -n "${OSSM_CNI}" --timeout=300s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the Red Hat OpenShift Service Mesh CNI namespace on Cluster B by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project "${OSSM_CNI}" --kubeconfig="${CLUSTER_B_KUBECONFIG}" 2&gt;/dev/null || true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Deploy the <codeph>IstioCNI</codeph> CR on Cluster B by running the following command:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>IstioCNI</codeph> CR on Cluster B:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: sailoperator.io/v1
+kind: IstioCNI
+metadata:
+  name: default
+spec:
+  namespace: ${OSSM_CNI}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster B by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_B_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>istio-cni-node</codeph> DaemonSet to be created on Cluster B by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ until oc get daemonset/istio-cni-node --kubeconfig="${CLUSTER_B_KUBECONFIG}" -n "${OSSM_CNI}" &amp;&gt; /dev/null; do
+  sleep 3
+done</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>IstioCNI</codeph> DaemonSet to become ready on Cluster B by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc rollout status daemonset/istio-cni-node --kubeconfig="${CLUSTER_B_KUBECONFIG}" -n "${OSSM_CNI}" --timeout=300s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the federated <codeph>ClusterSPIFFEID</codeph> resources on Cluster A by running the following command:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the federated <codeph>ClusterSPIFFEID</codeph> resources on Cluster A:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterSPIFFEID
+metadata:
+  name: sample-federation
+spec:
+  className: zero-trust-workload-identity-manager-spire
+  spiffeIDTemplate: "spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}"
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: sample
+  federatesWith:
+    - "${CLUSTER_B_TRUST_DOMAIN}"
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterSPIFFEID
+metadata:
+  name: istio-system-federation
+spec:
+  className: zero-trust-workload-identity-manager-spire
+  spiffeIDTemplate: "spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}"
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: istio-system
+  federatesWith:
+    - "${CLUSTER_B_TRUST_DOMAIN}"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster A by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_A_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create federated <codeph>ClusterSPIFFEID</codeph> resources on Cluster B by running the following command:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the federated <codeph>ClusterSPIFFEID</codeph> resources on Cluster B:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterSPIFFEID
+metadata:
+  name: sample-federation
+spec:
+  className: zero-trust-workload-identity-manager-spire
+  spiffeIDTemplate: "spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}"
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: sample
+  federatesWith:
+    - "${CLUSTER_A_TRUST_DOMAIN}"
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterSPIFFEID
+metadata:
+  name: istio-system-federation
+spec:
+  className: zero-trust-workload-identity-manager-spire
+  spiffeIDTemplate: "spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}"
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: istio-system
+  federatesWith:
+    - "${CLUSTER_A_TRUST_DOMAIN}"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster B by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_B_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+              <note type="important">
+                <p>Do not patch the default <codeph>ClusterSPIFFEID</codeph> (<codeph>zero-trust-workload-identity-manager-spire-default</codeph>). The Zero Trust Workload Identity Manager reconciles and reverts manual changes. Instead, create custom <codeph>ClusterSPIFFEID</codeph> resources for the specific namespaces.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

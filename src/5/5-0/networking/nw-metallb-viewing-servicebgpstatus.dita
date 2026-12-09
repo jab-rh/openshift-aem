@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-viewing-service-bgp-status">
+  <title>View the ServiceBGPStatus custom resource</title>
+  <shortdesc>You can verify border gateway protocol (BGP) advertisement status for your services by viewing the <codeph>ServiceBGPStatus</codeph> custom resource, which shows which BGP peers receive advertisements from each node. This is essential for debugging connectivity in telco environments.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have an OpenShift Container Platform cluster with the MetalLB Operator installed.</li>
+        <li>You have deployed a MetalLB instance.</li>
+      </ul>
+      <p>This example shows how to configure MetalLB for BGP mode, deploy a service, and view the <codeph>ServiceBGPStatus</codeph> to verify BGP advertisements.</p>
+    </prereq>
+    <context>
+      <p>The <codeph>ServiceBGPStatus</codeph> CR reports the BGP peering status for a service, detailing which neighbors are receiving updates from a specific node.</p>
+      <note type="note">
+        <p><codeph>ServiceBGPStatus</codeph> resources are created in the <codeph>metallb-system</codeph> namespace, not in the namespace where your <codeph>LoadBalancer</codeph> service is deployed. Always query these resources with <codeph>-n metallb-system</codeph>.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an <codeph>IPAddressPool</codeph> CR for BGP, like the following example, and save it as <codeph>ipaddresspool.yaml</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: bgp-pool
+  namespace: metallb-system
+spec:
+  addresses:
+  - 192.168.122.210-192.168.122.220
+  autoAssign: true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to create the <codeph>IPAddressPool</codeph> configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f ipaddresspool.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To configure a BGP peer, create a file named <codeph>bgppeer.yaml</codeph> with the following content:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta2
+kind: BGPPeer
+metadata:
+  name: bgp-peer
+  namespace: metallb-system
+spec:
+  myASN: 64501
+  peerASN: 64500
+  peerAddress: 192.168.1.1</codeblock>
+          <ul>
+            <li>Set the <codeph>spec:peerAddress</codeph> field to the IP address of your BGP router.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the BGPPeer configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f bgppeer.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To create a BGP advertisement to advertise the pool, create a file named <codeph>bgpadvertisement.yaml</codeph> with the following content:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: BGPAdvertisement
+metadata:
+  name: bgp-advertisement
+  namespace: metallb-system
+spec:
+  ipAddressPools:
+  - bgp-pool</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the BGPAdvertisement configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f bgpadvertisement.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Deploy an application and expose it with a <codeph>LoadBalancer</codeph> service. For this example, create a simple test application named for example <codeph>test-app</codeph> by creating a file named <codeph>deployment.yaml</codeph> with the following content:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: test-app
+  namespace: default
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: test-app
+  template:
+    metadata:
+      labels:
+        app: test-app
+    spec:
+      containers:
+      - name: test-app
+        image: quay.io/openshifttest/hello-openshift:multiarch
+        ports:
+        - containerPort: 8080</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the deployment:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f deployment.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>LoadBalancer</codeph> service for the application:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Service
+metadata:
+  name: test-service
+  namespace: default
+spec:
+  selector:
+    app: test-app
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 8080
+  type: LoadBalancer</codeblock>
+          <note type="important">
+            <p>The system creates <codeph>ServiceBGPStatus</codeph> resources automatically only when the service has at least one ready endpoint (running pod). Ensure your application pods are running before checking for <codeph>ServiceBGPStatus</codeph> resources.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the service configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f service.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the service received an external IP by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get svc test-service -n default</codeblock>
+          <p>The output is similar to the following:</p>
+          <codeblock outputclass="language-terminal">NAME           TYPE           CLUSTER-IP       EXTERNAL-IP       PORT(S)        AGE
+test-service   LoadBalancer   172.30.116.108   192.168.122.210   80:32431/TCP   2m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the <codeph>ServiceBGPStatus</codeph> resources by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get servicebgpstatus -n metallb-system</codeblock>
+          <p>The output is similar to the following:</p>
+          <codeblock outputclass="language-terminal">NAME                  NODE       SERVICE NAME   SERVICE NAMESPACE
+bgp-xxxxx             worker0    test-service   default</codeblock>
+          <note type="note">
+            <p><codeph>ServiceBGPStatus</codeph> resources are created with generated names. Use labels to find the status for your service:</p>
+            <codeblock outputclass="language-terminal">$ oc get servicebgpstatus -n metallb-system -l metallb.io/service-name=test-service</codeblock>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>View the details of the <codeph>ServiceBGPStatus</codeph> CR for your service:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get servicebgpstatus bgp-xxxxx -n metallb-system -o yaml</codeblock>
+          <p>The output is similar to the following:</p>
+          <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: ServiceBGPStatus
+metadata:
+  name: bgp-xxxxx
+  namespace: metallb-system
+  labels:
+    metallb.io/node: worker0
+    metallb.io/service-name: test-service
+    metallb.io/service-namespace: default
+status:
+  node: worker0
+  peers:
+  - bgp-peer
+  serviceName: test-service
+  serviceNamespace: default</codeblock>
+          <ul>
+            <li><codeph>metadata.labels.metallb.io/node</codeph> indicates the node that is advertising the service via BGP.</li>
+            <li><codeph>metadata.labels.metallb.io/service-name</codeph> identifies the service being advertised.</li>
+            <li><codeph>metadata.labels.metallb.io/service-namespace</codeph> identifies the namespace of the service being advertised.</li>
+            <li><codeph>status.node</codeph> confirms the name of the node advertising the service.</li>
+            <li><codeph>status.peers</codeph> lists the names of the BGPPeer resources to which the service is being advertised. This is useful for confirming that the advertisement is reaching the intended peers.</li>
+            <li><codeph>status.serviceName</codeph> indicates the name of the service being advertised.</li>
+            <li><codeph>status.serviceNamespace</codeph> indicates the namespace of the service being advertised.</li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

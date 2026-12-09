@@ -1,0 +1,263 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="mco-update-boot-images-gcp">
+  <title>Manually updating the boot image on an Google Cloud cluster</title>
+  <shortdesc>You can manually update the boot image for your Google Cloud cluster by configuring your machine sets to use the latest OpenShift Container Platform image as the boot image to ensure that new nodes can scale up properly.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have completed the general boot image prerequisites as described in the "Prerequisites" section of the <xref format="html" href="https://access.redhat.com/articles/7053165#prerequisites-2" scope="external">OpenShift Container Platform Boot Image Updates knowledgebase article</xref>.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have set boot image skew enforcement to the manual or none mode. For more information, see "Configuring boot image skew enforcement".</li>
+        <li>You have disabled boot image management for the cluster. For more information, see "Disabling boot image management".</li>
+        <li product="microshift openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">For a cluster that uses a default RHCOS image, ensure that your cluster meets the following additional prerequisites:
+<ul><li>You have downloaded the latest version of the OpenShift Container Platform installation program, openshift-install, from the <xref format="html" href="https://console.redhat.com/openshift" scope="external">OpenShift Cluster Manager</xref>. For more information, see "Obtaining the installation program."</li><li>You have installed the <xref format="html" href="https://jqlang.github.io/jq/" scope="external"><codeph>jq</codeph></xref> program.</li></ul></li>
+        <li product="microshift openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">For a user-provisioned infrastructure cluster, ensure that your cluster meets the following additional prerequisites:
+<ul><li>You have downloaded the latest version of the OpenShift Container Platform installation program from the <xref format="html" href="https://console.redhat.com/openshift" scope="external">OpenShift Cluster Manager</xref>. For more information, see "Obtaining the installation program."</li><li>You have installed the <xref format="html" href="https://cloud.google.com/sdk/docs/install" scope="external">Google Cloud CLI</xref>.</li><li>You have created a Google Cloud service account.</li></ul></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Use the following procedure to create environment variables that facilitate running the required commands, identify the correct boot image to use as the new boot image, and modify your machine sets to use that image.</p>
+      <p product="microshift openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">The process differs for clusters that use a default Red Hat Enterprise Linux CoreOS (RHCOS) image, clusters that use a custom Red Hat Enterprise Linux CoreOS (RHCOS) image from the Google Cloud Marketplace, and user-provisioned infrastructure clusters. The following procedure helps determine which type of cluster you have.</p>
+      <p product="microshift openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">For user-provisioned infrastructure Google Cloud clusters, which typically have no Machine API compute machine sets, you can provision new nodes based on the new boot image by updating the underlying Google Cloud infrastructure with the new boot image, such as instance templates, Deployment Manager templates, or Terraform configuration. For more information, see "Creating additional worker machines in Google Cloud".</p>
+      <note type="note">
+        <p>For clusters that use a default Red Hat Enterprise Linux CoreOS (RHCOS) image, you can configure the cluster to automatically update the boot image each time the cluster is updated. If you are using the following procedure, ensure that automatic boot image updates are disabled and skew enforcement is in manual mode. For more information, see "Boot image management" and "Boot image skew enforcement".</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Determine which image in the machine set is the boot image and set the value in an environment variable:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Set the boot image value in an environment variable by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export BOOT_DISK_INDEX=$(oc get machineset -n openshift-machine-api -o json | \
+  jq '.items[0].spec.template.spec.providerSpec.value.disks | map(.boot == true) | index(true)')</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Display the contents of the <codeph>BOOT_DISK_INDEX</codeph> environment variable by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ echo $BOOT_DISK_INDEX</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">0</codeblock>
+              <p>If the output for the <codeph>BOOT_DISK_INDEX</codeph> environment variable is <codeph>null</codeph>, none of the disks in the machine set has the <codeph>boot</codeph> field explicitly set. In this case, the boot disk is typically the first disk.</p>
+              <p>
+                <b>Example null output</b>
+              </p>
+              <codeblock outputclass="language-terminal">null</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If the  <codeph>BOOT_DISK_INDEX</codeph> output is <codeph>null</codeph>, set the boot image to the first image by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export BOOT_DISK_INDEX=0</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step product="microshift openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">
+        <cmd>Determine if your cluster uses a default RHCOS image or a GCP Marketplace RHCOS image from the Google Cloud Marketplace, or is a user-provisioned infrastructure cluster:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Obtain the name of the current boot image and set the name as an environment variable by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export CURRENT_IMAGE=$(oc get machineset -n openshift-machine-api -o json | \
+  jq -r ".items[0].spec.template.spec.providerSpec.value.disks[${BOOT_DISK_INDEX}].image")</codeblock>
+              <p><codeph>BOOT_DISK_INDEX</codeph> is the environment variable you created in a previous step.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>View the name of the image by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ echo $CURRENT_IMAGE</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">projects/rhcos-cloud/global/images/rhcos-416-94-202510081640-0-gcp-x86-64</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Compare the prefix of the image name to the entries in the following table:
+</cmd>
+            <info>
+              <table>
+                <tgroup cols="2">
+                  <colspec colname="col_1" colwidth="50*"/>
+                  <colspec colname="col_2" colwidth="50*"/>
+                  <thead>
+                    <row>
+                      <entry>Current image prefix</entry>
+                      <entry>Variant</entry>
+                    </row>
+                  </thead>
+                  <tbody>
+                    <row>
+                      <entry>
+                        <p>
+                          <codeph>projects/rhcos-cloud/global/images/</codeph>
+                        </p>
+                      </entry>
+                      <entry>
+                        <p>Default</p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>
+                          <codeph>projects/redhat-marketplace-public/global/images/</codeph>
+                        </p>
+                      </entry>
+                      <entry>
+                        <p>GCP Marketplace RHCOS image</p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>No machine set present/custom prefix</p>
+                      </entry>
+                      <entry>
+                        <p>User-provisioned infrastructure</p>
+                      </entry>
+                    </row>
+                  </tbody>
+                </tgroup>
+              </table>
+              <p>Default RHCOS clusters use images from the <codeph>rhcos-cloud</codeph> project in the <codeph>rhcos-&lt;version&gt;-&lt;platform&gt;-&lt;arch&gt;</codeph> format.</p>
+              <p>GCP Marketplace RHCOS clusters use images from the <codeph>redhat-marketplace-public</codeph> project in the <codeph>redhat-coreos-&lt;offering&gt;-&lt;version&gt;-&lt;arch&gt;-&lt;date&gt;</codeph> format.</p>
+              <note type="note">
+                <p>The following images are the latest Google Cloud Marketplace images for the OpenShift Container Platform:</p>
+                <dl>
+                  <dlentry>
+                    <dt>OpenShift Container Platform</dt>
+                    <dd>
+                      <codeph>redhat-coreos-ocp-413-x86-64-202305021736</codeph>
+                    </dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>OpenShift Platform Plus</dt>
+                    <dd>
+                      <codeph>redhat-coreos-opp-413-x86-64-202305021736</codeph>
+                    </dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>OpenShift Kubernetes Engine</dt>
+                    <dd>
+                      <codeph>redhat-coreos-oke-413-x86-64-202305021736</codeph>
+                    </dd>
+                  </dlentry>
+                </dl>
+                <p>Red Hat has not published Marketplace images for OpenShift Container Platform later than these OpenShift Container Platform 4.13 images. If the current boot image in your cluster matches one of the listed images, no further action is necessary.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step product="microshift openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">
+        <cmd>Obtain the name of the new boot image by using one of the following steps, depending upon your cluster:
+</cmd>
+        <info>
+          <ul>
+            <li>For a cluster that uses a default RHCOS image, perform the following steps:
+<ol><li>Set an environment variable with your cluster architecture by running the following command:
+<codeblock outputclass="language-terminal">$ export ARCH=&lt;architecture_type&gt;</codeblock><p>Replace <codeph>&lt;architecture_type&gt;</codeph> with one of the following values:</p><div><ul><li>Specify <codeph>aarch64</codeph> for the AArch64 or ARM64 architecture.</li><li>Specify <codeph>ppc64le</codeph> for the IBM Power® (ppc64le) architecture.</li><li>Specify <codeph>s390x</codeph> for the IBM Z® and IBM® LinuxONE (s390x) architecture.</li><li>Specify <codeph>x86_64</codeph> for the x86_64 or AMD64 architecture.</li></ul></div><p>You can find the architecture as a label in any <codeph>MachineSet</codeph> object.</p><p><b>Example machine set with an architecture label</b></p><codeblock outputclass="language-terminal">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+metadata:
+  annotations:
+    capacity.cluster-autoscaler.kubernetes.io/labels: kubernetes.io/arch=amd64
+# ...</codeblock></li><li>Set an environment variable with the name of the new boot image by running the following command:
+<codeblock outputclass="language-terminal">$ export GCP_IMAGE=$(openshift-install coreos print-stream-json | jq -r ".architectures.\"${ARCH}\".images.gcp.name")</codeblock><p><codeph>ARCH</codeph> is the environment variable you created in a previous step.</p></li><li>Set an environment variable with the Google Cloud project of the new boot image by running the following command:
+<codeblock outputclass="language-terminal">$ export GCP_PROJECT=$(openshift-install coreos print-stream-json | jq -r ".architectures.\"${ARCH}\".images.gcp.project")</codeblock><p><codeph>ARCH</codeph> is the environment variable you created in a previous step.</p></li><li>View the Red Hat Enterprise Linux CoreOS (RHCOS) version of the new boot image by running the following command:
+<codeblock outputclass="language-terminal">$ openshift-install coreos print-stream-json | jq -r ".architectures.\"${ARCH}\".images.gcp.release"</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">9.6.20251212-1</codeblock><p>Make note of the RHCOS version for later use.</p></li></ol></li>
+            <li>For a cluster that uses a GCP Marketplace RHCOS image that is earlier than the 4.13 images listed above, perform the following steps:
+<ol><li>Set an environment variable with the name of the new boot image by running the following command:
+<codeblock outputclass="language-terminal">$ export GCP_IMAGE=&lt;image_name&gt;</codeblock><p>Replace <codeph>&lt;image_name&gt;</codeph> with one of the following values:</p><div><ul><li>Specify <codeph>redhat-coreos-ocp-413-x86-64-202305021736</codeph> for an OpenShift Container Platform cluster.</li><li>Specify <codeph>redhat-coreos-opp-413-x86-64-202305021736</codeph> for an OpenShift Platform Plus cluster.</li><li>Specify <codeph>redhat-coreos-oke-413-x86-64-202305021736</codeph> for an OpenShift Kubernetes Engine cluster.</li></ul></div></li><li>Set an environment variable with the Google Cloud project of the new boot image by running the following command:
+<codeblock outputclass="language-terminal">$ export GCP_PROJECT=redhat-marketplace-public</codeblock></li></ol></li>
+            <li>For a user-provisioned infrastructure cluster, perform the following steps:
+<ol><li>Set an environment variable with your cluster architecture by running the following command:
+<codeblock outputclass="language-terminal">$ export ARCH=&lt;architecture_type&gt;</codeblock><p>Replace <codeph>&lt;architecture_type&gt;</codeph> with one of the following values:</p><div><ul><li>Specify <codeph>aarch64</codeph> for the AArch64 or ARM64 architecture.</li><li>Specify <codeph>ppc64le</codeph> for the IBM Power® (ppc64le) architecture.</li><li>Specify <codeph>s390x</codeph> for the IBM Z® and IBM® LinuxONE (s390x) architecture.</li><li>Specify <codeph>x86_64</codeph> for the x86_64 or AMD64 architecture.</li></ul></div></li><li>Set an environment variable with the name of the new boot image by running the following command:
+<codeblock outputclass="language-terminal">$ export GCP_IMAGE=$(openshift-install coreos print-stream-json | jq -r ".architectures.\"${ARCH}\".images.gcp.name")</codeblock><p><codeph>ARCH</codeph> is the environment variable you created in a previous step.</p></li><li>Set an environment variable with the Google Cloud project of the new boot image in your cluster by running the following command:
+<codeblock outputclass="language-terminal">$ export GCP_PROJECT=$(openshift-install coreos print-stream-json | jq -r ".architectures.\"${ARCH}\".images.gcp.project")</codeblock><p><codeph>ARCH</codeph> is the environment variable you created in a previous step.</p><p>If the default RHCOS image is not accessible in your environment, for example in a restricted or disconnected environment, you could download the new boot image tar file and upload the file as a custom image to your own Google Cloud project before updating your Google Cloud instance templates.</p><p>Update your Google Cloud instance template(s) to reference the new image, then create new instances from the updated template. The exact steps depend on how your infrastructure was provisioned. For more information, see "Creating additional worker machines in Google Cloud".</p><p>After creating the new instances, you can proceed to the verification steps, unless your user-provisioned infrastructure cluster has any Machine API machine sets, such as for Day-2 scaling. You can update those machine sets as described in the following steps.</p></li></ol></li>
+          </ul>
+        </info>
+      </step>
+      <step product="openshift-dedicated">
+        <cmd>Set an environment variable with the name of the new boot image by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export GCP_IMAGE=&lt;osd_image_name&gt;</codeblock>
+          <p>Replace <codeph>osd_image_name</codeph> with the name of the new boot image.</p>
+          <note type="note">
+            <p>The <codeph>redhat-marketplace-public</codeph> project does not grant image list permissions to external users. You must obtain the Red Hat OpenShift Dedicated image name Red Hat from support or release documentation.</p>
+          </note>
+        </info>
+      </step>
+      <step product="openshift-dedicated">
+        <cmd>Set an environment variable with the project of the new boot image by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export GCP_PROJECT=redhat-marketplace-public</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Update each of your compute machine sets to include the new boot image:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Obtain the name of your machine sets for use in the following step by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get machineset -n openshift-machine-api</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                                 DESIRED   CURRENT   READY   AVAILABLE   AGE
+ci-ln-xw7zmyt-72292-x7nqv-worker-a   1         1         1       1           53m
+ci-ln-xw7zmyt-72292-x7nqv-worker-b   1         1         1       1           53m
+ci-ln-xw7zmyt-72292-x7nqv-worker-c   1         1         1       1           53m</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Edit a machine set to update the <codeph>image</codeph> field in the <codeph>providerSpec</codeph> stanza to add your boot image by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc patch machineset &lt;machineset-name&gt; -n openshift-machine-api --type json \
+  -p '[{"op": "replace", "path": "/spec/template/spec/providerSpec/value/disks/'${BOOT_DISK_INDEX}'/image", "value": "projects/'${GCP_PROJECT}'/global/images/'${GCP_IMAGE}'"}]'</codeblock>
+              <p>Replace <codeph>&lt;machineset_name&gt;</codeph> with the name of your machine set.</p>
+              <p><codeph>BOOT_DISK_INDEX</codeph>, <codeph>GCP_PROJECT</codeph>, and <codeph>GCP_IMAGE</codeph> are environment variables you created in previous steps.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If boot image skew enforcement in your cluster is set to the manual mode, update the version of the new boot image in the <codeph>MachineConfiguration</codeph> object as described in "Updating the boot image skew enforcement version".</cmd>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Scale up a machine set to check that the new node is using the new boot image:
+<ol><li>Increase the machine set replicas by one to trigger a new machine by running the following command:
+<codeblock outputclass="language-terminal">$ oc scale --replicas=&lt;count&gt; machineset &lt;machineset_name&gt; -n openshift-machine-api</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;count&gt;</codeph></dt><dd>Specifies the total number of replicas, including any existing replicas, that you want for this machine set.</dd></dlentry><dlentry><dt><codeph>&lt;machineset_name&gt;</codeph></dt><dd>Specifies the name of the machine set to scale.</dd></dlentry></dl></li><li>Optional: View the status of the machine set as it provisions by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machines.machine.openshift.io -n openshift-machine-api -w</codeblock><p>It can take several minutes for the machine set to achieve the <codeph>Running</codeph> state.</p></li><li>Verify that the new node has been created and is in the <codeph>Ready</codeph> state by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nodes</codeblock></li></ol></li>
+        <li>Verify that the new node is using the new boot image by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;new_node&gt; -- chroot /host cat /sysroot/.coreos-aleph-version.json</codeblock><p>Replace <codeph>&lt;new_node&gt;</codeph> with the name of your new node.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">{
+# ...
+    "ref": "docker://ostree-image-signed:oci-archive:/rhcos-9.6.20251212-1-ostree.x86_64.ociarchive",
+    "version": "9.6.20251212-1"
+}</codeblock><p>where:</p><dl><dlentry><dt><codeph>version</codeph></dt><dd>Specifies the boot image version.</dd></dlentry></dl></li>
+        <li>Verify that the boot image is the same the RHCOS version as the image you noted in a previous step by running the following command:
+<codeblock outputclass="language-terminal">$ echo $GCP_IMAGE</codeblock><p><codeph>RHCOS_URL</codeph> is the environment variable you created in a previous step.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">https://rhcos.mirror.openshift.com/art/storage/prod/streams/rhel-9.6/builds/9.6.20251212-1/x86_64/rhcos-9.6.20251212-1-nutanix.x86_64.qcow2</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

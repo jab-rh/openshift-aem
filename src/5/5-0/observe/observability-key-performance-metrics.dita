@@ -1,0 +1,285 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="observability-key-performance-metrics">
+  <title>Key performance metrics</title>
+  <shortdesc>Depending on your system, you can have hundreds of available measurements.</shortdesc>
+  <conbody>
+    <p>Consider the following key metrics:</p>
+    <ul>
+      <li><codeph>etcd</codeph> response times</li>
+      <li>API response times</li>
+      <li>Pod restarts and scheduling</li>
+      <li>Resource usage</li>
+      <li>OVN health</li>
+      <li>Overall cluster operator health</li>
+    </ul>
+    <p>If a metric is important, set up an alert for it.</p>
+    <note type="note">
+      <p>You can check the available metrics by running the following command:</p>
+      <codeblock outputclass="language-terminal">$ oc -n openshift-monitoring exec -c prometheus prometheus-k8s-0 -- curl -qsk \http://localhost:9090/api/v1/metadata | jq '.data</codeblock>
+    </note>
+    <section id="example-queries-promql">
+      <title>Example queries in PromQL</title>
+      <p>Using the OpenShift Container Platform console, you can explore the following queries in the metrics query browser.</p>
+      <note type="note">
+        <p>You can access the metrics query browser at the <codeph>/monitoring/query-browser</codeph> path of your OpenShift Container Platform web console.
+You can get the OpenShift Container Platform console FQDN by running the following command:</p>
+        <codeblock outputclass="language-terminal">$ oc get routes -n openshift-console console -o jsonpath='{.status.ingress[0].host}'</codeblock>
+      </note>
+      <table>
+        <title>Node memory &amp; CPU usage</title>
+        <tgroup cols="2">
+          <colspec colname="col_1" colwidth="50*"/>
+          <colspec colname="col_2" colwidth="50*"/>
+          <thead>
+            <row>
+              <entry>Metric</entry>
+              <entry>Query</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>CPU % requests by node</p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>sum by (node) (sum_over_time(kube_pod_container_resource_requests{resource="cpu"}[60m]))/sum by (node) (sum_over_time(kube_node_status_allocatable{resource="cpu"}[60m])) *100</codeph>
+                </p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Overall cluster CPU % utilization</p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>sum by (managed_cluster) (sum_over_time(kube_pod_container_resource_requests{resource="memory"}[60m]))/sum by (managed_cluster) (sum_over_time(kube_node_status_allocatable{resource="cpu"}[60m])) *100</codeph>
+                </p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Memory % requests by node</p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>sum by (node) (sum_over_time(kube_pod_container_resource_requests{resource="memory"}[60m]))/sum by (node) (sum_over_time(kube_node_status_allocatable{resource="memory"}[60m])) *100</codeph>
+                </p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Overall cluster memory % utilization</p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>(1-(sum by (managed_cluster)(avg_over_time((node_memory_MemAvailable_bytes[60m])) ))/sum by (managed_cluster)(avg_over_time(kube_node_status_allocatable{resource="memory"}[60m])))*100</codeph>
+                </p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <table>
+        <title>API latency by verb</title>
+        <tgroup cols="2">
+          <colspec colname="col_1" colwidth="50*"/>
+          <colspec colname="col_2" colwidth="50*"/>
+          <thead>
+            <row>
+              <entry>Metric</entry>
+              <entry>Query</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>
+                  <codeph>GET</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>histogram_quantile (0.99, sum by (le,managed_cluster) (sum_over_time(apiserver_request_duration_seconds_bucket{apiserver=~"kube-apiserver|openshift-apiserver", verb="GET"}[60m])))</codeph>
+                </p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>PATCH</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>histogram_quantile (0.99, sum by (le,managed_cluster) (sum_over_time(apiserver_request_duration_seconds_bucket{apiserver="kube-apiserver|openshift-apiserver", verb="PATCH"}[60m])))</codeph>
+                </p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>POST</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>histogram_quantile (0.99, sum by (le,managed_cluster) (sum_over_time(apiserver_request_duration_seconds_bucket{apiserver="kube-apiserver|openshift-apiserver", verb="POST"}[60m])))</codeph>
+                </p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>LIST</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>histogram_quantile (0.99, sum by (le,managed_cluster) (sum_over_time(apiserver_request_duration_seconds_bucket{apiserver="kube-apiserver|openshift-apiserver", verb="LIST"}[60m])))</codeph>
+                </p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>PUT</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>histogram_quantile (0.99, sum by (le,managed_cluster) (sum_over_time(apiserver_request_duration_seconds_bucket{apiserver="kube-apiserver|openshift-apiserver", verb="PUT"}[60m])))</codeph>
+                </p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>DELETE</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>histogram_quantile (0.99, sum by (le,managed_cluster) (sum_over_time(apiserver_request_duration_seconds_bucket{apiserver="kube-apiserver|openshift-apiserver", verb="DELETE"}[60m])))</codeph>
+                </p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Combined</p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>histogram_quantile(0.99, sum by (le,managed_cluster) (sum_over_time(apiserver_request_duration_seconds_bucket{apiserver=~"(openshift-apiserver|kube-apiserver)", verb!="WATCH"}[60m])))</codeph>
+                </p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <table>
+        <title>
+          <codeph>etcd</codeph>
+        </title>
+        <tgroup cols="2">
+          <colspec colname="col_1" colwidth="50*"/>
+          <colspec colname="col_2" colwidth="50*"/>
+          <thead>
+            <row>
+              <entry>Metric</entry>
+              <entry>Query</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p><codeph>fsync</codeph> 99th percentile latency (per instance)</p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>histogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket[2m]))</codeph>
+                </p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p><codeph>fsync</codeph> 99th percentile latency (per cluster)</p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>sum by (managed_cluster) ( histogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket[60m])))</codeph>
+                </p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Leader elections</p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>sum(rate(etcd_server_leader_changes_seen_total[1440m]))</codeph>
+                </p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Network latency</p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>histogram_quantile(0.99, rate(etcd_network_peer_round_trip_time_seconds_bucket[5m]))</codeph>
+                </p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <table>
+        <title>Operator health</title>
+        <tgroup cols="2">
+          <colspec colname="col_1" colwidth="50*"/>
+          <colspec colname="col_2" colwidth="50*"/>
+          <thead>
+            <row>
+              <entry>Metric</entry>
+              <entry>Query</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>Degraded operators</p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>sum by (managed_cluster, name) (avg_over_time(cluster_operator_conditions{condition="Degraded", name!="version"}[60m]))</codeph>
+                </p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Total degraded operators per cluster</p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>sum by (managed_cluster) (avg_over_time(cluster_operator_conditions{condition="Degraded", name!="version"}[60m] ))</codeph>
+                </p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+    </section>
+    <section id="recommendations-for-storage-of-metrics">
+      <title>Recommendations for storage of metrics</title>
+      <p>By default, Prometheus does not back up saved metrics with persistent storage.
+If you restart the Prometheus pods, all metrics data are lost.
+You must configure the monitoring stack to use the back-end storage that is available on the platform.
+To meet the high IO demands of Prometheus, use local storage.</p>
+      <p>For smaller clusters, you can use the Local Storage Operator for persistent storage for Prometheus. Red Hat OpenShift Data Foundation (ODF), which deploys a ceph cluster for block, file, and object storage, is suitable for larger clusters.</p>
+      <p>To keep system resource requirements low on a single-node OpenShift cluster, do not provision back-end storage for the monitoring stack.
+Such clusters forward all metrics to the hub cluster where you can provision a third party monitoring platform.</p>
+    </section>
+  </conbody>
+</concept>

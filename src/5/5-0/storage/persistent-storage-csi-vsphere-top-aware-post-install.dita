@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="persistent-storage-csi-vsphere-top-aware-post-install">
+  <title>Creating vSphere storage topology postinstallation</title>
+  <shortdesc>To enable topology-aware storage provisioning after cluster installation, configure vCenter tags, create failure domains, and define storage classes that target datastores in specific zones and regions.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>In the VMware vCenter vSphere client GUI, define appropriate zone and region categories and tags.
+</cmd>
+        <info>
+          <p>While vSphere allows you to create categories with any arbitrary name, OpenShift Container Platform strongly recommends use of <codeph>openshift-region</codeph> and <codeph>openshift-zone</codeph> names for defining topology categories.</p>
+          <p>For more information about vSphere categories and tags, see the "VMware vCenter documentation".</p>
+        </info>
+      </step>
+      <step>
+        <cmd>In OpenShift Container Platform, create failure domains. For more information, see "Specifying multiple regions and zones for your cluster on vSphere".</cmd>
+      </step>
+      <step>
+        <cmd>Create a tag to assign to datastores across failure domains:
+</cmd>
+        <info>
+          <p>When an OpenShift Container Platform spans more than one failure domain, the datastore might not be shared across those failure domains, which is where topology-aware provisioning of persistent volumes (PVs) is useful.</p>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>In vCenter, create a category for tagging the datastores. For example, <codeph>openshift-zonal-datastore-cat</codeph>. You can use any other category name, provided the category uniquely is used for tagging datastores participating in OpenShift Container Platform cluster. Also, ensure that <codeph>StoragePod</codeph>, <codeph>Datastore</codeph>, and <codeph>Folder</codeph> are selected as Associable Entities for the created category.</cmd>
+          </substep>
+          <substep>
+            <cmd>In vCenter, create a tag that uses the previously created category. This example uses the tag name <codeph>openshift-zonal-datastore</codeph>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Assign the previously created tag (in this example <codeph>openshift-zonal-datastore</codeph>) to each datastore in a failure domain that would be considered for dynamic provisioning.
+</cmd>
+            <info>
+              <note type="note">
+                <p>You can use any names you like for datastore categories and tags. The names used in this example are provided as recommendations. Ensure that the tags and categories that you define uniquely identify only datastores that are shared with all hosts in the OpenShift Container Platform cluster.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>As needed, create a storage policy that targets the tag-based datastores in each failure domain:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>In vCenter, from the main menu, click <b>Policies and Profiles</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>On the <b>Policies and Profiles</b> page, in the navigation pane, click <b>VM Storage Policies</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Click <b>CREATE</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Type a name for the storage policy.</cmd>
+          </substep>
+          <substep>
+            <cmd>For the rules, choose Tag Placement rules and select the tag and category that targets the desired datastores (in this example, the <codeph>openshift-zonal-datastore</codeph> tag).
+</cmd>
+            <info>
+              <p>The datastores are listed in the storage compatibility table.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a new storage class that uses the new zoned storage policy:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Click <b>Storage</b> &gt; <b>StorageClasses</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>On the <b>StorageClasses</b> page, click <b>Create StorageClass</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Type a name for the new storage class in <b>Name</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Under <b>Provisioner</b>, select <b>csi.vsphere.vmware.com</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Under <b>Additional parameters</b>, for the StoragePolicyName parameter, set <b>Value</b> to the name of the new zoned storage policy that you created earlier.</cmd>
+          </substep>
+          <substep>
+            <cmd>Click <b>Create</b>.
+</cmd>
+            <info>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-yaml">kind: StorageClass
+apiVersion: storage.k8s.io/v1
+metadata:
+  name: zoned-sc
+provisioner: csi.vsphere.vmware.com
+parameters:
+  StoragePolicyName: zoned-storage-policy
+reclaimPolicy: Delete
+allowVolumeExpansion: true
+volumeBindingMode: WaitForFirstConsumer</codeblock>
+              <ul>
+                <li><codeph>metadata.name</codeph>: New topology aware storage class name.</li>
+                <li><codeph>parameters.StoragePolicyName</codeph>: Specify zoned storage policy.
+<note type="note"><p>You can also create the storage class by editing the preceding YAML file and running the command <codeph>oc create -f $FILE</codeph>.</p></note></li>
+              </ul>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

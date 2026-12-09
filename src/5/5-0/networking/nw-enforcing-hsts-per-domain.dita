@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-enforcing-hsts-per-domain">
+  <title>Enforce HTTP Strict Transport Security per-domain</title>
+  <shortdesc>To enforce HTTP Strict Transport Security (HSTS) per-domain for secure routes, add a <codeph>requiredHSTSPolicies</codeph> record to the Ingress spec to capture the configuration of the HSTS policy.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are logged in to the cluster with a user with administrator privileges for the project.</li>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>If you configure a <codeph>requiredHSTSPolicy</codeph> to enforce HSTS, then any newly created route must be configured with a compliant HSTS policy annotation.</p>
+      <note type="note">
+        <p>To handle upgraded clusters with non-compliant HSTS routes, you can update the manifests at the source and apply the updates.</p>
+      </note>
+      <note type="note">
+        <p>You cannot use <codeph>oc expose route</codeph> or <codeph>oc create route</codeph> commands to add a route in a domain that enforces HSTS, because the API for these commands does not accept annotations.</p>
+      </note>
+      <note type="important">
+        <p>HSTS cannot be applied to insecure, or non-TLS routes, even if HSTS is requested for all routes globally.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Edit the Ingress configuration YAML by running the following command and updating fields as needed:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit ingresses.config.openshift.io/cluster</codeblock>
+          <p>
+            <b>Example HSTS policy</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: Ingress
+metadata:
+  name: cluster
+spec:
+  domain: 'hello-openshift-default.apps.username.devcluster.openshift.com'
+  requiredHSTSPolicies:
+  - domainPatterns:
+    - '*hello-openshift-default.apps.username.devcluster.openshift.com'
+    - '*hello-openshift-default2.apps.username.devcluster.openshift.com'
+    namespaceSelector:
+      matchLabels:
+        myPolicy: strict
+    maxAge:
+      smallestMaxAge: 1
+      largestMaxAge: 31536000
+    preloadPolicy: RequirePreload
+    includeSubDomainsPolicy: RequireIncludeSubDomains
+  - domainPatterns:
+    - 'abc.example.com'
+    - '*xyz.example.com'
+    namespaceSelector:
+      matchLabels: {}
+    maxAge: {}
+    preloadPolicy: NoOpinion
+    includeSubDomainsPolicy: RequireNoIncludeSubDomains</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>spec.requiredHSTSPolicies</codeph>
+                </dt>
+                <dd>Required. <codeph>spec.requiredHSTSPolicies</codeph> entries are validated in order, and the first matching <codeph>spec.requiredHSTSPolicies.domainPatterns</codeph> applies.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.requiredHSTSPolicies.domainPatterns</codeph>
+                </dt>
+                <dd>Required. You must specify at least one <codeph>spec.requiredHSTSPolicies.domainPatterns</codeph> hostname. Any number of domains can be listed. You can include multiple sections of enforcing options for different <codeph>spec.requiredHSTSPolicies.domainPatterns</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.requiredHSTSPolicies.namespaceSelector</codeph>
+                </dt>
+                <dd>Optional. If you include <codeph>spec.requiredHSTSPolicies.namespaceSelector</codeph>, it must match the labels of the project where the routes reside, to enforce the set HSTS policy on the routes. Routes that only match the <codeph>spec.requiredHSTSPolicies.namespaceSelector</codeph> and not the <codeph>spec.requiredHSTSPolicies.domainPatterns</codeph> are not validated.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.requiredHSTSPolicies.maxAge</codeph>
+                </dt>
+                <dd>
+                  <p>Required. <codeph>max-age</codeph> measures the length of time, in seconds, that the HSTS policy is in effect. This policy setting allows for a smallest and largest <codeph>max-age</codeph> to be enforced.</p>
+                  <ul>
+                    <li>The <codeph>spec.requiredHSTSPolicies.maxAge.largestMaxAge</codeph> value must be between <codeph>0</codeph> and <codeph>2147483647</codeph>. It can be left unspecified, which means no upper limit is enforced.</li>
+                    <li>The <codeph>spec.requiredHSTSPolicies.maxAge.smallestMaxAge</codeph> value must be between <codeph>0</codeph> and <codeph>2147483647</codeph>. Enter <codeph>0</codeph> to disable HSTS for troubleshooting, otherwise enter <codeph>1</codeph> if you never want HSTS to be disabled. It can be left unspecified, which means no lower limit is enforced.</li>
+                  </ul>
+                </dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.requiredHSTSPolicies.preloadPolicy</codeph>
+                </dt>
+                <dd>
+                  <p>Optional. Including <codeph>preload</codeph> in <codeph>haproxy.router.openshift.io/hsts_header</codeph> allows external services to include this site in their HSTS preload lists. Browsers can then use these lists to determine which sites they can communicate with over HTTPS, before they have interacted with the site. Without <codeph>preload</codeph> set, browsers need to interact at least once with the site to get the header. <codeph>preload</codeph> can be set with one of the following:</p>
+                  <ul>
+                    <li><codeph>RequirePreload</codeph>: <codeph>preload</codeph> is required by the <codeph>RequiredHSTSPolicy</codeph>.</li>
+                    <li><codeph>RequireNoPreload</codeph>: <codeph>preload</codeph> is forbidden by the <codeph>RequiredHSTSPolicy</codeph>.</li>
+                    <li><codeph>NoOpinion</codeph>: <codeph>preload</codeph> does not matter to the <codeph>RequiredHSTSPolicy</codeph>.</li>
+                  </ul>
+                </dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.requiredHSTSPolicies.includeSubDomainsPolicy</codeph>
+                </dt>
+                <dd>
+                  <p>Optional. <codeph>spec.requiredHSTSPolicies.includeSubDomainsPolicy</codeph> can be set with one of the following:</p>
+                  <ul>
+                    <li><codeph>RequireIncludeSubDomains</codeph>: <codeph>includeSubDomains</codeph> is required by the <codeph>RequiredHSTSPolicy</codeph>.</li>
+                    <li><codeph>RequireNoIncludeSubDomains</codeph>: <codeph>includeSubDomains</codeph> is forbidden by the <codeph>RequiredHSTSPolicy</codeph>.</li>
+                    <li><codeph>NoOpinion</codeph>: <codeph>includeSubDomains</codeph> does not matter to the <codeph>RequiredHSTSPolicy</codeph>.</li>
+                  </ul>
+                </dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>You can apply HSTS to all routes in the cluster or in a particular namespace by entering the <codeph>oc annotate command</codeph>.
+</cmd>
+        <info>
+          <ul>
+            <li>To apply HSTS to all routes in the cluster, enter the <codeph>oc annotate command</codeph>. For example:
+<codeblock outputclass="language-terminal">$ oc annotate route --all --all-namespaces --overwrite=true "haproxy.router.openshift.io/hsts_header"="max-age=31536000"</codeblock></li>
+            <li>To apply HSTS to all routes in a particular namespace, enter the <codeph>oc annotate command</codeph>. For example:
+<codeblock outputclass="language-terminal">$ oc annotate route --all -n my-namespace --overwrite=true "haproxy.router.openshift.io/hsts_header"="max-age=31536000"</codeblock></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>You can review the HSTS policy you configured. For example:</p>
+      <ul>
+        <li>To review the <codeph>maxAge</codeph> set for required HSTS policies, enter the following command:
+<codeblock outputclass="language-terminal">$ oc get clusteroperator/ingress -n openshift-ingress-operator -o jsonpath='{range .spec.requiredHSTSPolicies[*]}{.spec.requiredHSTSPolicies.maxAgePolicy.largestMaxAge}{"\n"}{end}'</codeblock></li>
+        <li>To review the HSTS annotations on all routes, enter the following command:
+<codeblock outputclass="language-terminal">$ oc get route  --all-namespaces -o go-template='{{range .items}}{{if .metadata.annotations}}{{$a := index .metadata.annotations "haproxy.router.openshift.io/hsts_header"}}{{$n := .metadata.name}}{{with $a}}Name: {{$n}} HSTS: {{$a}}{{"\n"}}{{else}}{{""}}{{end}}{{end}}{{end}}'</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Name: &lt;_routename_&gt; HSTS: max-age=31536000;preload;includeSubDomains</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

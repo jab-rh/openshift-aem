@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="lvms-creating-lvms-cluster-using-cli">
+  <title>Creating an LVMCluster CR by using the CLI</title>
+  <shortdesc>You can create an <codeph>LVMCluster</codeph> custom resource (CR) on a worker node by using the OpenShift CLI (<codeph>oc</codeph>) to configure storage deployment and provision local storage for your workloads.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in to OpenShift Container Platform as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have installed LVM Storage.</li>
+        <li>You have installed a worker node in the cluster.</li>
+        <li>You read "About the LVMCluster custom resource".</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="important">
+        <p>You can only create a single instance of the <codeph>LVMCluster</codeph> custom resource (CR) on an OpenShift Container Platform cluster.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an <codeph>LVMCluster</codeph> custom resource (CR) YAML file:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>LVMCluster</codeph> CR YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: lvm.topolvm.io/v1alpha1
+kind: LVMCluster
+metadata:
+  name: my-lvmcluster
+  namespace: openshift-lvm-storage
+spec:
+# ...
+  storage:
+    deviceClasses:
+# ...
+      nodeSelector:
+# ...
+      deviceSelector:
+# ...
+      thinPoolConfig:
+# ...</codeblock>
+          <ul>
+            <li><codeph>spec.storage.deviceClasses</codeph>: Specifies the configuration to assign the local storage devices to the LVM volume groups.</li>
+            <li><codeph>spec…​nodeSelector</codeph>: Specifies the configuration to choose the nodes on which you want to create the LVM volume group. If this field is empty, all nodes without no-schedule taints are considered.</li>
+            <li><codeph>spec…​deviceSelector</codeph>: Specifies the configuration to specify the paths to the devices that you want to add to the LVM volume group, and force wipe the devices that are added to the LVM volume group.</li>
+            <li><codeph>spec…​thinPoolConfig</codeph>: Specifies the configuration to create a thin pool in the LVM volume group. If you exclude this field, logical volumes are thick provisioned.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>LVMCluster</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;file_name&gt;</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">lvmcluster/lvmcluster created</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Check that the <codeph>LVMCluster</codeph> CR is in the <codeph>Ready</codeph> state by running the following command:
+<codeblock outputclass="language-terminal">$ oc get lvmclusters.lvm.topolvm.io -o jsonpath='{.items[*].status}' -n &lt;namespace&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-json">{"deviceClassStatuses":
+[
+  {
+    "name": "vg1",
+    "nodeStatus": [
+        {
+            "devices": [
+                "/dev/nvme0n1",
+                "/dev/nvme1n1",
+                "/dev/nvme2n1"
+            ],
+            "node": "kube-node",
+            "status": "Ready"
+        }
+    ]
+  }
+]
+"state":"Ready"}</codeblock><ul><li><codeph>deviceClassStatuses</codeph>: Specifies the status of the device class.</li><li><codeph>nodeStatus</codeph>: Specifies the status of the LVM volume group on each node.</li><li><codeph>devices</codeph>: Specifies the list of devices used to create the LVM volume group.</li><li><codeph>node</codeph>: Specifies the node on which the device class is created.</li><li><codeph>status</codeph>: Specifies the status of the LVM volume group on the node.</li><li><codeph>state</codeph>: Specifies the status of the <codeph>LVMCluster</codeph> CR.
+<note type="note"><p>If the <codeph>LVMCluster</codeph> CR is in the <codeph>Failed</codeph> state, you can view the reason for failure in the <codeph>status</codeph> field.</p><p>+
+Example of <codeph>status</codeph> field with the reason for failure:</p><codeblock outputclass="language-yaml">status:
+  deviceClassStatuses:
+    - name: vg1
+      nodeStatus:
+        - node: my-node-1.example.com
+          reason: no available devices found for volume group
+          status: Failed
+  state: Failed</codeblock></note></li></ul></li>
+        <li>To view the storage classes created by LVM Storage for each device class, run the following command:
+<codeblock outputclass="language-terminal">$ oc get storageclass</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME          PROVISIONER          RECLAIMPOLICY   VOLUMEBINDINGMODE      ALLOWVOLUMEEXPANSION   AGE
+lvms-vg1      topolvm.io           Delete          WaitForFirstConsumer   true                   31m</codeblock></li>
+        <li>To view the volume snapshot classes created by LVM Storage for each device class, run the following command:
+<codeblock outputclass="language-terminal">$ oc get volumesnapshotclass</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME          DRIVER               DELETIONPOLICY   AGE
+lvms-vg1      topolvm.io           Delete           24h</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

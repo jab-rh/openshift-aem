@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="manually-rotate-service-ca">
+  <title>Manually rotate the service CA certificate</title>
+  <shortdesc>To refresh the service Certificate Authority (CA) certificate in OpenShift Container Platform outside the automatic renewal cycle, you can delete the <codeph>signing-key</codeph> secret in the <codeph>openshift-service-ca</codeph> namespace. Restart pods so that services use certificates signed by the new CA.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You must be logged in as a cluster admin.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The service CA is valid for 26 months and is automatically refreshed when less than 13 months of validity remain.</p>
+      <note type="warning">
+        <p>A manually-rotated service CA does not maintain trust with the previous service CA. You might experience a temporary service disruption until the pods in the cluster are restarted, which ensures that pods are using service serving certificates issued by the new service CA.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>View the expiration date of the current service CA certificate by
+using the following command.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get secrets/signing-key -n openshift-service-ca \
+     -o template='{{index .data "tls.crt"}}' \
+     | base64 --decode \
+     | openssl x509 -noout -enddate</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Manually rotate the service CA. This process generates a new service CA
+which will be used to sign the new service certificates.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete secret/signing-key -n openshift-service-ca</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To apply the new certificates to all services, restart all the pods
+in your cluster. This command ensures that all services use the
+updated certificates.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ for I in $(oc get ns -o jsonpath='{range .items[*]} {.metadata.name}{"\n"} {end}'); \
+      do oc delete pods --all -n $I; \
+      sleep 1; \
+      done</codeblock>
+          <note type="warning">
+            <p>This command will cause a service interruption, as it goes through and
+deletes every running pod in every namespace. These pods will automatically
+restart after they are deleted.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

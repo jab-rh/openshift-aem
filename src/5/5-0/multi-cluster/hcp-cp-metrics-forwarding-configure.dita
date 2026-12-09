@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-cp-metrics-forwarding-configure">
+  <title>Enable metrics forwarding</title>
+  <shortdesc>You can enable control plane metrics forwarding independently for each hosted cluster by setting the <codeph>spec.monitoring.metricsForwarding</codeph> field on the <codeph>HostedCluster</codeph> object.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are running OpenShift Container Platform 4.22.8 or later.</li>
+        <li>You have a hosted cluster already provisioned.</li>
+        <li>You have cluster administrator access to the management cluster or a <codeph>kubeconfig</codeph> file with access to the namespace that contains the <codeph>HostedCluster</codeph> resource. The <codeph>HostedCluster</codeph> object exists on the management cluster.</li>
+        <li>A remote write endpoint and certificates are already configured at the management cluster level for metrics ingestion.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>As a result, you can select different metrics sets for different hosted clusters on the same management cluster without changing the global HyperShift Operator configuration.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Enable metrics forwarding on the hosted cluster by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch hostedcluster -n &lt;hosted_cluster_namespace&gt; &lt;hosted_cluster_name&gt; \
+  --type merge \
+  -p '{"spec":{"monitoring":{"metricsForwarding":{"mode":"Forward"}}}}'</codeblock>
+          <p>Replace <codeph>&lt;hosted_cluster_namespace&gt;</codeph> with the namespace of the hosted cluster and <codeph>&lt;hosted_cluster_name&gt;</codeph> with the name of the hosted cluster.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Specify the metrics set for this hosted cluster.
+</cmd>
+        <info>
+          <p>If you omit this step, the cluster inherits the global <codeph>METRICS_SET</codeph> environment variable from the HyperShift Operator deployment, which defaults to <codeph>Telemetry</codeph>.</p>
+          <p>Set <codeph>spec.monitoring.metricsSet</codeph> to a cluster-level default by entering the following command:</p>
+          <codeblock outputclass="language-terminal">$ oc patch hostedcluster -n &lt;hosted_cluster_namespace&gt; &lt;hosted_cluster_name&gt; \
+  --type merge \
+  -p '{"spec":{"monitoring":{"metricsSet":"&lt;metrics_set&gt;"}}}'</codeblock>
+          <p>Replace <codeph>&lt;metrics_set&gt;</codeph> with one of the following values:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>Telemetry</codeph>
+                </dt>
+                <dd>The default. Forwards only the minimal set of metrics required for OpenShift Telemetry.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>SRE</codeph>
+                </dt>
+                <dd>Forwards the Telemetry set plus additional metrics defined in the <codeph>sre-metric-set</codeph><codeph>ConfigMap</codeph>. Required for SRE dashboards and alerts.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>All</codeph>
+                </dt>
+                <dd>Forwards all metrics without filtering. Use for debugging. Produces significantly higher metrics volume.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Set a forwarding-path override for the metrics set.
+</cmd>
+        <info>
+          <p>Use <codeph>spec.monitoring.metricsForwarding.metricsSet</codeph> when you need the forwarding path to use a different metrics set than the cluster default. This field takes precedence over <codeph>spec.monitoring.metricsSet</codeph> and the global <codeph>METRICS_SET</codeph> variable.</p>
+          <codeblock outputclass="language-terminal">$ oc patch hostedcluster -n &lt;hosted_cluster_namespace&gt; &lt;hosted_cluster_name&gt; \
+  --type merge \
+  -p '{"spec":{"monitoring":{"metricsForwarding":{"mode":"Forward","metricsSet":"&lt;metrics_set&gt;"}}}}'</codeblock>
+          <note type="note">
+            <p>The patch includes <codeph>"mode":"Forward"</codeph> alongside <codeph>metricsSet</codeph> because <codeph>metricsForwarding</codeph> is a nested object in a JSON merge patch. If you set <codeph>spec.monitoring.metricsForwarding</codeph> for the first time without having already set <codeph>mode</codeph>, omitting <codeph>mode</codeph> from the patch leaves it as an empty string, which disables forwarding.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Confirm the <codeph>metrics-proxy</codeph> deployment is running in the hosted control plane namespace on the management cluster by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get deployment metrics-proxy -n &lt;hcp_namespace&gt;</codeblock><p>Replace <codeph>&lt;hcp_namespace&gt;</codeph> with the hosted control plane namespace, which follows the format <codeph>&lt;hosted_cluster_namespace&gt;-&lt;hosted_cluster_name&gt;</codeph>, with any dots in the cluster name replaced by dashes. For example, if the <codeph>HostedCluster</codeph> is in the <codeph>clusters</codeph> namespace and named <codeph>my-cluster</codeph>, the hosted control plane namespace is <codeph>clusters-my-cluster</codeph>.</p><p>The output shows <codeph>2/2</codeph> ready replicas.</p></li>
+        <li>Confirm the <codeph>control-plane-metrics-forwarder</codeph> deployment is running in the <codeph>openshift-monitoring</codeph> namespace on the hosted cluster by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get deployment -n openshift-monitoring control-plane-metrics-forwarder \
+  --kubeconfig &lt;hosted_cluster_kubeconfig&gt;</codeblock><p>The output shows <codeph>1/1</codeph> ready replicas.</p></li>
+        <li>Verify that platform Prometheus in the hosted cluster is scraping control plane metrics by querying a forwarded metric, such as <codeph>apiserver_request_total</codeph>, from the hosted cluster Prometheus endpoint.
+<note type="note"><p>If the deprecated <codeph>hypershift.openshift.io/enable-metrics-forwarding</codeph> annotation is also set on the <codeph>HostedCluster</codeph> object, the <codeph>spec.monitoring.metricsForwarding</codeph> field takes precedence.</p></note></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

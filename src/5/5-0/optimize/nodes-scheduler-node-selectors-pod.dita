@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-scheduler-node-selectors-pod">
+  <title>Use node selectors to control pod placement</title>
+  <shortdesc>You can use node selectors on pods and labels on nodes to control where the pod is scheduled. With node selectors, OpenShift Container Platform schedules the pods on nodes that contain matching labels.</shortdesc>
+  <taskbody>
+    <prereq>
+      <p>To add a node selector to existing pods, determine the controlling object for that pod.
+For example, the <codeph>router-default-66d5cf9464-m2g75</codeph> pod is controlled by the <codeph>router-default-66d5cf9464</codeph>
+replica set:</p>
+      <codeblock outputclass="language-terminal">$ oc describe pod router-default-66d5cf9464-7pwkc</codeblock>
+      <p>The output appears similar to the following example:</p>
+      <codeblock outputclass="language-terminal">kind: Pod
+apiVersion: v1
+metadata:
+# ...
+Name:               router-default-66d5cf9464-7pwkc
+Namespace:          openshift-ingress
+# ...
+Controlled By:      ReplicaSet/router-default-66d5cf9464
+# ...</codeblock>
+      <p>The web console lists the controlling object under <codeph>ownerReferences</codeph> in the pod YAML:</p>
+      <codeblock outputclass="language-terminal">apiVersion: v1
+kind: Pod
+metadata:
+  name: router-default-66d5cf9464-7pwkc
+# ...
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: router-default-66d5cf9464
+      uid: d81dd094-da26-11e9-a48a-128e7edf0312
+      controller: true
+      blockOwnerDeletion: true
+# ...</codeblock>
+    </prereq>
+    <context>
+      <p>You add labels to a node, a compute machine set, or a machine config. Adding the label to the compute machine set ensures that if the node or machine goes down, new nodes have the label. Labels added to a node or machine config do not persist if the node or machine goes down.</p>
+      <p>To add node selectors to an existing pod, add a node selector to the controlling object for that pod, such as a <codeph>ReplicaSet</codeph> object, <codeph>DaemonSet</codeph> object, <codeph>StatefulSet</codeph> object, <codeph>Deployment</codeph> object, or <codeph>DeploymentConfig</codeph> object.
+Any existing pods under that controlling object are recreated on a node with a matching label. If you are creating a new pod, you can add the node selector directly to the pod spec. If the pod does not have a controlling object, you must delete the pod, edit the pod spec, and recreate the pod.</p>
+      <note type="note">
+        <p>You cannot add a node selector directly to an existing scheduled pod.</p>
+      </note>
+    </context>
+    <steps>
+      <step product="openshift-enterprise openshift-origin microshift">
+        <cmd>Add labels to a node by using a compute machine set or editing the node directly:
+</cmd>
+        <info>
+          <ul>
+            <li product="openshift-enterprise openshift-origin microshift">Use a <codeph>MachineSet</codeph> object to add labels to nodes managed by the compute machine set when a node is created:
+<ol><li product="openshift-enterprise openshift-origin microshift">Run the following command to add labels to a <codeph>MachineSet</codeph> object:
+<codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin microshift">$ oc patch MachineSet &lt;name&gt; --type='json' -p='[{"op":"add","path":"/spec/template/spec/metadata/labels", "value":{"&lt;key&gt;"="&lt;value&gt;","&lt;key&gt;"="&lt;value&gt;"}}]'  -n openshift-machine-api</codeblock><p product="openshift-enterprise openshift-origin microshift">For example:</p><codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin microshift">$ oc patch MachineSet abc612-msrtw-worker-us-east-1c  --type='json' -p='[{"op":"add","path":"/spec/template/spec/metadata/labels", "value":{"type":"user-node","region":"east"}}]'  -n openshift-machine-api</codeblock><note product="openshift-enterprise openshift-origin microshift" type="tip"><p>You can alternatively apply the following YAML to add labels to a compute machine set:</p><codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+metadata:
+  name: xf2bd-infra-us-east-2a
+  namespace: openshift-machine-api
+spec:
+  template:
+    spec:
+      metadata:
+        labels:
+          region: "east"
+          type: "user-node"
+# ...</codeblock></note></li><li product="openshift-enterprise openshift-origin microshift">Verify that the labels are added to the <codeph>MachineSet</codeph> object by using the <codeph>oc edit</codeph> command:
+<p product="openshift-enterprise openshift-origin microshift">For example:</p><codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin microshift">$ oc edit MachineSet abc612-msrtw-worker-us-east-1c -n openshift-machine-api</codeblock><p product="openshift-enterprise openshift-origin microshift">The output appears similar to the following example:</p><codeblock outputclass="language-yaml" product="openshift-enterprise openshift-origin microshift">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+
+# ...
+
+spec:
+# ...
+  template:
+    metadata:
+# ...
+    spec:
+      metadata:
+        labels:
+          region: east
+          type: user-node
+# ...</codeblock></li></ol></li>
+            <li product="openshift-enterprise openshift-origin microshift">Add labels directly to a node:
+<ol><li product="openshift-enterprise openshift-origin microshift">Edit the <codeph>Node</codeph> object for the node:
+<codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin microshift">$ oc label nodes &lt;name&gt; &lt;key&gt;=&lt;value&gt;</codeblock><p product="openshift-enterprise openshift-origin microshift">For example, to label a node:</p><codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin microshift">$ oc label nodes ip-10-0-142-25.ec2.internal type=user-node region=east</codeblock><note product="openshift-enterprise openshift-origin microshift" type="tip"><p>You can alternatively apply the following YAML to add labels to a node:</p><codeblock outputclass="language-yaml">kind: Node
+apiVersion: v1
+metadata:
+  name: hello-node-6fbccf8d9
+  labels:
+    type: "user-node"
+    region: "east"
+# ...</codeblock></note></li><li product="openshift-enterprise openshift-origin microshift">Verify that the labels are added to the node:
+<codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin microshift">$ oc get nodes -l type=user-node,region=east</codeblock><p product="openshift-enterprise openshift-origin microshift"><b>Example output</b></p><codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin microshift">NAME                          STATUS   ROLES    AGE   VERSION
+ip-10-0-142-25.ec2.internal   Ready    worker   17m   v1.36.3</codeblock></li></ol></li>
+          </ul>
+        </info>
+      </step>
+      <step product="openshift-enterprise openshift-origin microshift">
+        <cmd>Add the matching node selector to a pod:
+</cmd>
+        <info>
+          <ul>
+            <li product="openshift-enterprise openshift-origin microshift">To add a node selector to existing and future pods, add a node selector to the controlling object for the pods:
+<p product="openshift-enterprise openshift-origin microshift"><b>Example <codeph>ReplicaSet</codeph> object with labels</b></p><codeblock outputclass="language-yaml" product="openshift-enterprise openshift-origin microshift">kind: ReplicaSet
+apiVersion: apps/v1
+metadata:
+  name: hello-node-6fbccf8d9
+# ...
+spec:
+# ...
+  template:
+    metadata:
+      creationTimestamp: null
+      labels:
+        ingresscontroller.operator.openshift.io/deployment-ingresscontroller: default
+        pod-template-hash: 66d5cf9464
+    spec:
+      nodeSelector:
+        kubernetes.io/os: linux
+        node-role.kubernetes.io/worker: ''
+        type: user-node
+# ...</codeblock><p product="openshift-enterprise openshift-origin microshift">where:</p><dl product="openshift-enterprise openshift-origin microshift"><dlentry><dt><codeph>spec.template.spec.nodeSelector</codeph></dt><dd>Specifies the node selectors .</dd></dlentry></dl></li>
+            <li product="openshift-enterprise openshift-origin microshift">To add a node selector to a specific, new pod, add the selector to the <codeph>Pod</codeph> object directly:
+<p product="openshift-enterprise openshift-origin microshift"><b>Example <codeph>Pod</codeph> object with a node selector</b></p><codeblock outputclass="language-yaml" product="openshift-enterprise openshift-origin microshift">apiVersion: v1
+kind: Pod
+metadata:
+  name: hello-node-6fbccf8d9
+# ...
+spec:
+  nodeSelector:
+    region: east
+    type: user-node
+# ...</codeblock><note product="openshift-enterprise openshift-origin microshift" type="note"><p>You cannot add a node selector directly to an existing scheduled pod.</p></note></li>
+            <li product="openshift-rosa openshift-rosa-hcp openshift-dedicated">Add the matching node selector to a pod:
+<ul><li product="openshift-rosa openshift-rosa-hcp openshift-dedicated">To add a node selector to existing and future pods, add a node selector to the controlling object for the pods:
+<p product="openshift-rosa openshift-rosa-hcp openshift-dedicated"><b>Example <codeph>ReplicaSet</codeph> object with labels</b></p><codeblock outputclass="language-yaml" product="openshift-rosa openshift-rosa-hcp openshift-dedicated">kind: ReplicaSet
+apiVersion: apps/v1
+metadata:
+  name: hello-node-6fbccf8d9
+# ...
+spec:
+# ...
+  template:
+    metadata:
+      creationTimestamp: null
+      labels:
+        ingresscontroller.operator.openshift.io/deployment-ingresscontroller: default
+        pod-template-hash: 66d5cf9464
+    spec:
+      nodeSelector:
+        kubernetes.io/os: linux
+        node-role.kubernetes.io/worker: ''
+        type: user-node
+# ...</codeblock><p product="openshift-rosa openshift-rosa-hcp openshift-dedicated">where:</p><dl product="openshift-rosa openshift-rosa-hcp openshift-dedicated"><dlentry><dt><codeph>spec.template.spec.nodeSelector</codeph></dt><dd>Specifies the node selectors.</dd></dlentry></dl></li><li product="openshift-rosa openshift-rosa-hcp openshift-dedicated">To add a node selector to a specific, new pod, add the selector to the <codeph>Pod</codeph> object directly:
+<p product="openshift-rosa openshift-rosa-hcp openshift-dedicated"><b>Example <codeph>Pod</codeph> object with a node selector</b></p><codeblock outputclass="language-yaml" product="openshift-rosa openshift-rosa-hcp openshift-dedicated">apiVersion: v1
+kind: Pod
+metadata:
+  name: hello-node-6fbccf8d9
+# ...
+spec:
+  nodeSelector:
+    region: east
+    type: user-node
+# ...</codeblock><note product="openshift-rosa openshift-rosa-hcp openshift-dedicated" type="note"><p>You cannot add a node selector directly to an existing scheduled pod.</p></note></li></ul></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

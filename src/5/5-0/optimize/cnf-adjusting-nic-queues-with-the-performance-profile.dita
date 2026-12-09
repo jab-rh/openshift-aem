@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="adjusting-nic-queues-with-the-performance-profile">
+  <title>Adjust the NIC queues with the performance profile</title>
+  <shortdesc>You can use a performance profile to adjust the queue count for each network device. By using the Node Tuning Operator, you can reduce NIC queues for enhanced performance.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Supported network devices:</p>
+      <ul>
+        <li>Non-virtual network devices</li>
+        <li>Network devices that support multiple queues (channels)</li>
+      </ul>
+      <p>Unsupported network devices:</p>
+      <ul>
+        <li>Pure software network interfaces</li>
+        <li>Block devices</li>
+        <li>Intel DPDK virtual functions</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Log in to the OpenShift Container Platform cluster running the Node Tuning Operator as a user with <codeph>cluster-admin</codeph> privileges.</cmd>
+      </step>
+      <step>
+        <cmd>Create and apply a performance profile appropriate for your hardware and topology. For guidance on creating a profile, see the "Creating a performance profile" section.</cmd>
+      </step>
+      <step>
+        <cmd>Edit this created performance profile:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit -f &lt;your_profile_name&gt;.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Populate the <codeph>spec</codeph> field with the <codeph>net</codeph> object. The object list can contain two fields:
+</cmd>
+        <info>
+          <ul>
+            <li><codeph>userLevelNetworking</codeph> is a required field specified as a boolean flag. If <codeph>userLevelNetworking</codeph> is <codeph>true</codeph>, the queue count is set to the reserved CPU count for all supported devices. The default is <codeph>false</codeph>.</li>
+            <li><codeph>devices</codeph> is an optional field specifying a list of devices that will have the queues set to the reserved CPU count. If the device list is empty, the configuration applies to all network devices. The configuration is as follows:
+<ul><li><codeph>interfaceName</codeph>: This field specifies the interface name, and it supports shell-style wildcards, which can be positive or negative.
+<ul><li>Example wildcard syntax is as follows: <codeph>&lt;string&gt; .*</codeph></li><li>Negative rules are prefixed with an exclamation mark. To apply the net queue changes to all devices other than the excluded list, use  <codeph>!&lt;device&gt;</codeph>, for example, <codeph>!eno1</codeph>.</li></ul></li><li><codeph>vendorID</codeph>: The network device vendor ID represented as a 16-bit hexadecimal number with a <codeph>0x</codeph> prefix.</li><li><codeph>deviceID</codeph>: The network device ID (model) represented as a 16-bit hexadecimal number with a <codeph>0x</codeph> prefix.
+<note type="note"><p>When a <codeph>deviceID</codeph> is specified, the <codeph>vendorID</codeph> must also be defined. A device that matches all of the device identifiers specified in a device entry <codeph>interfaceName</codeph>, <codeph>vendorID</codeph>, or a pair of <codeph>vendorID</codeph> plus <codeph>deviceID</codeph> qualifies as a network device. This network device then has its net queues count set to the reserved CPU count.</p><p>When two or more devices are specified, the net queues count is set to any net device that matches one of them.</p></note></li></ul></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the queue count to the reserved CPU count for all devices by using this example performance profile:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: performance.openshift.io/v2
+kind: PerformanceProfile
+metadata:
+  name: manual
+spec:
+  cpu:
+    isolated: 3-51,55-103
+    reserved: 0-2,52-54
+  net:
+    userLevelNetworking: true
+  nodeSelector:
+    node-role.kubernetes.io/worker-cnf: ""
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the queue count to the reserved CPU count for all devices matching any of the defined device identifiers by using this example performance profile:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: performance.openshift.io/v2
+kind: PerformanceProfile
+metadata:
+  name: manual
+spec:
+  cpu:
+    isolated: 3-51,55-103
+    reserved: 0-2,52-54
+  net:
+    userLevelNetworking: true
+    devices:
+    - interfaceName: "eth0"
+    - interfaceName: "eth1"
+    - vendorID: "0x1af4"
+      deviceID: "0x1000"
+  nodeSelector:
+    node-role.kubernetes.io/worker-cnf: ""
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the queue count to the reserved CPU count for all devices starting with the interface name <codeph>eth</codeph> by using this example performance profile:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: performance.openshift.io/v2
+kind: PerformanceProfile
+metadata:
+  name: manual
+spec:
+  cpu:
+    isolated: 3-51,55-103
+    reserved: 0-2,52-54
+  net:
+    userLevelNetworking: true
+    devices:
+    - interfaceName: "eth*"
+  nodeSelector:
+    node-role.kubernetes.io/worker-cnf: ""
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the queue count to the reserved CPU count for all devices with an interface named anything other than <codeph>eno1</codeph> by using this example performance profile:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: performance.openshift.io/v2
+kind: PerformanceProfile
+metadata:
+  name: manual
+spec:
+  cpu:
+    isolated: 3-51,55-103
+    reserved: 0-2,52-54
+  net:
+    userLevelNetworking: true
+    devices:
+    - interfaceName: "!eno1"
+  nodeSelector:
+    node-role.kubernetes.io/worker-cnf: ""
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the queue count to the reserved CPU count for all devices that have an interface name <codeph>eth0</codeph>, <codeph>vendorID</codeph> of <codeph>0x1af4</codeph>, and <codeph>deviceID</codeph> of <codeph>0x1000</codeph> by using this example performance profile:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: performance.openshift.io/v2
+kind: PerformanceProfile
+metadata:
+  name: manual
+spec:
+  cpu:
+    isolated: 3-51,55-103
+    reserved: 0-2,52-54
+  net:
+    userLevelNetworking: true
+    devices:
+    - interfaceName: "eth0"
+    - vendorID: "0x1af4"
+      deviceID: "0x1000"
+  nodeSelector:
+    node-role.kubernetes.io/worker-cnf: ""
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the updated performance profile:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;your_profile_name&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

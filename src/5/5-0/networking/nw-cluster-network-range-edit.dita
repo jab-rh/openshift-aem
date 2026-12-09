@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-cluster-network-range-edit">
+  <title>Expand the cluster network IP address range</title>
+  <shortdesc>To expand the cluster network IP address range in OpenShift Container Platform to support more nodes, you can modify the cluster network CIDR mask using the <codeph>oc patch</codeph> command.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in to the cluster with a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have ensured that the cluster uses the OVN-Kubernetes network plugin.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>This change requires rolling out a new Operator configuration across the cluster, and can take up to 30 minutes to take effect.</p>
+        <p>For clusters configured with cluster proxy, expanding the cluster network range also triggers a MachineConfigPool update that reboots all nodes. Plan this operation during a maintenance window to avoid service disruption.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>To obtain the cluster network range and host prefix for your cluster, enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get network.operator.openshift.io \
+  -o jsonpath="{.items[0].spec.clusterNetwork}"</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">[{"cidr":"10.217.0.0/22","hostPrefix":23}]</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To expand the cluster network IP address range, enter the following command. Use the CIDR IP address range and host prefix returned from the output of the previous command.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch Network.config.openshift.io cluster --type='merge' --patch \
+  '{
+    "spec":{
+      "clusterNetwork": [ {"cidr":"&lt;network&gt;/&lt;cidr&gt;","hostPrefix":&lt;prefix&gt;} ],
+      "networkType": "OVNKubernetes"
+    }
+  }'</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;network&gt;</codeph>
+                </dt>
+                <dd>Specifies the network part of the <codeph>cidr</codeph> field that you obtained from the previous step. You cannot change this value.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;cidr&gt;</codeph>
+                </dt>
+                <dd>Specifies the network prefix length. For example, <codeph>14</codeph>. Change this value to a smaller number than the value from the output in the previous step to expand the cluster network range.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;prefix&gt;</codeph>
+                </dt>
+                <dd>Specifies the current host prefix for your cluster. This value must be the same value for the <codeph>hostPrefix</codeph> field that you obtained from the previous step.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>
+            <b>Example command</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ oc patch Network.config.openshift.io cluster --type='merge' --patch \
+  '{
+    "spec":{
+      "clusterNetwork": [ {"cidr":"10.217.0.0/14","hostPrefix": 23} ],
+      "networkType": "OVNKubernetes"
+    }
+  }'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">network.config.openshift.io/cluster patched</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To confirm that the configuration is active, enter the following command. It can take up to 30 minutes for this change to take effect.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get network.operator.openshift.io \
+  -o jsonpath="{.items[0].spec.clusterNetwork}"</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">[{"cidr":"10.217.0.0/14","hostPrefix":23}]</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

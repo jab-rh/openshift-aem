@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="proc_virt-installing-vcp-abi_vcp-deploy">
+  <title>Deploying a virtualized control plane with the Agent-based installer</title>
+  <shortdesc>Use the Agent-based Installer to deploy a virtualized control plane cluster.
+This method generates a bootable ISO containing all required configuration.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>KubeVirt Redfish is installed and configured on the hosting cluster.</li>
+        <li>Control plane VMs are created on the hosting cluster and powered off. In this state, you can manage the VM power lifecycle and boot configuration through KubeVirt Redfish.</li>
+        <li>You have network access to the KubeVirt Redfish route.</li>
+        <li>An HTTP server is available to host the agent ISO.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You must mount the ISO to both the virtualized control plane nodes, by using KubeVirt Redfish, and the baremetal worker nodes, by using the Redfish API.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an <codeph>install-config.yaml</codeph> file with BMC addresses pointing to KubeVirt Redfish for the virtualized control plane nodes and real Redfish endpoints for the baremetal worker nodes:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+metadata:
+  name: my-vcp-cluster
+baseDomain: example.com
+controlPlane:
+  architecture: amd64
+  hyperthreading: Enabled
+  name: master
+  replicas: 3
+compute:
+  - name: worker
+    architecture: amd64
+    hyperthreading: Enabled
+    replicas: 2
+networking:
+  networkType: OVNKubernetes
+  clusterNetwork:
+    - cidr: 10.128.0.0/14
+      hostPrefix: 23
+  serviceNetwork:
+    - 172.30.0.0/16
+  machineNetwork:
+    - cidr: 10.0.0.0/24
+platform:
+  baremetal:
+    provisioningNetwork: Disabled
+    apiVIPs:
+      - 10.0.0.10
+    ingressVIPs:
+      - 10.0.0.11
+    hosts:
+    - name: master-0
+      role: master
+      bootMACAddress: 52:54:00:00:00:01
+      bootMode: UEFI
+      rootDeviceHints:
+        deviceName: /dev/vda
+      bmc:
+        address: redfish-virtualmedia+https://&lt;kubevirt_redfish_route&gt;/redfish/v1/Systems/&lt;vm_namespace&gt;.control-plane-0
+        username: admin
+        password: &lt;password&gt;
+        disableCertificateVerification: false
+      networkConfig:
+        interfaces:
+          - name: enp1s0
+            mac-address: 52:54:00:00:00:01
+            type: ethernet
+            state: up
+            ipv4:
+              enabled: true
+              dhcp: true
+              auto-dns: true
+            ipv6:
+              enabled: true
+    - name: master-1
+      role: master
+      bootMACAddress: 52:54:00:00:00:02
+      bootMode: UEFI
+      rootDeviceHints:
+        deviceName: /dev/vda
+      bmc:
+        address: redfish-virtualmedia+https://&lt;kubevirt_redfish_route&gt;/redfish/v1/Systems/&lt;vm_namespace&gt;.control-plane-1
+        username: admin
+        password: &lt;password&gt;
+        disableCertificateVerification: false
+      networkConfig:
+        interfaces:
+          - name: enp1s0
+            mac-address: 52:54:00:00:00:02
+            type: ethernet
+            state: up
+            ipv4:
+              enabled: true
+              dhcp: true
+              auto-dns: true
+            ipv6:
+              enabled: true
+    - name: master-2
+      role: master
+      bootMACAddress: 52:54:00:00:00:03
+      bootMode: UEFI
+      rootDeviceHints:
+        deviceName: /dev/vda
+      bmc:
+        address: redfish-virtualmedia+https://&lt;kubevirt_redfish_route&gt;/redfish/v1/Systems/&lt;vm_namespace&gt;.control-plane-2
+        username: admin
+        password: &lt;password&gt;
+        disableCertificateVerification: false
+      networkConfig:
+        interfaces:
+          - name: enp1s0
+            mac-address: 52:54:00:00:00:03
+            type: ethernet
+            state: up
+            ipv4:
+              enabled: true
+              dhcp: true
+              auto-dns: true
+            ipv6:
+              enabled: true
+    - name: worker-0
+      role: worker
+      bootMACAddress: e4:43:4b:00:00:01
+      bootMode: UEFI
+      rootDeviceHints:
+        deviceName: /dev/nvme0n1
+      bmc:
+        address: redfish-virtualmedia+https://&lt;worker_0_bmc_ip&gt;/redfish/v1/Systems/System.Embedded.1
+        username: &lt;bmc_username&gt;
+        password: &lt;bmc_password&gt;
+        disableCertificateVerification: false
+      networkConfig:
+        interfaces:
+          - name: ens1f0
+            mac-address: e4:43:4b:00:00:01
+            type: ethernet
+            state: up
+            ipv4:
+              enabled: true
+              dhcp: true
+              auto-dns: true
+            ipv6:
+              enabled: true
+    - name: worker-1
+      role: worker
+      bootMACAddress: e4:43:4b:00:00:02
+      bootMode: UEFI
+      rootDeviceHints:
+        deviceName: /dev/nvme0n1
+      bmc:
+        address: redfish-virtualmedia+https://&lt;worker_1_bmc_ip&gt;/redfish/v1/Systems/System.Embedded.1
+        username: &lt;bmc_username&gt;
+        password: &lt;bmc_password&gt;
+        disableCertificateVerification: false
+      networkConfig:
+        interfaces:
+          - name: ens1f0
+            mac-address: e4:43:4b:00:00:02
+            type: ethernet
+            state: up
+            ipv4:
+              enabled: true
+              dhcp: true
+              auto-dns: true
+            ipv6:
+              enabled: true
+pullSecret: '&lt;pull_secret&gt;'
+sshKey: '&lt;ssh_public_key&gt;'</codeblock>
+          <p>where:</p>
+          <ul>
+            <li><codeph>platform: baremetal</codeph> enables the installer to manage the control plane VMs through KubeVirt Redfish endpoints.</li>
+            <li><codeph>apiVIPs</codeph> and <codeph>ingressVIPs</codeph> specifies the virtual IP addresses that must be allocated from the machine network. The <codeph>apiVIPs</codeph> must reside on the same L2 network segment as the control plane VMs, and the <codeph>ingressVIPs</codeph> must reside on the same L2 network segment as the worker nodes.</li>
+            <li><codeph>bootMACAddress</codeph> must match the MAC address of the network interface on the corresponding control plane VM. When using DHCP, ensure this MAC has a reserved IP address configured in your DHCP server.</li>
+            <li><codeph>bmc.address</codeph> for control plane nodes specifies the KubeVirt Redfish route. The <codeph>&lt;vm_namespace&gt;.&lt;vm_name&gt;</codeph> format corresponds to the enhanced system ID convention configured in KubeVirt Redfish. Replace <codeph>&lt;kubevirt_redfish_route&gt;</codeph> with your route hostname and <codeph>&lt;vm_namespace&gt;</codeph> with the namespace containing your VMs.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an <codeph>agent-config.yaml</codeph> YAML file similar to the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1alpha1
+kind: AgentConfig
+metadata:
+  name: my-vcp-cluster
+rendezvousIP: 10.0.0.20</codeblock>
+          <p>where:
+* The <codeph>rendezvousIP</codeph> field specifies the IP address of the first control plane node. This node coordinates the installation.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Generate the agent ISO by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openshift-install agent create image --dir &lt;installation_directory&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Host the generated <codeph>agent.x86_64.iso</codeph> on an HTTP server accessible from your hosting cluster.</cmd>
+      </step>
+      <step>
+        <cmd>Boot each node from the agent ISO:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>For virtualized control plane nodes, use KubeVirt Redfish to mount the ISO and power on the VMs.</cmd>
+          </substep>
+          <substep>
+            <cmd>For baremetal worker nodes, use the server’s BMC interface to mount the ISO and boot.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Monitor the installation progress by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openshift-install agent wait-for install-complete --dir &lt;installation_directory&gt;</codeblock>
+          <ul>
+            <li>Replace <codeph>&lt;installation_directory&gt;</codeph> with the path to the directory where the agent ISO was generated.</li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>After installation completes, verify the cluster is operational:
+<codeblock outputclass="language-terminal">$ export KUBECONFIG=&lt;installation_directory&gt;/auth/kubeconfig
+$ oc get nodes</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

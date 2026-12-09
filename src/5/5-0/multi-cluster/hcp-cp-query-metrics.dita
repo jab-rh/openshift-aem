@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-cp-query-metrics">
+  <title>Query control plane metrics in hosted clusters by using the CLI</title>
+  <shortdesc>After you enable metrics forwarding, you can verify that control plane metrics are ingested and query them from the CLI.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Metrics forwarding is enabled on the <codeph>HostedCluster</codeph> resource. For enablement steps, see "Enabling metrics forwarding".</li>
+        <li>You have <codeph>cluster-admin</codeph> access to the hosted cluster.</li>
+        <li>At least two minutes have elapsed since you enabled forwarding so Prometheus can complete initial scrapes.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Use the same PromQL patterns as standalone OpenShift Container Platform clusters because the metrics-proxy injects compatible labels.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Verify that the <codeph>control-plane-metrics-forwarder</codeph> deployment exists in the <codeph>openshift-monitoring</codeph> namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get deployment control-plane-metrics-forwarder -n openshift-monitoring</codeblock>
+          <note type="note">
+            <p>Control plane metrics are available when the Cluster Monitoring Operator and platform Prometheus are running, even if no compute nodes are scheduled. Data-plane node and workload metrics still require compute nodes.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>control-plane-metrics-forwarder</codeph><codeph>PodMonitor</codeph> exists:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get podmonitor control-plane-metrics-forwarder -n openshift-monitoring</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Verify that management-cluster components are running by logging in to the management cluster:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Enter the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get deployment endpoint-resolver metrics-proxy -n &lt;hcp_namespace&gt;</codeblock>
+              <p>Replace <codeph>&lt;hcp_namespace&gt;</codeph> with the namespace for your hosted cluster. Typically, the format of the namespace is <codeph>&lt;hosted_cluster_namespace&gt;-&lt;hosted_cluster_name&gt;</codeph>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Enter the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get route metrics-proxy -n &lt;hcp_namespace&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Verify that Prometheus scraped targets for the forwarder report:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc exec -n openshift-monitoring prometheus-k8s-0 -c prometheus -- \
+  curl -s http://localhost:9090/api/v1/targets \
+  | jq '.data.activeTargets[] | select(.scrapePool | contains("control-plane-metrics-forwarder")) | {scrapePool, scrapeUrl: .scrapeUrl, health}'</codeblock>
+          <p>You should see one target per forwarded component with the status of <codeph>"health": "up"</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm that Kubernetes API server metrics are ingested by querying <codeph>apiserver_request_total</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc exec -n openshift-monitoring prometheus-k8s-0 -c prometheus -- \
+  curl -gs 'http://localhost:9090/api/v1/query?query=apiserver_request_total{job="apiserver"}' \
+  | jq '.data.result | length'</codeblock>
+          <p>A nonzero result confirms that API server metrics are available in the guest cluster monitoring stack.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

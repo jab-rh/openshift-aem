@@ -1,0 +1,287 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-deploying-a-site">
+  <title>Deploy a managed cluster with ClusterInstance and GitOps ZTP</title>
+  <shortdesc>Use the following procedure to create a <codeph>ClusterInstance</codeph> custom resource (CR) and related files and initiate the GitOps Zero Touch Provisioning (ZTP) cluster deployment.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You installed the SiteConfig Operator in the hub cluster.</li>
+        <li>You have logged in to the hub cluster as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You configured the hub cluster for generating the required installation and policy CRs.</li>
+        <li>You created a Git repository where you manage your custom site configuration data. The repository must be accessible from the hub cluster and you must configure it as a source repository for the ArgoCD application. See "Preparing the GitOps ZTP site configuration repository" for more information.
+<note type="note"><p>When you create the source repository, ensure that you patch the ArgoCD application with the <codeph>argocd/deployment/argocd-openshift-gitops-patch.json</codeph> patch-file that you extract from the <codeph>ztp-site-generate</codeph> container. See "Configuring the hub cluster with ArgoCD".</p></note></li>
+        <li>To be ready for provisioning managed clusters, you require the following for each bare-metal host:
+<dl><dlentry><dt>Network connectivity</dt><dd>Your network requires DNS. Managed cluster hosts should be reachable from the hub cluster. Ensure that Layer 3 connectivity exists between the hub cluster and the managed cluster host.</dd></dlentry><dlentry><dt>Baseboard Management Controller (BMC) details</dt><dd>GitOps ZTP uses BMC username and password details to connect to the BMC during cluster installation. The GitOps ZTP plugin manages the <codeph>ManagedCluster</codeph> CRs on the hub cluster based on the <codeph>ClusterInstance</codeph> CR in your site Git repo. You create individual <codeph>BMCSecret</codeph> CRs for each host manually.</dd></dlentry></dl></li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>You require Red Hat Advanced Cluster Management (RHACM) version 2.12 or later to install the SiteConfig Operator and use the <codeph>ClusterInstance</codeph> CR.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the required managed cluster secrets on the hub cluster. These resources must be in a namespace with a name matching the cluster name. For example, in <codeph>out/argocd/example/clusterinstance/example-sno.yaml</codeph>, the cluster name and namespace is <codeph>example-sno</codeph>.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Export the cluster namespace by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export CLUSTERNS=example-sno</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the namespace:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create namespace $CLUSTERNS</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create pull secret and BMC <codeph>Secret</codeph> CRs for the managed cluster. The pull secret must contain all the credentials necessary for installing OpenShift Container Platform and all required Operators. See "Creating the managed bare-metal host secrets" for more information.
+</cmd>
+        <info>
+          <note type="note">
+            <p>The secrets are referenced from the <codeph>ClusterInstance</codeph> custom resource (CR) by name. The namespace must match the <codeph>ClusterInstance</codeph> namespace.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>ClusterInstance</codeph> CR for your cluster in your local clone of the Git repository:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Choose the appropriate example for your CR from the  <codeph>out/argocd/example/clusterinstance/</codeph> folder.
+The folder includes example files for single node, three-node, and standard clusters:
+</cmd>
+            <info>
+              <ul>
+                <li>
+                  <codeph>example-sno.yaml</codeph>
+                </li>
+                <li>
+                  <codeph>example-3node.yaml</codeph>
+                </li>
+                <li>
+                  <codeph>example-standard.yaml</codeph>
+                </li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Change the cluster and host details in the example file to match the type of cluster you want. For example:
+</cmd>
+            <info>
+              <p>
+                <b>Example single-node OpenShift ClusterInstance CR</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: siteconfig.open-cluster-management.io/v1alpha1
+kind: ClusterInstance
+metadata:
+  name: "example-ai-sno"
+  namespace: "example-ai-sno"
+spec:
+  baseDomain: "example.com"
+  pullSecretRef:
+    name: "assisted-deployment-pull-secret"
+  clusterImageSetNameRef: "openshift-5.0"
+  sshPublicKey: "ssh-rsa AAAA..."
+  clusterName: "example-ai-sno"
+  networkType: "OVNKubernetes"
+  # installConfigOverrides is a generic way of passing install-config
+  # parameters through the siteConfig.  The 'capabilities' field configures
+  # the composable openshift feature.  In this 'capabilities' setting, we
+  # remove all the optional set of components.
+  # Notes:
+  # - OperatorLifecycleManager is needed for 4.15 and later
+  # - NodeTuning is needed for 4.13 and later, not for 4.12 and earlier
+  # - Ingress is needed for 4.16 and later
+  installConfigOverrides: |
+    {
+      "capabilities": {
+        "baselineCapabilitySet": "None",
+        "additionalEnabledCapabilities": [
+          "NodeTuning",
+          "OperatorLifecycleManager",
+          "Ingress"
+        ]
+      }
+    }
+  # Include references to extraManifest ConfigMaps.
+  extraManifestsRefs:
+    - name: sno-extra-manifest-configmap
+  extraLabels:
+    ManagedCluster:
+      # These example cluster labels correspond to the bindingRules in the PolicyGenTemplate examples
+      du-profile: "latest"
+      # These example cluster labels correspond to the bindingRules in the PolicyGenTemplate examples in ../policygentemplates:
+      # ../policygentemplates/common-ranGen.yaml will apply to all clusters with 'common: true'
+      common: "true"
+      # ../policygentemplates/group-du-sno-ranGen.yaml will apply to all clusters with 'group-du-sno: ""'
+      group-du-sno: ""
+      # ../policygentemplates/example-sno-site.yaml will apply to all clusters with 'sites: "example-sno"'
+      # Normally this should match or contain the cluster name so it only applies to a single cluster
+      sites : "example-sno"
+  clusterNetwork:
+    - cidr: 1001:1::/48
+      hostPrefix: 64
+  machineNetwork:
+    - cidr: 1111:2222:3333:4444::/64
+  serviceNetwork:
+    - cidr: 1001:2::/112
+  additionalNTPSources:
+    - 1111:2222:3333:4444::2
+  # Initiates the cluster for workload partitioning. Setting specific reserved/isolated CPUSets is done via PolicyTemplate
+  # please see Workload Partitioning Feature for a complete guide.
+  cpuPartitioningMode: AllNodes
+  templateRefs:
+    - name: ai-cluster-templates-v1
+      namespace: open-cluster-management
+  nodes:
+    - hostName: "example-node1.example.com"
+      role: "master"
+      bmcAddress: "idrac-virtualmedia+https://[1111:2222:3333:4444::bbbb:1]/redfish/v1/Systems/System.Embedded.1"
+      bmcCredentialsName:
+        name: "example-node1-bmh-secret"
+      bootMACAddress: "AA:BB:CC:DD:EE:11"
+      # Use UEFISecureBoot to enable secure boot, UEFI to disable.
+      bootMode: "UEFISecureBoot"
+      rootDeviceHints:
+        deviceName: "/dev/disk/by-path/pci-0000:01:00.0-scsi-0:2:0:0"
+      # disk partition at `/var/lib/containers` with ignitionConfigOverride. Some values must be updated. See DiskPartitionContainer.md in argocd folder for more details
+      ignitionConfigOverride: |
+        {
+          "ignition": {
+            "version": "3.2.0"
+          },
+          "storage": {
+            "disks": [
+              {
+                "device": "/dev/disk/by-path/pci-0000:01:00.0-scsi-0:2:0:0",
+                "partitions": [
+                  {
+                    "label": "var-lib-containers",
+                    "sizeMiB": 0,
+                    "startMiB": 250000
+                  }
+                ],
+                "wipeTable": false
+              }
+            ],
+            "filesystems": [
+              {
+                "device": "/dev/disk/by-partlabel/var-lib-containers",
+                "format": "xfs",
+                "mountOptions": [
+                  "defaults",
+                  "prjquota"
+                ],
+                "path": "/var/lib/containers",
+                "wipeFilesystem": true
+              }
+            ]
+          },
+          "systemd": {
+            "units": [
+              {
+                "contents": "# Generated by Butane\n[Unit]\nRequires=systemd-fsck@dev-disk-by\\x2dpartlabel-var\\x2dlib\\x2dcontainers.service\nAfter=systemd-fsck@dev-disk-by\\x2dpartlabel-var\\x2dlib\\x2dcontainers.service\n\n[Mount]\nWhere=/var/lib/containers\nWhat=/dev/disk/by-partlabel/var-lib-containers\nType=xfs\nOptions=defaults,prjquota\n\n[Install]\nRequiredBy=local-fs.target",
+                "enabled": true,
+                "name": "var-lib-containers.mount"
+              }
+            ]
+          }
+        }
+      nodeNetwork:
+        interfaces:
+          - name: eno1
+            macAddress: "AA:BB:CC:DD:EE:11"
+        config:
+          interfaces:
+            - name: eno1
+              type: ethernet
+              state: up
+              ipv4:
+                enabled: false
+              ipv6:
+                enabled: true
+                address:
+                # For SNO sites with static IP addresses, the node-specific,
+                # API and Ingress IPs should all be the same and configured on
+                # the interface
+                - ip: 1111:2222:3333:4444::aaaa:1
+                  prefix-length: 64
+          dns-resolver:
+            config:
+              search:
+              - example.com
+              server:
+              - 1111:2222:3333:4444::2
+          routes:
+            config:
+            - destination: ::/0
+              next-hop-interface: eno1
+              next-hop-address: 1111:2222:3333:4444::1
+              table-id: 254
+      templateRefs:
+        - name: ai-node-templates-v1
+          namespace: open-cluster-management</codeblock>
+              <note type="note">
+                <p>For more information about BMC addressing, see the "Additional resources" section. The <codeph>installConfigOverrides</codeph> and  <codeph>ignitionConfigOverride</codeph> fields are expanded in the example for ease of readability.</p>
+              </note>
+              <note type="note">
+                <p>To override the default <codeph>BareMetalHost</codeph> CR for a node, create a custom node template in a <codeph>ConfigMap</codeph> and reference it in the node-level <codeph>spec.nodes.templateRefs</codeph> field in the <codeph>ClusterInstance</codeph> CR. Ensure that you set the <codeph>argocd.argoproj.io/sync-wave: "3"</codeph> annotation in your override <codeph>BareMetalHost</codeph> CR.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>You can inspect the default set of extra-manifest <codeph>MachineConfig</codeph> CRs in <codeph>out/argocd/extra-manifest</codeph>. It is automatically applied to the cluster when it is installed.</cmd>
+          </substep>
+          <substep>
+            <cmd>Optional: To provision additional install-time manifests on the provisioned cluster, package your extra manifest CRs in a <codeph>ConfigMap</codeph> and reference it in the <codeph>extraManifestsRefs</codeph> field of the <codeph>ClusterInstance</codeph> CR. For more information, see "Customizing extra installation manifests in the GitOps ZTP pipeline".
+</cmd>
+            <info>
+              <note type="important">
+                <p>For optimal cluster performance, enable crun for master and worker nodes in single-node OpenShift, single-node OpenShift with additional worker nodes, three-node OpenShift, and standard clusters.</p>
+                <p>Enable crun in a <codeph>ContainerRuntimeConfig</codeph> CR as an additional Day 0 install-time manifest to avoid the cluster having to reboot.</p>
+                <p>The <codeph>enable-crun-master.yaml</codeph> and <codeph>enable-crun-worker.yaml</codeph> CR files are in the <codeph>out/source-crs/optional-extra-manifest/</codeph> folder that you can extract from the <codeph>ztp-site-generate</codeph> container.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Add the <codeph>ClusterInstance</codeph> CR to the <codeph>kustomization.yaml</codeph> file in the <codeph>generators</codeph> section, similar to the example shown in <codeph>out/argocd/example/clusterinstance/kustomization.yaml</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Commit the <codeph>ClusterInstance</codeph> CR and associated <codeph>kustomization.yaml</codeph> changes in your Git repository and push the changes.
+</cmd>
+        <info>
+          <p>The ArgoCD pipeline detects the changes and begins the managed cluster deployment.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the custom roles and labels are applied after the node is deployed:
+<codeblock outputclass="language-terminal">$ oc describe node example-node.example.com</codeblock><p>The following example output shows the custom roles and labels:</p><codeblock outputclass="language-terminal">Name:   example-node.example.com
+Roles:  control-plane,example-label,master,worker
+Labels: beta.kubernetes.io/arch=amd64
+        beta.kubernetes.io/os=linux
+        custom-label/parameter1=true
+        kubernetes.io/arch=amd64
+        kubernetes.io/hostname=cnfdf03.telco5gran.eng.rdu2.redhat.com
+        kubernetes.io/os=linux
+        node-role.kubernetes.io/control-plane=
+        node-role.kubernetes.io/example-label=
+        node-role.kubernetes.io/master=
+        node-role.kubernetes.io/worker=
+        node.openshift.io/os_id=rhcos</codeblock><div><ul><li><codeph>node-role.kubernetes.io/example-label=</codeph> shows the custom label applied to the node.</li></ul></div></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

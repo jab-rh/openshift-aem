@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-cudn-localnet">
+  <title>Create a ClusterUserDefinedNetwork CR for a Localnet topology</title>
+  <shortdesc>You deploy a <codeph>Localnet</codeph> topology to connect the secondary network to the physical underlay, enabling both east-west cluster traffic and access to services running outside the cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You created and configured the Open vSwitch (OVS) bridge mapping to associate the logical OVN-Kubernetes network with the physical node network through the OVS bridge. For more information, see "Configuration for a localnet switched topology".</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a cluster-wide user-defined network with a <codeph>Localnet</codeph> topology:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file, such as <codeph>cluster-udn-localnet.yaml</codeph>, to define your request for a <codeph>Localnet</codeph> topology as in the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: &lt;cudn_name&gt;
+spec:
+  namespaceSelector:
+    matchLabels:
+      "&lt;label_1_key&gt;": "&lt;label_1_value&gt;"
+      "&lt;label_2_key&gt;": "&lt;label_2_value&gt;"
+  network:
+    topology: Localnet
+    localnet:
+      role: Secondary
+      physicalNetworkName: test
+      ipam: {lifecycle: Persistent}
+      subnets: ["192.168.0.0/16", "2001:dbb::/64"]</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>Name</codeph>
+                  </dt>
+                  <dd>Specifies the name of your <codeph>ClusterUserDefinedNetwork</codeph> CR.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>namespaceSelector</codeph>
+                  </dt>
+                  <dd>Specifies a label query over the set of namespaces that the CUDN CR applies to. Uses the standard Kubernetes <codeph>MatchLabel</codeph> selector. Must not point to <codeph>default</codeph> or <codeph>openshift-*</codeph> namespaces.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>matchLabels</codeph>
+                  </dt>
+                  <dd>Uses the <codeph>matchLabels</codeph> selector type, where terms are evaluated with an <codeph>AND</codeph> relationship. In this example, the CUDN CR is deployed to namespaces that contain both <codeph>&lt;label_1_key&gt;=&lt;alabel_1_value&gt;</codeph> and <codeph>&lt;label_2_key&gt;=&lt;label_2_value&gt;</codeph> labels.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>network</codeph>
+                  </dt>
+                  <dd>Describes the network configuration.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>topology</codeph>
+                  </dt>
+                  <dd>Specifying a <codeph>Localnet</codeph> topology type creates one logical switch that is directly bridged to one provider network.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>role</codeph>
+                  </dt>
+                  <dd>Specifies the <codeph>role</codeph> for the network configuration. <codeph>Secondary</codeph> is the only <codeph>role</codeph> specification supported for the <codeph>localnet</codeph> topology.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>subnets</codeph>
+                  </dt>
+                  <dd>
+                    <p>For <codeph>Localnet</codeph> topology types the following specifies config details for the <codeph>subnet</codeph> field:</p>
+                    <ul>
+                      <li>The subnets field is optional.</li>
+                      <li>The subnets field is of type <codeph>string</codeph> and accepts standard CIDR formats for both IPv4 and IPv6.</li>
+                      <li>The subnets field accepts one or two items. For two items, they must be of a different IP family. For example, subnets values of <codeph>10.100.0.0/16</codeph> and <codeph>2001:db8::/64</codeph>.</li>
+                      <li><codeph>localnet</codeph> subnets can be omitted. If omitted, users must configure static IP addresses for the pods. As a consequence, port security only prevents MAC spoofing. For more information, see "Configuring pods with a static IP address".</li>
+                    </ul>
+                  </dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Apply your request by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create --validate=true -f &lt;example_cluster_udn&gt;.yaml</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;example_cluster_udn&gt;.yaml</codeph>
+              </dt>
+              <dd>Is the name of your <codeph>Localnet</codeph> configuration file.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that your request is successful by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get clusteruserdefinednetwork &lt;cudn_name&gt; -o yaml</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;cudn_name&gt;</codeph>
+              </dt>
+              <dd>Is the name you created of your cluster-wide user-defined network.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <example>
+      <title>Example output</title>
+      <codeblock outputclass="language-yaml">apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  creationTimestamp: "2025-05-28T19:30:38Z"
+  finalizers:
+  - k8s.ovn.org/user-defined-network-protection
+  generation: 1
+  name: cudn-test
+  resourceVersion: "140936"
+  uid: 7ff185fa-d852-4196-858a-8903b58f6890
+spec:
+  namespaceSelector:
+    matchLabels:
+      "1": "1"
+      "2": "2"
+  network:
+    localnet:
+      ipam:
+        lifecycle: Persistent
+      physicalNetworkName: test
+      role: Secondary
+      subnets:
+      - 192.168.0.0/16
+      - 2001:dbb::/64
+    topology: Localnet
+status:
+  conditions:
+  - lastTransitionTime: "2025-05-28T19:30:38Z"
+    message: 'NetworkAttachmentDefinition has been created in following namespaces:
+      [test1, test2]'
+    reason: NetworkAttachmentDefinitionCreated
+    status: "True"
+    type: NetworkCreated</codeblock>
+    </example>
+  </taskbody>
+</task>

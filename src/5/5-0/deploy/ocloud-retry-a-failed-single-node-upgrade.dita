@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-retry-a-failed-single-node-upgrade">
+  <title>Retry a failed single-node OpenShift cluster upgrade</title>
+  <shortdesc>When an image-based upgrade fails on a single-node OpenShift cluster, the recovery path depends on the <codeph>UpgradeCompleted</codeph> failure reason. Input errors can be corrected in place, while runtime failures require reverting to the original <codeph>ClusterTemplate</codeph> version after the automatic rollback.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The <codeph>UpgradeCompleted</codeph> condition on the <codeph>ProvisioningRequest</codeph> CR shows <codeph>reason: PreconditionChecksFailed</codeph>, <codeph>reason: Failed</codeph>, or <codeph>reason: TimedOut</codeph>.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Check the <codeph>UpgradeCompleted</codeph> condition to determine the failure type by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt; \
+  -o jsonpath='{.status.conditions[?(@.type=="UpgradeCompleted")]}'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;uuid&gt;</codeph>
+              </dt>
+              <dd>Specifies the UUID of the <codeph>ProvisioningRequest</codeph> CR for the target cluster.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>If the <codeph>reason</codeph> is <codeph>PreconditionChecksFailed</codeph>, fix the input error directly:
+</cmd>
+        <info>
+          <p>The upgrade was not started because a precondition was not met, such as a schema validation failure or version mismatch. Patch the <codeph>ProvisioningRequest</codeph> CR with corrected <codeph>upgradeParameters</codeph> or fix the referenced <codeph>ClusterTemplate</codeph> CR. The O-Cloud Manager re-evaluates the upgrade automatically after the change is detected.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>If the <codeph>reason</codeph> is <codeph>TimedOut</codeph> or <codeph>Failed</codeph>, wait for the automatic rollback to complete and then retry:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Wait for the automatic rollback to complete. The <codeph>ImageBasedGroupUpgrade</codeph> plan includes <codeph>AbortOnFailure</codeph> actions that handle rollback and cleanup automatically.</cmd>
+          </substep>
+          <substep>
+            <cmd>Revert the <codeph>ProvisioningRequest</codeph> CR to the original <codeph>ClusterTemplate</codeph> version by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc patch provisioningrequests.clcm.openshift.io &lt;uuid&gt; --type merge \
+  -p '{"spec":{"templateName":"&lt;template_name&gt;","templateVersion":"&lt;original_version&gt;"}}'</codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;template_name&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the template name, such as <codeph>sno-ran-du</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;original_version&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the original <codeph>ClusterTemplate</codeph> version, such as <codeph>v4-Y-Z-1</codeph>.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Wait for the <codeph>ProvisioningRequest</codeph> CR to return to <codeph>provisioningPhase: fulfilled</codeph>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Investigate and resolve the root cause of the failure based on the <codeph>message</codeph> field from the <codeph>UpgradeCompleted</codeph> condition, such as a network timeout or seed image issue.</cmd>
+          </substep>
+          <substep>
+            <cmd>Re-trigger the upgrade by updating the <codeph>ProvisioningRequest</codeph> CR to the target <codeph>ClusterTemplate</codeph> version by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc patch provisioningrequests.clcm.openshift.io &lt;uuid&gt; --type merge \
+  -p '{"spec":{"templateName":"&lt;template_name&gt;","templateVersion":"&lt;target_version&gt;"}}'</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;target_version&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the new <codeph>ClusterTemplate</codeph> version for the target release.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the upgrade completed successfully by running the following command on the hub cluster:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                   DISPLAYNAME   AGE    PROVISIONPHASE   PROVISIONDETAILS
+123e4567-e89b-12d3-a456-426614174000                 240m   fulfilled        Upgrade is completed</codeblock></li>
+        <li>Verify the upgrade progress on the spoke cluster by running the following commands:
+<ol><li>Get the status of the upgrade by running the following command:
+<codeblock outputclass="language-terminal">$ oc get ibu</codeblock></li><li>Get the status of the machine config pools by running the following command:
+<codeblock outputclass="language-terminal">$ oc get mcp</codeblock></li></ol></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

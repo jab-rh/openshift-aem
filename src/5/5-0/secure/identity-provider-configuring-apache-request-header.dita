@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="identity-provider-configuring-apache-request-header">
+  <title>Configure Apache authentication using the request header</title>
+  <shortdesc>Configure an Apache authentication proxy with the <codeph>mod_auth_gssapi</codeph> module for the request header identity provider. Use this example to set up a proxy that validates users and forwards trusted identity headers to OpenShift Container Platform.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Obtain the <codeph>mod_auth_gssapi</codeph> module from the optional channel. For more information, see "Optional channel".</li>
+        <li>The following packages are installed on your local machine:
+<ul><li><codeph>httpd</codeph></li><li><codeph>mod_ssl</codeph></li><li><codeph>mod_session</codeph></li><li><codeph>apr-util-openssl</codeph></li><li><codeph>mod_auth_gssapi</codeph></li></ul></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>This proxy uses a client certificate to connect to the OAuth server, which is configured to trust the <codeph>X-Remote-User</codeph> header.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Generate a CA for validating requests that submit the trusted header.</cmd>
+      </step>
+      <step>
+        <cmd>Create an OpenShift Container Platform <codeph>ConfigMap</codeph> object containing the CA by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create configmap ca-config-map --from-file=ca.crt=/path/to/ca -n openshift-config</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Apply the following YAML to create the config map. For example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ca-config-map
+  namespace: openshift-config
+data:
+  ca.crt: |
+    &lt;CA_certificate_PEM&gt;</codeblock>
+          <p>The certificate authority must be stored in the <codeph>ca.crt</codeph> key of the <codeph>ConfigMap</codeph> object.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Generate a client certificate for the proxy.
+</cmd>
+        <info>
+          <p>You can generate this certificate by using any x509 certificate tooling. The client certificate must be signed by the CA you generated for validating requests that submit the trusted header.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the custom resource (CR) for your identity providers.</cmd>
+      </step>
+      <step>
+        <cmd>Create the certificate for the Apache configuration.
+</cmd>
+        <info>
+          <p>The certificate that you specify as the <codeph>SSLProxyMachineCertificateFile</codeph> parameter value is the client certificate for the proxy that authenticates the proxy to the server. It must use <codeph>TLS Web Client Authentication</codeph> as the extended key type.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the Apache configuration. Use the following template to provide your required settings and values:
+</cmd>
+        <info>
+          <note type="important">
+            <p>Carefully review the template and customize the template contents to fit your environment.</p>
+          </note>
+          <codeblock outputclass="language-terminal">LoadModule request_module modules/mod_request.so
+LoadModule auth_gssapi_module modules/mod_auth_gssapi.so
+# Some Apache configurations might require these modules.
+# LoadModule auth_form_module modules/mod_auth_form.so
+# LoadModule session_module modules/mod_session.so
+
+# Nothing needs to be served over HTTP.  This virtual host simply redirects to
+# HTTPS.
+&lt;VirtualHost *:80&gt;
+  DocumentRoot /var/www/html
+  RewriteEngine              On
+  RewriteRule     ^(.*)$     https://%{HTTP_HOST}$1 [R,L]
+&lt;/VirtualHost&gt;
+
+&lt;VirtualHost *:443&gt;
+  # This needs to match the certificates you generated.  See the CN and X509v3
+  # Subject Alternative Name in the output of:
+  # openssl x509 -text -in /etc/pki/tls/certs/localhost.crt
+  ServerName www.example.com
+
+  DocumentRoot /var/www/html
+  SSLEngine on
+  SSLCertificateFile /etc/pki/tls/certs/localhost.crt
+  SSLCertificateKeyFile /etc/pki/tls/private/localhost.key
+  SSLCACertificateFile /etc/pki/CA/certs/ca.crt
+
+  SSLProxyEngine on
+  SSLProxyCACertificateFile /etc/pki/CA/certs/ca.crt
+  # It is critical to enforce client certificates. Otherwise, requests can
+  # spoof the X-Remote-User header by accessing the /oauth/authorize endpoint
+  # directly.
+  SSLProxyMachineCertificateFile /etc/pki/tls/certs/authproxy.pem
+
+  # To use the challenging-proxy, an X-Csrf-Token must be present.
+  RewriteCond %{REQUEST_URI} ^/challenging-proxy
+  RewriteCond %{HTTP:X-Csrf-Token} ^$ [NC]
+  RewriteRule ^.* - [F,L]
+
+  &lt;Location /challenging-proxy/oauth/authorize&gt;
+      # Insert your backend server name/ip here.
+      ProxyPass https://&lt;namespace_route&gt;/oauth/authorize
+      AuthName "SSO Login"
+      # For Kerberos
+      AuthType GSSAPI
+      Require valid-user
+      RequestHeader set X-Remote-User %{REMOTE_USER}s
+
+      GssapiCredStore keytab:/etc/httpd/protected/auth-proxy.keytab
+      # Enable the following if you want to allow users to fallback
+      # to password based authentication when they do not have a client
+      # configured to perform kerberos authentication.
+      GssapiBasicAuth On
+
+      # For ldap:
+      # AuthBasicProvider ldap
+      # AuthLDAPURL "ldap://ldap.example.com:389/ou=People,dc=my-domain,dc=com?uid?sub?(objectClass=*)"
+    &lt;/Location&gt;
+
+    &lt;Location /login-proxy/oauth/authorize&gt;
+    # Insert your backend server name/ip here.
+    ProxyPass https://&lt;namespace_route&gt;/oauth/authorize
+
+      AuthName "SSO Login"
+      AuthType GSSAPI
+      Require valid-user
+      RequestHeader set X-Remote-User %{REMOTE_USER}s env=REMOTE_USER
+
+      GssapiCredStore keytab:/etc/httpd/protected/auth-proxy.keytab
+      # Enable the following if you want to allow users to fallback
+      # to password based authentication when they do not have a client
+      # configured to perform kerberos authentication.
+      GssapiBasicAuth On
+
+      ErrorDocument 401 /login.html
+    &lt;/Location&gt;
+
+&lt;/VirtualHost&gt;
+
+RequestHeader unset X-Remote-User</codeblock>
+          <note type="note">
+            <p>The <codeph>https://&lt;namespace_route&gt;</codeph> address is the route to the OAuth server and can be obtained by running <codeph>oc get route -n openshift-authentication</codeph>.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the <codeph>identityProviders</codeph> section of the custom resource (CR):
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">identityProviders:
+  - name: requestheaderidp
+    type: RequestHeader
+    requestHeader:
+      challengeURL: "https://&lt;namespace_route&gt;/challenging-proxy/oauth/authorize?${query}"
+      loginURL: "https://&lt;namespace_route&gt;/login-proxy/oauth/authorize?${query}"
+      ca:
+        name: ca-config-map
+      clientCommonNames:
+      - my-auth-proxy
+      headers:
+      - X-Remote-User</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Confirm that you can bypass the proxy when you supply the correct client certificate and header by running the following command:
+<codeblock outputclass="language-terminal">$ curl -L -k -H "X-Remote-User: joe" \
+   --cert /etc/pki/tls/certs/authproxy.pem \
+   https://&lt;namespace_route&gt;/oauth/token/request</codeblock></li>
+        <li>Confirm that requests that do not supply the client certificate fail by running the following command:
+<codeblock outputclass="language-terminal">$ curl -L -k -H "X-Remote-User: joe" \
+   https://&lt;namespace_route&gt;/oauth/token/request</codeblock></li>
+        <li>Confirm that the <codeph>challengeURL</codeph> redirect is active by running the following command:
+<codeblock outputclass="language-terminal">$ curl -k -v -H 'X-Csrf-Token: 1' \
+   https://&lt;namespace_route&gt;/oauth/authorize?client_id=openshift-challenging-client&amp;response_type=token</codeblock><p>Copy the <codeph>challengeURL</codeph> redirect to use in the next step.</p></li>
+        <li>Show a <codeph>401</codeph> response with a <codeph>WWW-Authenticate</codeph> basic challenge, a negotiate challenge, or both challenges by running the following command:
+<codeblock outputclass="language-terminal">$ curl -k -v -H 'X-Csrf-Token: 1' \
+   &lt;challengeURL_redirect + query&gt;</codeblock></li>
+        <li>If you generated a Kerberos ticket by using <codeph>kinit</codeph>, destroy it by running the following command:
+<codeblock outputclass="language-terminal">$ kdestroy -c &lt;cache_name&gt;</codeblock><p>Replace <codeph>&lt;cache_name&gt;</codeph> with the name of your Kerberos cache.</p></li>
+        <li>Log in to the OpenShift CLI (<codeph>oc</codeph>) with your Kerberos credentials by running the following command:
+<codeblock outputclass="language-terminal">$ oc login -u &lt;username&gt;</codeblock><p>Enter your Kerberos username and password at the prompt.</p></li>
+        <li>Log out of the <codeph>oc</codeph> tool by running the following command:
+<codeblock outputclass="language-terminal">$ oc logout</codeblock></li>
+        <li>Use your Kerberos credentials to get a ticket by running the following command:
+<codeblock outputclass="language-terminal">$ kinit</codeblock><p>Enter your Kerberos username and password at the prompt.</p></li>
+        <li>Confirm that you can log in to the <codeph>oc</codeph> tool by running the following command:
+<codeblock outputclass="language-terminal">$ oc login</codeblock><p>If your configuration is correct, you are logged in without entering separate credentials.</p></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

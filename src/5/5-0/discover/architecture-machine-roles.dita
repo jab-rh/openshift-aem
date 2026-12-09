@@ -1,0 +1,230 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="architecture-machine-roles">
+  <title>Machine roles in OpenShift Container Platform</title>
+  <shortdesc>OpenShift Container Platform assigns hosts different roles.
+These roles define the function of the machine within the cluster.
+The cluster contains definitions for the standard <codeph>master</codeph> and <codeph>worker</codeph> role types.</shortdesc>
+  <conbody>
+    <note product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift" type="note">
+      <p>The cluster also contains the definition for the <codeph>bootstrap</codeph> role.
+The installation program uses the bootstrap machine only during cluster deployment.
+See the cluster installation documentation to learn more about its role.</p>
+    </note>
+    <dl product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">
+      <dlentry>
+        <dt>Control plane and node host compatibility</dt>
+        <dd>
+          <p>The OpenShift Container Platform version must match between control plane host and node host.
+For example, in a 5.0 cluster, all control plane hosts must be 5.0 and all nodes must be 5.0.</p>
+          <p>Temporary mismatches during cluster upgrades are acceptable.
+For example, when upgrading from the previous OpenShift Container Platform version to 5.0, some nodes upgrade to 5.0 before others.
+Prolonged skewing of control plane hosts and node hosts might expose older compute machines to bugs and missing features.
+Users can resolve skewed control plane hosts and node hosts as soon as possible.</p>
+          <p>The <codeph>kubelet</codeph> service must not be newer than <codeph>kube-apiserver</codeph>, and can be up to two minor versions older depending on whether your OpenShift Container Platform version is odd or even. The table below shows the appropriate version compatibility:</p>
+          <table>
+            <tgroup cols="2">
+              <colspec colname="col_1" colwidth="50*"/>
+              <colspec colname="col_2" colwidth="50*"/>
+              <thead>
+                <row>
+                  <entry>OpenShift Container Platform version</entry>
+                  <entry>Supported <codeph>kubelet</codeph> skew</entry>
+                </row>
+              </thead>
+              <tbody>
+                <row>
+                  <entry>
+                    <p>Odd OpenShift Container Platform minor versions <sup>[1]</sup></p>
+                  </entry>
+                  <entry>
+                    <p>Up to one version older</p>
+                  </entry>
+                </row>
+                <row>
+                  <entry>
+                    <p>Even OpenShift Container Platform minor versions <sup>[2]</sup></p>
+                  </entry>
+                  <entry>
+                    <p>Up to two versions older</p>
+                  </entry>
+                </row>
+              </tbody>
+            </tgroup>
+          </table>
+        </dd>
+      </dlentry>
+    </dl>
+    <div product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">
+      <ol>
+        <li>For example, OpenShift Container Platform 4.11, 4.13.</li>
+        <li>For example, OpenShift Container Platform 4.10, 4.12.</li>
+      </ol>
+    </div>
+    <dl id="defining-workers">
+      <dlentry>
+        <dt>Cluster workers</dt>
+        <dd>
+          <p>In a Kubernetes cluster, worker nodes run and manage the actual workloads requested by Kubernetes users.
+The worker nodes advertise their capacity and the scheduler, which is a control plane service, determines on which nodes to start pods and containers. The following important services run on each worker node:</p>
+          <ul>
+            <li>CRI-O, which is the container engine.</li>
+            <li>kubelet, which is the service that accepts and fulfills requests for running and stopping container workloads.</li>
+            <li>A service proxy, which manages communication for pods across workers.</li>
+            <li>The crun or runC low-level container runtime, which creates and runs containers.
+<note type="note"><p>For information about how to enable runC instead of the default crun, see the documentation for creating a <codeph>ContainerRuntimeConfig</codeph> CR.</p></note><p>In OpenShift Container Platform, compute machine sets control the compute machines, which are assigned the <codeph>worker</codeph> machine role.
+Machines with the <codeph>worker</codeph> role drive compute workloads that are governed by a specific machine pool that autoscales them.
+Because OpenShift Container Platform has the capacity to support multiple machine types, the machines with the <codeph>worker</codeph> role are classed as <i>compute</i> machines.
+In this release, the terms <i>worker machine</i> and <i>compute machine</i> are used interchangeably because the only default type of compute machine is the worker machine.
+In future versions of OpenShift Container Platform, different types of compute machines, such as infrastructure machines, might be used by default.</p><note type="note"><p>Compute machine sets are groupings of compute machine resources under the <codeph>machine-api</codeph> namespace.
+Compute machine sets are configurations that start new compute machines on a specific cloud provider.
+Conversely, machine config pools (MCPs) are part of the Machine Config Operator (MCO) namespace.
+An MCP is used to group machines together so the MCO can manage their configurations and facilitate their upgrades.</p></note></li>
+          </ul>
+        </dd>
+      </dlentry>
+      <dlentry>
+        <dt>Cluster control planes</dt>
+        <dd>
+          <p>In a Kubernetes cluster, the <i>master</i> nodes run services that are required to control the Kubernetes cluster. In OpenShift Container Platform, the control plane consists of control plane machines that have a <codeph>master</codeph> machine role. They contain more than just the Kubernetes services for managing the OpenShift Container Platform cluster.</p>
+          <p>For most OpenShift Container Platform clusters, control plane machines are defined by a series of standalone machine API resources.
+<ph product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">For supported cloud provider and OpenShift Container Platform version combinations, control planes can be managed with control plane machine sets.</ph><ph product="openshift-dedicated openshift-rosa">Control planes are managed with control plane machine sets.</ph>
+Extra controls apply to control plane machines to prevent you from deleting all of the control plane machines and making the cluster inoperable.
+<ph product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">Exactly three control plane nodes must be used for all production deployments.</ph></p>
+          <note product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift" type="note">
+            <p>On a bare metal platform, you can scale a cluster to three, four, or five control plane nodes.
+For best results, use odd size control plane nodes, such as three or five, on a cluster.
+A four-node control plane has the same etcd one failure tolerance as three nodes.
+Only a five-node control plane can tolerate two simultaneous failures.</p>
+            <p>Adding a fourth control plane node means etcd needs three healthy members instead of two.
+Until the fourth node is healthy, losing one of the original nodes breaks quorum and takes the cluster down.</p>
+          </note>
+          <p><ph product="openshift-dedicated openshift-rosa">Single availability zone clusters and multiple availability zone clusters require a minimum of three control plane nodes.</ph> Services that fall under the Kubernetes category on the control plane include the Kubernetes API server, etcd, the Kubernetes controller manager, and the Kubernetes scheduler.</p>
+          <table>
+            <title>Kubernetes services that run on the control plane</title>
+            <tgroup cols="2">
+              <colspec colname="col_1" colwidth="33.3333*"/>
+              <colspec colname="col_2" colwidth="66.6667*"/>
+              <thead>
+                <row>
+                  <entry>Component</entry>
+                  <entry>Description</entry>
+                </row>
+              </thead>
+              <tbody>
+                <row>
+                  <entry>
+                    <p>Kubernetes API server</p>
+                  </entry>
+                  <entry>
+                    <p>The Kubernetes API server validates and configures the data for pods, services,
+and replication controllers. It also provides a focal point for the shared state of the cluster.</p>
+                  </entry>
+                </row>
+                <row>
+                  <entry>
+                    <p>etcd</p>
+                  </entry>
+                  <entry>
+                    <p>etcd stores the persistent control plane state while other components watch etcd for
+changes to bring themselves into the specified state.</p>
+                  </entry>
+                </row>
+                <row>
+                  <entry>
+                    <p>Kubernetes controller manager</p>
+                  </entry>
+                  <entry>
+                    <p>The Kubernetes controller manager watches etcd for changes to objects such as
+replication, namespace, and service account controller objects, and then uses the
+API to enforce the specified state. Several such processes create a cluster with
+one active leader at a time.</p>
+                  </entry>
+                </row>
+                <row>
+                  <entry>
+                    <p>Kubernetes scheduler</p>
+                  </entry>
+                  <entry>
+                    <p>The Kubernetes scheduler watches for newly created pods without an assigned node and selects the best node to host the pod.</p>
+                  </entry>
+                </row>
+              </tbody>
+            </tgroup>
+          </table>
+          <p>There are also OpenShift services that run on the control plane, which include the OpenShift API server, OpenShift controller manager, OpenShift OAuth API server, and OpenShift OAuth server.</p>
+          <table>
+            <title>OpenShift services that run on the control plane</title>
+            <tgroup cols="2">
+              <colspec colname="col_1" colwidth="33.3333*"/>
+              <colspec colname="col_2" colwidth="66.6667*"/>
+              <thead>
+                <row>
+                  <entry>Component</entry>
+                  <entry>Description</entry>
+                </row>
+              </thead>
+              <tbody>
+                <row>
+                  <entry>
+                    <p>OpenShift API server</p>
+                  </entry>
+                  <entry>
+                    <p>The OpenShift API server validates and configures the data for OpenShift resources, such as projects, routes, and templates.</p>
+                    <p>The OpenShift API server is managed by the OpenShift API Server Operator.</p>
+                  </entry>
+                </row>
+                <row>
+                  <entry>
+                    <p>OpenShift controller manager</p>
+                  </entry>
+                  <entry>
+                    <p>The OpenShift controller manager watches etcd for changes to OpenShift objects, such as project, route, and template controller objects, and then uses the API to enforce the specified state.</p>
+                    <p>The OpenShift controller manager is managed by the OpenShift Controller Manager Operator.</p>
+                  </entry>
+                </row>
+                <row>
+                  <entry>
+                    <p>OpenShift OAuth API server</p>
+                  </entry>
+                  <entry>
+                    <p>The OpenShift OAuth API server validates and configures the data to authenticate to OpenShift Container Platform, such as users, groups, and OAuth tokens.</p>
+                    <p>The OpenShift OAuth API server is managed by the Cluster Authentication Operator.</p>
+                  </entry>
+                </row>
+                <row>
+                  <entry>
+                    <p>OpenShift OAuth server</p>
+                  </entry>
+                  <entry>
+                    <p>Users request tokens from the OpenShift OAuth server to authenticate themselves to the API.</p>
+                    <p>The OpenShift OAuth server is managed by the Cluster Authentication Operator.</p>
+                  </entry>
+                </row>
+              </tbody>
+            </tgroup>
+          </table>
+          <p>Some of these services on the control plane machines run as systemd services, while others run as static pods.</p>
+          <p>Systemd services are appropriate for services that must always start on that particular system shortly after it starts. For control plane machines, such as those include sshd, that allow remote login. It also includes services such as:</p>
+          <ul>
+            <li>The CRI-O container engine (crio), which runs and manages the containers. OpenShift Container Platform 5.0 uses CRI-O instead of the Docker Container Engine.</li>
+            <li>Kubelet (kubelet), which accepts requests for managing containers on the machine from control plane services.
+<p>CRI-O and Kubelet must run directly on the host as systemd services because they need to be running before you can run other containers.</p><p>The <codeph>installer-*</codeph> and <codeph>revision-pruner-*</codeph> control plane pods must run with root permissions because they write to the <codeph>/etc/kubernetes</codeph> directory, which is owned by the root user. These pods are in the following namespaces:</p></li>
+            <li>
+              <codeph>openshift-etcd</codeph>
+            </li>
+            <li>
+              <codeph>openshift-kube-apiserver</codeph>
+            </li>
+            <li>
+              <codeph>openshift-kube-controller-manager</codeph>
+            </li>
+            <li>
+              <codeph>openshift-kube-scheduler</codeph>
+            </li>
+          </ul>
+        </dd>
+      </dlentry>
+    </dl>
+  </conbody>
+</concept>

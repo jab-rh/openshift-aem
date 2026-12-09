@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="spo-container-profile-instances">
+  <title>Merge per-container profile instances</title>
+  <shortdesc>To reuse one recorded profile when deploying applications with a <codeph>ReplicaSet</codeph> or <codeph>Deployment</codeph>, configure the Security Profiles Operator to merge per-container profile instances into a single profile instead of keeping a separate profile for each container.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Edit a <codeph>ProfileRecording</codeph> object to include a <codeph>mergeStrategy: containers</codeph> variable:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: security-profiles-operator.x-k8s.io/v1alpha1
+kind: ProfileRecording
+metadata:
+  # The name of the Recording is the same as the resulting SeccompProfile CRD
+  # after reconciliation.
+  name: test-recording
+  namespace: my-namespace
+spec:
+  kind: SeccompProfile
+  recorder: logs
+  mergeStrategy: containers
+  podSelector:
+    matchLabels:
+      app: sp-record</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Label the namespace by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label ns my-namespace security.openshift.io/scc.podSecurityLabelSync=false pod-security.kubernetes.io/enforce=privileged pod-security.kubernetes.io/audit=privileged pod-security.kubernetes.io/warn=privileged --overwrite=true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the workload with the following YAML:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-deploy
+  namespace: my-namespace
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: sp-record
+  template:
+    metadata:
+      labels:
+        app: sp-record
+    spec:
+      serviceAccountName: spo-record-sa
+      containers:
+      - name: nginx-record
+        image: quay.io/security-profiles-operator/test-nginx-unprivileged:1.21
+        ports:
+        - containerPort: 8080</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To record the individual profiles, delete the deployment by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete deployment nginx-deploy -n my-namespace</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To merge the profiles, delete the profile recording by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete profilerecording test-recording -n my-namespace</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To start the merge operation and generate the results profile, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get seccompprofiles -lspo.x-k8s.io/recording-id=test-recording -n my-namespace</codeblock>
+          <p>
+            <b>Example output for seccomp profile</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                          STATUS       AGE
+test-recording-nginx-record   Installed    55s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To view the permissions used by any of the containers, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get seccompprofiles test-recording-nginx-record -o yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

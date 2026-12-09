@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-backend-reencrypt-tls">
+  <title>Configuring re-encrypt termination with a BackendTLSPolicy</title>
+  <shortdesc>To meet strict security requirements, use re-encrypt TLS termination to encrypt traffic from the gateway to your backend services. This ensures end-to-end encryption while allowing gateway payload inspection to route traffic efficiently.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You created an edge-terminated listener on your gateway.</li>
+        <li>You created an <codeph>HTTPRoute</codeph> custom resource (CR).</li>
+        <li>You created a target backend service.</li>
+        <li>If you are using explicit CA certificates, you created a <codeph>ConfigMap</codeph> object containing the public CA certificate that signed the certificate of your backend service.</li>
+      </ul>
+      <note type="important">
+        <p>Re-encrypt for <codeph>HTTPRoutes</codeph> CRs requires a listener configured with edge termination on the <codeph>Gateway</codeph> CR and a <codeph>BackendTLSPolicy</codeph> CR that targets the service.</p>
+      </note>
+      <note type="note">
+        <p>The <codeph>BackendTLSPolicy</codeph> CR must reside in the same namespace as your <codeph>HTTPRoute</codeph> CR unless you configure a <codeph>ReferenceGrant</codeph> CR. The <codeph>HTTPRoute</codeph> CR does not need to reside in the same namespace as your <codeph>Gateway</codeph> CR, provided the <codeph>Gateway</codeph> CR is configured to allow routes from other namespaces. Additionally, if you choose to specify a <codeph>hostname</codeph> parameter in the policy, its value must match the hostname configured in your <codeph>HTTPRoute</codeph> CR.</p>
+      </note>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>BackendTLSPolicy</codeph> CR that targets your backend service. Use one of the following configuration options:
+</cmd>
+        <info>
+          <div>
+            <ul>
+              <li>To use system certificates for re-encrypt termination, set the <codeph>wellKnownCACertificates</codeph> parameter to the <codeph>"System"</codeph> value as shown in the following example:
+<codeblock outputclass="language-yaml">apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: tls-upstream-dev
+  namespace: my-application
+spec:
+  targetRefs:
+    - kind: Service
+      name: dev
+      group: ""
+  validation:
+    wellKnownCACertificates: "System"
+    hostname: dev.example.com</codeblock></li>
+              <li>To use explicit CA certificates for re-encrypt termination, configure the CR to use your pre-existing <codeph>ConfigMap</codeph> object, such as <codeph>auth-cert</codeph> in the following example:
+<codeblock outputclass="language-yaml">apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: tls-upstream-auth
+  namespace: my-application
+spec:
+  targetRefs:
+    - kind: Service
+      name: auth
+      group: ""
+  validation:
+    caCertificateRefs:
+      - kind: ConfigMap
+        name: auth-cert
+        group: ""
+    hostname: "authentication.example.com"
+    subjectAltNames:
+    - type: "URI"
+      uri: "spiffe://authorization.example.com/identity"</codeblock></li>
+              <li>To configure re-encrypt termination for a target service that exposes multiple ports and requires different policies, explicitly specify the port name using the <codeph>sectionName</codeph> parameter. The following example demonstrates this setup within your <codeph>targetRefs</codeph> configuration:
+<note type="important"><p>If you omit the <codeph>sectionName</codeph> parameter when multiple references target the same service, the <codeph>BackendTLSPolicy</codeph> CR fails validation or results in a <codeph>Conflicted</codeph> status.</p></note><codeblock outputclass="language-yaml">apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: tls-upstream-multi-port
+  namespace: my-application
+spec:
+  targetRefs:
+    - kind: Service
+      name: my-service
+      group: ""
+      sectionName: https
+  validation:
+    wellKnownCACertificates: "System"
+    hostname: my-service.example.com</codeblock></li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the policy to your cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;filename&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the <codeph>BackendTLSPolicy</codeph> CR was accepted by the implementation controller by checking its status. The following example checks the <codeph>tls-upstream-dev</codeph> sample policy:
+<codeblock outputclass="language-terminal">$ oc get backendtlspolicy tls-upstream-dev -n my-application -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">status:
+  conditions:
+  - lastTransitionTime: "2026-06-05T20:56:41Z"
+    message: Configuration is valid
+    observedGeneration: 1
+    reason: Accepted
+    status: "True"
+    type: Accepted</codeblock></li>
+      </ul>
+    </result>
+    <tasktroubleshooting>
+      <ul>
+        <li>If the <codeph>Accepted</codeph> status is set to <codeph>False</codeph>, check the <codeph>reason</codeph> parameter. Implementation-specific values, such as <codeph>InvalidCACertificateRef</codeph> or <codeph>Pending</codeph>, indicate why the re-encryption failed.</li>
+      </ul>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

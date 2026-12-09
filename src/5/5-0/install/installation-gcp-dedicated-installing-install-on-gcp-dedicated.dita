@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-gcp-dedicated-installing_install-on-gcp-dedicated">
+  <title>Installing the cluster</title>
+  <shortdesc>To deploy OpenShift Container Platform in a sovereign cloud environment with strict data isolation, you can install a cluster on Google Cloud Dedicated by configuring and running the installation program.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You prepared your GCD environment.</li>
+        <li>You obtained the OpenShift Container Platform installation program.</li>
+        <li>You obtained the pull secret for your cluster.</li>
+        <li>You obtained your GCD region name and custom API endpoints from your local operating partner, such as Thales.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create an <codeph>install-config.yaml</codeph> file. You can generate a template file by running the following command or manually create the file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./openshift-install create install-config --dir &lt;installation_directory&gt;</codeblock>
+          <p>Replace <codeph>&lt;installation_directory&gt;</codeph> with the name of the directory that contains the installation files for your cluster.</p>
+          <note type="note">
+            <p>You cannot select a GCD sovereign cloud region by using the guided terminal prompts. You must manually edit the <codeph>install-config.yaml</codeph> file to configure GCD-specific parameters.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit the <codeph>install-config.yaml</codeph> file to configure it for your GCD environment:
+</cmd>
+        <info>
+          <note type="note">
+            <p>The installation program automatically detects the GCD sovereign cloud environment based on the region and the domain-scoped project ID in your credential file. You do not need to manually configure API endpoints.</p>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Specify the GCD region:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">platform:
+  gcp:
+    region: &lt;gcd_region_name&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Configure the cluster for private networking:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">publish: Internal</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>publish</codeph>
+                  </dt>
+                  <dd>Specifies the cluster publishing strategy. For GCD, you must use <codeph>Internal</codeph>. Public clusters are not supported.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Optional: If you need to provide a custom Red Hat Enterprise Linux CoreOS (RHCOS) image, add the compute platform image field:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">platform:
+  gcp:
+    defaultMachinePlatform:
+      osImage:
+        project: &lt;project_id&gt;
+        name: &lt;image_name&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>platform.gcp.defaultMachinePlatform.osImage.project</codeph>
+                  </dt>
+                  <dd>Specifies the Google Cloud project ID where your custom RHCOS image is stored.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>platform.gcp.defaultMachinePlatform.osImage.name</codeph>
+                  </dt>
+                  <dd>
+                    <p>Specifies the name of your custom RHCOS image.</p>
+                    <note type="important">
+                      <p>You must specify a custom RHCOS image. The RHCOS image is not pre-published in GCD regions. If you do not provide the <codeph>osImage.name</codeph> and <codeph>osImage.project</codeph> fields, the installation fails.</p>
+                    </note>
+                  </dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Optional: Configure Customer-Managed Encryption Keys (CMEK) if required for regulatory compliance:
+</cmd>
+            <info>
+              <note type="important">
+                <p>When you use CMEK with GCD, you must use regional keys. Global keys are not supported.</p>
+              </note>
+              <codeblock outputclass="language-yaml">platform:
+  gcp:
+    defaultMachinePlatform:
+      osDisk:
+        encryptionKey:
+          kmsKey:
+            name: &lt;regional_key_name&gt;
+            keyRing: &lt;key_ring_name&gt;
+            location: &lt;region_name&gt;
+            projectID: &lt;project_id&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>platform.gcp.defaultMachinePlatform.osDisk.encryptionKey.kmsKey.name</codeph>
+                  </dt>
+                  <dd>Specifies a regional KMS key, not a global key.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Configure storage to use <codeph>hyperdisk-balanced</codeph> storage:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">platform:
+  gcp:
+    defaultMachinePlatform:
+      osDisk:
+        diskType: hyperdisk-balanced</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>platform.gcp.defaultMachinePlatform.osDisk.diskType</codeph>
+                  </dt>
+                  <dd>Specifies the disk type for machine storage. GCD supports only <codeph>hyperdisk-balanced</codeph> storage. Other disk types are not available.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Back up the <codeph>install-config.yaml</codeph> file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cp &lt;installation_directory&gt;/install-config.yaml &lt;installation_directory&gt;/install-config.yaml.backup</codeblock>
+          <note type="important">
+            <p>The <codeph>install-config.yaml</codeph> file is consumed during the installation process. If you want to reuse the file, you must back it up.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Generate the Kubernetes manifests for the cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./openshift-install create manifests --dir &lt;installation_directory&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Deploy the OpenShift Container Platform cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./openshift-install create cluster --dir &lt;installation_directory&gt; --log-level=info</codeblock>
+          <note type="note">
+            <p>If you provided correct configuration values, the cluster creation process should complete successfully. However, the installation program might fail if it cannot validate your custom API endpoints or if there are connectivity issues with your GCD environment.</p>
+          </note>
+          <p>When the cluster deployment is complete, the installation program displays information about accessing your cluster, including a link to the web console and credentials for the <codeph>kubeadmin</codeph> user.</p>
+          <p>To verify that the cluster Operators are running, set the <codeph>KUBECONFIG</codeph> environment variable and check the cluster Operator status by running the following commands:</p>
+          <codeblock outputclass="language-terminal">$ export KUBECONFIG=&lt;installation_directory&gt;/auth/kubeconfig</codeblock>
+          <codeblock outputclass="language-terminal">$ oc get clusteroperators</codeblock>
+          <p>Verify that all cluster Operators show <codeph>AVAILABLE=True</codeph>, <codeph>PROGRESSING=False</codeph>, and <codeph>DEGRADED=False</codeph>.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

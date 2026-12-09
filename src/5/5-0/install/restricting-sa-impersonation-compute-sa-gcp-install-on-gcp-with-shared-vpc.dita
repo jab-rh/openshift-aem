@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="restricting-sa-impersonation-compute-sa-gcp_install-on-gcp-with-shared-vpc">
+  <title>Restricting service account impersonation to the compute nodes service account</title>
+  <shortdesc>After the Cloud Credential Operator utility (<codeph>ccoctl</codeph>) creates the resources for the cluster, you can restrict the Google Cloud <codeph>iam.serviceAccounts.actAs</codeph> permission that the <codeph>ccoctl</codeph> utility granted to the Machine API controller service account to the compute nodes service account.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have configured an account with the cloud platform that hosts your cluster.</li>
+        <li>You have used the <codeph>ccoctl</codeph> utility to create the cloud provider resources for your cluster.</li>
+        <li>You have access to your <codeph>install-config.yaml</codeph> file.</li>
+        <li>You have logged in to the Google Cloud CLI (<codeph>gcloud</codeph>) as a user with permissions to manage service accounts and roles.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>Restricting service account impersonation to the compute nodes service account is optional.
+If your organization does not require this change, you can continue to "Incorporating the Cloud Credential Operator utility manifests".</p>
+      </note>
+      <p>When the <codeph>ccoctl</codeph> utility assigns custom and Google Cloud predefined roles to OpenShift Container Platform components service accounts, it grants the <codeph>iam.serviceAccounts.actAs</codeph> permission to the Machine API controller service account at the Google Cloud project level.
+To reduce the scope of the <codeph>iam.serviceAccounts.actAs</codeph> permission, you identify the custom role of the Machine API controller service account and replace it with a role that has a more restricted set of permissions.
+To allow this component to work, you then grant the Machine API controller service account the Service Account User role on the service account of the compute nodes instead.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Obtain the following values from your <codeph>install-config.yaml</codeph> file:
+</cmd>
+        <info>
+          <ul>
+            <li>The Google Cloud project name.
+In the YAML file, this is the value of the <codeph>platform.gcp.projectID</codeph> parameter.</li>
+            <li>The cluster name.
+In the YAML file, this is the value of the <codeph>metadata.name</codeph> parameter.</li>
+            <li>The service account for the compute nodes.
+In the YAML file, this is the value of the <codeph>compute[0].platform.gcp.serviceAccount</codeph> parameter.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Obtain the service account for the Machine API controller that the <codeph>ccoctl</codeph> utility created by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud iam service-accounts list \
+  --filter="displayName=&lt;cluster_name&gt;-openshift-machine-api-gcp" \
+  --format='value(email)'</codeblock>
+          <p>where <codeph>&lt;cluster_name&gt;</codeph> is the value specified for the <codeph>metadata.name</codeph> parameter in your <codeph>install-config.yaml</codeph> file.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Obtain the role ID of the custom role for the Machine API controller service account by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud projects get-iam-policy &lt;project_name&gt; \
+  --flatten='bindings[].members' \
+  --format='table(bindings.role)' \
+  --filter="bindings.members:&lt;machine_api_controller_service_account&gt;"</codeblock>
+          <p>where <codeph>&lt;machine_api_controller_service_account&gt;</codeph> is the Machine API controller service account.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>List the custom role permissions for the Machine API controller service account by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud iam roles describe &lt;machine_api_role&gt; \
+  --project &lt;project_name&gt;</codeblock>
+          <p>where <codeph>&lt;machine_api_role&gt;</codeph> is the role ID of the custom role for the Machine API controller service account.</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">etag: &lt;etag_value&gt;
+includedPermissions:
+- compute.acceleratorTypes.get
+- compute.acceleratorTypes.list
+- compute.disks.create
+- compute.disks.createTagBinding
+...
+- compute.zones.get
+- compute.zones.list
+- iam.serviceAccounts.actAs
+- iam.serviceAccounts.get
+- iam.serviceAccounts.list
+- resourcemanager.tagValues.get
+- resourcemanager.tagValues.list
+- serviceusage.quotas.get
+- serviceusage.services.get
+- serviceusage.services.list
+name: projects/&lt;project_name&gt;/roles/&lt;machine_api_role&gt;
+stage: GA
+title: &lt;project_name&gt;-openshift-machine-api-gcp</codeblock>
+          <p>where <codeph>&lt;project_name&gt;</codeph> is the Google Cloud project name specified in the <codeph>install-config.yaml</codeph> file.</p>
+          <note type="note">
+            <p>This truncated example output might not match the permissions list for your cluster.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a custom role that includes all of the permissions from your output except for the <codeph>iam.serviceAccounts.actAs</codeph> permission by running a command similar to the following:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud iam roles create &lt;machine_api_role&gt;_without_actas \
+--project=&lt;project_name&gt; \
+--title=&lt;machine_api_role&gt;_without_actas \
+--description="Required permissions for the Machine API controller without the iam.serviceAccounts.actAs permission" \
+--permissions=compute.acceleratorTypes.get,\
+compute.acceleratorTypes.list,\
+compute.disks.create,\
+compute.disks.createTagBinding,\
+...
+compute.zones.get,\
+compute.zones.list,\
+iam.serviceAccounts.get,\
+iam.serviceAccounts.list,\
+resourcemanager.tagValues.get,\
+resourcemanager.tagValues.list,\
+serviceusage.quotas.get,\
+serviceusage.services.get,\
+serviceusage.services.list</codeblock>
+          <p>In this example, the new role name is the original custom role name, <codeph>&lt;machine_api_role&gt;</codeph>, with a <codeph>_without_actas</codeph> string added to the end.</p>
+          <note type="important">
+            <p>This truncated example command might not match the permissions list for your cluster.
+You must use the list of permissions from the output of the <codeph>gcloud iam roles describe &lt;machine_api_role&gt; --project &lt;project_name&gt;</codeph> command on your cluster.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove the custom role that includes the <codeph>iam.serviceAccounts.actAs</codeph> permission from the Machine API controller service account by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud projects remove-iam-policy-binding &lt;project_name&gt; \
+  --member "serviceAccount:&lt;machine_api_controller_service_account&gt;" \
+  --role "projects/&lt;project_name&gt;/roles/&lt;machine_api_role&gt;"</codeblock>
+          <p>where <codeph>&lt;machine_api_role&gt;</codeph> is the original custom role.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Grant the custom role that excludes the <codeph>iam.serviceAccounts.actAs</codeph> permission to the Machine API controller service account by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud projects add-iam-policy-binding &lt;project_name&gt; \
+  --member "serviceAccount:&lt;machine_api_controller_service_account&gt;" \
+  --role "projects/&lt;project_name&gt;/roles/&lt;machine_api_role&gt;_without_actas</codeblock>
+          <p>where <codeph>&lt;machine_api_role&gt;_without_actas</codeph> is the new custom role.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: To verify that the Machine API controller service account has the correct role, check the attached role ID by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud projects get-iam-policy &lt;project_name&gt; \
+  --flatten='bindings[].members' \
+  --format='table(bindings.role)' \
+  --filter="bindings.members:&lt;machine_api_controller_service_account&gt;"</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">ROLE
+projects/&lt;project_name&gt;/roles/&lt;machine_api_role&gt;_without_actas</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Grant the Machine API controller service account the Service Account User role on the service account of the compute nodes by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud iam service-accounts add-iam-policy-binding &lt;compute_nodes_service_account&gt; \
+  --member="serviceAccount:&lt;machine_api_controller_service_account&gt;" \
+  --role=roles/iam.serviceAccountUser</codeblock>
+          <p>where <codeph>&lt;compute_nodes_service_account&gt;</codeph> is the service account for your compute nodes.
+This value is the <codeph>compute[0].platform.gcp.serviceAccount</codeph> parameter in your <codeph>install-config.yaml</codeph> file.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

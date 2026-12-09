@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="backing-up-the-mysql-database">
+  <title>Back up a MySQL database</title>
+  <shortdesc>Back up a MySQL database by creating a persistent volume claim (PVC) to store the database dump. This helps you preserve your 3scale system database data for recovery scenarios.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have backed up the Red Hat 3scale API Management operator.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a YAML file with the following configuration for adding an additional PVC:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">kind: PersistentVolumeClaim
+apiVersion: v1
+metadata:
+  name: example-claim
+  namespace: threescale
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: gp3-csi
+  volumeMode: Filesystem</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the additional PVC by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f ts_pvc.yml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Attach the PVC to the system database pod by editing the <codeph>system-mysql</codeph> deployment to use the MySQL dump:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit deployment system-mysql -n threescale</codeblock>
+          <codeblock outputclass="language-yaml">  volumeMounts:
+    - name: example-claim
+      mountPath: /var/lib/mysqldump/data
+    - name: mysql-storage
+      mountPath: /var/lib/mysql/data
+    - name: mysql-extra-conf
+      mountPath: /etc/my-extra.d
+    - name: mysql-main-conf
+      mountPath: /etc/my-extra
+    ...
+      serviceAccount: amp
+  volumes:
+        - name: example-claim
+          persistentVolumeClaim:
+            claimName: example-claim
+    ...</codeblock>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>claimName</codeph>
+              </dt>
+              <dd>Specifies the PVC that contains the dumped data.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file with following configuration to back up the MySQL database:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  name: mysql-backup
+  namespace: openshift-adp
+spec:
+  csiSnapshotTimeout: 10m0s
+  defaultVolumesToFsBackup: true
+  hooks:
+    resources:
+    - name: dumpdb
+      pre:
+      - exec:
+          command:
+          - /bin/sh
+          - -c
+          - mysqldump -u $MYSQL_USER --password=$MYSQL_PASSWORD system --no-tablespaces
+            &gt; /var/lib/mysqldump/data/dump.sql
+          container: system-mysql
+          onError: Fail
+          timeout: 5m
+  includedNamespaces:
+  - threescale
+  includedResources:
+  - deployment
+  - pods
+  - replicationControllers
+  - persistentvolumeclaims
+  - persistentvolumes
+  itemOperationTimeout: 1h0m0s
+  labelSelector:
+    matchLabels:
+      app: 3scale-api-management
+      threescale_component_element: mysql
+  snapshotMoveData: false
+  ttl: 720h0m0s</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>mysql-backup</codeph>
+              </dt>
+              <dd>Specifies the value of the <codeph>metadata.name</codeph> parameter in the backup. Use this value in the <codeph>metadata.backupName</codeph> parameter when restoring the MySQL database.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>/var/lib/mysqldump/data/dump.sql</codeph>
+              </dt>
+              <dd>Specifies the directory where the data is backed up.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>includedResources</codeph>
+              </dt>
+              <dd>Specifies the resources to back up.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Back up the MySQL database by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f mysql.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">backup.velero.io/mysql-backup created</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the MySQL backup is completed by running the following command:
+<codeblock outputclass="language-terminal">$ oc get backups.velero.io mysql-backup -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">status:
+completionTimestamp: "2025-04-17T13:25:19Z"
+errors: 1
+expiration: "2025-05-17T13:25:16Z"
+formatVersion: 1.1.0
+hookStatus: {}
+phase: Completed
+progress: {}
+startTimestamp: "2025-04-17T13:25:16Z"
+version: 1</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

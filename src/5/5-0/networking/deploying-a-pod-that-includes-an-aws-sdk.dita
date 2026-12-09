@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="deploying-a-pod-that-includes-an-aws-sdk">
+  <title>Deploy a pod that includes an AWS SDK</title>
+  <shortdesc>To enable your application to automatically assume an AWS Identity and Access Management (IAM) role within a pod, you can assign a previously created service account to the pod so that it can automatically detect which IAM role to assume.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have created an AWS IAM role for your service account. For more information, see <i>Setting up an AWS IAM role for a service account</i>.</li>
+        <li>You have access to a OpenShift Container Platform cluster that uses the AWS Security Token Service (STS). Admin-level user privileges are not required.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have created a service account in your project that includes an <codeph>eks.amazonaws.com/role-arn</codeph> annotation that references the Amazon Resource Name (ARN) for the IAM role that you want the service account to assume.</li>
+        <li>You have a container image that includes an AWS SDK and the image is available to your cluster. For detailed steps, see <i>Creating an example AWS SDK container image</i>.
+<note type="note"><p>In this example procedure, the AWS Boto3 SDK for Python is used. For more information about installing and using the AWS Boto3 SDK, see the <xref format="html" href="https://boto3.amazonaws.com/v1/documentation/api/latest/index.html" scope="external">AWS Boto3 documentation</xref>. For details about other AWS SDKs, see <xref format="html" href="https://docs.aws.amazon.com/sdkref/latest/guide/overview.html" scope="external">AWS SDKs and Tools Reference Guide</xref> in the AWS documentation.</p></note></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>In your pod configuration, specify the service account that includes the <codeph>eks.amazonaws.com/role-arn</codeph> annotation. With the service account reference in place for your pod, the pod identity webhook injects the AWS environment variables, the volume mount, and the token volume into your pod. The pod mutation enables the service account to automatically assume the AWS IAM role in the pod.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a file named <codeph>awsboto3sdk-pod.yaml</codeph> with the following pod configuration. In this example pod configuration, the <codeph>sleep 100000</codeph> line keeps the pod running for 100000 seconds to enable verification testing in the pod directly. For detailed verification steps, see <i>Verifying the assumed IAM role in your pod</i>.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  namespace: &lt;project_name&gt;
+  name: awsboto3sdk
+spec:
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  serviceAccountName: &lt;service_account_name&gt;
+  containers:
+  - name: awsboto3sdk
+    image: quay.io/&lt;quay_username&gt;/awsboto3sdk:latest
+    command:
+    - /bin/bash
+    - "-c"
+    - "sleep 100000"
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+  terminationGracePeriodSeconds: 0
+  restartPolicy: Never</codeblock>
+          <dl>
+            <dlentry>
+              <dt>where</dt>
+              <dt>
+                <codeph>&lt;project_name&gt;</codeph>
+              </dt>
+              <dd>Replace <codeph>&lt;project_name&gt;</codeph> with the name of your project. The name must match the project name that you specified in your AWS IAM role configuration.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;service_account_name&gt;</codeph>
+              </dt>
+              <dd>Replace <codeph>&lt;service_account_name&gt;</codeph> with the name of the service account that is configured to assume the AWS IAM role. The name must match the service account name that you specified in your AWS IAM role configuration.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;quay_username&gt;</codeph>
+              </dt>
+              <dd>Replace <codeph>&lt;quay_username&gt;</codeph> with your Quay.io username to specify the location of your <codeph>awsboto3sdk</codeph> container image.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Deploy an <codeph>awsboto3sdk</codeph> pod:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f awsboto3sdk-pod.yaml</codeblock>
+          <p>The output is similar to the following example:</p>
+          <codeblock outputclass="language-terminal">pod/awsboto3sdk created</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-cluster-resource-configure-oom">
+  <title>Understanding OOM kill policy</title>
+  <shortdesc>OpenShift Container Platform can kill a process in a container if the total memory usage of all the processes in the container exceeds the memory limit, or in serious cases of node memory exhaustion.</shortdesc>
+  <taskbody>
+    <context>
+      <p>If a process is Out of Memory (OOM) killed, the container could exit immediately. If the container PID 1 process receives the <b>SIGKILL</b>, the container does exit immediately. Otherwise, the container behavior is dependent on the behavior of the other processes.</p>
+      <p>For example, a container process exited with code 137, indicating it received a SIGKILL signal.</p>
+      <p>If the container does not exit immediately, use the following stepts to detect if an OOM kill occurred.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Access the pod using a remote shell:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># oc rsh &lt;pod name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to see the current OOM kill count in <codeph>/sys/fs/cgroup/memory/memory.oom_control</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ grep '^oom_kill ' /sys/fs/cgroup/memory/memory.oom_control</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">oom_kill 0</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to provoke an OOM kill:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sed -e '' &lt;/dev/zero</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Killed</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to see that the OOM kill counter in <codeph>/sys/fs/cgroup/memory/memory.oom_control</codeph> incremented:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ grep '^oom_kill ' /sys/fs/cgroup/memory/memory.oom_control</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">oom_kill 1</codeblock>
+          <p>If one or more processes in a pod are OOM killed, when the pod subsequently exits, whether immediately or not, it will have phase <b>Failed</b> and reason <b>OOMKilled</b>. An OOM-killed pod might be restarted depending on the value of <codeph>restartPolicy</codeph>. If not restarted, controllers such as the replication controller will notice the pod’s failed status and create a new pod to replace the old one.</p>
+          <p>Use the following command to get the pod status:</p>
+          <codeblock outputclass="language-terminal">$ oc get pod test</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME      READY     STATUS      RESTARTS   AGE
+test      0/1       OOMKilled   0          1m</codeblock>
+          <ul>
+            <li>If the pod has not restarted, run the following command to view the pod:
+<codeblock outputclass="language-terminal">$ oc get pod test -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">apiVersion: v1
+kind: Pod
+metadata:
+  name: test
+# ...
+status:
+  containerStatuses:
+  - name: test
+    ready: false
+    restartCount: 0
+    state:
+      terminated:
+        exitCode: 137
+        reason: OOMKilled
+  phase: Failed</codeblock></li>
+            <li>If restarted, run the following command to view the pod:
+<codeblock outputclass="language-terminal">$ oc get pod test -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">apiVersion: v1
+kind: Pod
+metadata:
+  name: test
+# ...
+status:
+  containerStatuses:
+  - name: test
+    ready: true
+    restartCount: 1
+    lastState:
+      terminated:
+        exitCode: 137
+        reason: OOMKilled
+    state:
+      running:
+  phase: Running</codeblock></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

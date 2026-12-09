@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="structured-auth-config-user-validation">
+  <title>Configure user validation rules</title>
+  <shortdesc>You can define validation rules to enforce security policies on the user object created from an authenticated token. This helps prevent privilege escalation by blocking reserved usernames and group prefixes.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have configured an external OIDC identity provider for direct authentication.</li>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have access to a long-lived authentication method, such as a certificate-based kubeconfig file.</li>
+        <li>You are familiar with CEL expression syntax.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>User validation rules are evaluated after claim mapping is complete, including all prefix transformations. Your CEL expressions must validate the final username and group names as they will appear in RBAC policies, not the raw claim values from the JWT token.</p>
+      </note>
+      <note type="warning">
+        <p>All user validation rules must pass for authentication to succeed. Incorrectly configured validation rules can lock all users out of the cluster. Ensure you:</p>
+        <ul>
+          <li>Have a backup authentication method, such as a certificate-based kubeconfig file, before applying these rules</li>
+          <li>Test validation rules in a non-production environment first</li>
+          <li>Verify your CEL expressions correctly validate the final username and groups to avoid blocking valid users or allowing unauthorized access</li>
+        </ul>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a YAML file named <codeph>authentication-user-validation.yaml</codeph> with your user validation rules:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: Authentication
+metadata:
+  name: cluster
+spec:
+  type: OIDC
+  oidcProviders:
+  - name: my-oidc-provider
+    issuer:
+      issuerURL: https://idp.example.com
+      audiences:
+      - my-audience
+    claimMappings:
+      username:
+        claim: email
+      groups:
+        claim: groups
+    userValidationRules:
+    - expression: "!user.username.startsWith('system:')"
+      message: 'Username cannot use reserved system: prefix'
+    - expression: "!user.groups.exists(g, g.startsWith('system:'))"
+      message: 'Groups cannot use reserved system: prefix'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>userValidationRules</codeph>
+              </dt>
+              <dd>Specifies an array of validation rules. All must pass for authentication.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>expression</codeph>
+              </dt>
+              <dd>Specifies the CEL expression that must evaluate to <codeph>true</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>message</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the error message displayed when validation fails.</p>
+                <note type="note">
+                  <p>Replace the placeholder values (<codeph>my-oidc-provider</codeph>, <codeph><xref format="html" href="https://idp.example.com" scope="external">https://idp.example.com</xref></codeph>, <codeph>my-audience</codeph>) with your actual OIDC provider configuration.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f authentication-user-validation.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the authentication configuration is applied successfully:
+<codeblock outputclass="language-terminal">$ oc get authentication.config.openshift.io/cluster -o yaml</codeblock></li>
+        <li>Authenticate with credentials that would create a user matching your validation rules to confirm they are enforced correctly.</li>
+        <li>Check the cluster authentication Operator logs for validation errors:
+<codeblock outputclass="language-terminal">$ oc logs -n openshift-authentication-operator deployments/authentication-operator</codeblock></li>
+      </ul>
+      <p>When writing CEL expressions for user validation:</p>
+      <ul>
+        <li>Access user fields: <codeph>user.username</codeph>, <codeph>user.groups</codeph> (array), <codeph>user.uid</codeph>, <codeph>user.extra</codeph> (map)</li>
+        <li>Expressions must evaluate to boolean values</li>
+        <li>Use <codeph>startsWith()</codeph>, <codeph>endsWith()</codeph>, <codeph>contains()</codeph> for string matching</li>
+        <li>Use <codeph>exists()</codeph> for array checks (for example, <codeph>user.groups.exists(g, g == "admin")</codeph>)</li>
+      </ul>
+      <p>Common use cases include:</p>
+      <dl>
+        <dlentry>
+          <dt>Prevent reserved username prefixes</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">userValidationRules:
+- expression: "!user.username.startsWith('system:')"
+  message: 'Username cannot use reserved system: prefix'</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Prevent reserved group prefixes</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">userValidationRules:
+- expression: "!user.groups.exists(g, g.startsWith('system:'))"
+  message: 'Groups cannot use reserved system: prefix'</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Require username format</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">userValidationRules:
+- expression: "user.username.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')"
+  message: 'Username must be a valid DNS subdomain'</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Validate group membership</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">userValidationRules:
+- expression: "user.groups.exists(g, g == 'verified-users')"
+  message: 'User must be a member of verified-users group'</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Combine conditions</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">userValidationRules:
+- expression: "!user.username.startsWith('system:') &amp;&amp; !user.username.startsWith('kube:')"
+  message: 'Username cannot use reserved system: or kube: prefixes'</codeblock>
+          </dd>
+        </dlentry>
+      </dl>
+    </result>
+    <tasktroubleshooting>
+      <p>If you incorrectly configure validation rules and lock users out of the cluster:</p>
+      <ol>
+        <li>Use your certificate-based kubeconfig to authenticate as <codeph>cluster-admin</codeph>.</li>
+        <li>Edit the Authentication custom resource to remove or fix invalid rules:
+<codeblock outputclass="language-terminal">$ oc edit authentication.config.openshift.io/cluster</codeblock></li>
+        <li>Monitor the cluster authentication Operator to confirm it returns to <codeph>Available</codeph> status:
+<codeblock outputclass="language-terminal">$ oc get clusteroperator authentication</codeblock></li>
+      </ol>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="k8s-nmstate-creating-alternative-interface-names-by-name">
+  <title>Create alternative interface names by interface name</title>
+  <shortdesc>You can create alternative names for network interfaces to enable consistent, descriptive interface references across cluster nodes.
+Alternative names persist across reboots and can be used anywhere standard interface names are accepted.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed the Kubernetes NMState Operator.</li>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You identified the target interface by interface name.</li>
+        <li>The target interface is not the <codeph>br-ex</codeph> bridge, an OVN-Kubernetes-managed bridge, or associated with these bridges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="important">
+        <p>You cannot configure alternative names on the <codeph>br-ex</codeph> bridge or any OVN-Kubernetes-managed Open vSwitch bridge.
+You also cannot configure alternative names on interfaces, bonds, VLANs, or other devices associated with the <codeph>br-ex</codeph> bridge.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>NodeNetworkConfigurationPolicy</codeph> custom resource (CR) to define alternative names for a target interface.
+</cmd>
+        <info>
+          <note type="note">
+            <p>Alternative names are appended to any existing alternative names.
+If you apply a policy multiple times with the same alternative names, the configuration remains unchanged.</p>
+          </note>
+          <p>The following example creates a file named <codeph>ethernet-alt-names.yaml</codeph>:</p>
+          <codeblock outputclass="language-yaml">apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: ethernet-alt-names-policy
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: &lt;node_name&gt;
+  desiredState:
+    interfaces:
+      - name: &lt;interface_name&gt;
+        type: ethernet
+        state: up
+        alt-names:
+          - name: &lt;alternative_name_1&gt;
+          - name: &lt;alternative_name_2&gt;</codeblock>
+          <p>where:</p>
+          <ul>
+            <li><codeph>&lt;node_name&gt;</codeph> is the target node name. To target multiple nodes, use a different label selector such as <codeph>node-role.kubernetes.io/worker: ""</codeph>.</li>
+            <li><codeph>&lt;interface_name&gt;</codeph> is the target interface name.</li>
+            <li><codeph>&lt;alternative_name_1&gt;</codeph> and <codeph>&lt;alternative_name_2&gt;</codeph> are the alternative names you want to assign.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the policy to the cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f ethernet-alt-names.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">nodenetworkconfigurationpolicy.nmstate.io/ethernet-alt-names-policy created</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the policy was applied successfully by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nncp ethernet-alt-names-policy -o yaml</codeblock><p>Check the <codeph>status</codeph> section to confirm the policy state is <codeph>Available</codeph>:</p><codeblock outputclass="language-yaml">status:
+  conditions:
+  - lastTransitionTime: "2026-03-31T12:00:00Z"
+    message: 2/2 nodes successfully configured
+    reason: SuccessfullyConfigured
+    status: "True"
+    type: Available</codeblock></li>
+        <li>Create a debug pod on the target node and open a shell to the node filesystem by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock></li>
+        <li>Verify that the alternative names are configured on the interface by running the following command:
+<codeblock outputclass="language-terminal">sh-4.4# ip link show &lt;interface_name&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">2: eth0: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000
+    link/ether 00:11:22:33:44:55 brd ff:ff:ff:ff:ff:ff
+    altname production-network
+    altname external-interface</codeblock><p>The <codeph>altname</codeph> entries show the configured alternative names.</p></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

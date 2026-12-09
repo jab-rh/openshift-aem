@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="restoring-the-backend-redis-database">
+  <title>Restore the back-end Redis database</title>
+  <shortdesc>Restore the back-end Redis database by creating a <codeph>Restore</codeph> custom resource (CR) that excludes non-essential cluster resources. This helps you to recover the Redis data store as part of the Red Hat 3scale API Management restoration process.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You restored the Red Hat 3scale API Management operator resources, <codeph>Secret</codeph>, and APIManager custom resources.</li>
+        <li>You restored the MySQL database.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Delete the <codeph>backend-redis</codeph> deployment by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete deployment backend-redis -n threescale</codeblock>
+          <codeblock outputclass="language-terminal">Warning: apps.openshift.io/v1 deployment is deprecated in v4.14+, unavailable in v4.10000+
+
+deployment.apps.openshift.io "backend-redis" deleted</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file with the following configuration to restore the Redis database:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>restore-backend.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Restore
+metadata:
+  name: restore-backend
+  namespace: openshift-adp
+spec:
+  backupName: redis-backup
+  excludedResources:
+    - nodes
+    - events
+    - events.events.k8s.io
+    - backups.velero.io
+    - restores.velero.io
+    - resticrepositories.velero.io
+    - csinodes.storage.k8s.io
+    - volumeattachments.storage.k8s.io
+    - backuprepositories.velero.io
+  itemOperationTimeout: 1h0m0s
+  restorePVs: true</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>redis-backup</codeph>
+              </dt>
+              <dd>Specifies the name of the Redis backup to restore.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Restore the Redis database by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f restore-backend.yaml</codeblock>
+          <codeblock outputclass="language-terminal">restore.velerio.io/restore-backend created</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the <codeph>PodVolumeRestore</codeph> restore is completed by running the following command:
+<codeblock outputclass="language-terminal">$ oc get podvolumerestores.velero.io -n openshift-adp</codeblock><codeblock outputclass="language-terminal">NAME                    NAMESPACE    POD                     UPLOADER TYPE   VOLUME                  STATUS      TOTALBYTES   BYTESDONE   AGE
+restore-backend-jmrwx   threescale   backend-redis-1-bsfmv   kopia           backend-redis-storage   Completed   76123        76123       21m</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

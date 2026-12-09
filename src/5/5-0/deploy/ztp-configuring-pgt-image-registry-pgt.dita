@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-configuring-pgt-image-registry">
+  <title>Configuring the image registry using PolicyGenTemplate CRs</title>
+  <shortdesc>Use <codeph>PolicyGenTemplate</codeph> (PGT) CRs to apply the CRs required to configure the image registry and patch the <codeph>imageregistry</codeph> configuration.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have configured a disk partition in the managed cluster.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in to the hub cluster as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have created a Git repository where you manage your custom site configuration data for use with GitOps Zero Touch Provisioning (ZTP).</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Configure the storage class, persistent volume claim, persistent volume, and image registry configuration in the appropriate <codeph>PolicyGenTemplate</codeph> CR.
+For example, to configure settings that apply to multiple clusters, add the following YAML to the file <codeph>{group-sno-ranGen}</codeph>. Group or site-specific values are provided using <codeph>ConfigMap</codeph> resources in the <codeph>template-values/</codeph> directory:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">sourceFiles:
+  # storage class
+  - fileName: StorageClass.yaml
+    policyName: "sc-for-image-registry"
+    metadata:
+      name: image-registry-sc
+      annotations:
+        ran.openshift.io/ztp-deploy-wave: "100"
+  # persistent volume claim
+  - fileName: StoragePVC.yaml
+    policyName: "pvc-for-image-registry"
+    metadata:
+      name: image-registry-pvc
+      namespace: openshift-image-registry
+      annotations:
+        ran.openshift.io/ztp-deploy-wave: "100"
+    spec:
+      accessModes:
+        - ReadWriteMany
+      resources:
+        requests:
+          storage: 100Gi
+      storageClassName: image-registry-sc
+      volumeMode: Filesystem
+  # persistent volume
+  - fileName: ImageRegistryPV.yaml
+    policyName: "pv-for-image-registry"
+    metadata:
+      annotations:
+        ran.openshift.io/ztp-deploy-wave: "100"
+  - fileName: ImageRegistryConfig.yaml
+    policyName: "config-for-image-registry"
+    complianceType: musthave
+    metadata:
+      annotations:
+        ran.openshift.io/ztp-deploy-wave: "100"
+    spec:
+      storage:
+        pvc:
+          claim: "image-registry-pvc"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>ran.openshift.io/ztp-deploy-wave: "100"</codeph>
+              </dt>
+              <dd>Sets the appropriate value for <codeph>ztp-deploy-wave</codeph> depending on whether you are configuring image registries at the site, common, or group level. <codeph>ztp-deploy-wave: "100"</codeph> is suitable for development or testing because it allows you to group the referenced source files together.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>ImageRegistryPV.yaml</codeph>
+              </dt>
+              <dd>In <codeph>ImageRegistryPV.yaml</codeph>, ensure that the <codeph>spec.local.path</codeph> field is set to <codeph>/var/imageregistry</codeph> to match the value set for the <codeph>mount_point</codeph> field in the <codeph>ClusterInstance</codeph> CR.</dd>
+            </dlentry>
+          </dl>
+          <note type="important">
+            <p>Do not set <codeph>complianceType: mustonlyhave</codeph> for the <codeph>- fileName: ImageRegistryConfig.yaml</codeph> configuration. This can cause the registry pod deployment to fail.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Commit the <codeph>PolicyGenTemplate</codeph> change in Git, and then push to the Git repository being monitored by the GitOps ZTP ArgoCD application.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>Use the following steps to troubleshoot errors with the local image registry on the managed clusters:</p>
+      <ul>
+        <li>Verify successful login to the registry while logged in to the managed cluster. Run the following commands:
+<ol><li>Export the managed cluster name:
+<codeblock outputclass="language-terminal">$ cluster=&lt;managed_cluster_name&gt;</codeblock></li><li>Get the managed cluster <codeph>kubeconfig</codeph> details:
+<codeblock outputclass="language-terminal">$ oc get secret -n $cluster $cluster-admin-password -o jsonpath='{.data.password}' | base64 -d &gt; kubeadmin-password-$cluster</codeblock></li><li>Download and export the cluster <codeph>kubeconfig</codeph>:
+<codeblock outputclass="language-terminal">$ oc get secret -n $cluster $cluster-admin-kubeconfig -o jsonpath='{.data.kubeconfig}' | base64 -d &gt; kubeconfig-$cluster &amp;&amp; export KUBECONFIG=./kubeconfig-$cluster</codeblock></li><li>Verify access to the image registry from the managed cluster. See "Accessing the registry".</li></ol></li>
+        <li>Check that the <codeph>Config</codeph> CRD in the <codeph>imageregistry.operator.openshift.io</codeph> group instance is not reporting errors. Run the following command while logged in to the managed cluster:
+<codeblock outputclass="language-terminal">$ oc get image.config.openshift.io cluster -o yaml</codeblock><p>The following example shows the output:</p><codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: Image
+metadata:
+  annotations:
+    include.release.openshift.io/ibm-cloud-managed: "true"
+    include.release.openshift.io/self-managed-high-availability: "true"
+    include.release.openshift.io/single-node-developer: "true"
+    release.openshift.io/create-only: "true"
+  creationTimestamp: "2021-10-08T19:02:39Z"
+  generation: 5
+  name: cluster
+  resourceVersion: "688678648"
+  uid: 0406521b-39c0-4cda-ba75-873697da75a4
+spec:
+  additionalTrustedCA:
+    name: acm-ice</codeblock></li>
+        <li>Check that the <codeph>PersistentVolumeClaim</codeph> on the managed cluster is populated with data. Run the following command while logged in to the managed cluster:
+<codeblock outputclass="language-terminal">$ oc get pv image-registry-sc</codeblock></li>
+        <li>Check that the <codeph>registry*</codeph> pod is running and is located under the <codeph>openshift-image-registry</codeph> namespace.
+<codeblock outputclass="language-terminal">$ oc get pods -n openshift-image-registry | grep registry*</codeblock><p>The following example shows the output:</p><codeblock outputclass="language-terminal">cluster-image-registry-operator-68f5c9c589-42cfg   1/1     Running     0          8d
+image-registry-5f8987879-6nx6h                     1/1     Running     0          8d</codeblock></li>
+        <li>Check that the disk partition on the managed cluster is correct:
+<ol><li>Open a debug shell to the managed cluster:
+<codeblock outputclass="language-terminal">$ oc debug node/sno-1.example.com</codeblock></li><li>Run <codeph>lsblk</codeph> to check the host disk partitions:
+<codeblock outputclass="language-terminal">sh-4.4# lsblk
+NAME   MAJ:MIN RM   SIZE RO TYPE MOUNTPOINT
+sda      8:0    0 446.6G  0 disk
+  |-sda1   8:1    0     1M  0 part
+  |-sda2   8:2    0   127M  0 part
+  |-sda3   8:3    0   384M  0 part /boot
+  |-sda4   8:4    0 336.3G  0 part /sysroot
+  `-sda5   8:5    0 100.1G  0 part /var/imageregistry
+sdb      8:16   0 446.6G  0 disk
+sr0     11:0    1   104M  0 rom</codeblock><p>The <codeph>/var/imageregistry</codeph> mount point indicates that the disk is correctly partitioned.</p></li></ol></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

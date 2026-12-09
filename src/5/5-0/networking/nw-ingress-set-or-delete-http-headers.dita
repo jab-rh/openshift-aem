@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-ingress-set-or-delete-http-headers">
+  <title>Set or delete HTTP request and response headers in an Ingress Controller</title>
+  <shortdesc>To set or delete HTTP request and response headers on routes in OpenShift Container Platform, you can configure header actions on an Ingress Controller. You can apply the actions to all routes that the controller serves or to specific routes.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have access to an OpenShift Container Platform cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>For example, you might want to migrate an application running on your cluster to use mutual TLS, which requires that your application checks for an X-Forwarded-Client-Cert request header, but the OpenShift Container Platform default Ingress Controller provides an X-SSL-Client-Der request header.</p>
+      <p>The following procedure modifies the Ingress Controller to set the X-Forwarded-Client-Cert request header, and delete the X-SSL-Client-Der request header.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Edit the Ingress Controller resource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-ingress-operator edit ingresscontroller/default</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Replace the X-SSL-Client-Der HTTP request header with the X-Forwarded-Client-Cert HTTP request header:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: IngressController
+metadata:
+  name: default
+  namespace: openshift-ingress-operator
+spec:
+  httpHeaders:
+    actions:
+      request:
+      - name: X-Forwarded-Client-Cert
+        action:
+          type: Set
+          set:
+           value: "%{+Q}[ssl_c_der,base64]"
+      - name: X-SSL-Client-Der
+        action:
+          type: Delete</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.httpHeaders.actions</codeph>
+              </dt>
+              <dd>Specifies the list of actions you want to perform on the HTTP headers.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.httpHeaders.actions.request</codeph>
+              </dt>
+              <dd>Specifies the type of header you want to change. In this case, a request header.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.httpHeaders.actions.request.name</codeph>
+              </dt>
+              <dd>Specifies the name of the header you want to change. For a list of available headers you can set or delete, see <i>HTTP header configuration</i>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.httpHeaders.actions.request.action.type</codeph>
+              </dt>
+              <dd>Specifies the type of action being taken on the header. This field can have the value <codeph>Set</codeph> or <codeph>Delete</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.httpHeaders.actions.request.action.set.value</codeph>
+              </dt>
+              <dd>
+                <p>Specifies a <codeph>value</codeph> when setting HTTP headers. The value can be a string from a list of available directives for that header, for example <codeph>DENY</codeph>, or it can be a dynamic value that will be interpreted using HAProxy’s dynamic value syntax. In this case, a dynamic value is added.</p>
+                <note type="note">
+                  <p>For setting dynamic header values for HTTP responses, allowed sample fetchers are <codeph>res.hdr</codeph> and <codeph>ssl_c_der</codeph>. For setting dynamic header values for HTTP requests, allowed sample fetchers are <codeph>req.hdr</codeph> and <codeph>ssl_c_der</codeph>. Both request and response dynamic values can use the <codeph>lower</codeph> and <codeph>base64</codeph> converters.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the file to apply the changes.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

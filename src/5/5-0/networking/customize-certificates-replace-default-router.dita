@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="replacing-default-ingress">
+  <title>Replace the default ingress certificate</title>
+  <shortdesc>To secure the web console, CLI, and all applications under the <codeph>.apps</codeph> subdomain, you can replace the default ingress certificate by creating a Transport Layer Security (TLS) secret with your wildcard certificate and updating the Ingress Controller and cluster proxy configuration.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You must have a wildcard certificate for the fully qualified <codeph>.apps</codeph> subdomain and its corresponding private key. Each should be in a separate PEM format file.</li>
+        <li>The private key must be unencrypted. If your key is encrypted, decrypt it before importing it into OpenShift Container Platform.</li>
+        <li>The certificate must include the <codeph>subjectAltName</codeph> extension showing <codeph>*.apps.&lt;clustername&gt;.&lt;domain&gt;</codeph>.</li>
+        <li>The certificate file can contain one or more certificates in a chain. The file must list the wildcard certificate as the first certificate, followed by other intermediate certificates, and then ending with the root certificate authority (CA) certificate.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="important">
+        <p>Replacing the default ingress certificate does not change the web console route certificate. To support HTTP/2, the Console Operator creates a self-signed certificate for the console route, so browsers still show certificate warnings. To use a trusted certificate, set the console route certificate in the <codeph>spec.componentRoutes</codeph> field to your custom certificate. For more information, see "Customizing the console route."</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Copy the root CA certificate into an additional PEM format file.</cmd>
+      </step>
+      <step>
+        <cmd>Create a config map that includes only the root CA certificate that signs the wildcard certificate:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create configmap custom-ca \
+     --from-file=ca-bundle.crt=&lt;/path/to/example-ca.crt&gt; \
+     -n openshift-config</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;/path/to/example-ca.crt&gt;</codeph>
+              </dt>
+              <dd>specifies the path to the root CA certificate file on your local file system. For example, <codeph>/etc/pki/ca-trust/source/anchors</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the cluster-wide proxy configuration with the new config map:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch proxy/cluster \
+     --type=merge \
+     --patch='{"spec":{"trustedCA":{"name":"custom-ca"}}}'</codeblock>
+          <note type="note">
+            <p>If you update only the trusted CA for your cluster, the MCO updates the <codeph>/etc/pki/ca-trust/source/anchors/openshift-config-user-ca-bundle.crt</codeph> file. The Machine Config Controller (MCC) applies the trusted CA update to each node so that a node reboot is not required. However, with these changes, the Machine Config Daemon (MCD) restarts critical services on each node, such as kubelet and CRI-O (Container Runtime Interface for Open Container Initiative). These service restarts cause each node to briefly enter the <codeph>NotReady</codeph> state until the service is fully restarted.</p>
+            <p>If you change any other parameter in the <codeph>openshift-config-user-ca-bundle.crt</codeph> file, such as <codeph>noproxy</codeph>, the MCO reboots each node in your cluster.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that all certificates that include <codeph>-----END CERTIFICATE-----</codeph> also end with one carriage return after that line.</cmd>
+      </step>
+      <step>
+        <cmd>Create a secret that contains the wildcard certificate chain and key:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create secret tls &lt;secret&gt; \
+     --cert=&lt;/path/to/cert.crt&gt; \
+     --key=&lt;/path/to/cert.key&gt; \
+     -n openshift-ingress</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;secret&gt;</codeph>
+              </dt>
+              <dd>specifies the name of the secret that will contain the certificate chain and private key.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;/path/to/cert.crt&gt;</codeph>
+              </dt>
+              <dd>specifies the path to the certificate chain on your local file system.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;/path/to/cert.key&gt;</codeph>
+              </dt>
+              <dd>specifies the path to the private key associated with this certificate.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the Ingress Controller configuration with the new secret:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch ingresscontroller.operator default \
+     --type=merge -p \
+     '{"spec":{"defaultCertificate": {"name": "&lt;secret&gt;"}}}' \
+     -n openshift-ingress-operator</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;secret&gt;</codeph>
+              </dt>
+              <dd>specifies the name of the secret. Replace <codeph>&lt;secret&gt;</codeph> with the name you used for the secret.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

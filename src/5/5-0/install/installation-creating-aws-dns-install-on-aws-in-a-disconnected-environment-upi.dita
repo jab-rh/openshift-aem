@@ -1,0 +1,254 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-creating-aws-dns_install-on-aws-in-a-disconnected-environment-upi">
+  <title>Creating networking and load balancing components in AWS</title>
+  <shortdesc>To route traffic to your OpenShift Container Platform cluster, configure the networking and load balancing components in Amazon Web Services (AWS) by using the provided <codeph>CloudFormation</codeph> template.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You created and configured a VPC and associated subnets in AWS.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can use the provided <codeph>CloudFormation</codeph> template and a custom parameter file to create a stack of AWS resources. The stack represents the networking and load balancing components that your OpenShift Container Platform cluster requires. The template also creates a hosted zone and subnet tags.</p>
+      <p>You can run the template many times within a single Virtual Private Cloud (VPC).</p>
+      <note type="note">
+        <p>If you do not use the provided <codeph>CloudFormation</codeph> template to create your AWS infrastructure, you must review the provided information and manually create the infrastructure. If your cluster does not initialize correctly, you might have to contact Red Hat support with your installation logs.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Obtain the hosted zone ID for the Route 53 base domain that you specified in the <codeph>install-config.yaml</codeph> file for your cluster. You can obtain details about your hosted zone by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws route53 list-hosted-zones-by-name --dns-name &lt;route53_domain&gt;</codeblock>
+          <p>where <codeph>&lt;route53_domain&gt;</codeph> is the Route 53 base domain that you used when you generated the <codeph>install-config.yaml</codeph> file for the cluster.</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">mycluster.example.com.	False	100
+HOSTEDZONES	65F8F38E-2268-B835-E15C-AB55336FCBFA	/hostedzone/Z21IXYZABCZ2A4	mycluster.example.com.	10</codeblock>
+          <p>In the example output, the hosted zone ID is <codeph>Z21IXYZABCZ2A4</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a JSON file that has the parameter values that the template requires:
+</cmd>
+        <info>
+          <codeblock outputclass="language-json">[
+  {
+    "ParameterKey": "ClusterName",
+    "ParameterValue": "mycluster"
+  },
+  {
+    "ParameterKey": "InfrastructureName",
+    "ParameterValue": "mycluster-&lt;random_string&gt;"
+  },
+  {
+    "ParameterKey": "HostedZoneId",
+    "ParameterValue": "&lt;random_string&gt;"
+  },
+  {
+    "ParameterKey": "HostedZoneName",
+    "ParameterValue": "example.com"
+  },
+  {
+    "ParameterKey": "PublicSubnets",
+    "ParameterValue": "subnet-&lt;random_string&gt;"
+  },
+  {
+    "ParameterKey": "PrivateSubnets",
+    "ParameterValue": "subnet-&lt;random_string&gt;"
+  },
+  {
+    "ParameterKey": "VpcId",
+    "ParameterValue": "vpc-&lt;random_string&gt;"
+  }
+]</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>ClusterName</codeph>
+                </dt>
+                <dd>Specifies a short, representative cluster name to use for hostnames, and so on. Set the value to the cluster name that you used when you generated the <codeph>install-config.yaml</codeph> file for the cluster.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>InfrastructureName</codeph>
+                </dt>
+                <dd>Specifies the name for your cluster infrastructure that your Ignition config files encode for the cluster. Set the value to the infrastructure name that you extracted from the Ignition config file metadata, which has the format <codeph>&lt;cluster_name&gt;-&lt;random_string&gt;</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>HostedZoneId</codeph>
+                </dt>
+                <dd>Specifies the Route 53 public zone ID to register the targets with. Set the value to the Route 53 public zone ID, which has a format similar to <codeph>Z21IXYZABCZ2A4</codeph>. You can obtain this value from the AWS console.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>HostedZoneName</codeph>
+                </dt>
+                <dd>Specifies the Route 53 zone to register the targets with. Set the value to the Route 53 base domain that you used when you generated the <codeph>install-config.yaml</codeph> file for the cluster. Do not include the trailing period (.) that is displayed in the AWS console.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>PublicSubnets</codeph>
+                </dt>
+                <dd>Specifies the public subnets that you created for your VPC. Set the value to the <codeph>PublicSubnetIds</codeph> value from the output of the <codeph>CloudFormation</codeph> template for the VPC.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>PrivateSubnets</codeph>
+                </dt>
+                <dd>Specifies the private subnets that you created for your VPC. Set the value to the <codeph>PrivateSubnetIds</codeph> value from the output of the <codeph>CloudFormation</codeph> template for the VPC.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>VpcId</codeph>
+                </dt>
+                <dd>Specifies the VPC that you created for the cluster. Set the value to the <codeph>VpcId</codeph> value from the output of the <codeph>CloudFormation</codeph> template for the VPC.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Copy the template from the <b><codeph>CloudFormation</codeph> template for the network and load balancers</b> section and save it as a YAML file on your computer. This template describes the networking and load balancing objects that your cluster requires.
+</cmd>
+        <info>
+          <note type="important">
+            <p>If you are deploying your cluster to an AWS government or secret region, you must update the <codeph>InternalApiServerRecord</codeph> in the <codeph>CloudFormation</codeph> template to use <codeph>CNAME</codeph> records. Records of type <codeph>ALIAS</codeph> are not supported for AWS government regions.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Launch the <codeph>CloudFormation</codeph> template to create a stack of AWS resources for the networking and load balancing components:
+</cmd>
+        <info>
+          <note type="important">
+            <p>You must enter the command on a single line.</p>
+          </note>
+          <codeblock outputclass="language-terminal">$ aws cloudformation create-stack --stack-name &lt;name&gt; \
+     --template-body file://&lt;template&gt;.yaml \
+     --parameters file://&lt;parameters&gt;.json \
+     --capabilities CAPABILITY_NAMED_IAM</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name for the <codeph>CloudFormation</codeph> stack, such as <codeph>cluster-dns</codeph>. You need the name of this stack if you remove the cluster.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;template&gt;</codeph>
+                </dt>
+                <dd>Specifies the relative path to and name of the <codeph>CloudFormation</codeph> template YAML file that you saved.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;parameters&gt;</codeph>
+                </dt>
+                <dd>Specifies the relative path to and name of the <codeph>CloudFormation</codeph> parameters JSON file.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>CAPABILITY_NAMED_IAM</codeph>
+                </dt>
+                <dd>You must explicitly declare this capability because the provided template creates some <codeph>AWS::IAM::Role</codeph> resources.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">arn:aws:cloudformation:us-east-1:269333783861:stack/cluster-dns/cd3e5de0-2fd4-11eb-5cf0-12be5c33a183</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm that the template components exist:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws cloudformation describe-stacks --stack-name &lt;name&gt;</codeblock>
+          <p>After the <codeph>StackStatus</codeph> displays <codeph>CREATE_COMPLETE</codeph>, the output displays values for the following parameters. You must give these parameter values to the other <codeph>CloudFormation</codeph> templates that you run to create your cluster:</p>
+          <table outputclass="horizontal-dlist">
+            <tgroup cols="2">
+              <colspec colwidth="15*"/>
+              <colspec colwidth="85*"/>
+              <tbody>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>PrivateHostedZoneId</codeph>
+                    </b>
+                  </entry>
+                  <entry>Hosted zone ID for the private DNS.</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>ExternalApiLoadBalancerName</codeph>
+                    </b>
+                  </entry>
+                  <entry>Full name of the external API load balancer.</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>InternalApiLoadBalancerName</codeph>
+                    </b>
+                  </entry>
+                  <entry>Full name of the internal API load balancer.</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>ApiServerDnsName</codeph>
+                    </b>
+                  </entry>
+                  <entry>Full hostname of the API server.</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>RegisterNlbIpTargetsLambda</codeph>
+                    </b>
+                  </entry>
+                  <entry>Lambda ARN useful to help register and unregister IP targets for these load balancers.</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>ExternalApiTargetGroupArn</codeph>
+                    </b>
+                  </entry>
+                  <entry>ARN of external API target group.</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>InternalApiTargetGroupArn</codeph>
+                    </b>
+                  </entry>
+                  <entry>ARN of internal API target group.</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>InternalServiceTargetGroupArn</codeph>
+                    </b>
+                  </entry>
+                  <entry>ARN of internal service target group.</entry>
+                </row>
+              </tbody>
+            </tgroup>
+          </table>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

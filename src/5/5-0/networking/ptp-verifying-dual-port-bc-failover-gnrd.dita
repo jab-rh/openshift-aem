@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ptp-verifying-dual-port-bc-failover-gnrd">
+  <title>Verifying the dual-port PTP boundary clock failover configuration on a GNR-D platform</title>
+  <shortdesc>After configuring a dual time receiver port Precision Time Protocol (PTP) boundary clock on a Dell XR8720t Granite Rapids-D (GNR-D) platform, you can verify that automatic failover works correctly by checking port states and simulating a failure on the active upstream path.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have configured a dual time receiver port boundary clock as described in "Configuring PTP boundary clock high availability with dual time receiver ports on a GNR-D platform".</li>
+        <li>The PTP boundary clock is running and synchronized to an upstream timing source.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Configuring PTP boundary clock high availability with dual time receiver ports on a GNR-D platform is a Technology Preview feature only.</p>
+      <note type="important">
+        <p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p>
+        <p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Identify the <codeph>linuxptp-daemon</codeph> pod on the target node by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n openshift-ptp -o wide</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                            READY   STATUS    RESTARTS   AGE   IP               NODE
+linuxptp-daemon-4xkbb           3/3     Running   0          43m   10.1.196.24      compute-0.example.com
+ptp-operator-657bbb64c8-2f8sj   1/1     Running   0          43m   10.129.0.61      control-plane-1.example.com</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the interface role metric to identify which port is active and which is in standby by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc rsh -n openshift-ptp -c linuxptp-daemon-container &lt;linuxptp_daemon_pod&gt; \
+  curl -s localhost:9091/metrics | grep -E "eno8303|eno8403|HELP openshift_ptp_interface_role"</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal"># HELP openshift_ptp_interface_role 0 = PASSIVE, 1 = SLAVE, 2 = MASTER, 3 = FAULTY, 4 = UNKNOWN, 5 = LISTENING
+openshift_ptp_interface_role{iface="eno8303",process="ptp4l"} 1
+openshift_ptp_interface_role{iface="eno8403",process="ptp4l"} 2</codeblock>
+          <p>In this example, <codeph>eno8303</codeph> is the active time receiver port in the <codeph>SLAVE</codeph> state, and <codeph>eno8403</codeph> is the standby port in the <codeph>MASTER</codeph> state.
+Replace the interface names with the time receiver ports from your hardware layout.</p>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;linuxptp_daemon_pod&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the <codeph>linuxptp-daemon</codeph> pod on the target node.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Simulate a failure on the active path by shutting down the active time receiver port.
+Run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt; -- chroot /host ip link set &lt;active_interface&gt; down</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;node_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name of the target node.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;active_interface&gt;</codeph>
+                </dt>
+                <dd>Specifies the active time receiver port. For example, <codeph>eno8303</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Query the interface role metric again to verify that the standby port transitions to active by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc rsh -n openshift-ptp -c linuxptp-daemon-container &lt;linuxptp_daemon_pod&gt; \
+  curl -s localhost:9091/metrics | grep -E "eno8303|eno8403"</codeblock>
+          <p>The former standby port reports <codeph>1</codeph> (<codeph>SLAVE</codeph>).
+The failed port reports <codeph>3</codeph> (<codeph>FAULTY</codeph>) or <codeph>5</codeph> (<codeph>LISTENING</codeph>) during the Alternate Best Master Clock Algorithm (A-BMCA) transition.
+The output confirms that the active port is no longer <codeph>SLAVE</codeph> and that the standby port has taken over as the active time receiver.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Restore the original active port by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt; -- chroot /host ip link set &lt;active_interface&gt; up</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the boundary clock reselects a time receiver port and returns to the locked state by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc logs &lt;linuxptp_daemon_pod&gt; -n openshift-ptp -c linuxptp-daemon-container --since=1m | grep T-BC</codeblock>
+          <p>A Telecom Boundary Clock (T-BC) status value of <codeph>s2</codeph> indicates that the clock is locked to the upstream source.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

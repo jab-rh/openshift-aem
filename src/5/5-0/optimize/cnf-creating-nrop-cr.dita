@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-creating-nrop-cr">
+  <title>Create the NUMAResourcesOperator custom resource</title>
+  <shortdesc>After you have installed the NUMA Resources Operator, you can create the <codeph>NUMAResourcesOperator</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have installed the NUMA Resources Operator.</li>
+      </ul>
+      <note type="important">
+        <p>Only cluster administrators should create or modify <codeph>NUMAResourcesOperator</codeph> custom resources.
+The Resource Topology Exporter (RTE) runs as a daemon set on worker nodes with elevated read privileges that allow it to discover hardware topology information, observe node resources, and report NUMA zone details.</p>
+        <p>The <codeph>spec.imageSpec</codeph> field in the <codeph>NUMAResourcesOperator</codeph> custom resource controls which container image runs with these RTE privileges on worker nodes.
+Granting non-admin users write access to the <codeph>NUMAResourcesOperator</codeph> resource creates a security risk.
+An attacker with write access could substitute a malicious container image and potentially access sensitive node information or cluster topology data.</p>
+      </note>
+    </prereq>
+    <context>
+      <p>This CR instructs the NUMA Resources Operator to deploy the Resource Topology Exporter (RTE) as a daemon set on worker nodes and install all the cluster infrastructure that is needed to support the NUMA-aware scheduler.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>NUMAResourcesOperator</codeph> custom resource:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Save the following minimal required YAML file example as <codeph>nrop.yaml</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: nodetopology.openshift.io/v1
+kind: NUMAResourcesOperator
+metadata:
+  name: numaresourcesoperator
+spec:
+  nodeGroups:
+  - machineConfigPoolSelector:
+      matchLabels:
+        pools.operator.machineconfiguration.openshift.io/worker: ""
+# ...</codeblock>
+              <p><codeph>pools.operator.machineconfiguration.openshift.io/worker</codeph>: Specifies a value that must match the <codeph>MachineConfigPool</codeph> resource that you want to configure the NUMA Resources Operator on. For example, you might have created a <codeph>MachineConfigPool</codeph> resource named <codeph>worker-cnf</codeph> that designates a set of nodes expected to run telecommunications workloads. When configuring the <codeph>nodeGroups</codeph> spec, ensure that each <codeph>MachineConfigPool</codeph> resource you reference targets nodes with a unique <codeph>nodeSelector</codeph> label. This <codeph>nodeSelector</codeph> label should be applied exclusively to that specific node set. A node you want to manage with topology-aware scheduling must be associated with a single <codeph>MachineConfigPool</codeph> resource. Consequently, each <codeph>nodeGroup</codeph> should match exactly one <codeph>MachineConfigPool</codeph> resource, as configurations matching multiple pools are not supported.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>NUMAResourcesOperator</codeph> CR by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f nrop.yaml</codeblock>
+              <note type="note">
+                <p>Creating the <codeph>NUMAResourcesOperator</codeph> custom resource automatically deploys the Resource Topology Exporter (RTE) as a daemon set on the configured worker nodes. The RTE collects NUMA topology information and makes it available to the NUMA-aware scheduler.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Optional: To enable NUMA-aware scheduling for multiple machine config pools (MCPs), define a separate <codeph>NodeGroup</codeph> for each pool. For example, define three <codeph>NodeGroups</codeph> for <codeph>worker-cnf</codeph>, <codeph>worker-ht</codeph>, and <codeph>worker-other</codeph>, in the <codeph>NUMAResourcesOperator</codeph> CR as shown in the following example:
+</cmd>
+        <info>
+          <p>
+            <b>Example YAML definition for a <codeph>NUMAResourcesOperator</codeph> CR with multiple <codeph>NodeGroups</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: nodetopology.openshift.io/v1
+kind: NUMAResourcesOperator
+metadata:
+  name: numaresourcesoperator
+spec:
+  logLevel: Normal
+  nodeGroups:
+    - machineConfigPoolSelector:
+        matchLabels:
+          machineconfiguration.openshift.io/role: worker-ht
+    - machineConfigPoolSelector:
+        matchLabels:
+          machineconfiguration.openshift.io/role: worker-cnf
+    - machineConfigPoolSelector:
+        matchLabels:
+          machineconfiguration.openshift.io/role: worker-other
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: When you need to use a non-default Resource Topology Exporter (RTE) image, you can specify a custom image using the <codeph>spec.imageSpec</codeph> field:
+</cmd>
+        <info>
+          <p>
+            <b>Example YAML definition for a <codeph>NUMAResourcesOperator</codeph> CR with custom RTE image</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: nodetopology.openshift.io/v1
+kind: NUMAResourcesOperator
+metadata:
+  name: numaresourcesoperator
+spec:
+  imageSpec: "registry.example.com/openshift4/ose-numaresources-operator@sha256:abcd1234..."
+  nodeGroups:
+  - machineConfigPoolSelector:
+      matchLabels:
+        pools.operator.machineconfiguration.openshift.io/worker: ""
+# ...</codeblock>
+          <ul>
+            <li>The <codeph>spec.imageSpec</codeph> field is optional. If not specified, the operator uses the default RTE image for your OpenShift Container Platform release.
+Custom operand image override is restricted by default.
+To enable custom image override, set <codeph>EXPORTER_IMAGE_RESTRICTION=false</codeph> in the Operator’s environment variables.
+<note type="note"><p>For standard deployments, including disconnected environments that use image mirroring (ICSP or IDMS), omit the <codeph>spec.imageSpec</codeph> field to use the default RTE image.
+The cluster’s image mirroring configuration automatically redirects the default image to your internal registry.
+Only specify <codeph>spec.imageSpec</codeph> when you need to override the default image with a different version or custom build.
+When specifying a custom image, use a digest-based reference (SHA256) rather than a tag for security and reproducibility.</p></note></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the NUMA Resources Operator deployed successfully by running the following command:
+<codeblock outputclass="language-terminal">$ oc get numaresourcesoperators.nodetopology.openshift.io</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                    AGE
+numaresourcesoperator   27s</codeblock></li>
+        <li>After a few minutes, run the following command to verify that the required resources deployed successfully:
+<codeblock outputclass="language-terminal">$ oc get all -n openshift-numaresources</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                                    READY   STATUS    RESTARTS   AGE
+pod/numaresources-controller-manager-7d9d84c58d-qk2mr   1/1     Running   0          12m
+pod/numaresourcesoperator-worker-7d96r                  2/2     Running   0          97s
+pod/numaresourcesoperator-worker-crsht                  2/2     Running   0          97s
+pod/numaresourcesoperator-worker-jp9mw                  2/2     Running   0          97s</codeblock><note type="note"><p>The <codeph>numaresourcesoperator-worker-*</codeph> pods are the Resource Topology Exporter (RTE) daemon set instances running on each configured worker node.</p></note></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

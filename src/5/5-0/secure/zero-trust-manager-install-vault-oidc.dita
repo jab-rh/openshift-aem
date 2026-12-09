@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="zero-trust-manager-install-vault-oidc">
+  <title>Install Vault</title>
+  <shortdesc>Install HashiCorp Vault to serve as an OpenID Connect (OIDC) provider. This establishes the necessary infrastructure to manage workload identities securely in your Zero Trust Workload Identity Manager environment.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Configure a route. For more information, see <xref format="html" href="https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/ingress_and_load_balancing/routes#nw-configuring-routes" scope="external">Configuring routes</xref></li>
+        <li>Helm is installed.</li>
+        <li>A command-line JSON processor for easily reading the output from the Vault API.</li>
+        <li>A HashiCorp Helm repository is added.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>vault-helm-value.yaml</codeph> file.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">global:
+  enabled: true
+  openshift: true
+  tlsDisable: true
+injector:
+  enabled: false
+server:
+  ui:
+    enabled: true
+  image:
+    repository: docker.io/hashicorp/vault
+    tag: "1.19.0"
+  dataStorage:
+    enabled: true
+    size: 1Gi
+  standalone:
+    enabled: true
+    config: |
+      listener "tcp" {
+        tls_disable = 1
+        address = "[::]:8200"
+        cluster_address = "[::]:8201"
+      }
+      storage "file" {
+        path = "/vault/data"
+      }
+  extraEnvironmentVars: {}</codeblock>
+          <ul>
+            <li>The <codeph>openshift</codeph> field optimizes the deployment for OpenShift-specific security contexts.</li>
+            <li>The <codeph>tlsDisable</codeph> field disables TLS for Kubernetes objects created by the chart.</li>
+            <li>The <codeph>datastorage.enabled</codeph> field creates a 1Gi persistent volume to store Vault data.</li>
+            <li>The <codeph>standalone.enabled</codeph> field deploys a single Vault pod.</li>
+            <li>The <codeph>tls_disabled</codeph> field tells the Vault server to not use TLS.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the <codeph>helm install</codeph> command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ helm install vault hashicorp/vault \
+  --create-namespace -n vault \
+  --values ./vault-helm-value.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Expose the Vault service by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc expose service vault -n vault</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the <codeph>VAULT_ADDR</codeph> environment variable to retrieve the hostname from the new route and then export it by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export VAULT_ADDR="http://$(oc get route vault -n vault -o jsonpath='{.spec.host}')"</codeblock>
+          <note type="note">
+            <p><codeph>http://</codeph> is prepended because TLS is disabled.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>To ensure your Vault instance is running, run the following command:
+<codeblock outputclass="language-terminal">$ curl -s $VAULT_ADDR/v1/sys/health | jq</codeblock><p><b>Example output</b></p><codeblock outputclass="language-JSON">{
+  "initialized": true,
+  "sealed": true,
+  "standby": true,
+  "performance_standby": false,
+  "replication_performance_mode": "disabled",
+  "replication_dr_mode": "disabled",
+  "server_time_utc": 1663786574,
+  "version": "1.19.0",
+  "cluster_name": "vault-cluster-a1b2c3d4",
+  "cluster_id": "5e6f7a8b-9c0d-1e2f-3a4b-5c6d7e8f9a0b"
+}</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

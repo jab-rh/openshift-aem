@@ -1,0 +1,319 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-special-config-storage-procedure">
+  <title>Configuring disk encryption and mirroring</title>
+  <shortdesc>You can enable and configure encryption and mirroring before an OpenShift Container Platform installation.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have downloaded the OpenShift Container Platform installation program on your installation node.</li>
+        <li>You installed Butane on your installation node.
+<note type="note"><p>Butane is a command-line utility for writing and validating machine configs with convenient, short-hand syntax. For more information, see "Creating machine configs with Butane".</p></note></li>
+        <li>You have access to a Red Hat Enterprise Linux (RHEL) 8 machine that can be used to generate a thumbprint of the Tang exchange key.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>If you want to use TPM v2 to encrypt your cluster, check to see if TPM v2 encryption needs to be enabled in the host firmware for each node. This is required on most Dell systems. Check the manual for your specific system.</cmd>
+      </step>
+      <step>
+        <cmd>If you want to use Tang to encrypt your cluster, complete the following tasks:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Set up a Tang server or access an existing one. See "Network-bound disk encryption" in the <i>Additional resources</i> for instructions.</cmd>
+          </substep>
+          <substep>
+            <cmd>Install the <codeph>clevis</codeph> package on a RHEL 8 machine, if the package is not already installed:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ sudo yum install clevis</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>On the RHEL 8 machine, run the following command to generate a thumbprint of the exchange key.
+Replace <codeph><xref format="html" href="http://tang1.example.com:7500" scope="external">http://tang1.example.com:7500</xref></codeph> with the URL of your Tang server:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ clevis-encrypt-tang '{"url":"http://tang1.example.com:7500"}' &lt; /dev/null &gt; /dev/null</codeblock>
+              <p>In this example, <codeph>tangd.socket</codeph> is listening on port <codeph>7500</codeph> on the Tang server.</p>
+              <note type="note">
+                <p>The <codeph>clevis-encrypt-tang</codeph> command generates a thumbprint of the exchange key. No data passes to the encryption command during this step; <codeph>/dev/null</codeph> exists here as an input instead of plain text. The encrypted output is also sent to <codeph>/dev/null</codeph>, because it is not required for this procedure.</p>
+              </note>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">The advertisement contains the following signing keys:
+
+PLjNyRdGw03zlRoGjQYMahSZGu9</codeblock>
+              <p><codeph>PLjNyRdGw03zlRoGjQYMahSZGu9</codeph>: The thumbprint of the exchange key.</p>
+              <p>When the <codeph>Do you wish to trust these keys? [ynYN]</codeph> prompt displays, type <codeph>Y</codeph>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Optional: For offline Tang provisioning:
+</cmd>
+            <info>
+              <ol>
+                <li>Obtain the advertisement from the server using the <codeph>curl</codeph> command. Replace <codeph><xref format="html" href="http://tang2.example.com:7500" scope="external">http://tang2.example.com:7500</xref></codeph> with the URL of your Tang server:
+<codeblock outputclass="language-terminal">$ curl -f http://tang2.example.com:7500/adv &gt; adv.jws &amp;&amp; cat adv.jws</codeblock><p><b>Expected output</b></p><codeblock outputclass="language-text">{"payload": "eyJrZXlzIjogW3siYWxnIjogIkV", "protected": "eyJhbGciOiJFUzUxMiIsImN0eSI", "signature": "ADLgk7fZdE3Yt4FyYsm0pHiau7Q"}</codeblock></li>
+                <li>Provide the advertisement file to Clevis for encryption:
+<codeblock outputclass="language-terminal">$ clevis-encrypt-tang '{"url":"http://tang2.example.com:7500","adv":"adv.jws"}' &lt; /dev/null &gt; /dev/null</codeblock></li>
+              </ol>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If the nodes are configured with static IP addressing, run <codeph>coreos-installer iso customize --dest-karg-append</codeph> or use the <codeph>coreos-installer</codeph><codeph>--append-karg</codeph> option when installing RHCOS nodes to set the IP address of the installed system.
+Append the <codeph>ip=</codeph> and other arguments needed for your network.
+</cmd>
+            <info>
+              <note type="important">
+                <p>Some methods for configuring static IPs do not affect the initramfs after the first boot and will not work with Tang encryption.
+These include the <codeph>coreos-installer</codeph><codeph>--copy-network</codeph> option, the <codeph>coreos-installer iso customize</codeph><codeph>--network-keyfile</codeph> option, and the <codeph>coreos-installer pxe customize</codeph><codeph>--network-keyfile</codeph> option, as well as adding <codeph>ip=</codeph> arguments to the kernel command line of the live ISO or PXE image during installation. Incorrect static IP configuration causes the second boot of the node to fail.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>On your installation node, change to the directory that contains the installation program and generate the Kubernetes manifests for the cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./openshift-install create manifests --dir &lt;installation_directory&gt;</codeblock>
+          <p>Replace <codeph>&lt;installation_directory&gt;</codeph> with the path to the directory that you want to store the installation files in.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a Butane config that configures disk encryption, mirroring, or both.
+For example, to configure storage for compute nodes, create a <codeph>$HOME/clusterconfig/worker-storage.bu</codeph> file.
+</cmd>
+        <info>
+          <p>
+            <b>Butane config example for a boot device</b>
+          </p>
+          <codeblock outputclass="language-yaml">variant: openshift
+version: 5.0.0
+metadata:
+  name: worker-storage
+  labels:
+    machineconfiguration.openshift.io/role: worker
+boot_device:
+  layout: x86_64
+  luks:
+    tpm2: true
+    tang:
+      - url: http://tang1.example.com:7500
+        thumbprint: PLjNyRdGw03zlRoGjQYMahSZGu9
+      - url: http://tang2.example.com:7500
+        thumbprint: VCJsvZFjBSIHSldw78rOrq7h2ZF
+        advertisement: "{"payload": "eyJrZXlzIjogW3siYWxnIjogIkV", "protected": "eyJhbGciOiJFUzUxMiIsImN0eSI", "signature": "ADLgk7fZdE3Yt4FyYsm0pHiau7Q"}"
+    threshold: 1
+  mirror:
+    devices:
+      - /dev/sda
+      - /dev/sdb
+openshift:
+  fips: true</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>For control plane configurations, replace <codeph>worker</codeph> with <codeph>master</codeph> in both of these locations.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>boot_device.layout</codeph>
+              </dt>
+              <dd>Specifies the instruction set architecture of the cluster nodes.
+Some examples include, <codeph>x86_64</codeph>, <codeph>aarch64</codeph>, or <codeph>ppc64le</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>boot_device.luks</codeph>
+              </dt>
+              <dd>Specifies encrypting the root file system. For more details, see "About disk encryption".</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>boot_device.luks.tpm2</codeph>
+              </dt>
+              <dd>When <codeph>true</codeph>, specifies that you want to use a Trusted Platform Module (TPM) to encrypt the root file system.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>boot_device.luks.tang</codeph>
+              </dt>
+              <dd>Specifies that you want to use the listed Tang servers.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>boot_device.luks.tang.url</codeph>
+              </dt>
+              <dd>Specifies the URL of a Tang server. In this example, <codeph>tangd.socket</codeph> is listening on port <codeph>7500</codeph> on the Tang server.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>boot_device.luks.tang.thumbprint</codeph>
+              </dt>
+              <dd>Specifies the exchange key thumbprint, which was generated in a preceding step.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>boot_device.luks.tang.advertisement</codeph>
+              </dt>
+              <dd>Optional parameter. Specifies offline provisioning. Ignition provisions the Tang server binding rather than fetching the advertisement from the server at runtime. This lets the server be unavailable at provisioning time.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>boot_device.luks.threshold</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the minimum number of TPM v2 and Tang encryption conditions required for decryption to occur.</p>
+                <p>The default value is <codeph>1</codeph>. For more information about this topic, see "About disk encryption".</p>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>boot_device.mirror</codeph>
+              </dt>
+              <dd>Specify the parameter if you want to mirror the boot disk. For more details, see "About disk mirroring".</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>boot_device.mirror.devices</codeph>
+              </dt>
+              <dd>List all disk devices that should be included in the boot disk mirror, including the disk that RHCOS will be installed onto.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>openshift.fips</codeph>
+              </dt>
+              <dd>
+                <p>Specifies enabling FIPS mode on your cluster.</p>
+                <note type="important">
+                  <p>To enable FIPS mode for your cluster, you must run the installation program from a Red Hat Enterprise Linux (RHEL) computer configured to operate in FIPS mode. For more information about configuring FIPS mode on RHEL, see "Installing the system in FIPS mode" in the <i>Additional resources</i> section.</p>
+                  <p>If you are configuring nodes to use both disk encryption and mirroring, both features must be configured in the same Butane configuration file.</p>
+                  <p>If you are configuring disk encryption on a node with FIPS mode enabled, you must include the <codeph>fips</codeph> directive in the same Butane configuration file, even if FIPS mode is also enabled in a separate manifest.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a control plane or compute node manifest from the corresponding Butane configuration file and save it to the <codeph>&lt;installation_directory&gt;/openshift</codeph> directory. For example, to create a manifest for the compute nodes, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ butane $HOME/clusterconfig/worker-storage.bu -o &lt;installation_directory&gt;/openshift/99-worker-storage.yaml</codeblock>
+          <p>Repeat this step for each node type that requires disk encryption or mirroring.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>If you enable encryption, edit the manifest that was produced by the previous step and replace the cipher <codeph>aes-cbc-essiv:sha256</codeph> with <codeph>aes-xts-plain64</codeph>. The following excerpt shows a sample encryption configuration after this change:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml"># ...
+        luks:
+# ...
+          options:
+            - --cipher
+            - aes-xts-plain64</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the Butane configuration file in case you need to update the manifests in the future.</cmd>
+      </step>
+      <step>
+        <cmd>Continue with the remainder of the OpenShift Container Platform installation.
+</cmd>
+        <info>
+          <note type="tip">
+            <p>You can monitor the console log on the RHCOS nodes during installation for error messages relating to disk encryption or mirroring.</p>
+          </note>
+          <note type="important">
+            <p>If you configure additional data partitions, they will not be encrypted unless encryption is explicitly requested.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>After installing OpenShift Container Platform, you can verify if boot disk encryption or mirroring is enabled on the cluster nodes.</p>
+      <ol>
+        <li>From the installation host, access a cluster node by using a debug pod:
+<ol><li>Start a debug pod for the node, for example:
+<codeblock outputclass="language-terminal">$ oc debug node/compute-1</codeblock></li><li>Set <codeph>/host</codeph> as the root directory within the debug shell.
+The debug pod mounts the root file system of the node in <codeph>/host</codeph> within the pod.
+By changing the root directory to <codeph>/host</codeph>, you can run binaries contained in the executable paths on the node:
+<codeblock outputclass="language-terminal"># chroot /host</codeblock><note type="note"><p>OpenShift Container Platform cluster nodes running Red Hat Enterprise Linux CoreOS (RHCOS) are immutable and rely on Operators to apply cluster changes.
+Accessing cluster nodes using SSH is not recommended.</p><p>However, if the OpenShift Container Platform API is not available, or <codeph>kubelet</codeph> is not properly functioning on the target node, <codeph>oc</codeph> operations will be impacted.</p><p>In such situations, it is possible to access nodes using <codeph>ssh core@&lt;node&gt;.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeph> instead.</p></note></li></ol></li>
+        <li>If you configured boot disk encryption, verify if it is enabled:
+<ol><li>From the debug shell, review the status of the root mapping on the node:
+<codeblock outputclass="language-terminal"># cryptsetup status root</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">/dev/mapper/root is active and is in use.
+  type:    LUKS2
+  cipher:  aes-xts-plain64
+  keysize: 512 bits
+  key location: keyring
+  device:  /dev/sda4
+  sector size:  512
+  offset:  32768 sectors
+  size:    15683456 sectors
+  mode:    read/write</codeblock><p>where:</p><dl><dlentry><dt><codeph>type</codeph></dt><dd>Specifies the encryption format.
+When the TPM v2 or Tang encryption mode is enabled, the RHCOS boot disks are encrypted using the LUKS2 format.</dd></dlentry><dlentry><dt><codeph>cipher</codeph></dt><dd>Specifies the encryption algorithm used to encrypt the LUKS2 volume.</dd></dlentry><dlentry><dt><codeph>device</codeph></dt><dd>Specifies the device that contains the encrypted LUKS2 volume. If mirroring is enabled, the value will represent a software mirror device, for example <codeph>/dev/md126</codeph>.</dd></dlentry></dl></li><li>List the Clevis plugins that are bound to the encrypted device:
+<codeblock outputclass="language-terminal"># clevis luks list -d /dev/sda4</codeblock><p>Replace <codeph>/dev/sda4</codeph> with the device that is listed in the <codeph>device</codeph> field in the output of the preceding step.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">1: sss '{"t":1,"pins":{"tang":[{"url":"http://tang.example.com:7500"}]}}'</codeblock><p>In the example output, the Tang plugin is used by the Shamir’s Secret Sharing (SSS) Clevis plugin for the <codeph>/dev/sda4</codeph> device.</p></li></ol></li>
+        <li>If you configured mirroring, verify if it is enabled:
+<ol><li>From the debug shell, list the software RAID devices on the node:
+<codeblock outputclass="language-terminal"># cat /proc/mdstat</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Personalities : [raid1]
+md126 : active raid1 sdb3[1] sda3[0]
+	  393152 blocks super 1.0 [2/2] [UU]
+
+md127 : active raid1 sda4[0] sdb4[1]
+	  51869632 blocks super 1.2 [2/2] [UU]
+
+unused devices: &lt;none&gt;</codeblock><p><codeph>md126</codeph>: Specifies the <codeph>/dev/md126</codeph> software RAID mirror device that uses the <codeph>/dev/sda3</codeph> and <codeph>/dev/sdb3</codeph> disk devices on the cluster node.
+<codeph>md127</codeph>: Specifies the <codeph>/dev/md127</codeph> software RAID mirror device that uses the <codeph>/dev/sda4</codeph> and <codeph>/dev/sdb4</codeph> disk devices on the cluster node.</p></li><li>Review the details of each of the software RAID devices listed in the output of the preceding command. The following example lists the details of the <codeph>/dev/md126</codeph> device:
+<codeblock outputclass="language-terminal"># mdadm --detail /dev/md126</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">/dev/md126:
+           Version : 1.0
+     Creation Time : Wed Jul  7 11:07:36 2021
+        Raid Level : raid1
+        Array Size : 393152 (383.94 MiB 402.59 MB)
+     Used Dev Size : 393152 (383.94 MiB 402.59 MB)
+      Raid Devices : 2
+     Total Devices : 2
+       Persistence : Superblock is persistent
+
+       Update Time : Wed Jul  7 11:18:24 2021
+             State : clean
+    Active Devices : 2
+   Working Devices : 2
+    Failed Devices : 0
+     Spare Devices : 0
+
+Consistency Policy : resync
+
+              Name : any:md-boot
+              UUID : ccfa3801:c520e0b5:2bee2755:69043055
+            Events : 19
+
+    Number   Major   Minor   RaidDevice State
+       0     252        3        0      active sync   /dev/sda3
+       1     252       19        1      active sync   /dev/sdb3</codeblock><p>where:</p><div><dl><dlentry><dt><codeph>Raid Level</codeph></dt><dd>Specifies the RAID level of the device.
+<codeph>raid1</codeph> indicates RAID 1 disk mirroring.</dd></dlentry><dlentry><dt><codeph>State</codeph></dt><dd>Specifies the state of the RAID device.</dd></dlentry><dlentry><dt><codeph>Active Devices/Working Devices</codeph></dt><dd>Specifies the number of underlying disk devices that are active and working.</dd></dlentry><dlentry><dt><codeph>Failed Devices</codeph></dt><dd>Specifies the number of underlying disk devices that are in a failed state.</dd></dlentry><dlentry><dt><codeph>Name</codeph></dt><dd>Specifies the name of the software RAID device.</dd></dlentry><dlentry><dt><codeph>/dev/sda3</codeph></dt><dd>Provides information about the underlying disk devices used by the software RAID device.</dd></dlentry></dl></div></li><li>List the file systems mounted on the software RAID devices:
+<codeblock outputclass="language-terminal"># mount | grep /dev/md</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">/dev/md127 on / type xfs (rw,relatime,seclabel,attr2,inode64,logbufs=8,logbsize=32k,prjquota)
+/dev/md127 on /etc type xfs (rw,relatime,seclabel,attr2,inode64,logbufs=8,logbsize=32k,prjquota)
+/dev/md127 on /usr type xfs (ro,relatime,seclabel,attr2,inode64,logbufs=8,logbsize=32k,prjquota)
+/dev/md127 on /sysroot type xfs (ro,relatime,seclabel,attr2,inode64,logbufs=8,logbsize=32k,prjquota)
+/dev/md127 on /var type xfs (rw,relatime,seclabel,attr2,inode64,logbufs=8,logbsize=32k,prjquota)
+/dev/md127 on /var/lib/containers/storage/overlay type xfs (rw,relatime,seclabel,attr2,inode64,logbufs=8,logbsize=32k,prjquota)
+/dev/md127 on /var/lib/kubelet/pods/e5054ed5-f882-4d14-b599-99c050d4e0c0/volume-subpaths/etc/tuned/1 type xfs (rw,relatime,seclabel,attr2,inode64,logbufs=8,logbsize=32k,prjquota)
+/dev/md127 on /var/lib/kubelet/pods/e5054ed5-f882-4d14-b599-99c050d4e0c0/volume-subpaths/etc/tuned/2 type xfs (rw,relatime,seclabel,attr2,inode64,logbufs=8,logbsize=32k,prjquota)
+/dev/md127 on /var/lib/kubelet/pods/e5054ed5-f882-4d14-b599-99c050d4e0c0/volume-subpaths/etc/tuned/3 type xfs (rw,relatime,seclabel,attr2,inode64,logbufs=8,logbsize=32k,prjquota)
+/dev/md127 on /var/lib/kubelet/pods/e5054ed5-f882-4d14-b599-99c050d4e0c0/volume-subpaths/etc/tuned/4 type xfs (rw,relatime,seclabel,attr2,inode64,logbufs=8,logbsize=32k,prjquota)
+/dev/md127 on /var/lib/kubelet/pods/e5054ed5-f882-4d14-b599-99c050d4e0c0/volume-subpaths/etc/tuned/5 type xfs (rw,relatime,seclabel,attr2,inode64,logbufs=8,logbsize=32k,prjquota)
+/dev/md126 on /boot type ext4 (rw,relatime,seclabel)</codeblock><p>In the example output, the <codeph>/boot</codeph> file system is mounted on the <codeph>/dev/md126</codeph> software RAID device and the root file system is mounted on <codeph>/dev/md127</codeph>.</p></li></ol></li>
+        <li>Repeat the verification steps for each OpenShift Container Platform node type.</li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

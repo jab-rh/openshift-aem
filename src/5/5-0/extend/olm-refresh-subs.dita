@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="olm-refresh-subs">
+  <title>Refreshing failing subscriptions</title>
+  <shortdesc>In Operator Lifecycle Manager (OLM), if you subscribe to an Operator that references images that are not accessible on your network, you can find jobs in the <codeph>openshift-marketplace</codeph> namespace that are failing with the following errors:</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have a failing subscription that is unable to pull an inaccessible bundle image.</li>
+        <li>You have confirmed that the correct bundle image is accessible.</li>
+      </ul>
+    </prereq>
+    <context>
+      <codeblock outputclass="language-terminal">ImagePullBackOff for
+Back-off pulling image "example.com/openshift4/ose-elasticsearch-operator-bundle@sha256:6d2587129c846ec28d384540322b40b05833e7e00b25cca584e004af9a1d292e"</codeblock>
+      <codeblock outputclass="language-terminal">rpc error: code = Unknown desc = error pinging docker registry example.com: Get "https://example.com/v2/": dial tcp: lookup example.com on 10.0.0.1:53: no such host</codeblock>
+      <p>As a result, the subscription is stuck in this failing state and the Operator is unable to install or upgrade.</p>
+      <p>You can refresh a failing subscription by deleting the subscription, cluster service version (CSV), and other related objects. After recreating the subscription, OLM then reinstalls the correct version of the Operator.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Get the names of the <codeph>Subscription</codeph> and <codeph>ClusterServiceVersion</codeph> objects from the namespace where the Operator is installed:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get sub,csv -n &lt;namespace&gt;</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                                       PACKAGE                  SOURCE             CHANNEL
+subscription.operators.coreos.com/elasticsearch-operator   elasticsearch-operator   redhat-operators   5.0
+
+NAME                                                                         DISPLAY                            VERSION    REPLACES   PHASE
+clusterserviceversion.operators.coreos.com/elasticsearch-operator.5.0.0-65   OpenShift Elasticsearch Operator   5.0.0-65              Succeeded</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the subscription:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete subscription &lt;subscription_name&gt; -n &lt;namespace&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the cluster service version:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete csv &lt;csv_name&gt; -n &lt;namespace&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the names of any failing jobs and related config maps in the <codeph>openshift-marketplace</codeph> namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get job,configmap -n openshift-marketplace</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                                                        COMPLETIONS   DURATION   AGE
+job.batch/1de9443b6324e629ddf31fed0a853a121275806170e34c926d69e53a7fcbccb   1/1           26s        9m30s
+
+NAME                                                                        DATA   AGE
+configmap/1de9443b6324e629ddf31fed0a853a121275806170e34c926d69e53a7fcbccb   3      9m30s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the job:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete job &lt;job_name&gt; -n openshift-marketplace</codeblock>
+          <p>This ensures pods that try to pull the inaccessible image are not recreated.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the config map:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete configmap &lt;configmap_name&gt; -n openshift-marketplace</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Reinstall the Operator using the software catalog in the web console.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Check that the Operator has been reinstalled successfully:
+<codeblock outputclass="language-terminal">$ oc get sub,csv,installplan -n &lt;namespace&gt;</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

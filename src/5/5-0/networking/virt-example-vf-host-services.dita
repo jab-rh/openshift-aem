@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="virt-example-vf-host-services">
+  <title>Example: Node network configuration policy for virtual functions</title>
+  <shortdesc>You can update host network settings for Single Root I/O Virtualization (SR-IOV) network virtual functions (VF) in an existing cluster by applying a <codeph>NodeNetworkConfigurationPolicy</codeph> manifest.</shortdesc>
+  <refbody>
+    <section>
+      <p>You can apply a <codeph>NodeNetworkConfigurationPolicy</codeph> manifest to an existing cluster to complete the following tasks:</p>
+      <ul>
+        <li>Configure QoS host network settings for VFs to optimize performance.</li>
+        <li>Add, remove, or update VFs for a network interface.</li>
+        <li>Manage VF bonding configurations.</li>
+      </ul>
+      <note type="note">
+        <p>To update host network settings for SR-IOV VFs by using NMState on physical functions that are also managed through the SR-IOV Network Operator, you must set the <codeph>externallyManaged</codeph> parameter in the relevant <codeph>SriovNetworkNodePolicy</codeph> resource to <codeph>true</codeph>. For more information, see the <i>Additional resources</i> section.</p>
+      </note>
+      <p>The following YAML file is an example of a manifest that defines QoS policies for a VF.
+This YAML includes samples values that you must replace with your own information.</p>
+      <codeblock outputclass="language-yaml">apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: qos
+spec:
+  nodeSelector:
+    node-role.kubernetes.io/worker: ""
+  desiredState:
+    interfaces:
+      - name: ens1f0
+        description: Change QOS on VF0
+        type: ethernet
+        state: up
+        ethernet:
+         sr-iov:
+           total-vfs: 3
+           vfs:
+           - id: 0
+             max-tx-rate: 200</codeblock>
+      <ul>
+        <li><codeph>metadata.name</codeph> defines the name of the policy.</li>
+        <li><codeph>spec.nodeSelector</codeph> defines  the nodes in the cluster the networking policy is applied to. If not defined, the default is all nodes.</li>
+        <li><codeph>spec.nodeSelector.node-role.kubernetes.io/worker</codeph> defines that this example applies to all nodes with the <codeph>worker</codeph> role.</li>
+        <li><codeph>spec.desiredState.interfaces.name</codeph> defines the name of the physical function (PF) network interface.</li>
+        <li><codeph>spec.desiredState.interfaces.description</codeph> is optional and defines a human-readable description of the interface.</li>
+        <li><codeph>spec.desiredState.interfaces.type</codeph> defines the type of interface.</li>
+        <li><codeph>spec.desiredState.interfaces.state</codeph> defines the requested state for the interface after configuration.</li>
+        <li><codeph>spec.desiredState.interfaces.ethernet.sr-iov.total-vfs</codeph> defines the total number of VFs.</li>
+        <li><codeph>spec.desiredState.interfaces.ethernet.sr-iov.vfs.id</codeph> defines the VF ID. In this example, the VF has an ID of <codeph>0</codeph>.</li>
+        <li><codeph>spec.desiredState.interfaces.ethernet.sr-iov.vfs.max-tx-rate</codeph> defines a maximum transmission rate, in Mbps, for the VF. This sample value sets a rate of 200 Mbps.</li>
+      </ul>
+      <p>The following YAML file is an example of a manifest that adds a VF for a network interface.</p>
+      <p>In this sample configuration, the <codeph>ens1f1v0</codeph> VF is created on the <codeph>ens1f1</codeph> physical interface, and this VF is added to a bonded network interface <codeph>bond0</codeph>. The bond uses <codeph>active-backup</codeph> mode for redundancy. In this example, the VF is configured to use hardware offloading to manage the VLAN directly on the physical interface.</p>
+      <codeblock outputclass="language-yaml">apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: addvf
+spec:
+  nodeSelector:
+    node-role.kubernetes.io/worker: ""
+  maxUnavailable: 3
+  desiredState:
+    interfaces:
+      - name: ens1f1
+        type: ethernet
+        state: up
+        ethernet:
+            sr-iov:
+              total-vfs: 1
+              vfs:
+                - id: 0
+                  trust: true
+                  vlan-id: 477
+      - name: bond0
+        description: Attach VFs to bond
+        type: bond
+        state: up
+        link-aggregation:
+          mode: active-backup
+          options:
+            primary: ens1f0v0
+          port:
+            - ens1f0v0
+            - ens1f1v0</codeblock>
+      <ul>
+        <li><codeph>metadata.name</codeph> defines the name of the policy.</li>
+        <li><codeph>spec.nodeSelector</codeph> defines  the nodes in the cluster the networking policy is applied to. If not defined, the default is all nodes.</li>
+        <li><codeph>spec.nodeSelector.node-role.kubernetes.io/worker</codeph> defines that the example applies to all nodes with the <codeph>worker</codeph> role.</li>
+        <li><codeph>spec.desiredState.interfaces[0].name</codeph> defines the name of the VF network interface.</li>
+        <li><codeph>spec.desiredState.interfaces[0].ethernet.sr-iov.total-vfs</codeph> defines the number of VFs to create.</li>
+        <li><codeph>spec.desiredState.interfaces[0].ethernet.sr-iov.vfs.trust</codeph> defines a setting to allow failover bonding between the active and backup VFs.</li>
+        <li><codeph>spec.desiredState.interfaces[0].ethernet.sr-iov.vfs.vlan-id</codeph> defines the ID of the VLAN. The example uses hardware offloading to define a VLAN directly on the VF.</li>
+        <li><codeph>spec.desiredState.interfaces[1].name</codeph> defines the name of the bonding network interface.</li>
+        <li><codeph>spec.desiredState.interfaces[1].description</codeph> is optional and defines a human-readable description of the interface.</li>
+        <li><codeph>spec.desiredState.interfaces[1].type</codeph> defines the type of interface.</li>
+        <li><codeph>spec.desiredState.interfaces[1].state</codeph> defines the requested state for the interface after configuration.</li>
+        <li><codeph>spec.desiredState.interfaces[1].link-aggregation.mode</codeph> defines the bonding policy for the bond.</li>
+        <li><codeph>spec.desiredState.interfaces[1].link-aggregation.options.primary</codeph> defines the primary attached bonding port.</li>
+        <li><codeph>spec.desiredState.interfaces[1].link-aggregation.port</codeph> defines the ports for the bonded network interface. In this example, <codeph>ens1f1v0</codeph> is the VLAN network interface added as an additional interface to the bonded network interface.</li>
+      </ul>
+    </section>
+  </refbody>
+</reference>

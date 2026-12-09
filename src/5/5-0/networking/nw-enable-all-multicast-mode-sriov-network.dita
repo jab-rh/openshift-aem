@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="enabling-all-multicast-sriov-network">
+  <title>Enable the all-multicast mode on an SR-IOV network</title>
+  <shortdesc>You can enable the all-multicast mode on an SR-IOV interface by:</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift Container Platform CLI (oc).</li>
+        <li>You are logged in to the OpenShift Container Platform cluster as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have installed the SR-IOV Network Operator.</li>
+        <li>You have configured an appropriate <codeph>SriovNetworkNodePolicy</codeph> object.</li>
+      </ul>
+    </prereq>
+    <context>
+      <ul>
+        <li>Adding the tuning configuration to the <codeph>metaPlugins</codeph> parameter of the <codeph>SriovNetwork</codeph> resource</li>
+        <li>Setting the <codeph>allmulti</codeph> field to <codeph>true</codeph> in the tuning configuration
+<note type="note"><p>Ensure that you create the virtual function (VF) with trust enabled.</p></note></li>
+      </ul>
+      <p>The SR-IOV Network Operator manages additional network definitions. When you specify an additional SR-IOV network to create, the SR-IOV Network Operator creates the <codeph>NetworkAttachmentDefinition</codeph> custom resource (CR) automatically.</p>
+      <note type="note">
+        <p>Do not edit <codeph>NetworkAttachmentDefinition</codeph> custom resources that the SR-IOV Network Operator manages. Doing so might disrupt network traffic on your additional network.</p>
+      </note>
+      <p>Enable the all-multicast mode on a SR-IOV network by following this guidance.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a YAML file with the following settings that defines a <codeph>SriovNetworkNodePolicy</codeph> object for a Mellanox ConnectX-5 device. Save the YAML file as <codeph>sriovnetpolicy-mlx.yaml</codeph>.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetworkNodePolicy
+metadata:
+  name: sriovnetpolicy-mlx
+  namespace: openshift-sriov-network-operator
+spec:
+  deviceType: netdevice
+  nicSelector:
+    deviceID: "1017"
+    pfNames:
+      - ens8f0np0#0-9
+    rootDevices:
+      - 0000:d8:00.0
+    vendor: "15b3"
+  nodeSelector:
+    feature.node.kubernetes.io/network-sriov.capable: "true"
+  numVfs: 10
+  priority: 99
+  resourceName: resourcemlx</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: If the SR-IOV capable cluster nodes are not already labeled, add the <codeph>SriovNetworkNodePolicy.Spec.NodeSelector</codeph> label. For more information about labeling nodes, see "Understanding how to update labels on nodes".</cmd>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetworkNodePolicy</codeph> object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f sriovnetpolicy-mlx.yaml</codeblock>
+          <p>After applying the configuration update, all the pods in the <codeph>sriov-network-operator</codeph> namespace automatically move to a <codeph>Running</codeph> status.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>enable-allmulti-test</codeph> namespace by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create namespace enable-allmulti-test</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetwork</codeph> custom resource (CR) for the additional SR-IOV network attachment and insert the <codeph>metaPlugins</codeph> configuration, as in the following example CR YAML, and save the file as <codeph>sriov-enable-all-multicast.yaml</codeph>.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetwork
+metadata:
+  name: enableallmulti
+  namespace: openshift-sriov-network-operator
+spec:
+  resourceName: enableallmulti
+  networkNamespace: enable-allmulti-test
+  ipam: '{ "type": "static" }'
+  capabilities: '{ "mac": true, "ips": true }'
+  trust: "on"
+  metaPlugins : |
+    {
+      "type": "tuning",
+      "capabilities":{
+        "mac":true
+      },
+      "allmulti": true
+      }
+    }</codeblock>
+          <div>
+            <ul>
+              <li>Replace <codeph>&lt;name&gt;</codeph> with a name for the object. The SR-IOV Network Operator creates a <codeph>NetworkAttachmentDefinition</codeph> object with the same name.</li>
+              <li>Replace <codeph>&lt;namespace&gt;</codeph> with the namespace where the SR-IOV Network Operator is installed.</li>
+              <li>Replace <codeph>&lt;resourceName&gt;</codeph> with a value for the <codeph>spec.resourceName</codeph> parameter from the <codeph>SriovNetworkNodePolicy</codeph> object that defines the SR-IOV hardware for this additional network.</li>
+              <li>Replace <codeph>&lt;networkNamespace&gt;</codeph> with the target namespace for the <codeph>SriovNetwork</codeph> object. Only pods in the target namespace can attach to the additional network.</li>
+              <li>Replace <codeph>&lt;ipam&gt;</codeph> with a configuration object for the IPAM CNI plugin as a YAML block scalar. The plugin manages IP address assignment for the attachment definition.</li>
+              <li>Optional: Set capabilities for the additional network. You can specify <codeph>"{ "ips": true }"</codeph> to enable IP address support or <codeph>"{ "mac": true }"</codeph> to enable MAC address support.</li>
+              <li>Specify the trust mode of the virtual function. This must be set to "on".</li>
+              <li>Add more capabilities to the device by using the <codeph>metaPlugins</codeph> parameter. In this use case, set the <codeph>type</codeph> field to <codeph>tuning</codeph>, and add the <codeph>allmulti</codeph> field and set it to <codeph>true</codeph>.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetwork</codeph> resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f sriov-enable-all-multicast.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Confirm that the SR-IOV Network Operator created the <codeph>NetworkAttachmentDefinition</codeph> CR by running the following command:
+<codeblock outputclass="language-terminal">$ oc get network-attachment-definitions -n &lt;namespace&gt;</codeblock><div><ul><li>Replace <codeph>&lt;namespace&gt;</codeph> with the value for <codeph>networkNamespace</codeph> that you specified in the <codeph>SriovNetwork</codeph> object. For this example, that is <codeph>enable-allmulti-test</codeph>. The expected output shows the name of the NAD CR and the creation age in minutes.</li></ul></div><note type="note"><p>There might be a delay before the SR-IOV Network Operator creates the CR.</p></note></li>
+        <li>Display information about the SR-IOV network resources by running the following command:
+<codeblock outputclass="language-terminal">$ oc get sriovnetwork -n openshift-sriov-network-operator</codeblock><ol><li>To verify that the tuning CNI is correctly configured and that the additional SR-IOV network attachment is attached, create a <codeph>Pod</codeph> CR. Save the following sample YAML in a file named <codeph>examplepod.yaml</codeph>:
+<codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: samplepod
+  namespace: enable-allmulti-test
+  annotations:
+    k8s.v1.cni.cncf.io/networks: |-
+      [
+        {
+          "name": "enableallmulti",
+          "mac": "0a:56:0a:83:04:0c",
+          "ips": ["10.100.100.200/24"]
+       }
+      ]
+spec:
+  containers:
+  - name: podexample
+    image: centos
+    command: ["/bin/bash", "-c", "sleep INF"]
+    securityContext:
+      runAsUser: 2000
+      runAsGroup: 3000
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault</codeblock><div><ul><li>Replace <codeph>&lt;name&gt;</codeph> with the name of the SR-IOV network attachment definition CR.</li><li>Optional: Specify the MAC address for the SR-IOV device that is allocated from the resource type defined in the SR-IOV network attachment definition CR. To use this feature, you also must specify <codeph>{"mac": true}</codeph> in the SriovNetwork object.</li><li>Optional: Specify the IP addresses for the SR-IOV device that are allocated from the resource type defined in the SR-IOV network attachment definition CR. Both IPv4 and IPv6 addresses are supported. To use this feature, you also must specify <codeph>{ "ips": true }</codeph> in the <codeph>SriovNetwork</codeph> object.</li></ul></div></li><li>Create the <codeph>Pod</codeph> CR by running the following command:
+<codeblock outputclass="language-terminal">$ oc apply -f examplepod.yaml</codeblock></li><li>Verify that the pod is created by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pod -n enable-allmulti-test</codeblock><p>The following is example output:</p><codeblock outputclass="language-terminal">NAME       READY   STATUS    RESTARTS   AGE
+samplepod  1/1     Running   0          47s</codeblock></li><li>Log in to the pod by running the following command:
+<codeblock outputclass="language-terminal">$ oc rsh -n enable-allmulti-test samplepod</codeblock></li><li>List all the interfaces associated with the pod by running the following command:
+<codeblock outputclass="language-terminal">sh-4.4# ip link</codeblock><p>The following is example output:</p><codeblock outputclass="language-terminal">1: lo: &lt;LOOPBACK,UP,LOWER_UP&gt; mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+2: eth0@if22: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 8901 qdisc noqueue state UP mode DEFAULT group default
+    link/ether 0a:58:0a:83:00:10 brd ff:ff:ff:ff:ff:ff link-netnsid 0
+3: net1@if24: &lt;BROADCAST,MULTICAST,ALLMULTI,UP,LOWER_UP&gt; mtu 1500 qdisc noqueue state UP mode DEFAULT group default
+    link/ether ee:9b:66:a4:ec:1d brd ff:ff:ff:ff:ff:ff link-netnsid 0</codeblock><div><ul><li><codeph>eth0@if22</codeph> is the primary interface.</li><li><codeph>net1@if24</codeph> is the secondary interface configured with the network-attachment-definition that supports the all-multicast mode (<codeph>ALLMULTI</codeph> flag).</li></ul></div></li></ol></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cert-manager-certificate-ingress">
+  <title>Create certificates for the Ingress Controller</title>
+  <shortdesc>You can create a certificate for the Ingress Controller and then replace bootstrapped default self-signed certificates with cert-manager-managed external certificates.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have installed version 1.13.0 or later of the cert-manager Operator for Red Hat OpenShift.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>Before using the procedure, ensure you understand the following Ingress Controller behaviors:</p>
+        <ul>
+          <li>When certificates are renewed or rotated by using the cert-manager Operator, only the contents of the secret, such as the certificate and key, are updated. The secret name remains unchanged. Kubelet automatically propagates these updates to the mounted volume, allowing the router to detect the file changes and hot-reload the new certificate and key. As a result, no rolling update of the router deployment is triggered or required.</li>
+          <li>The secret name is referenced in the Ingress Controller configuration. If you want to replace the default ingress certificate or use different secret name in Ingress Controller configuration, you must patch or edit the configuration to apply the change. This operation triggers a rolling update for router pods where new router pods load the new cert/key pair.</li>
+        </ul>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an issuer. For more information, see "Configuring an issuer" in the "Additional resources" section.</cmd>
+      </step>
+      <step>
+        <cmd>Create a certificate:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file, for example, <codeph>certificate.yaml</codeph>, that defines the <codeph>Certificate</codeph> object:
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>certificate.yaml</codeph> file</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: &lt;tls_cert&gt;
+  namespace: openshift-ingress
+spec:
+  isCA: false
+  commonName: "apps.&lt;cluster_base_domain&gt;"
+  secretName: &lt;secret_name&gt;
+  dnsNames:
+  - "apps.&lt;cluster_base_domain&gt;"
+  - "\*.apps.&lt;cluster_base_domain&gt;"
+  issuerRef:
+    name: &lt;issuer_name&gt;
+    kind: Issuer</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;tls_cert&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name for the certificate.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;cluster_base_domain&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the common name (CN).</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;secret_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the secret to create that contains the certificate.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;cluster_base_domain&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the DNS name of the ingress.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;issuer_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the issuer.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>Certificate</codeph> object by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f certificate.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Replace the default ingress certificate. For more information, see "Replacing the default ingress certificate" section in the "Additional resources" section.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the certificate is created and ready to use by running the following command:
+<codeblock outputclass="language-terminal">$ oc get certificate -n openshift-ingress</codeblock></li>
+        <li>Verify the definition and content of the secret object by running the following command:
+<codeblock outputclass="language-terminal">$ oc get secret &lt;secretName&gt; -n openshift-ingress</codeblock></li>
+        <li>Verify that the default TLS certificate has the correct configuration details for the Ingress Controller by running the following command:
+<codeblock outputclass="language-terminal">$ oc get ingresscontroller default -n openshift-ingress-operator -o yaml | grep -A2 defaultCertificate</codeblock><p>After the certificate is in <codeph>Ready</codeph> status, the Ingress Controller on your cluster can start using the generated certificate secret.</p></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

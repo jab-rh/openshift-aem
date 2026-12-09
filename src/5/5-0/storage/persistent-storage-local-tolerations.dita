@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="local-tolerations">
+  <title>Using tolerations with Local Storage Operator pods</title>
+  <shortdesc>Configure tolerations in the <codeph>LocalVolume</codeph> resource to allow Local Storage Operator (LSO) pods to run on tainted nodes, enabling local storage provisioning on nodes that would otherwise repel all pods.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The LSO is installed.</li>
+        <li>Local disks are attached to OpenShift Container Platform nodes with a taint.</li>
+        <li>Tainted nodes are expected to provision local storage.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Taints can be applied to nodes to prevent them from running general workloads. To allow the LSO to use tainted nodes, you must add tolerations to the <codeph>Pod</codeph> or <codeph>DaemonSet</codeph> definition. This allows the created resources to run on these tainted nodes.</p>
+      <p>You apply tolerations to the LSO pod through the <codeph>LocalVolume</codeph> resource and apply taints to a node through the node specification. A taint on a node instructs the node to repel all pods that do not tolerate the taint. Using a specific taint that is not on other pods ensures that the LSO pod can also run on that node.</p>
+      <note type="important">
+        <p>Taints and tolerations consist of a key, value, and effect. As an argument, it is expressed as <codeph>key=value:effect</codeph>. An operator allows you to leave one of these parameters empty.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Modify the YAML file that defines the <codeph>Pod</codeph> and add the <codeph>LocalVolume</codeph> spec, as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">  apiVersion: "local.storage.openshift.io/v1"
+  kind: "LocalVolume"
+  metadata:
+    name: "local-disks"
+    namespace: "openshift-local-storage"
+  spec:
+    tolerations:
+      - key: localstorage
+        operator: Equal
+        value: "localstorage"
+    storageClassDevices:
+        - storageClassName: "local-sc"
+          volumeMode: Block
+          devicePaths:
+            - /dev/xvdg</codeblock>
+          <ul>
+            <li><codeph>spec.tolerations.key</codeph>: Specifies the key that you added to the node.</li>
+            <li><codeph>spec.tolerations.operator</codeph>: Specifies the <codeph>Equal</codeph> operator to require the <codeph>key</codeph>/<codeph>value</codeph> parameters to match. If operator is <codeph>Exists</codeph>, the system checks that the key exists and ignores the value. If operator is <codeph>Equal</codeph>, then the key and value must match.</li>
+            <li><codeph>spec.tolerations.value</codeph>: Specifies the value <codeph>local</codeph> of the tainted node.</li>
+            <li><codeph>spec.storageClassDevices.volumeMode</codeph>: Specifies the volume mode, either <codeph>Filesystem</codeph> or <codeph>Block</codeph>, defining the type of the local volumes.</li>
+            <li><codeph>spec.storageClassDevices.devicePaths</codeph>: Specifies the path containing a list of local storage devices to choose from.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: To create local persistent volumes on only tainted nodes, modify the YAML file and add the <codeph>LocalVolume</codeph> spec, as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">spec:
+  tolerations:
+    - key: node-role.kubernetes.io/master
+      operator: Exists</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>The defined tolerations is passed to the resulting daemon sets, allowing the diskmaker and provisioner pods to be created for nodes that contain the specified taints.</p>
+    </result>
+  </taskbody>
+</task>

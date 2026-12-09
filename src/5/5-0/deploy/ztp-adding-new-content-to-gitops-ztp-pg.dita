@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-adding-new-content-to-gitops-ztp">
+  <title>Adding custom content to the GitOps ZTP pipeline</title>
+  <shortdesc>Perform the following procedure to add new content to the GitOps ZTP pipeline.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Create a subdirectory named <codeph>source-crs</codeph> in the directory that contains the <codeph>kustomization.yaml</codeph> file for the <codeph>PolicyGenerator</codeph> custom resource (CR).</cmd>
+      </step>
+      <step>
+        <cmd>Add your user-provided CRs to the <codeph>source-crs</codeph> subdirectory, as shown in the following example:
+</cmd>
+        <info>
+          <div>
+            <codeblock outputclass="language-terminal">example
+└── acmpolicygenerator
+    ├── dev.yaml
+    ├── kustomization.yaml
+    ├── mec-edge-sno1.yaml
+    ├── sno.yaml
+    └── source-crs
+        ├── PaoCatalogSource.yaml
+        ├── PaoSubscription.yaml
+        ├── custom-crs
+        |   ├── apiserver-config.yaml
+        |   └── disable-nic-lldp.yaml
+        └── elasticsearch
+            ├── ElasticsearchNS.yaml
+            └── ElasticsearchOperatorGroup.yaml</codeblock>
+            <p>The <codeph>source-crs</codeph> subdirectory must be in the same directory as the <codeph>kustomization.yaml</codeph> file.</p>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the required <codeph>PolicyGenerator</codeph> CRs to include references to the content you added in the <codeph>source-crs/custom-crs</codeph> and <codeph>source-crs/elasticsearch</codeph> directories. For example:
+</cmd>
+        <info>
+          <div>
+            <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+    name: group-dev
+placementBindingDefaults:
+    name: group-dev-placement-binding
+policyDefaults:
+    namespace: ztp-clusters
+    placement:
+        labelSelector:
+            matchExpressions:
+                - key: dev
+                  operator: In
+                  values:
+                    - "true"
+    remediationAction: inform
+    severity: low
+    namespaceSelector:
+        exclude:
+            - kube-*
+        include:
+            - '*'
+    evaluationInterval:
+        compliant: 10m
+        noncompliant: 10s
+policies:
+    - name: group-dev-group-dev-cluster-log-ns
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "2"
+      manifests:
+        - path: source-crs/ClusterLogNS.yaml
+    - name: group-dev-group-dev-cluster-log-operator-group
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "2"
+      manifests:
+        - path: source-crs/ClusterLogOperGroup.yaml
+    - name: group-dev-group-dev-cluster-log-sub
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "2"
+      manifests:
+        - path: source-crs/ClusterLogSubscription.yaml
+    - name: group-dev-group-dev-lso-ns
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "2"
+      manifests:
+        - path: source-crs/StorageNS.yaml
+    - name: group-dev-group-dev-lso-operator-group
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "2"
+      manifests:
+        - path: source-crs/StorageOperGroup.yaml
+    - name: group-dev-group-dev-lso-sub
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "2"
+      manifests:
+        - path: source-crs/StorageSubscription.yaml
+    - name: group-dev-group-dev-pao-cat-source
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "1"
+      manifests:
+        - path: source-crs/PaoSubscriptionCatalogSource.yaml
+          patches:
+            - spec:
+                image: &lt;container_image_url&gt;
+    - name: group-dev-group-dev-pao-ns
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "2"
+      manifests:
+        - path: source-crs/PaoSubscriptionNS.yaml
+    - name: group-dev-group-dev-pao-sub
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "2"
+      manifests:
+        - path: source-crs/PaoSubscription.yaml
+    - name: group-dev-group-dev-elasticsearch-ns
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "2"
+      manifests:
+        - path: elasticsearch/ElasticsearchNS.yaml
+    - name: group-dev-group-dev-elasticsearch-operator-group
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "2"
+      manifests:
+        - path: elasticsearch/ElasticsearchOperatorGroup.yaml
+    - name: group-dev-group-dev-apiserver-config
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "2"
+      manifests:
+        - path: custom-crs/apiserver-config.yaml
+    - name: group-dev-group-dev-disable-nic-lldp
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "2"
+      manifests:
+        - path: custom-crs/disable-nic-lldp.yaml</codeblock>
+            <p>Set <codeph>policies.manifests.path</codeph> to include the relative path to the file from the <codeph>/source-crs</codeph> parent directory.</p>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Commit the <codeph>PolicyGenerator</codeph> change in Git, and then push to the Git repository that is monitored by the GitOps ZTP Argo CD policies application.</cmd>
+      </step>
+      <step>
+        <cmd>Update the <codeph>ClusterGroupUpgrade</codeph> CR to include the changed <codeph>PolicyGenerator</codeph> and save it as <codeph>cgu-test.yaml</codeph>. The following example shows a generated <codeph>cgu-test.yaml</codeph> file.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: custom-source-cr
+  namespace: ztp-clusters
+spec:
+  managedPolicies:
+    - group-dev-config-policy
+  enable: true
+  clusters:
+  - cluster1
+  remediationStrategy:
+    maxConcurrency: 2
+    timeout: 240</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the updated <codeph>ClusterGroupUpgrade</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f cgu-test.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Check that the updates have succeeded by running the following command:
+<codeblock outputclass="language-terminal">$ oc get cgu -A</codeblock><p>The following example shows the output:</p><codeblock outputclass="language-terminal">NAMESPACE     NAME               AGE   STATE        DETAILS
+ztp-clusters  custom-source-cr   6s    InProgress   Remediating non-compliant policies
+ztp-install   cluster1           19h   Completed    All clusters are compliant with all the managed policies</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

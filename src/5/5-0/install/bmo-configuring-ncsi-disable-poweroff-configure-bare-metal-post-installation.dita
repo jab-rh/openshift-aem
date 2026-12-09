@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="bmo-configuring-ncsi-disable-poweroff_configure-bare-metal-post-installation">
+  <title>Configuring NC-SI and DisablePowerOff for shared NICs</title>
+  <shortdesc>The Network Controller Sideband Interface (NC-SI) enables the Baseboard Management Controller (BMC) to share a system network interface card (NIC) with the host for management traffic, using protocols like Redfish, IPMI, or vendor-specific interfaces.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>NC-SI-capable hardware and NICs.</li>
+        <li>BMC configured with an IP address and network connection.</li>
+        <li>Administrative access to the BMC.</li>
+        <li>Access to the OpenShift cluster with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The <codeph>DisablePowerOff</codeph> feature prevents hard power-offs, ensuring soft reboots to maintain BMC connectivity.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Configure the BMC to enable NC-SI for a shared NIC.</cmd>
+      </step>
+      <step>
+        <cmd>Verify BMC connectivity using Redfish or IPMI by running one of the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -k https://&lt;bmc_ip&gt;/redfish/v1/Systems/1</codeblock>
+          <codeblock outputclass="language-terminal">$ ipmitool -I lanplus -H &lt;bmc_ip&gt; -U &lt;user&gt; -P &lt;pass&gt; power status</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enable the <codeph>DisablePowerOff</codeph> feature by editing the <codeph>BareMetalHost</codeph> resource in the <codeph>openshift-machine-api</codeph> namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: example-host
+  namespace: openshift-machine-api
+spec:
+  online: true
+  bmc:
+    address: &lt;protocol&gt;://&lt;bmc_ip&gt;/&lt;bmc_address_format&gt;
+    credentialsName: bmc-secret
+  disablePowerOff: true</codeblock>
+          <p>See the "BMC addressing" sections for details on supported protocols and BMC address formats.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the changes by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;filename&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Check the <codeph>BareMetalHost</codeph> status by running the following command:
+<codeblock outputclass="language-terminal">$ oc get baremetalhost example-host -n openshift-machine-api -o yaml</codeblock><p>Confirm that <codeph>disablePowerOff: true</codeph> is in the <codeph>spec</codeph> section.</p></li>
+        <li>Test a reboot by restarting a node pod and verify that BMC connectivity remains active.</li>
+        <li>Attempt to set <codeph>BareMetalHost.spec.online=false</codeph>. It should fail with an error indicating power-off is disabled.</li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

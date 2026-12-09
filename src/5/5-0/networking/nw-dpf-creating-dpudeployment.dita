@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-dpf-creating-dpudeployment">
+  <title>Create the DPUDeployment custom resource</title>
+  <shortdesc>You can create a <codeph>DPUDeployment</codeph> custom resource as the main orchestration object that connects DPU services with specific BFB images and DPU flavors.
+The <codeph>DPUDeployment</codeph> defines DPU sets for DPU provisioning and configures service chains to deploy services across DPUs.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the DPF Operator.</li>
+        <li>You have created the <codeph>DPFOperatorConfig</codeph> resource.</li>
+        <li>You have created the <codeph>NodeSRIOVDevicePluginConfig</codeph> resource.</li>
+        <li>You have created the <codeph>DPUFlavor</codeph> resource.</li>
+        <li>You have created the <codeph>BFB</codeph> resource and it is in the <codeph>Ready</codeph> phase.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a file named <codeph>dpudeployment.yaml</codeph> with the following content:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: svc.dpu.nvidia.com/v1alpha1
+kind: DPUDeployment
+metadata:
+  name: dpudeployment
+  namespace: dpf-operator-system
+spec:
+  dpus:
+    nodeEffect:
+      drain: true
+    dpuSetStrategy:
+      type: RollingUpdate
+    bfb: bf-bundle
+    flavor: hbn-ovnk
+    dpuSets:
+      - nameSuffix: "dpuset1"
+        dpuNodeSelector:
+          matchLabels:
+            feature.node.kubernetes.io/dpu-enabled: ""
+        dpuAnnotations:
+          noderesources.dpu.nvidia.com/nodesriovdevicepluginconfig: bf3-vfs
+  services:
+    hbn:
+      serviceTemplate: hbn
+      serviceConfiguration: hbn
+    ovn:
+      serviceTemplate: ovn
+      serviceConfiguration: ovn
+    doca-telemetry-service:
+      serviceTemplate: doca-telemetry-service
+      serviceConfiguration: doca-telemetry-service
+  serviceChains:
+    switches:
+      - ports:
+          - serviceInterface:
+              matchLabels:
+                uplink: p0
+          - service:
+              name: hbn
+              interface: p0_if
+      - ports:
+          - serviceInterface:
+              matchLabels:
+                uplink: p1
+          - service:
+              name: hbn
+              interface: p1_if
+      - ports:
+          - serviceInterface:
+              matchLabels:
+                port: ovn
+          - service:
+              name: hbn
+              interface: pf2dpu2_if</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the resource file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f dpudeployment.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify the <codeph>DPUDeployment</codeph> state:
+<codeblock outputclass="language-terminal">$ oc get DPUDeployment -n dpf-operator-system</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME            READY   PHASE     AGE
+dpudeployment   False   Pending   2m32s</codeblock><note type="note"><p>A <codeph>Pending</codeph> phase is expected at this stage. The <codeph>DPUDeployment</codeph> transitions to <codeph>Ready</codeph> after DPU provisioning is complete and all services are deployed.</p></note></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

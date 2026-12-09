@@ -1,0 +1,306 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-linuxptp-services-as-grandmaster-clock-gnrd">
+  <title>Configuring linuxptp services as a Telecom Grandmaster clock on Intel Granite Rapids-D hardware</title>
+  <shortdesc>You can configure the <codeph>linuxptp</codeph> services (<codeph>ptp4l</codeph>, <codeph>phc2sys</codeph>, <codeph>ts2phc</codeph>) as a Telecom Grandmaster (T-GM) on Intel Granite Rapids-D (GNR-D) hardware that uses onboard Network Acceleration Complex (NAC) ports and optional Carter Flat expansion network interface cards (NICs).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have verified your qualified GNR-D hardware layout, including NAC ports, Carter Flat ports, and interface naming.</li>
+        <li>The OpenShift CLI (<codeph>oc</codeph>) is installed.</li>
+        <li>You are logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>The PTP Operator is installed.</li>
+        <li>You have verified that interface names and GNSS serial paths are aligned with your qualified hardware layout.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The platform clock synchronizes to the GNSS time source.</p>
+      <p>Configuring a GNR-D T-GM requires two custom resources (CRs). This procedure creates the <codeph>PtpConfig</codeph> CR, which configures the overall PTP clock and clock behaviors. After you complete this procedure, you must also create a <codeph>HardwareConfig</codeph> CR to define the hardware parameters. The deployment is not complete until you create both CRs.</p>
+      <note type="important">
+        <p>For GNR-D T-GM deployments, the <codeph>HardwareConfig</codeph> CR supersedes the <codeph>plugins</codeph> stanza (for example, the <codeph>e825</codeph> and <codeph>e830</codeph> plugins) that earlier releases used in the <codeph>PtpConfig</codeph> CR. Do not add a <codeph>plugins</codeph> stanza to the <codeph>PtpConfig</codeph> CR for GNR-D T-GM deployments. Configuring both the <codeph>plugins</codeph> stanza and a <codeph>HardwareConfig</codeph> CR is not supported and can result in an incorrect configuration.</p>
+      </note>
+      <p>Telecom Grandmaster clock configuration on Intel Granite Rapids-D (GNR-D) hardware is a Technology Preview feature only.</p>
+      <note type="important">
+        <p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p>
+        <p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>PtpConfig</codeph> custom resource (CR) that matches your qualified GNR-D Telecom Grandmaster hardware layout:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml"># Example Telecom Grandmaster PtpConfig for Intel Granite Rapids-D (GNR-D).
+#
+# Note:  This example configuration should be customized to match the desired
+# configuration For this GNR-D T-GM configuration, we support GNSS incoming to
+# the onboard connection, and up to 24 Time Transmitter ports including any NAC
+# ports and any additional Carter Flats ports.
+#
+# Note:  Holdover, GNSS, and DPLL settings are configured in a separate
+# HardwareConfig CR and must not be set in the PtpConfig plugins section. Do not
+# add a plugins stanza to this PtpConfig CR for GNR-D T-GM deployments.
+#
+# Note:  Interface names use the RHEL 10 np&lt;port&gt; suffix for Dell GNR-D
+# on OpenShift 5.0 and later. For example, eno8703 is eno8703np0.
+apiVersion: ptp.openshift.io/v1
+kind: PtpConfig
+metadata:
+  name: gnrd-tgm
+  namespace: openshift-ptp
+  annotations:
+    ran.openshift.io/ztp-deploy-wave: "10"
+spec:
+  profile:
+    - name: "grandmaster"
+      ptp4lOpts: "-2 --summary_interval -4"
+      phc2sysOpts: -r -u 0 -m -w -N 8 -R 16 -n 24 -s eno8703np0
+      ptpSchedulingPolicy: SCHED_FIFO
+      ptpSchedulingPriority: 10
+      ptpSettings:
+        logReduce: "true"
+      ts2phcOpts: "-m"
+      ts2phcConf: |
+        [nmea]
+        ts2phc.master 1
+        [global]
+        use_syslog  0
+        verbose 1
+        logging_level 7
+        ts2phc.pulsewidth 100000000
+        ts2phc.nmea_serialport autodetect
+        [eno8703np0]
+        ts2phc.extts_polarity rising
+        ts2phc.extts_correction 0
+        ts2phc.master  0
+        ts2phc.channel 0
+        ts2phc.pin_index 1
+        # This should be one section per Carter Flats (e830) card:
+        [enp108s0f0np0]
+        ts2phc.extts_polarity rising
+        ts2phc.extts_correction 0
+        ts2phc.master 0
+        ts2phc.channel 0
+        ts2phc.pin_index 1
+        [enp110s0f0np0]
+        ts2phc.extts_polarity rising
+        ts2phc.extts_correction 0
+        ts2phc.master 0
+        ts2phc.channel 0
+        ts2phc.pin_index 1
+      ptp4lConf: |
+        # All TimeTransmitter ports should be outlined here with 'masterOnly 1'
+        #[eno8303np0]
+        # ** Host management interface
+        [eno8403np1]
+        masterOnly 1
+        [eno8503np2]
+        masterOnly 1
+        [eno8603np3]
+        masterOnly 1
+        [eno8703np0]
+        masterOnly 1
+        [eno8803np1]
+        masterOnly 1
+        [eno8903np2]
+        masterOnly 1
+        [eno9003np3]
+        masterOnly 1
+        [enp108s0f0np0]
+        masterOnly 1
+        [enp108s0f1np1]
+        masterOnly 1
+        [enp108s0f2np2]
+        masterOnly 1
+        [enp108s0f3np3]
+        masterOnly 1
+        [enp108s0f4np4]
+        masterOnly 1
+        [enp108s0f5np5]
+        masterOnly 1
+        [enp108s0f6np6]
+        masterOnly 1
+        [enp108s0f7np7]
+        masterOnly 1
+        [enp110s0f0np0]
+        masterOnly 1
+        [enp110s0f1np1]
+        masterOnly 1
+        [enp110s0f2np2]
+        masterOnly 1
+        [enp110s0f3np3]
+        masterOnly 1
+        [enp110s0f4np4]
+        masterOnly 1
+        [enp110s0f5np5]
+        masterOnly 1
+        [enp110s0f6np6]
+        masterOnly 1
+        [enp110s0f7np7]
+        masterOnly 1
+        [global]
+        #
+        # Default Data Set
+        #
+        twoStepFlag 1
+        priority1 128
+        priority2 128
+        domainNumber 24
+        #utc_offset 37
+        clockClass 6
+        clockAccuracy 0x27
+        offsetScaledLogVariance 0xFFFF
+        free_running 0
+        freq_est_interval 1
+        dscp_event 0
+        dscp_general 0
+        dataset_comparison G.8275.x
+        G.8275.defaultDS.localPriority 128
+        #
+        # Port Data Set
+        #
+        logAnnounceInterval -3
+        logSyncInterval -4
+        logMinDelayReqInterval -4
+        logMinPdelayReqInterval 0
+        announceReceiptTimeout 3
+        syncReceiptTimeout 0
+        delayAsymmetry 0
+        fault_reset_interval 4
+        neighborPropDelayThresh 20000000
+        masterOnly 0
+        G.8275.portDS.localPriority 128
+        #
+        # Run time options
+        #
+        assume_two_step 0
+        logging_level 6
+        path_trace_enabled 0
+        follow_up_info 0
+        hybrid_e2e 0
+        inhibit_multicast_service 0
+        net_sync_monitor 0
+        tc_spanning_tree 0
+        tx_timestamp_timeout 50
+        unicast_listen 0
+        unicast_master_table 0
+        unicast_req_duration 3600
+        use_syslog 1
+        verbose 0
+        summary_interval -4
+        kernel_leap 1
+        check_fup_sync 0
+        #
+        # Servo Options
+        #
+        pi_proportional_const 0.0
+        pi_integral_const 0.0
+        pi_proportional_scale 0.0
+        pi_proportional_exponent -0.3
+        pi_proportional_norm_max 0.7
+        pi_integral_scale 0.0
+        pi_integral_exponent 0.4
+        pi_integral_norm_max 0.3
+        step_threshold 0.0
+        first_step_threshold 0.00002
+        clock_servo pi
+        sanity_freq_limit  200000000
+        ntpshm_segment 0
+        #
+        # Transport options
+        #
+        transportSpecific 0x0
+        ptp_dst_mac 01:1B:19:00:00:00
+        p2p_dst_mac 01:80:C2:00:00:0E
+        udp_ttl 1
+        udp6_scope 0x0E
+        uds_address /var/run/ptp4l
+        #
+        # Default interface options
+        #
+        clock_type BC
+        network_transport L2
+        delay_mechanism E2E
+        time_stamping hardware
+        tsproc_mode filter
+        delay_filter moving_median
+        delay_filter_length 10
+        egressLatency 0
+        ingressLatency 0
+        boundary_clock_jbod 1
+        #
+        # Clock description
+        #
+        productDescription ;;
+        revisionData ;;
+        manufacturerIdentity 00:00:00
+        userDescription ;
+        timeSource 0x20
+  recommend:
+    - match:
+      - nodeLabel: node-role.kubernetes.io/$mcp
+      priority: 4
+      profile: grandmaster</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>eno8703np0</codeph>
+                </dt>
+                <dd>Specifies the example leading NAC interface name used in <codeph>phc2sysOpts</codeph> and the primary <codeph>ts2phcConf</codeph> stanza. Replace this value with the NAC interface name from your qualified GNR-D hardware layout.</dd>
+              </dlentry>
+              <dlentry>
+                <dt><codeph>enp108s0f0np0</codeph> and <codeph>enp110s0f0np0</codeph></dt>
+                <dd>Specify the example Carter Flat (E830) interface names used as Carter Flat <codeph>ts2phcConf</codeph> stanzas. Replace these values with your Carter Flat interface names. Add or remove stanzas if you install fewer than two expansion cards.</dd>
+              </dlentry>
+              <dlentry>
+                <dt><codeph>enp108s0f1np1</codeph> through <codeph>enp108s0f7np7</codeph> and <codeph>enp110s0f1np1</codeph> through <codeph>enp110s0f7np7</codeph></dt>
+                <dd>Specify additional example time transmitter interfaces on the two Carter Flat cards as <codeph>masterOnly 1</codeph> ports in <codeph>ptp4lConf</codeph>. Align or remove these stanzas to match your port count and naming.</dd>
+              </dlentry>
+              <dlentry>
+                <dt><codeph>eno8403np1</codeph>, <codeph>eno8503np2</codeph>, <codeph>eno8603np3</codeph>, <codeph>eno8703np0</codeph>, <codeph>eno8803np1</codeph>, <codeph>eno8903np2</codeph>, and <codeph>eno9003np3</codeph></dt>
+                <dd>Specify example onboard NAC time transmitter interfaces as <codeph>masterOnly 1</codeph> ports in <codeph>ptp4lConf</codeph>. Replace these values with your NAC port names. Remove stanzas you do not use.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <note type="note">
+            <p>The interface names in this example are the names that RHEL 10 assigns on Dell GNR-D hardware. OpenShift Container Platform 5.0 and later uses RHEL 10, which appends an <codeph>np&lt;port&gt;</codeph> suffix to each interface name.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Customize interface names, <codeph>ts2phcConf</codeph>, <codeph>ptp4lConf</codeph>, and the <codeph>recommend</codeph> stanza in the preceding example to match your qualified hardware layout.</cmd>
+      </step>
+      <step>
+        <cmd>Add or remove Carter Flat interface blocks in <codeph>ts2phcConf</codeph> and <codeph>ptp4lConf</codeph> to match the number of expansion cards on your server.</cmd>
+      </step>
+      <step>
+        <cmd>In the <codeph>recommend</codeph> stanza, replace the <codeph>$mcp</codeph> placeholder with the machine config pool label for the nodes that run this PTP profile, for example, <codeph>worker</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Save the customized <codeph>PtpConfig</codeph> CR as <codeph>gnrd-grandmaster-clock-ptp-config.yaml</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>PtpConfig</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f gnrd-grandmaster-clock-ptp-config.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the <codeph>PtpConfig</codeph> profile is applied:
+<ol><li>Retrieve the pods in the <codeph>openshift-ptp</codeph> namespace by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -n openshift-ptp -o wide</codeblock></li><li>Review <codeph>linuxptp</codeph> daemon logs for the pod on your Granite Rapids-D node by running the following command, replacing <codeph>&lt;linuxptp_daemon_pod&gt;</codeph> with the pod name that is scheduled on your target node:
+<codeblock outputclass="language-terminal">$ oc logs &lt;linuxptp_daemon_pod&gt; -n openshift-ptp -c linuxptp-daemon-container</codeblock></li></ol></li>
+      </ol>
+    </result>
+    <postreq>
+      <ul>
+        <li>To complete the GNR-D T-GM deployment, you must create a <codeph>HardwareConfig</codeph> CR to define the holdover, GNSS, and DPLL hardware parameters. For more information, see "Configuring the HardwareConfig CR for a Telecom Grandmaster clock on Intel Granite Rapids-D hardware".</li>
+      </ul>
+    </postreq>
+  </taskbody>
+</task>

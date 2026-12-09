@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="olm-filtering-fbc">
+  <title>Updating or filtering a file-based catalog image</title>
+  <shortdesc>To keep your catalog accurate and ensure users can safely upgrade installed Operators, you can use the <codeph>opm</codeph> CLI to extract, edit, and rebuild a file-based catalog image. You can also specify deprecation messages for packages, channels, and bundles.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have the following on your workstation:
+<ul><li>The <codeph>opm</codeph> CLI.</li><li><codeph>podman</codeph> version 1.9.3+.</li><li>A file-based catalog image.</li><li>A catalog directory structure recently initialized on your workstation related to this catalog.
+<p>If you do not have an initialized catalog directory, create the directory and generate the Dockerfile. For more information, see the "Initialize the catalog" step from the "Creating a file-based catalog image" procedure.</p></li></ul></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>After you complete the changes, you can rebuild the image as an updated version of the catalog.</p>
+      <note type="note">
+        <p>Alternatively, if you already have a catalog image on a mirror registry, you can use the oc-mirror CLI plugin to automatically prune any removed images from an updated source version of that catalog image while mirroring it to the target registry.</p>
+        <p>For more information about the oc-mirror plugin and this use case, see "Mirroring images for a disconnected installation using the oc-mirror plugin v2".</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Extract the contents of the catalog image in YAML format to an <codeph>index.yaml</codeph> file in your catalog directory:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ opm render &lt;registry&gt;/&lt;namespace&gt;/&lt;catalog_image_name&gt;:&lt;tag&gt; \
+    -o yaml &gt; &lt;catalog_dir&gt;/index.yaml</codeblock>
+          <note type="note">
+            <p>Alternatively, you can use the <codeph>-o json</codeph> flag to output in JSON format.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Modify the contents of the resulting <codeph>index.yaml</codeph> file to your specifications:
+</cmd>
+        <info>
+          <note type="important">
+            <p>After a bundle has been published in a catalog, assume that one of your users has installed it. Ensure that all previously published bundles in a catalog have an update path to the current or newer channel head to avoid stranding users that have that version installed.</p>
+          </note>
+          <div>
+            <ul>
+              <li>To add an Operator, follow the steps for creating package, bundle, and channel entries in the "Creating a file-based catalog image" procedure.</li>
+              <li>To remove an Operator, delete the set of <codeph>olm.package</codeph>, <codeph>olm.channel</codeph>, and <codeph>olm.bundle</codeph> blobs that relate to the package. The following example shows a set that must be deleted to remove the <codeph>example-operator</codeph> package from the catalog:
+<p><b>Example removed entries</b></p><codeblock outputclass="language-yaml">---
+defaultChannel: release-2.7
+icon:
+  base64data: &lt;base64_string&gt;
+  mediatype: image/svg+xml
+name: example-operator
+schema: olm.package
+---
+entries:
+- name: example-operator.v2.7.0
+  skipRange: '&gt;=2.6.0 &lt;2.7.0'
+- name: example-operator.v2.7.1
+  replaces: example-operator.v2.7.0
+  skipRange: '&gt;=2.6.0 &lt;2.7.1'
+- name: example-operator.v2.7.2
+  replaces: example-operator.v2.7.1
+  skipRange: '&gt;=2.6.0 &lt;2.7.2'
+- name: example-operator.v2.7.3
+  replaces: example-operator.v2.7.2
+  skipRange: '&gt;=2.6.0 &lt;2.7.3'
+- name: example-operator.v2.7.4
+  replaces: example-operator.v2.7.3
+  skipRange: '&gt;=2.6.0 &lt;2.7.4'
+name: release-2.7
+package: example-operator
+schema: olm.channel
+---
+image: example.com/example-inc/example-operator-bundle@sha256:&lt;digest&gt;
+name: example-operator.v2.7.0
+package: example-operator
+properties:
+- type: olm.gvk
+  value:
+    group: example-group.example.io
+    kind: MyObject
+    version: v1alpha1
+- type: olm.gvk
+  value:
+    group: example-group.example.io
+    kind: MyOtherObject
+    version: v1beta1
+- type: olm.package
+  value:
+    packageName: example-operator
+    version: 2.7.0
+- type: olm.bundle.object
+  value:
+    data: &lt;base64_string&gt;
+- type: olm.bundle.object
+  value:
+    data: &lt;base64_string&gt;
+relatedImages:
+- image: example.com/example-inc/example-related-image@sha256:&lt;digest&gt;
+  name: example-related-image
+schema: olm.bundle
+---</codeblock></li>
+              <li>To add or update deprecation messages for an Operator, ensure there is a <codeph>deprecations.yaml</codeph> file in the same directory as the package’s <codeph>index.yaml</codeph> file. For information on the <codeph>deprecations.yaml</codeph> file format, see "olm.deprecations schema".</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Save your changes.</cmd>
+      </step>
+      <step>
+        <cmd>Validate the catalog:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ opm validate &lt;catalog_dir&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Rebuild the catalog:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ podman build . \
+    -f &lt;catalog_dir&gt;.Dockerfile \
+    -t &lt;registry&gt;/&lt;namespace&gt;/&lt;catalog_image_name&gt;:&lt;tag&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Push the updated catalog image to a registry:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ podman push &lt;registry&gt;/&lt;namespace&gt;/&lt;catalog_image_name&gt;:&lt;tag&gt;</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>In the web console, navigate to the OperatorHub configuration resource in the <b>Administration</b> → <b>Cluster Settings</b> → <b>Configuration</b> page.</li>
+        <li>Add the catalog source or update the existing catalog source to use the pull spec for your updated catalog image.
+<p>For more information, see "Adding a catalog source to a cluster".</p></li>
+        <li>After the catalog source is in a <b>READY</b> state, navigate to the <b>Ecosystem</b> → <b>Software Catalog</b> page. Select <b>Operators</b> under the <b>Type</b> heading and check that the changes you made are reflected in the list of Operators.</li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

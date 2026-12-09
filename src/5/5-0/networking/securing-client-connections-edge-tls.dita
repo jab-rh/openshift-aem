@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="securing-client-connections-edge-tls">
+  <title>Securing client connections with edge TLS termination</title>
+  <shortdesc>To secure traffic from clients to your gateway, configure a listener with the <codeph>Terminate</codeph> TLS mode and a <codeph>certificateRef</codeph> to an OpenShift Container Platform secret.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You created an <codeph>HTTPRoute</codeph> CR that references your gateway. The hostnames defined in this route must match or intersect with the hostnames you plan to configure on your gateway listeners.</li>
+        <li>You created a <codeph>Secret</codeph> resource containing your TLS certificate and key in the same namespace as your gateway or in a namespace permitted by a <codeph>ReferenceGrant</codeph> CR.</li>
+      </ul>
+      <note type="important">
+        <p>The configuration examples in this procedure use <codeph>openshift-default</codeph> as the <codeph>gatewayClassName</codeph> value. When creating your <codeph>Gateway</codeph> CR, ensure that the <codeph>gatewayClassName</codeph> field aligns with the <codeph>GatewayClass</codeph> CR in your cluster configuration.</p>
+      </note>
+    </prereq>
+    <context>
+      <p>This configuration terminates encryption at the gateway for <codeph>HTTPRoute</codeph> custom resource (CR) traffic that targets the listener, and forwards unencrypted traffic to the destination service. You must have both an <codeph>HTTPRoute</codeph> CR and a gateway listener configured with intersecting hostnames for edge termination to successfully connect.</p>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>Create and apply a <codeph>Gateway</codeph> CR file configured for your domain requirements by using one of the following examples:
+</cmd>
+        <info>
+          <div>
+            <ul>
+              <li>To secure multiple domains, configure separate listeners for each domain with their respective certificates as shown in the following example:
+<codeblock outputclass="language-yaml">apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: tls-basic
+  namespace: openshift-ingress
+spec:
+  gatewayClassName: openshift-default
+  listeners:
+  - name: app1-https
+    protocol: HTTPS
+    port: 443
+    hostname: app1.example.com
+    tls:
+      mode: Terminate
+      certificateRefs:
+      - kind: Secret
+        group: ""
+        name: app1-example-com-cert
+  - name: app2-https
+    protocol: HTTPS
+    port: 443
+    hostname: app2.example.com
+    tls:
+      mode: Terminate
+      certificateRefs:
+      - kind: Secret
+        group: ""
+        name: app2-example-com-cert</codeblock></li>
+              <li>To secure wildcard domains, configure a single listener with a wildcard certificate:
+<codeblock outputclass="language-yaml">apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: wildcard-gateway
+  namespace: openshift-ingress
+spec:
+  gatewayClassName: openshift-default
+  listeners:
+  - name: wildcard-https
+    protocol: HTTPS
+    port: 443
+    hostname: "+++*+++.example.com"
+    tls:
+      mode: Terminate
+      certificateRefs:
+      - kind: Secret
+        group: ""
+        name: wildcard-cert</codeblock><p>You can configure both specific domain listeners and wildcard listeners on the same <codeph>Gateway</codeph> CR. Specific matches happen before wildcard matches, so a request to <codeph>app1.example.com</codeph> uses the specific certificate rather than the wildcard certificate.</p></li>
+              <li>To secure all domains, configure a listener that listens for all routes regardless of hostname as shown in the following example:
+<codeblock outputclass="language-yaml">apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: default-gateway
+  namespace: openshift-ingress
+spec:
+  gatewayClassName: openshift-default
+  listeners:
+  - name: all-https
+    protocol: HTTPS
+    port: 443
+    tls:
+      mode: Terminate
+      certificateRefs:
+      - kind: Secret
+        group: ""
+        name: default-cert</codeblock></li>
+              <li>To use a <codeph>Secret</codeph> object in a different namespace, configure your listener and create a corresponding <codeph>ReferenceGrant</codeph> CR as shown in the following example:
+<codeblock outputclass="language-yaml">apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: cross-namespace-example
+  namespace: example-ns1
+spec:
+  gatewayClassName: openshift-default
+  listeners:
+  - name: https
+    protocol: HTTPS
+    port: 443
+    hostname: "+++*+++.example.com"
+    tls:
+      mode: Terminate
+      certificateRefs:
+      - kind: Secret
+        group: ""
+        name: wildcard-cert
+        namespace: example-ns2
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: allow-ns1-reference
+  namespace: example-ns2
+spec:
+  from:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    namespace: example-ns1
+  to:
+  - group: ""
+    kind: Secret</codeblock><p>Unlike standard OpenShift Container Platform routes that use namespace-wide annotations for cross-namespace permissions, Gateway API uses the <codeph>ReferenceGrant</codeph> CR to authorize access. This <codeph>ReferenceGrant</codeph> CR gives access from the <codeph>Gateway</codeph> CR in one namespace to the <codeph>Secret</codeph> object in another namespace.</p></li>
+            </ul>
+          </div>
+        </info>
+      </step>
+    </steps-unordered>
+    <result>
+      <ul>
+        <li>Check the listener conditions to verify that the <codeph>Gateway</codeph> CR is successfully configured and listening on port 443. The following example checks the <codeph>tls-basic</codeph> sample gateway:
+<codeblock outputclass="language-terminal">$ oc get gateway tls-basic -n openshift-ingress -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">status:
+  listeners:
+  - attachedRoutes: 1
+    conditions:
+    - lastTransitionTime: "2026-06-24T15:00:00Z"
+      message: "The listener is valid"
+      observedGeneration: 1
+      reason: Accepted
+      status: "True"
+      type: Accepted
+    - lastTransitionTime: "2026-06-24T15:00:00Z"
+      message: "The listener is ready to accept traffic"
+      observedGeneration: 1
+      reason: Programmed
+      status: "True"
+      type: Programmed
+    name: app1-https
+    supportedKinds:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

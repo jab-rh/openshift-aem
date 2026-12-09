@@ -1,0 +1,441 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="talo-about-cgu-crs">
+  <title>About the ClusterGroupUpgrade CR</title>
+  <shortdesc>The Topology Aware Lifecycle Manager (TALM) builds the remediation plan from the <codeph>ClusterGroupUpgrade</codeph> CR for a group of clusters. You can define the following specifications in a <codeph>ClusterGroupUpgrade</codeph> CR:</shortdesc>
+  <conbody>
+    <ul>
+      <li>Clusters in the group</li>
+      <li>Blocking <codeph>ClusterGroupUpgrade</codeph> CRs</li>
+      <li>Applicable list of managed policies</li>
+      <li>Number of concurrent updates</li>
+      <li>Applicable canary updates</li>
+      <li>Actions to perform before and after the update</li>
+      <li>Update timing</li>
+    </ul>
+    <p>You can control the start time of an update using the <codeph>enable</codeph> field in the <codeph>ClusterGroupUpgrade</codeph> CR.
+For example, if you have a scheduled maintenance window of four hours, you can prepare a <codeph>ClusterGroupUpgrade</codeph> CR with the <codeph>enable</codeph> field set to <codeph>false</codeph>.</p>
+    <p>You can set the timeout by configuring the <codeph>spec.remediationStrategy.timeout</codeph> setting as follows:</p>
+    <codeblock outputclass="language-yaml">spec
+  remediationStrategy:
+          maxConcurrency: 1
+          timeout: 240</codeblock>
+    <p>You can use the <codeph>batchTimeoutAction</codeph> to determine what happens if an update fails for a cluster.
+You can specify <codeph>continue</codeph> to skip the failing cluster and continue to upgrade other clusters, or <codeph>abort</codeph> to stop policy remediation for all clusters.
+Once the timeout elapses, TALM removes all <codeph>enforce</codeph> policies to ensure that no further updates are made to clusters.</p>
+    <p>To apply the changes, you set the <codeph>enabled</codeph> field to <codeph>true</codeph>.</p>
+    <p>For more information see the "Applying update policies to managed clusters" section.</p>
+    <p>As TALM works through remediation of the policies to the specified clusters, the <codeph>ClusterGroupUpgrade</codeph> CR can report true or false statuses for a number of conditions.</p>
+    <note type="note">
+      <p>After TALM completes a cluster update, the cluster does not update again under the control of the same <codeph>ClusterGroupUpgrade</codeph> CR. You must create a new <codeph>ClusterGroupUpgrade</codeph> CR in the following cases:</p>
+      <ul>
+        <li>When you need to update the cluster again</li>
+        <li>When the cluster changes to non-compliant with the <codeph>inform</codeph> policy after being updated</li>
+      </ul>
+    </note>
+    <section id="selecting_clusters">
+      <title>Selecting clusters</title>
+      <p>TALM builds a remediation plan and selects clusters based on the following fields:</p>
+      <ul>
+        <li>The <codeph>clusterLabelSelector</codeph> field specifies the labels of the clusters that you want to update. This consists of a list of the standard label selectors from <codeph>k8s.io/apimachinery/pkg/apis/meta/v1</codeph>. Each selector in the list uses either label value pairs or label expressions. Matches from each selector are added to the final list of clusters along with the matches from the <codeph>clusterSelector</codeph> field and the <codeph>cluster</codeph> field.</li>
+        <li>The <codeph>clusters</codeph> field specifies a list of clusters to update.</li>
+        <li>The <codeph>canaries</codeph> field specifies the clusters for canary updates.</li>
+        <li>The <codeph>maxConcurrency</codeph> field specifies the number of clusters to update in a batch.</li>
+        <li>The <codeph>actions</codeph> field specifies <codeph>beforeEnable</codeph> actions that TALM takes as it begins the update process, and <codeph>afterCompletion</codeph> actions that TALM takes as it completes policy remediation for each cluster.</li>
+      </ul>
+      <p>You can use the <codeph>clusters</codeph>, <codeph>clusterLabelSelector</codeph>, and <codeph>clusterSelector</codeph> fields together to create a combined list of clusters.</p>
+      <p>The remediation plan starts with the clusters listed in the <codeph>canaries</codeph> field. Each canary cluster forms a single-cluster batch.</p>
+      <p>
+        <b>Sample <codeph>ClusterGroupUpgrade</codeph> CR with the enabled <codeph>field</codeph> set to <codeph>false</codeph></b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  creationTimestamp: '2022-11-18T16:27:15Z'
+  finalizers:
+    - ran.openshift.io/cleanup-finalizer
+  generation: 1
+  name: talm-cgu
+  namespace: talm-namespace
+  resourceVersion: '40451823'
+  uid: cca245a5-4bca-45fa-89c0-aa6af81a596c
+Spec:
+  actions:
+    afterCompletion:
+      addClusterLabels:
+        upgrade-done: ""
+      deleteClusterLabels:
+        upgrade-running: ""
+      deleteObjects: true
+    beforeEnable:
+      addClusterLabels:
+        upgrade-running: ""
+  clusters:
+    - spoke1
+  enable: false
+  managedPolicies:
+    - talm-policy
+  preCaching: false
+  remediationStrategy:
+    canaries:
+        - spoke1
+    maxConcurrency: 2
+    timeout: 240
+  clusterLabelSelectors:
+    - matchExpressions:
+      - key: label1
+      operator: In
+      values:
+        - value1a
+        - value1b
+  batchTimeoutAction:
+status:
+    computedMaxConcurrency: 2
+    conditions:
+      - lastTransitionTime: '2022-11-18T16:27:15Z'
+        message: All selected clusters are valid
+        reason: ClusterSelectionCompleted
+        status: 'True'
+        type: ClustersSelected
+      - lastTransitionTime: '2022-11-18T16:27:15Z'
+        message: Completed validation
+        reason: ValidationCompleted
+        status: 'True'
+        type: Validated
+      - lastTransitionTime: '2022-11-18T16:37:16Z'
+        message: Not enabled
+        reason: NotEnabled
+        status: 'False'
+        type: Progressing
+    managedPoliciesForUpgrade:
+      - name: talm-policy
+        namespace: talm-namespace
+    managedPoliciesNs:
+      talm-policy: talm-namespace
+    remediationPlan:
+      - - spoke1
+      - - spoke2
+        - spoke3
+    status:</codeblock>
+      <ul>
+        <li><codeph>Spec.actions.afterCompletion</codeph> specifies the action that TALM takes when it completes policy remediation for each cluster.</li>
+        <li><codeph>Spec.actions.beforeEnable</codeph> specifies the action that TALM takes as it begins the update process.</li>
+        <li><codeph>Spec.clusters</codeph> defines the list of clusters to update.</li>
+        <li><codeph>Spec.enable</codeph> the <codeph>enable</codeph> field is set to <codeph>false</codeph>.</li>
+        <li><codeph>Spec.managedPolicies</codeph> lists the user-defined set of policies to remediate.</li>
+        <li><codeph>Spec.remediationStrategy</codeph> defines the specifics of the cluster updates.</li>
+        <li><codeph>Spec.preCaching.canaries</codeph> defines the clusters for canary updates.</li>
+        <li><codeph>Spec.preCaching.maxConcurrency</codeph> defines the maximum number of concurrent updates in a batch. The number of remediation batches is the number of canary clusters, plus the number of clusters, except the canary clusters, divided by the <codeph>maxConcurrency</codeph> value. The clusters that are already compliant with all the managed policies are excluded from the remediation plan.</li>
+        <li><codeph>Spec.clusterLabelSelectors</codeph> displays the parameters for selecting clusters.</li>
+        <li><codeph>Spec.batchTimeoutAction</codeph> controls what happens if a batch times out. Possible values are <codeph>abort</codeph> or <codeph>continue</codeph>. If unspecified, the default is <codeph>continue</codeph>.</li>
+        <li><codeph>status</codeph> displays information about the status of the updates.</li>
+        <li><codeph>Spec.preCaching.conditions.type</codeph> the <codeph>ClustersSelected</codeph> condition shows that all selected clusters are valid.</li>
+        <li><codeph>Spec.preCaching.conditions.type</codeph> the <codeph>Validated</codeph> condition shows that all selected clusters have been validated.</li>
+      </ul>
+      <note type="note">
+        <p>Any failures during the update of a canary cluster stops the update process.</p>
+      </note>
+      <p>When the remediation plan is successfully created, you can you set the <codeph>enable</codeph> field to <codeph>true</codeph> and TALM starts to update the non-compliant clusters with the specified managed policies.</p>
+      <note type="note">
+        <p>You can only make changes to the <codeph>spec</codeph> fields if the <codeph>enable</codeph> field of the <codeph>ClusterGroupUpgrade</codeph> CR is set to <codeph>false</codeph>.</p>
+      </note>
+    </section>
+    <section id="validating">
+      <title>Validating</title>
+      <p>TALM checks that all specified managed policies are available and correct, and uses the <codeph>Validated</codeph> condition to report the status and reasons as follows:</p>
+      <ul>
+        <li>
+          <codeph>true</codeph>
+          <p>Validation is completed.</p>
+        </li>
+        <li>
+          <codeph>false</codeph>
+          <p>Policies are missing or invalid, or an invalid platform image has been specified.</p>
+        </li>
+      </ul>
+    </section>
+    <section id="precaching">
+      <title>Pre-caching</title>
+      <p>Clusters might have limited bandwidth to access the container image registry, which can cause a timeout before the updates are completed. On single-node OpenShift clusters, you can use pre-caching to avoid this. The container image pre-caching starts when you create a <codeph>ClusterGroupUpgrade</codeph> CR with the <codeph>preCaching</codeph> field set to <codeph>true</codeph>.
+TALM compares the available disk space with the estimated OpenShift Container Platform image size to ensure that there is enough space. If a cluster has insufficient space, TALM cancels pre-caching for that cluster and does not remediate policies on it.</p>
+      <p>TALM uses the <codeph>PrecacheSpecValid</codeph> condition to report status information as follows:</p>
+      <ul>
+        <li>
+          <codeph>true</codeph>
+          <p>The pre-caching spec is valid and consistent.</p>
+        </li>
+        <li>
+          <codeph>false</codeph>
+          <p>The pre-caching spec is incomplete.</p>
+        </li>
+      </ul>
+      <p>TALM uses the <codeph>PrecachingSucceeded</codeph> condition to report status information as follows:</p>
+      <ul>
+        <li>
+          <codeph>true</codeph>
+          <p>TALM has concluded the pre-caching process. If pre-caching fails for any cluster, the update fails for that cluster but proceeds for all other clusters. A message informs you if pre-caching has failed for any clusters.</p>
+        </li>
+        <li>
+          <codeph>false</codeph>
+          <p>Pre-caching is still in progress for one or more clusters or has failed for all clusters.</p>
+        </li>
+      </ul>
+      <p>For more information see the "Using the container image pre-cache feature" section.</p>
+    </section>
+    <section id="updating_clusters">
+      <title>Updating clusters</title>
+      <p>TALM enforces the policies following the remediation plan.
+Enforcing the policies for subsequent batches starts immediately after all the clusters of the current batch are compliant with all the managed policies. If the batch times out, TALM moves on to the next batch. The timeout value of a batch is the <codeph>spec.timeout</codeph> field divided by the number of batches in the remediation plan.</p>
+      <p>TALM uses the <codeph>Progressing</codeph> condition to report the status and reasons as follows:</p>
+      <ul>
+        <li>
+          <codeph>true</codeph>
+          <p>TALM is remediating non-compliant policies.</p>
+        </li>
+        <li>
+          <codeph>false</codeph>
+          <p>The update is not in progress. Possible reasons for this are:</p>
+          <ul>
+            <li>All clusters are compliant with all the managed policies.</li>
+            <li>The update timed out as policy remediation took too long.</li>
+            <li>Blocking CRs are missing from the system or have not yet completed.</li>
+            <li>The <codeph>ClusterGroupUpgrade</codeph> CR is not enabled.</li>
+          </ul>
+        </li>
+      </ul>
+      <note type="note">
+        <p>The managed policies apply in the order that they are listed in the <codeph>managedPolicies</codeph> field in the <codeph>ClusterGroupUpgrade</codeph> CR. One managed policy is applied to the specified clusters at a time. When a cluster complies with the current policy, the next managed policy is applied to it.</p>
+      </note>
+      <p>
+        <b>Sample <codeph>ClusterGroupUpgrade</codeph> CR in the <codeph>Progressing</codeph> state</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  creationTimestamp: '2022-11-18T16:27:15Z'
+  finalizers:
+    - ran.openshift.io/cleanup-finalizer
+  generation: 1
+  name: talm-cgu
+  namespace: talm-namespace
+  resourceVersion: '40451823'
+  uid: cca245a5-4bca-45fa-89c0-aa6af81a596c
+Spec:
+  actions:
+    afterCompletion:
+      deleteObjects: true
+    beforeEnable: {}
+  clusters:
+    - spoke1
+  enable: true
+  managedPolicies:
+    - talm-policy
+  preCaching: true
+  remediationStrategy:
+    canaries:
+        - spoke1
+    maxConcurrency: 2
+    timeout: 240
+  clusterLabelSelectors:
+    - matchExpressions:
+      - key: label1
+      operator: In
+      values:
+        - value1a
+        - value1b
+  batchTimeoutAction:
+status:
+    clusters:
+      - name: spoke1
+        state: complete
+    computedMaxConcurrency: 2
+    conditions:
+      - lastTransitionTime: '2022-11-18T16:27:15Z'
+        message: All selected clusters are valid
+        reason: ClusterSelectionCompleted
+        status: 'True'
+        type: ClustersSelected
+      - lastTransitionTime: '2022-11-18T16:27:15Z'
+        message: Completed validation
+        reason: ValidationCompleted
+        status: 'True'
+        type: Validated
+      - lastTransitionTime: '2022-11-18T16:37:16Z'
+        message: Remediating non-compliant policies
+        reason: InProgress
+        status: 'True'
+        type: Progressing
+    managedPoliciesForUpgrade:
+      - name: talm-policy
+        namespace: talm-namespace
+    managedPoliciesNs:
+      talm-policy: talm-namespace
+    remediationPlan:
+      - - spoke1
+      - - spoke2
+        - spoke3
+    status:
+      currentBatch: 2
+      currentBatchRemediationProgress:
+        spoke2:
+          state: Completed
+        spoke3:
+          policyIndex: 0
+          state: InProgress
+      currentBatchStartedAt: '2022-11-18T16:27:16Z'
+      startedAt: '2022-11-18T16:27:15Z'</codeblock>
+      <p>The <codeph>Progressing</codeph> fields show that TALM is in the process of remediating policies.</p>
+    </section>
+    <section id="update_status">
+      <title>Update status</title>
+      <p>TALM uses the <codeph>Succeeded</codeph> condition to report the status and reasons as follows:</p>
+      <ul>
+        <li>
+          <codeph>true</codeph>
+          <p>All clusters are compliant with the specified managed policies.</p>
+        </li>
+        <li>
+          <codeph>false</codeph>
+          <p>Policy remediation failed as there were no clusters available for remediation, or because policy remediation took too long for one of the following reasons:</p>
+          <ul>
+            <li>The current batch contains canary updates and the cluster in the batch does not comply with all the managed policies within the batch timeout.</li>
+            <li>Clusters did not comply with the managed policies within the <codeph>timeout</codeph> value specified in the <codeph>remediationStrategy</codeph> field.</li>
+          </ul>
+        </li>
+      </ul>
+      <p>
+        <b>Sample <codeph>ClusterGroupUpgrade</codeph> CR in the <codeph>Succeeded</codeph> state</b>
+      </p>
+      <codeblock outputclass="language-yaml">    apiVersion: ran.openshift.io/v1alpha1
+    kind: ClusterGroupUpgrade
+    metadata:
+      name: cgu-upgrade-complete
+      namespace: default
+    spec:
+      clusters:
+      - spoke1
+      - spoke4
+      enable: true
+      managedPolicies:
+      - policy1-common-cluster-version-policy
+      - policy2-common-pao-sub-policy
+      remediationStrategy:
+        maxConcurrency: 1
+        timeout: 240
+    status:
+      clusters:
+        - name: spoke1
+          state: complete
+        - name: spoke4
+          state: complete
+      conditions:
+      - message: All selected clusters are valid
+        reason: ClusterSelectionCompleted
+        status: "True"
+        type: ClustersSelected
+      - message: Completed validation
+        reason: ValidationCompleted
+        status: "True"
+        type: Validated
+      - message: All clusters are compliant with all the managed policies
+        reason: Completed
+        status: "False"
+        type: Progressing
+      - message: All clusters are compliant with all the managed policies
+        reason: Completed
+        status: "True"
+        type: Succeeded
+      managedPoliciesForUpgrade:
+      - name: policy1-common-cluster-version-policy
+        namespace: default
+      - name: policy2-common-pao-sub-policy
+        namespace: default
+      remediationPlan:
+      - - spoke1
+      - - spoke4
+      status:
+        completedAt: '2022-11-18T16:27:16Z'
+        startedAt: '2022-11-18T16:27:15Z'</codeblock>
+      <ul>
+        <li><codeph>spec.conditions.type</codeph> in the <codeph>Progressing</codeph> fields, the status is <codeph>false</codeph> as the update has completed; clusters are compliant with all the managed policies.</li>
+        <li><codeph>spec.conditions.type</codeph> the <codeph>Succeeded</codeph> fields show that the validations completed successfully.</li>
+        <li><codeph>status</codeph> the <codeph>status</codeph> field includes a list of clusters and their respective statuses. The status of a cluster can be <codeph>complete</codeph> or <codeph>timedout</codeph>.</li>
+      </ul>
+      <p>
+        <b>Sample <codeph>ClusterGroupUpgrade</codeph> CR in the <codeph>timedout</codeph> state</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  creationTimestamp: '2022-11-18T16:27:15Z'
+  finalizers:
+    - ran.openshift.io/cleanup-finalizer
+  generation: 1
+  name: talm-cgu
+  namespace: talm-namespace
+  resourceVersion: '40451823'
+  uid: cca245a5-4bca-45fa-89c0-aa6af81a596c
+spec:
+  actions:
+    afterCompletion:
+      deleteObjects: true
+    beforeEnable: {}
+  clusters:
+    - spoke1
+    - spoke2
+  enable: true
+  managedPolicies:
+    - talm-policy
+  preCaching: false
+  remediationStrategy:
+    maxConcurrency: 2
+    timeout: 240
+status:
+  clusters:
+    - name: spoke1
+      state: complete
+    - currentPolicy:
+        name: talm-policy
+        status: NonCompliant
+      name: spoke2
+      state: timedout
+  computedMaxConcurrency: 2
+  conditions:
+    - lastTransitionTime: '2022-11-18T16:27:15Z'
+      message: All selected clusters are valid
+      reason: ClusterSelectionCompleted
+      status: 'True'
+      type: ClustersSelected
+    - lastTransitionTime: '2022-11-18T16:27:15Z'
+      message: Completed validation
+      reason: ValidationCompleted
+      status: 'True'
+      type: Validated
+    - lastTransitionTime: '2022-11-18T16:37:16Z'
+      message: Policy remediation took too long
+      reason: TimedOut
+      status: 'False'
+      type: Progressing
+    - lastTransitionTime: '2022-11-18T16:37:16Z'
+      message: Policy remediation took too long
+      reason: TimedOut
+      status: 'False'
+      type: Succeeded
+  managedPoliciesForUpgrade:
+    - name: talm-policy
+      namespace: talm-namespace
+  managedPoliciesNs:
+    talm-policy: talm-namespace
+  remediationPlan:
+    - - spoke1
+      - spoke2
+  status:
+        startedAt: '2022-11-18T16:27:15Z'
+        completedAt: '2022-11-18T20:27:15Z'</codeblock>
+      <ul>
+        <li><codeph>status.clusters.currentPolicy</codeph> if a cluster’s state is <codeph>timedout</codeph>, the <codeph>currentPolicy</codeph> field shows the name of the policy and the policy status.</li>
+        <li><codeph>status.conditions.type</codeph> the status for <codeph>succeeded</codeph> is <codeph>false</codeph> and the message indicates that policy remediation took too long.</li>
+      </ul>
+    </section>
+  </conbody>
+</concept>

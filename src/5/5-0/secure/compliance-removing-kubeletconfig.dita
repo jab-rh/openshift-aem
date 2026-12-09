@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="compliance-removing-kubeletconfig">
+  <title>Remove a KubeletConfig remediation</title>
+  <shortdesc><codeph>KubeletConfig</codeph> remediations are included in node-level profiles. To remove a <codeph>KubeletConfig</codeph> remediation, you must manually remove it from the <codeph>KubeletConfig</codeph> objects.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Locate the <codeph>scan-name</codeph> and compliance check for the <codeph>one-rule-tp-node-master-kubelet-eviction-thresholds-set-hard-imagefs-available</codeph> remediation:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-compliance get remediation \ one-rule-tp-node-master-kubelet-eviction-thresholds-set-hard-imagefs-available -o yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: compliance.openshift.io/v1alpha1
+kind: ComplianceRemediation
+metadata:
+  annotations:
+    compliance.openshift.io/xccdf-value-used: var-kubelet-evictionhard-imagefs-available
+  creationTimestamp: "2022-01-05T19:52:27Z"
+  generation: 1
+  labels:
+    compliance.openshift.io/scan-name: one-rule-tp-node-master
+    compliance.openshift.io/suite: one-rule-ssb-node
+  name: one-rule-tp-node-master-kubelet-eviction-thresholds-set-hard-imagefs-available
+  namespace: openshift-compliance
+  ownerReferences:
+  - apiVersion: compliance.openshift.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: ComplianceCheckResult
+    name: one-rule-tp-node-master-kubelet-eviction-thresholds-set-hard-imagefs-available
+    uid: fe8e1577-9060-4c59-95b2-3e2c51709adc
+  resourceVersion: "84820"
+  uid: 5339d21a-24d7-40cb-84d2-7a2ebb015355
+spec:
+  apply: true
+  current:
+    object:
+      apiVersion: machineconfiguration.openshift.io/v1
+      kind: KubeletConfig
+      spec:
+        kubeletConfig:
+          evictionHard:
+            imagefs.available: 10%
+  outdated: {}
+  type: Configuration
+status:
+  applicationState: Applied</codeblock>
+          <p>where:</p>
+          <ul>
+            <li><codeph>metadata.labels.compliance.openshift.io/scan-name</codeph> specifies the scan name of the remediation.</li>
+            <li><codeph>spec.current.object.spec.kubeletConfig.evictionHard.imagefs.available</codeph> specifies the remediation that was added to the <codeph>KubeletConfig</codeph> objects.
+<note type="note"><p>If the remediation invokes an <codeph>evictionHard</codeph> kubelet configuration, you must specify all of the <codeph>evictionHard</codeph> parameters: <codeph>memory.available</codeph>, <codeph>nodefs.available</codeph>, <codeph>nodefs.inodesFree</codeph>, <codeph>imagefs.available</codeph>, and <codeph>imagefs.inodesFree</codeph>. If you do not specify all parameters, only the specified parameters are applied and the remediation will not function properly.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove the remediation:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Set <codeph>apply</codeph> to false for the remediation object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc -n openshift-compliance patch \
+complianceremediations/one-rule-tp-node-master-kubelet-eviction-thresholds-set-hard-imagefs-available \
+-p '{"spec":{"apply":false}}' --type=merge</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Using the <codeph>scan-name</codeph>, find the <codeph>KubeletConfig</codeph> object that the remediation was applied to:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc -n openshift-compliance get kubeletconfig \
+--selector compliance.openshift.io/scan-name=one-rule-tp-node-master</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                                 AGE
+compliance-operator-kubelet-master   2m34s</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Manually remove the remediation, <codeph>imagefs.available: 10%</codeph>, from the <codeph>KubeletConfig</codeph> object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc edit -n openshift-compliance KubeletConfig compliance-operator-kubelet-master</codeblock>
+              <note type="important">
+                <p>All affected nodes with the remediation will be rebooted.</p>
+              </note>
+              <note type="note">
+                <p>You must also exclude the rule from any scheduled scans in your tailored profiles that auto-applies the remediation, otherwise, the remediation will be re-applied during the next scheduled scan.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

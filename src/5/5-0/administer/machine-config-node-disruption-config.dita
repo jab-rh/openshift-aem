@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="machine-config-node-disruption-config">
+  <title>Configure node restart behaviors upon machine config changes</title>
+  <shortdesc>You can create a node disruption policy to define the machine configuration changes that cause a disruption to your cluster, and which changes do not.</shortdesc>
+  <taskbody>
+    <context>
+      <p>You can control how your nodes respond to changes in the files in the <codeph>/var</codeph> or <codeph>/etc</codeph> directory, the systemd units, the SSH keys, and the <codeph>registries.conf</codeph> file.</p>
+      <p>When you make any of these changes, the node disruption policy determines which of the following actions are required when the MCO implements the changes:</p>
+      <ul>
+        <li><b>Reboot</b>: The MCO drains and reboots the nodes. This is the default behavior.</li>
+        <li><b>None</b>: The MCO does not drain or reboot the nodes. The MCO applies the changes with no further action.</li>
+        <li><b>Drain</b>: The MCO cordons and drains the nodes of their workloads. The workloads restart with the new configurations.</li>
+        <li><b>Reload</b>: For services, the MCO reloads the specified services without restarting the service.</li>
+        <li><b>Restart</b>: For services, the MCO fully restarts the specified services.</li>
+        <li><b>DaemonReload</b>: The MCO reloads the systemd manager configuration.</li>
+        <li><b>Special</b>: This is an internal MCO-only action and cannot be set by the user.</li>
+      </ul>
+      <note type="note">
+        <ul>
+          <li>The <codeph>Reboot</codeph> and <codeph>None</codeph> actions cannot be used with any other actions, as the <codeph>Reboot</codeph> and <codeph>None</codeph> actions override the others.</li>
+          <li>Actions are applied in the order that they are set in the node disruption policy list.</li>
+          <li>If you make other machine config changes that do require a reboot or other disruption to the nodes, that reboot supercedes the node disruption policy actions.</li>
+        </ul>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Edit the <codeph>machineconfigurations.operator.openshift.io</codeph> object to define the node disruption policy:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit MachineConfiguration cluster -n openshift-machine-config-operator</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add a node disruption policy similar to the following:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: MachineConfiguration
+metadata:
+  name: cluster
+# ...
+spec:
+  nodeDisruptionPolicy:
+    files:
+    - actions:
+      - restart:
+          serviceName: chronyd.service
+        type: Restart
+      path: /etc/chrony.conf
+    sshkey:
+      actions:
+      - type: Drain
+      - reload:
+          serviceName: crio.service
+        type: Reload
+      - type: DaemonReload
+      - restart:
+          serviceName: crio.service
+        type: Restart
+    units:
+    - actions:
+      - type: Drain
+      - reload:
+          serviceName: crio.service
+        type: Reload
+      - type: DaemonReload
+      - restart:
+          serviceName: crio.service
+        type: Restart
+      name: test.service</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.nodeDisruptionPolicy</codeph>
+              </dt>
+              <dd>Specifies the node disruption policy.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.nodeDisruptionPolicy.files</codeph>
+              </dt>
+              <dd>Specifies a list of machine config file definitions and actions to take to changes on those paths. This list supports a maximum of 50 entries.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.nodeDisruptionPolicy.files.actions</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the series of actions to be executed upon changes to the specified files. Actions are applied in the order that they are set in this list. This list supports a maximum of 10 entries. Specify the following parameters:</p>
+                <div>
+                  <p><codeph>restart</codeph>. Specifies that the listed service is to be reloaded upon changes to the specified files.
+<codeph>restart.serviceName</codeph>. Specifies the full name of the service to be acted upon.</p>
+                </div>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.nodeDisruptionPolicy.files.path</codeph>
+              </dt>
+              <dd>Specifies the location of a file that is managed by a machine config. The actions in the policy apply when changes are made to the file in <codeph>path</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.nodeDisruptionPolicy.sshkey</codeph>
+              </dt>
+              <dd>Specifies a list of service names and actions to take upon changes to the SSH keys in the cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.nodeDisruptionPolicy.units</codeph>
+              </dt>
+              <dd>Specifies a list of systemd unit names and actions to take upon changes to those units.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>View the <codeph>MachineConfiguration</codeph> object file that you created:
+<codeblock>$ oc get MachineConfiguration/cluster -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: MachineConfiguration
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: worker
+  name: cluster
+# ...
+status:
+  nodeDisruptionPolicyStatus:
+    clusterPolicies:
+      files:
+# ...
+      - actions:
+        - restart:
+            serviceName: chronyd.service
+          type: Restart
+        path: /etc/chrony.conf
+      sshkey:
+        actions:
+        - type: Drain
+        - reload:
+            serviceName: crio.service
+          type: Reload
+        - type: DaemonReload
+        - restart:
+            serviceName: crio.service
+          type: Restart
+      units:
+      - actions:
+        - type: Drain
+        - reload:
+            serviceName: crio.service
+          type: Reload
+        - type: DaemonReload
+        - restart:
+            serviceName: crio.service
+          type: Restart
+        name: test.se
+# ...</codeblock><p>The <codeph>nodeDisruptionPolicyStatus</codeph> parameter specifies the current cluster-validated policies.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

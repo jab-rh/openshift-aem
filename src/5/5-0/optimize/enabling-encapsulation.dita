@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="enabling-encapsulation">
+  <title>Configure mount namespace encapsulation</title>
+  <shortdesc>You can configure mount namespace encapsulation so that a cluster runs with less resource overhead.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>Mount namespace encapsulation is a Technology Preview feature and the feature is disabled by default. To use the feature, you must enable the feature manually.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a file called <codeph>mount_namespace_config.yaml</codeph> with the following YAML:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: master
+  name: 99-kubens-master
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+    systemd:
+      units:
+      - enabled: true
+        name: kubens.service
+---
+apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: worker
+  name: 99-kubens-worker
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+    systemd:
+      units:
+      - enabled: true
+        name: kubens.service</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the mount namespace <codeph>MachineConfig</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f mount_namespace_config.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">machineconfig.machineconfiguration.openshift.io/99-kubens-master created
+machineconfig.machineconfiguration.openshift.io/99-kubens-worker created</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>The <codeph>MachineConfig</codeph> CR can take up to thirty minutes to finish being applied in the cluster. You can check the status of the <codeph>MachineConfig</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get mcp</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME     CONFIG                                             UPDATED   UPDATING   DEGRADED   MACHINECOUNT   READYMACHINECOUNT   UPDATEDMACHINECOUNT   DEGRADEDMACHINECOUNT   AGE
+master   rendered-master-03d4bc4befb0f4ed3566a2c8f7636751   False     True       False      3              0                   0                     0                      45m
+worker   rendered-worker-10577f6ab0117ed1825f8af2ac687ddf   False     True       False      3              1                   1</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>MachineConfig</codeph> CR to be applied successfully across all control plane and worker nodes after running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc wait --for=condition=Updated mcp --all --timeout=30m</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">machineconfigpool.machineconfiguration.openshift.io/master condition met
+machineconfigpool.machineconfiguration.openshift.io/worker condition met</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Open a debug shell to the cluster host:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock></li>
+        <li>Open a <codeph>chroot</codeph> session:
+<codeblock outputclass="language-terminal">sh-4.4# chroot /host</codeblock></li>
+        <li>Check the systemd mount namespace:
+<codeblock outputclass="language-terminal">sh-4.4# readlink /proc/1/ns/mnt</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">mnt:[4026531953]</codeblock></li>
+        <li>Check kubelet mount namespace:
+<codeblock outputclass="language-terminal">sh-4.4# readlink /proc/$(pgrep kubelet)/ns/mnt</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">mnt:[4026531840]</codeblock></li>
+        <li>Check the CRI-O mount namespace:
+<codeblock outputclass="language-terminal">sh-4.4# readlink /proc/$(pgrep crio)/ns/mnt</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">mnt:[4026531840]</codeblock><p>These commands return the mount namespaces associated with systemd, kubelet, and the container runtime. In OpenShift Container Platform, the container runtime is CRI-O.</p><p>Encapsulation is in effect if systemd is in a different mount namespace from kubelet and CRI-O as in the previous output example. Encapsulation is not in effect if all three processes are in the same mount namespace.</p></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

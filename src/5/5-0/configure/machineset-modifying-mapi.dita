@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="machineset-modifying-mapi">
+  <title>Modify a compute machine set by using the CLI</title>
+  <shortdesc>To enable features or change the properties of machines, you can modify the configuration of a compute machine set using the CLI. You can then propagate the changes to the machines in your cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Your OpenShift Container Platform cluster uses the Machine API.</li>
+        <li>You are logged in to the cluster as an administrator by using the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>When you modify a compute machine set, your changes only apply to compute machines that are created after you save the updated <codeph>MachineSet</codeph> custom resource (CR).
+The changes do not affect existing machines.</p>
+      <note type="note">
+        <p>Changes made in the underlying cloud provider are not reflected in the <codeph>Machine</codeph> or <codeph>MachineSet</codeph> CRs.
+To adjust instance configuration in cluster-managed infrastructure, use the cluster-side resources.</p>
+      </note>
+      <p>You can replace the existing machines with new ones that reflect the updated configuration by scaling the compute machine set to create twice the number of replicas and then scaling it down to the original number of replicas.</p>
+      <p>If you need to scale a compute machine set without making other changes, you do not need to delete the machines.</p>
+      <note type="note">
+        <p>By default, the OpenShift Container Platform router pods are deployed on compute machines.
+Because the router is required to access some cluster resources, including the web console, do not scale the compute machine set to <codeph>0</codeph> unless you first relocate the router pods.</p>
+      </note>
+      <p>The output examples in this procedure use the values for an AWS cluster.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>List the compute machine sets in your cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machinesets.machine.openshift.io -n openshift-machine-api</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">NAME                           DESIRED   CURRENT   READY   AVAILABLE   AGE
+&lt;compute_machine_set_name_1&gt;   1         1         1       1           55m
+&lt;compute_machine_set_name_2&gt;   1         1         1       1           55m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit a compute machine set by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit machinesets.machine.openshift.io &lt;machine_set_name&gt; \
+  -n openshift-machine-api</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Note the value of the <codeph>spec.replicas</codeph> field, because you need it when scaling the machine set to apply the changes.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+metadata:
+  name: &lt;machine_set_name&gt;
+  namespace: openshift-machine-api
+spec:
+  replicas: 2
+# ...</codeblock>
+          <p>The examples in this procedure show a compute machine set that has a <codeph>replicas</codeph> value of <codeph>2</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the compute machine set CR with the configuration options that you want and save your changes.</cmd>
+      </step>
+      <step>
+        <cmd>List the machines that are managed by the updated compute machine set by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machines.machine.openshift.io \
+  -n openshift-machine-api \
+  -l machine.openshift.io/cluster-api-machineset=&lt;machine_set_name&gt;</codeblock>
+          <p>
+            <b>Example output for an AWS cluster</b>
+          </p>
+          <codeblock outputclass="language-text">NAME                        PHASE     TYPE         REGION      ZONE         AGE
+&lt;machine_name_original_1&gt;   Running   m6i.xlarge   us-west-1   us-west-1a   4h
+&lt;machine_name_original_2&gt;   Running   m6i.xlarge   us-west-1   us-west-1a   4h</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>For each machine that is managed by the updated compute machine set, set the <codeph>delete</codeph> annotation by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc annotate machine.machine.openshift.io/&lt;machine_name_original_1&gt; \
+  -n openshift-machine-api \
+  machine.openshift.io/delete-machine="true"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To create replacement machines with the new configuration, scale the compute machine set to twice the number of replicas by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc scale --replicas=4 \
+  machineset.machine.openshift.io &lt;machine_set_name&gt; \
+  -n openshift-machine-api</codeblock>
+          <p>The original example value of <codeph>2</codeph> is doubled to <codeph>4</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>List the machines that are managed by the updated compute machine set by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machines.machine.openshift.io \
+  -n openshift-machine-api \
+  -l machine.openshift.io/cluster-api-machineset=&lt;machine_set_name&gt;</codeblock>
+          <p>
+            <b>Example output for an AWS cluster</b>
+          </p>
+          <codeblock outputclass="language-text">NAME                        PHASE          TYPE         REGION      ZONE         AGE
+&lt;machine_name_original_1&gt;   Running        m6i.xlarge   us-west-1   us-west-1a   4h
+&lt;machine_name_original_2&gt;   Running        m6i.xlarge   us-west-1   us-west-1a   4h
+&lt;machine_name_updated_1&gt;    Provisioned    m6i.xlarge   us-west-1   us-west-1a   55s
+&lt;machine_name_updated_2&gt;    Provisioning   m6i.xlarge   us-west-1   us-west-1a   55s</codeblock>
+          <p>When the new machines are in the <codeph>Running</codeph> phase, you can scale the compute machine set to the original number of replicas.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>To remove the machines that were created with the old configuration, scale the compute machine set to the original number of replicas by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc scale --replicas=2 \
+  machineset.machine.openshift.io &lt;machine_set_name&gt; \
+  -n openshift-machine-api</codeblock>
+          <p>The <codeph>replicas</codeph> parameter is set to the original example value of <codeph>2</codeph>.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>To verify that a machine created by the updated machine set has the correct configuration, examine the relevant fields in the CR for one of the new machines by running the following command:
+<codeblock outputclass="language-terminal">$ oc describe machine.machine.openshift.io &lt;machine_name_updated_1&gt; \
+  -n openshift-machine-api</codeblock></li>
+        <li>To verify that the compute machines without the updated configuration are deleted, list the machines that are managed by the updated compute machine set by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machines.machine.openshift.io \
+  -n openshift-machine-api \
+  -l machine.openshift.io/cluster-api-machineset=&lt;machine_set_name&gt;</codeblock><p><b>Example output while deletion is in progress for an AWS cluster</b></p><codeblock outputclass="language-text">NAME                        PHASE           TYPE         REGION      ZONE         AGE
+&lt;machine_name_original_1&gt;   Deleting        m6i.xlarge   us-west-1   us-west-1a   4h
+&lt;machine_name_original_2&gt;   Deleting        m6i.xlarge   us-west-1   us-west-1a   4h
+&lt;machine_name_updated_1&gt;    Running         m6i.xlarge   us-west-1   us-west-1a   5m41s
+&lt;machine_name_updated_2&gt;    Running         m6i.xlarge   us-west-1   us-west-1a   5m41s</codeblock><p><b>Example output when deletion is complete for an AWS cluster</b></p><codeblock outputclass="language-text">NAME                        PHASE           TYPE         REGION      ZONE         AGE
+&lt;machine_name_updated_1&gt;    Running         m6i.xlarge   us-west-1   us-west-1a   6m30s
+&lt;machine_name_updated_2&gt;    Running         m6i.xlarge   us-west-1   us-west-1a   6m30s</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="images-configuration-registry-mirror-configuring">
+  <title>Configure image registry repository mirroring</title>
+  <shortdesc>You can create postinstallation mirror configuration custom resources (CR) to redirect image pull requests from a source image registry to a mirrored image registry.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">Access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li product="openshift-rosa openshift-dedicated">Access to the cluster as a user with the <codeph>dedicated-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Configure mirrored repositories, by either:
+</cmd>
+        <info>
+          <div>
+            <ul>
+              <li>Setting up a mirrored repository with Red Hat Quay. You can copy images from one repository to another and also automatically sync those repositories repeatedly over time by using Red Hat Quay.
+<ul><li><xref format="html" href="https://docs.redhat.com/en/documentation/red_hat_quay/3/html/manage_red_hat_quay/arch-mirroring-intro#enabling-repository-mirroring-quay" scope="external">Red Hat Quay Repository Mirroring</xref></li></ul></li>
+              <li>Using a tool such as <codeph>skopeo</codeph> to copy images manually from the source repository to the mirrored repository.
+<p>For example, after installing the skopeo RPM package on a {op-system-base-full system}, use the <codeph>skopeo</codeph> command as shown in the following example:</p><codeblock outputclass="language-terminal">$ skopeo copy --all \
+docker://registry.access.redhat.com/ubi9/ubi-minimal:latest@sha256:5cf... \
+docker://example.io/example/ubi-minimal</codeblock><p>In this example, you have a container image registry named <codeph>example.io</codeph> and image repository named <codeph>example</codeph>. You want to copy the <codeph>ubi9/ubi-minimal</codeph> image from <codeph>registry.access.redhat.com</codeph> to <codeph>example.io</codeph>. After you create the mirrored registry, you can configure your OpenShift Container Platform cluster to redirect requests made to the source repository to the mirrored repository.</p></li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a postinstallation mirror configuration custom resource (CR), by using one of the following examples:
+</cmd>
+        <info>
+          <ul>
+            <li>Create an <codeph>ImageDigestMirrorSet</codeph> or <codeph>ImageTagMirrorSet</codeph> CR, as needed, replacing the source and mirrors with your own registry and repository pairs and images:
+<codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: ImageDigestMirrorSet
+metadata:
+  name: ubi9repo
+spec:
+  imageDigestMirrors:
+  - mirrors:
+    - example.io/example/ubi-minimal
+    - example.com/example2/ubi-minimal
+    source: registry.access.redhat.com/ubi9/ubi-minimal
+    mirrorSourcePolicy: AllowContactingSource
+  - mirrors:
+    - mirror.example.com/redhat
+    source: registry.example.com/redhat
+    mirrorSourcePolicy: AllowContactingSource
+  - mirrors:
+    - mirror.example.com
+    source: registry.example.com
+    mirrorSourcePolicy: AllowContactingSource
+  - mirrors:
+    - mirror.example.net/image
+    source: registry.example.com/example/myimage
+    mirrorSourcePolicy: AllowContactingSource
+  - mirrors:
+    - mirror.example.net
+    source: registry.example.com/example
+    mirrorSourcePolicy: AllowContactingSource
+  - mirrors:
+    - mirror.example.net/registry-example-com
+    source: registry.example.com
+    mirrorSourcePolicy: AllowContactingSource</codeblock></li>
+            <li>Create an <codeph>ImageContentSourcePolicy</codeph> custom resource, replacing the source and mirrors with your own registry and repository pairs and images:
+<codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: ImageContentSourcePolicy
+metadata:
+  name: mirror-ocp
+spec:
+  repositoryDigestMirrors:
+  - mirrors:
+    - mirror.registry.com:443/ocp/release
+    source: quay.io/openshift-release-dev/ocp-release
+  - mirrors:
+    - mirror.registry.com:443/ocp/release
+    source: quay.io/openshift-release-dev/ocp-v4.0-art-dev</codeblock><p>where:</p><dl><dlentry><dt><codeph>- mirror.registry.com:443/ocp/release</codeph></dt><dd>Specifies the name of the mirror image registry and repository.</dd></dlentry><dlentry><dt><codeph>source: quay.io/openshift-release-dev/ocp-release</codeph></dt><dd>Specifies the online registry and repository containing the content that is mirrored.</dd></dlentry></dl></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the new object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f registryrepomirror.yaml</codeblock>
+          <p>After the object is created, the Machine Config Operator (MCO) drains the nodes for <codeph>ImageTagMirrorSet</codeph> objects only. The MCO does not drain the nodes for <codeph>ImageDigestMirrorSet</codeph> and <codeph>ImageContentSourcePolicy</codeph> objects.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>To check that the mirrored configuration settings are applied, do the following on one of the nodes.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>List your nodes:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get node</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                           STATUS                     ROLES    AGE  VERSION
+worker-1.compute.local         Ready                      worker   7m   v1.36.3
+master-1.compute.local         Ready                      master   11m  v1.36.3
+master-2.compute.local         Ready                      master   11m  v1.36.3
+worker-2.compute.local         Ready                      worker   7m   v1.36.3
+worker-3.compute.local         Ready                      worker   7m   v1.36.3
+master-3.compute.local         Ready                      master   11m  v1.36.3</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Start the debugging process to access the node:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc debug node/worker-1.compute.local</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">Starting pod/worker-1.compute.local-debug ...
+To use host binaries, run `chroot /host`</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Change your root directory to <codeph>/host</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.2# chroot /host</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Check the <codeph>/etc/containers/registries.conf</codeph> file to make sure the changes were made:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.2# cat /etc/containers/registries.conf</codeblock>
+              <p>The following output represents a <codeph>registries.conf</codeph> file where postinstallation mirror configuration CRs are applied.</p>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">unqualified-search-registries = ["registry.access.redhat.com", "docker.io"]
+short-name-mode = ""
+
+[[registry]]
+  prefix = ""
+  location = "registry.access.redhat.com/ubi9/ubi-minimal"
+
+  [[registry.mirror]]
+    location = "example.io/example/ubi-minimal"
+    pull-from-mirror = "digest-only"
+
+  [[registry.mirror]]
+    location = "example.com/example/ubi-minimal"
+    pull-from-mirror = "digest-only"
+
+[[registry]]
+  prefix = ""
+  location = "registry.example.com"
+
+  [[registry.mirror]]
+    location = "mirror.example.net/registry-example-com"
+    pull-from-mirror = "digest-only"
+
+[[registry]]
+  prefix = ""
+  location = "registry.example.com/example"
+
+  [[registry.mirror]]
+    location = "mirror.example.net"
+    pull-from-mirror = "digest-only"
+
+[[registry]]
+  prefix = ""
+  location = "registry.example.com/example/myimage"
+
+  [[registry.mirror]]
+    location = "mirror.example.net/image"
+    pull-from-mirror = "digest-only"
+
+[[registry]]
+  prefix = ""
+  location = "registry.example.com"
+
+  [[registry.mirror]]
+    location = "mirror.example.com"
+    pull-from-mirror = "digest-only"
+
+[[registry]]
+  prefix = ""
+  location = "registry.example.com/redhat"
+
+  [[registry.mirror]]
+    location = "mirror.example.com/redhat"
+    pull-from-mirror = "digest-only"
+[[registry]]
+  prefix = ""
+  location = "registry.access.redhat.com/ubi9/ubi-minimal"
+  blocked = true
+
+  [[registry.mirror]]
+    location = "example.io/example/ubi-minimal-tag"
+    pull-from-mirror = "tag-only"</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>[[registry]].location = "registry.access.redhat.com/ubi9/ubi-minimal"</codeph>
+                  </dt>
+                  <dd>The repository listed in a pull spec.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>[[registry.mirror]].location = "example.io/example/ubi-minimal"</codeph>
+                  </dt>
+                  <dd>Indicates the mirror for that repository.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>[[registry.mirror]].pull-from-mirror = "digest-only"</codeph>
+                  </dt>
+                  <dd>Means that the image pull from the mirror is a digest reference image.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>[[registry]].blocked = true</codeph>
+                  </dt>
+                  <dd>Indicates that the <codeph>NeverContactSource</codeph> parameter is set for this repository.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>[[registry.mirror]].pull-from-mirror = "tag-only"</codeph>
+                  </dt>
+                  <dd>Indicates that the image pull from the mirror is a tag reference image.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Pull an image to the node from the source and check if it is resolved by the mirror.
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.2# podman pull --log-level=debug registry.access.redhat.com/ubi9/ubi-minimal@sha256:5cf...</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <tasktroubleshooting>
+      <p>If the repository mirroring procedure does not work as described, use the following information about how repository mirroring works to help troubleshoot the problem:</p>
+      <ul>
+        <li>The first mirror that can serve the manifest supplies the manifest. If that mirror cannot serve a layer, the node tries the next configured mirror for that layer.</li>
+        <li>If every configured mirror fails, the node contacts the source registry by default, unless the <codeph>mirrorSourcePolicy.NeverContactSource</codeph> parameter is set in the <codeph>ImageDigestMirrorSet</codeph> or <codeph>ImageTagMirrorSet</codeph> CR. By default, the <codeph>mirrorSourcePolicy</codeph> parameter is set to <codeph>AllowContactingSource</codeph>, which enables the fall back behavior upon failure.</li>
+        <li>If the connection drops after a layer download has started, the node retries that same mirror for the remainder of the download.</li>
+        <li>A failed pull lists each mirror that the node tried and the reason that mirror failed.</li>
+        <li>From the system context, the <codeph>Insecure</codeph> flags are used as fallback.</li>
+        <li>The format of the <codeph>/etc/containers/registries.conf</codeph> file has changed recently. It is now version 2 and in TOML format.</li>
+      </ul>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

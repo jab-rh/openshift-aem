@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="running-compliance-scans">
+  <title>Run compliance scans</title>
+  <shortdesc>You can run a scan using the Center for Internet Security (CIS) profiles to evaluate cluster compliance against CIS benchmarks. For convenience, the Compliance Operator creates a <codeph>ScanSetting</codeph> object with reasonable defaults on startup. This <codeph>ScanSetting</codeph> object is named <codeph>default</codeph>.</shortdesc>
+  <taskbody>
+    <context>
+      <note type="note">
+        <p>For all-in-one control plane and worker nodes, the compliance scan runs twice on the worker and control plane nodes. The compliance scan might generate inconsistent scan results. You can avoid inconsistent results by defining only a single role in the <codeph>ScanSetting</codeph> object.</p>
+      </note>
+      <note type="important">
+        <p>Compliance Operator scans report <codeph>INCONSISTENT</codeph> on clusters with multi-architecture compute machines whether the control plane uses <codeph>aarch64</codeph> or <codeph>x86</codeph> CPUs. This is due to the same rule behaving differently on different architectures. This applies only to node scans, where the Compliance Operator aggregates results from multiple nodes into a single result.</p>
+      </note>
+      <p>For more information about inconsistent scan results, see Compliance Operator shows INCONSISTENT scan result with worker node.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Inspect the <codeph>ScanSetting</codeph> object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe scansettings default -n openshift-compliance</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-yaml">Name:                  default
+Namespace:             openshift-compliance
+Labels:                &lt;none&gt;
+Annotations:           &lt;none&gt;
+API Version:           compliance.openshift.io/v1alpha1
+Kind:                  ScanSetting
+Max Retry On Timeout:  3
+Metadata:
+  Creation Timestamp:  2024-07-16T14:56:42Z
+  Generation:          2
+  Resource Version:    91655682
+  UID:                 50358cf1-57a8-4f69-ac50-5c7a5938e402
+Raw Result Storage:
+  Node Selector:
+    node-role.kubernetes.io/master:
+  Pv Access Modes:
+    ReadWriteOnce
+  Rotation:            3
+  Size:                1Gi
+  Storage Class Name:  standard
+  Tolerations:
+    Effect:              NoSchedule
+    Key:                 node-role.kubernetes.io/master
+    Operator:            Exists
+    Effect:              NoExecute
+    Key:                 node.kubernetes.io/not-ready
+    Operator:            Exists
+    Toleration Seconds:  300
+    Effect:              NoExecute
+    Key:                 node.kubernetes.io/unreachable
+    Operator:            Exists
+    Toleration Seconds:  300
+    Effect:              NoSchedule
+    Key:                 node.kubernetes.io/memory-pressure
+    Operator:            Exists
+Roles:
+  master
+  worker
+Scan Tolerations:
+  Operator:           Exists
+Schedule:             0 1 * * *
+Show Not Applicable:  false
+Strict Node Scan:     true
+Suspend:              false
+Timeout:              30m
+Events:               &lt;none&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>Raw Result Storage.pvAccessModes.ReadWriteOnce</codeph>
+              </dt>
+              <dd>Specifies access mode for the PV created by the Compliance Operator with the results of the scans. By default, the PV will use access mode <codeph>ReadWriteOnce</codeph> because the Compliance Operator cannot make any assumptions about the storage classes configured on the cluster. Additionally, <codeph>ReadWriteOnce</codeph> access mode is available on most clusters. If you need to fetch the scan results, you can do so by using a helper pod, which also binds the volume. Volumes that use the <codeph>ReadWriteOnce</codeph> access mode can be mounted by only one pod at time, so it is important to remember to delete the helper pods. Otherwise, the Compliance Operator will not be able to reuse the volume for subsequent scans.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>Raw Result Storage.Rotation</codeph>
+              </dt>
+              <dd>Specifies that the Compliance Operator keeps the results of three subsequent scans in the volume; older scans are rotated.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>Raw Result Storage.size</codeph>
+              </dt>
+              <dd>Specifies that the Compliance Operator will allocate one GB of storage for the scan results.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>Raw Result Storage.Storage Class Name</codeph>
+              </dt>
+              <dd>Specifies the <codeph>storageClassName</codeph> value to use when creating the <codeph>PersistentVolumeClaim</codeph> object to store the raw results. The default value is null, which will attempt to use the default storage class configured in the cluster. If there is no default class specified, then you must set a default class.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>Roles</codeph>
+              </dt>
+              <dd>If the scan setting uses any profiles that scan cluster nodes, scan these node roles.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>Scan Tolerations</codeph>
+              </dt>
+              <dd>The default scan setting object scans all the nodes.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>Schedule</codeph>
+              </dt>
+              <dd>
+                <p>The default scan setting object runs scans at 01:00 each day.</p>
+                <p>As an alternative to the default scan setting, you can use <codeph>default-auto-apply</codeph>, which has the following settings:</p>
+                <codeblock outputclass="language-yaml">Name:                      default-auto-apply
+Namespace:                 openshift-compliance
+Labels:                    &lt;none&gt;
+Annotations:               &lt;none&gt;
+API Version:               compliance.openshift.io/v1alpha1
+Auto Apply Remediations:   true
+Auto Update Remediations:  true
+Kind:                      ScanSetting
+Metadata:
+  Creation Timestamp:  2022-10-18T20:21:00Z
+  Generation:          1
+  Managed Fields:
+    API Version:  compliance.openshift.io/v1alpha1
+    Fields Type:  FieldsV1
+    fieldsV1:
+      f:autoApplyRemediations:
+      f:autoUpdateRemediations:
+      f:rawResultStorage:
+        .:
+        f:nodeSelector:
+          .:
+          f:node-role.kubernetes.io/master:
+        f:pvAccessModes:
+        f:rotation:
+        f:size:
+        f:tolerations:
+      f:roles:
+      f:scanTolerations:
+      f:schedule:
+      f:showNotApplicable:
+      f:strictNodeScan:
+    Manager:         compliance-operator
+    Operation:       Update
+    Time:            2022-10-18T20:21:00Z
+  Resource Version:  38840
+  UID:               8cb0967d-05e0-4d7a-ac1c-08a7f7e89e84
+Raw Result Storage:
+  Node Selector:
+    node-role.kubernetes.io/master:
+  Pv Access Modes:
+    ReadWriteOnce
+  Rotation:  3
+  Size:      1Gi
+  Tolerations:
+    Effect:              NoSchedule
+    Key:                 node-role.kubernetes.io/master
+    Operator:            Exists
+    Effect:              NoExecute
+    Key:                 node.kubernetes.io/not-ready
+    Operator:            Exists
+    Toleration Seconds:  300
+    Effect:              NoExecute
+    Key:                 node.kubernetes.io/unreachable
+    Operator:            Exists
+    Toleration Seconds:  300
+    Effect:              NoSchedule
+    Key:                 node.kubernetes.io/memory-pressure
+    Operator:            Exists
+Roles:
+  master
+  worker
+Scan Tolerations:
+  Operator:           Exists
+Schedule:             0 1 * * *
+Show Not Applicable:  false
+Strict Node Scan:     true
+Events:               &lt;none&gt;</codeblock>
+                <ul>
+                  <li>Setting <codeph>autoUpdateRemediations</codeph> and <codeph>autoApplyRemediations</codeph> flags to <codeph>true</codeph> allows you to easily create <codeph>ScanSetting</codeph> objects that auto-remediate without extra steps.</li>
+                </ul>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>ScanSettingBinding</codeph> object that binds to the default <codeph>ScanSetting</codeph> object and scans the cluster using the <codeph>cis</codeph> and <codeph>cis-node</codeph> profiles. For example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: compliance.openshift.io/v1alpha1
+kind: ScanSettingBinding
+metadata:
+  name: cis-compliance
+  namespace: openshift-compliance
+profiles:
+  - name: ocp4-cis-node
+    kind: Profile
+    apiGroup: compliance.openshift.io/v1alpha1
+  - name: ocp4-cis
+    kind: Profile
+    apiGroup: compliance.openshift.io/v1alpha1
+settingsRef:
+  name: default
+  kind: ScanSetting
+  apiGroup: compliance.openshift.io/v1alpha1</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ScanSettingBinding</codeph> object by running:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;file-name&gt;.yaml -n openshift-compliance</codeblock>
+          <p>At this point in the process, the <codeph>ScanSettingBinding</codeph> object is reconciled and based on the <codeph>Binding</codeph> and the <codeph>Bound</codeph> settings. The Compliance Operator creates a <codeph>ComplianceSuite</codeph> object and the associated <codeph>ComplianceScan</codeph> objects.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Follow the compliance scan progress by running:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get compliancescan -w -n openshift-compliance</codeblock>
+          <p>The scans progress through the scanning phases and eventually reach the <codeph>DONE</codeph> phase when complete. In most cases, the result of the scan is <codeph>NON-COMPLIANT</codeph>. You can review the scan results and start applying remediations to make the cluster compliant.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

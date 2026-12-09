@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installing-rhcos-using-ibm-secure-execution_installing-restricted-networks-ibm-z-kvm">
+  <title>Installing RHCOS using IBM Secure Execution</title>
+  <shortdesc>You can install RHCOS using IBM® Secure Execution to run nodes as protected guests, isolating workloads from the host system. Before you begin, you must prepare the underlying infrastructure and verify hardware and software prerequisites.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>IBM® z15 or later, or IBM® LinuxONE III or later.</li>
+        <li>Red Hat Enterprise Linux (RHEL) 8 or later.</li>
+        <li>You have a bootstrap Ignition file. The file is not protected, enabling others to view and edit it.</li>
+        <li>You have verified that the boot image has not been altered after installation.</li>
+        <li>You must run all your nodes as IBM® Secure Execution guests.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Prepare your RHEL KVM host to support IBM® Secure Execution.
+</cmd>
+        <info>
+          <ul>
+            <li>By default, KVM hosts do not support guests in IBM® Secure Execution mode. To support guests in IBM® Secure Execution mode, KVM hosts must boot in LPAR mode with the kernel parameter specification <codeph>prot_virt=1</codeph>. To enable <codeph>prot_virt=1</codeph> on RHEL 8, follow these steps:
+<ol><li>Navigate to <codeph>/boot/loader/entries/</codeph> to modify your boot loader configuration file <codeph>*.conf</codeph>.</li><li>Add the kernel command line parameter <codeph>prot_virt=1</codeph>.</li><li>Run the <codeph>zipl</codeph> command and reboot your system.
+<p>KVM hosts that successfully start with support for IBM® Secure Execution for Linux issue the following kernel message:</p><codeblock outputclass="language-terminal">prot_virt: Reserving &lt;amount&gt;MB as ultravisor base storage.</codeblock></li><li>To verify that the KVM host now supports IBM® Secure Execution, run the following command:
+<codeblock outputclass="language-terminal"># cat /sys/firmware/uv/prot_virt_host</codeblock><p>For example:</p><codeblock outputclass="language-terminal">1</codeblock><p>The value of this attribute is 1 for Linux instances that detect their environment as consistent with that of a secure host. For other instances, the value is 0.</p></li></ol></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Add your host keys to the KVM guest via Ignition.
+</cmd>
+        <info>
+          <p>During the first boot, RHCOS looks for your host keys to re-encrypt itself with them. RHCOS searches for files starting with <codeph>ibm-z-hostkey-</codeph> in the <codeph>/etc/se-hostkeys</codeph> directory. All host keys, for each machine the cluster is running on, must be loaded into the directory by the administrator. After first boot, you cannot run the VM on any other machines.</p>
+          <note type="note">
+            <p>You need to prepare your Ignition file on a safe system. For example, another IBM® Secure Execution guest.</p>
+          </note>
+          <p>For example:</p>
+          <codeblock outputclass="language-terminal">{
+  "ignition": { "version": "3.0.0" },
+  "storage": {
+    "files": [
+      {
+        "path": "/etc/se-hostkeys/ibm-z-hostkey-&lt;your-hostkey&gt;.crt",
+        "contents": {
+          "source": "&lt;base64_data_uri&gt;"
+        },
+        "mode": 420
+      },
+      {
+        "path": "/etc/se-hostkeys/ibm-z-hostkey-&lt;your-hostkey&gt;.crt",
+        "contents": {
+          "source": "&lt;base64_data_uri&gt;"
+        },
+        "mode": 420
+      }
+    ]
+  }
+}
+```</codeblock>
+          <p>Replace <codeph>&lt;base64_data_uri&gt;</codeph> with an Ignition data URI containing the Base64 encoded host key document.</p>
+          <note type="note">
+            <p>You can add as many host keys as needed if you want your node to be able to run on multiple IBM Z® machines.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>To generate the Base64 encoded string, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">base64 &lt;your-hostkey&gt;.crt</codeblock>
+          <p>Compared to guests not running IBM® Secure Execution, the first boot of the machine is longer because the entire image is encrypted with a randomly generated LUKS passphrase before the Ignition phase.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Add Ignition protection
+</cmd>
+        <info>
+          <p>To protect the secrets that are stored in the Ignition config file from being read or even modified, you must encrypt the Ignition config file.</p>
+          <note type="note">
+            <p>To achieve the desired security, Ignition logging and local login are disabled by default when running IBM® Secure Execution.</p>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Fetch the public GPG key for the <codeph>secex-qemu.qcow2</codeph> image and encrypt the Ignition config with the key by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">gpg --recipient-file /path/to/ignition.gpg.pub --yes --output /path/to/config.ign.gpg --verbose --armor --encrypt /path/to/config.ign</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Follow the fast-track installation of RHCOS to install nodes by using the IBM® Secure Execution QCOW image.
+</cmd>
+        <info>
+          <note type="note">
+            <p>Before you start the VM, replace <codeph>serial=ignition</codeph> with <codeph>serial=ignition_crypted</codeph>, and add the <codeph>launchSecurity</codeph> parameter.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>When you have completed the fast-track installation of RHCOS and Ignition runs at the first boot, verify if decryption is successful.</p>
+      <ul>
+        <li>If the decryption is successful, you can expect an output similar to the following example:
+<codeblock outputclass="language-terminal">[    2.801433] systemd[1]: Starting coreos-ignition-setup-user.service - CoreOS Ignition User Config Setup...
+
+[    2.803959] coreos-secex-ignition-decrypt[731]: gpg: key &lt;key_name&gt;: public key "Secure Execution (secex) 38.20230323.dev.0" imported
+[    2.808874] coreos-secex-ignition-decrypt[740]: gpg: encrypted with rsa4096 key, ID &lt;key_name&gt;, created &lt;yyyy-mm-dd&gt;
+[  OK  ] Finished coreos-secex-igni…S Secex Ignition Config Decryptor.</codeblock></li>
+        <li>If the decryption fails, you can expect an output similar to the following example:
+<codeblock outputclass="language-terminal">Starting coreos-ignition-s…reOS Ignition User Config Setup...
+[    2.863675] coreos-secex-ignition-decrypt[729]: gpg: key &lt;key_name&gt;: public key "Secure Execution (secex) 38.20230323.dev.0" imported
+[    2.869178] coreos-secex-ignition-decrypt[738]: gpg: encrypted with RSA key, ID &lt;key_name&gt;
+[    2.870347] coreos-secex-ignition-decrypt[738]: gpg: public key decryption failed: No secret key
+[    2.870371] coreos-secex-ignition-decrypt[738]: gpg: decryption failed: No secret key</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

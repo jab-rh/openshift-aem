@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="machineset-creating-azure-ultra-disk">
+  <title>Creating machines with ultra disks by using machine sets</title>
+  <shortdesc>You can deploy machines with ultra disks on Microsoft Azure by editing your machine set YAML file.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Have an existing Microsoft Azure cluster.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Copy an existing Azure <codeph>MachineSet</codeph> custom resource (CR) and edit it by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit machineset &lt;machine_set_name&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;machine_set_name&gt;</codeph>
+              </dt>
+              <dd>Indicates the machine set that you want to provision machines with ultra disks.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the following lines in the positions indicated:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+spec:
+  template:
+    spec:
+      metadata:
+        labels:
+          disk: ultrassd
+      providerSpec:
+        value:
+          ultraSSDCapability: Enabled</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>spec.template.spec.metadata.labels.disk</codeph>
+                </dt>
+                <dd>Specifies a label to use to select a node that is created by this machine set. The example uses <codeph>disk.ultrassd</codeph> for this value.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.template.spec.providerSpec.value.ultraSSDCapability</codeph>
+                </dt>
+                <dd>Enables the use of ultra disks.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a machine set by using the updated configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;machine_set_name&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Validate that the machines are created by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machines</codeblock><p>The machines should be in the <codeph>Running</codeph> state.</p></li>
+        <li>For a machine that is running and has a node attached, validate the partition by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt; -- chroot /host lsblk</codeblock><p>In this command, <codeph>oc debug node/&lt;node_name&gt;</codeph> starts a debugging shell on the node <codeph>&lt;node_name&gt;</codeph> and passes a command with <codeph>--</codeph>. The passed command <codeph>chroot /host</codeph> provides access to the underlying host OS binaries, and <codeph>lsblk</codeph> shows the block devices that are attached to the host OS machine.</p></li>
+      </ol>
+    </result>
+    <postreq>
+      <ul>
+        <li>To use an ultra disk from within a pod, create a workload that uses the mount point. Create a YAML file similar to the following example:
+<codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: ssd-benchmark1
+spec:
+  containers:
+  - name: ssd-benchmark1
+    image: nginx
+    ports:
+      - containerPort: 80
+        name: "http-server"
+    volumeMounts:
+    - name: lun0p1
+      mountPath: "/tmp"
+  volumes:
+    - name: lun0p1
+      hostPath:
+        path: /var/lib/lun0p1
+        type: DirectoryOrCreate
+  nodeSelector:
+    disktype: ultrassd</codeblock></li>
+      </ul>
+    </postreq>
+  </taskbody>
+</task>

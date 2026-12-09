@@ -1,0 +1,412 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="about-lvmcluster">
+  <title>About the LVMCluster custom resource</title>
+  <shortdesc>The <codeph>LVMCluster</codeph> custom resource (CR) is the primary configuration for LVM Storage deployment, defining how storage is provisioned across your cluster by specifying volume groups, devices, node selection, and thin pool settings to meet your workload requirements.</shortdesc>
+  <conbody>
+    <p>You can configure the <codeph>LVMCluster</codeph> CR to perform the following actions:</p>
+    <ul>
+      <li>Create LVM volume groups that you can use to provision persistent volume claims (PVCs).</li>
+      <li>Configure a list of devices that you want to add to the LVM volume groups.</li>
+      <li>Configure the requirements to select the nodes on which you want to create an LVM volume group, and the thin pool configuration for the volume group.</li>
+      <li>Force wipe the selected devices.</li>
+    </ul>
+    <p>After you have installed LVM Storage, you must create an <codeph>LVMCluster</codeph> custom resource (CR).</p>
+    <p>
+      <b>Example <codeph>LVMCluster</codeph> CR YAML file</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: lvm.topolvm.io/v1alpha1
+kind: LVMCluster
+metadata:
+  name: my-lvmcluster
+spec:
+  tolerations:
+  - effect: NoSchedule
+    key: xyz
+    operator: Equal
+    value: "true"
+  storage:
+    deviceClasses:
+    - name: vg1
+      fstype: ext4
+      default: true
+      nodeSelector:
+        nodeSelectorTerms:
+        - matchExpressions:
+          - key: mykey
+            operator: In
+            values:
+            - ssd
+      deviceSelector:
+        paths:
+        - /dev/disk/by-path/pci-0000:87:00.0-nvme-1
+        - /dev/disk/by-path/pci-0000:88:00.0-nvme-1
+        optionalPaths:
+        - /dev/disk/by-path/pci-0000:89:00.0-nvme-1
+        - /dev/disk/by-path/pci-0000:90:00.0-nvme-1
+        forceWipeDevicesAndDestroyAllData: true
+      thinPoolConfig:
+        name: thin-pool-1
+        sizePercent: 90
+        overprovisionRatio: 10
+        chunkSize: 128Ki
+        chunkSizeCalculationPolicy: Static
+        metadataSize: 1Gi
+        metadataSizeCalculationPolicy: Host</codeblock>
+    <p>The following are optional fields: <codeph>fstype</codeph>, <codeph>nodeSelector</codeph>, <codeph>deviceSelector</codeph>, <codeph>sizePercent</codeph>, <codeph>chunkSize</codeph>, <codeph>chunkSizeCalculationPolicy</codeph>, <codeph>metadataSize</codeph>,<codeph>metadataSizeCalculationPolicy</codeph>.</p>
+    <section id="about-lvmcluster-explain-fields">
+      <title>Explanation of fields in the LVMCluster CR</title>
+      <p>The <codeph>LVMCluster</codeph> CR fields are described in the following table:</p>
+      <table>
+        <title><codeph>LVMCluster</codeph> CR fields</title>
+        <tgroup cols="3">
+          <colspec colname="col_1" colwidth="20*"/>
+          <colspec colname="col_2" colwidth="20*"/>
+          <colspec colname="col_3" colwidth="60*"/>
+          <thead>
+            <row>
+              <entry>Field</entry>
+              <entry>Type</entry>
+              <entry>Description</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.storage.deviceClasses</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>array</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Contains the configuration to assign the local storage devices to the LVM volume groups.</p>
+                <p>LVM Storage creates a storage class and volume snapshot class for each device class that you create.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>deviceClasses.name</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specify a name for the LVM volume group (VG).</p>
+                <p>You can also configure this field to reuse a volume group that you created in the previous installation. For more information, see "Reusing a volume group from the previous LVM Storage installation".</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>deviceClasses.fstype</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Set this field to <codeph>ext4</codeph> or <codeph>xfs</codeph>. By default, this field is set to <codeph>xfs</codeph>.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>deviceClasses.default</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>boolean</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Set this field to <codeph>true</codeph> to indicate that a device class is the default. Otherwise, you can set it to <codeph>false</codeph>. You can only configure a single default device class.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>deviceClasses.nodeSelector</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>object</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Contains the configuration to choose the nodes on which you want to create the LVM volume group. If this field is empty, all nodes without no-schedule taints are considered.</p>
+                <p>On the control-plane node, LVM Storage detects and uses the additional worker nodes when the new nodes become active in the cluster.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>nodeSelector.nodeSelectorTerms</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>array</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Configure the requirements that are used to select the node.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>deviceClasses.deviceSelector</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>object</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Contains the configuration to perform the following actions:</p>
+                <ul>
+                  <li>Specify the paths to the devices that you want to add to the LVM volume group.</li>
+                  <li>Force wipe the devices that are added to the LVM volume group.</li>
+                </ul>
+                <p>For more information, see "About adding devices to a volume group".</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>deviceSelector.paths</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>array</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specify the device paths.</p>
+                <p>If the device path specified in this field does not exist, or the device is not supported by LVM Storage, the <codeph>LVMCluster</codeph> CR moves to the <codeph>Failed</codeph> state.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>deviceSelector.optionalPaths</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>array</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specify the optional device paths.</p>
+                <p>If the device path specified in this field does not exist, or the device is not supported by LVM Storage, LVM Storage ignores the device without causing an error.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>deviceSelector.
+forceWipeDevicesAndDestroyAllData</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>boolean</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>LVM Storage uses only those disks that are empty and do not contain file system signatures. To ensure that the disks are empty and do not contain file system signatures, wipe the disks before using them.</p>
+                <p>To force wipe the selected devices, set this field to <codeph>true</codeph>. By default, this field is set to <codeph>false</codeph>.</p>
+                <note type="warning">
+                  <p>If this field is set to <codeph>true</codeph>, LVM Storage wipes all previous data on the devices. Use this feature with caution.</p>
+                </note>
+                <p>Wiping the device can lead to inconsistencies in data integrity if any of the following conditions are met:</p>
+                <ul>
+                  <li>The device is being used as swap space.</li>
+                  <li>The device is part of a RAID array.</li>
+                  <li>The device is mounted.</li>
+                </ul>
+                <p>If any of these conditions are true, do not force wipe the disk. Instead, you must manually wipe the disk.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>deviceClasses.storageClassOptions</p>
+              </entry>
+              <entry>
+                <p>object</p>
+              </entry>
+              <entry>
+                <p>Optional. Allows customization of the StorageClass created for this device class, including reclaim policy, volume binding mode, additional parameters, and labels. For more information, see "StorageClass customization for LVMS device classes".</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>deviceClasses.thinPoolConfig</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>object</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Contains the configuration to create a thin pool in the LVM volume group.</p>
+                <p>If you exclude this field, logical volumes are thick provisioned.</p>
+                <p>Using thick-provisioned storage includes the following limitations:</p>
+                <ul>
+                  <li>No copy-on-write support for volume cloning.</li>
+                  <li>No support for snapshot class.</li>
+                  <li>No support for over-provisioning. As a result, the provisioned capacity of <codeph>PersistentVolumeClaims</codeph> (PVCs) is immediately reduced from the volume group.</li>
+                  <li>No support for thin metrics. Thick-provisioned devices only support volume group metrics.</li>
+                </ul>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>thinPoolConfig.name</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specify a name for the thin pool.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>thinPoolConfig.sizePercent</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>integer</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specify the percentage of space in the LVM volume group for creating the thin pool.</p>
+                <p>By default, this field is set to 90. The minimum value that you can set is 10, and the maximum value is 90.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>thinPoolConfig.overprovisionRatio</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>integer</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specify a factor by which you can provision additional storage based on the available storage in the thin pool.</p>
+                <p>For example, if this field is set to 10, you can provision up to 10 times the amount of available storage in the thin pool.
+You can modify this field after the LVM cluster has been created.</p>
+                <p>To update the parameter, do any of the following tasks:</p>
+                <ul>
+                  <li>To edit the LVM Cluster, run the following command:</li>
+                </ul>
+                <codeblock>$ oc edit lvmcluster &lt;lvmcluster_name&gt;</codeblock>
+                <ul>
+                  <li>To apply a patch, run the following command:</li>
+                </ul>
+                <codeblock>$ oc patch lvmcluster &lt;lvmcluster_name&gt; -p &lt;patch_file.yaml&gt;</codeblock>
+                <p>To disable over-provisioning, set this field to 1.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>thinPoolConfig.chunkSize</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>integer</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the statically calculated chunk size for the thin pool. This field is only used when the <codeph>ChunkSizeCalculationPolicy</codeph> field is set to <codeph>Static</codeph>. The value for this field must be configured in the range of 64 KiB to 1 GiB because of the underlying limitations of <codeph>lvm2</codeph>.</p>
+                <p>If you do not configure this field and the <codeph>ChunkSizeCalculationPolicy</codeph> field is set to <codeph>Static</codeph>, the default chunk size is set to 128 KiB.</p>
+                <p>For more information, see "Overview of chunk size".</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>thinPoolConfig.chunkSizeCalculationPolicy</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the policy to calculate the chunk size for the underlying volume group. You can set this field to either <codeph>Static</codeph> or <codeph>Host</codeph>. By default, this field is set to <codeph>Static</codeph>.</p>
+                <p>If this field is set to <codeph>Static</codeph>, the chunk size is set to the value of the <codeph>chunkSize</codeph> field. If the <codeph>chunkSize</codeph> field is not configured, chunk size is set to 128 KiB.</p>
+                <p>If this field is set to <codeph>Host</codeph>, the chunk size is calculated based on the configuration in the <codeph>lvm.conf</codeph> file.</p>
+                <p>For more information, see "Limitations to configure the size of the devices used in LVM Storage".</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>thinPoolConfig.metadataSize</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>integer</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the metadata size for the thin pool. You can configure this field only when the <codeph>MetadataSizeCalculationPolicy</codeph> field is set to <codeph>Static</codeph>.</p>
+                <p>If this field is not configured, and the <codeph>MetadataSizeCalculationPolicy</codeph> field is set to <codeph>Static</codeph>, the default metadata size is set to 1 GiB.</p>
+                <p>The value for this field must be configured in the range of 2 MiB to 16 GiB due to the underlying limitations of <codeph>lvm2</codeph>. You can only increase the value of this field during updates.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>thinPoolConfig.metadataSizeCalculationPolicy</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the policy to calculate the metadata size for the underlying volume group. You can set this field to either <codeph>Static</codeph> or <codeph>Host</codeph>. By default, this field is set to <codeph>Host</codeph>.</p>
+                <p>If this field is set to <codeph>Static</codeph>, the metadata size is calculated based on the value of the <codeph>thinPoolConfig.metadataSize</codeph> field.</p>
+                <p>If this field is set to <codeph>Host</codeph>, the metadata size is calculated based on the <codeph>lvm2</codeph> settings.</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+    </section>
+  </conbody>
+</concept>

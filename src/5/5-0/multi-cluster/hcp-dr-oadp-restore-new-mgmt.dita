@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-dr-oadp-restore-new-mgmt">
+  <title>Restoring a hosted cluster into a new management cluster by using OADP</title>
+  <shortdesc>You can restore the hosted cluster into a new management cluster by creating the <codeph>Restore</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You configured the new management cluster to use OpenShift API for Data Protection (OADP). The new management cluster must have the same Data Protection Application (DPA) as the management cluster that you backed up from so that the <codeph>Restore</codeph> CR can access the backup storage.</li>
+        <li>You configured the networking settings of the new management cluster to resolve the DNS of the hosted cluster.
+<ul><li>The DNS of the host must resolve to the IP of both the new management cluster and the hosted cluster.</li><li>The hosted cluster must resolve to the IP of the new management cluster.</li></ul></li>
+      </ul>
+      <p>To monitor and observe the backup process, see "Observing the backup and restore process".</p>
+      <note type="important">
+        <p>Complete the following steps on the new management cluster that you are restoring the hosted cluster to, not on the management cluster that you created the backup from.</p>
+      </note>
+    </prereq>
+    <context>
+      <ul>
+        <li>If you are using an in-place update, the <codeph>InfraEnv</codeph> resource does not need spare nodes. Instead, you need to re-provision the worker nodes from the new management cluster.</li>
+        <li>If you are using a replace update, you need some spare nodes for the <codeph>InfraEnv</codeph> resource to deploy the worker nodes.</li>
+      </ul>
+      <p>Restoring a hosted cluster to a new management cluster is a Technology Preview feature only.</p>
+      <note type="important">
+        <p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p>
+        <p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a YAML file that defines the <codeph>Restore</codeph> CR:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>restore-hosted-cluster.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Restore
+metadata:
+  name: &lt;restore_resource_name&gt;
+  namespace: openshift-adp
+spec:
+  includedNamespaces:
+  - &lt;hosted_cluster_namespace&gt;
+  - &lt;hosted_control_plane_namespace&gt;
+  - &lt;agent_namespace&gt;
+  backupName: &lt;backup_resource_name&gt;
+  cleanupBeforeRestore: CleanupRestored
+  veleroManagedClustersBackupName: &lt;managed_cluster_name&gt;
+  veleroCredentialsBackupName: &lt;credentials_backup_name&gt;
+  veleroResourcesBackupName: &lt;resources_backup_name&gt;
+  restorePVs: true
+  preserveNodePorts: true
+  existingResourcePolicy: update
+  excludedResources:
+  - pod
+  - nodes
+  - events
+  - events.events.k8s.io
+  - backups.velero.io
+  - restores.velero.io
+  - resticrepositories.velero.io
+  - pv
+  - pvc</codeblock>
+          <ul>
+            <li><codeph>metadata.name</codeph> specifies the name of your <codeph>Restore</codeph> resource.</li>
+            <li><codeph>spec.includedNamespaces</codeph> specifies namespaces to back up objects from them. Replace <codeph>&lt;hosted_cluster_namespace&gt;</codeph> with the name of the hosted cluster namespace, replace <codeph>&lt;hosted_control_plane_namespace&gt;</codeph> with the name of the hosted control plane namespace, and replace <codeph>&lt;agent_namespace&gt;</codeph> with the namespace where your <codeph>Agent</codeph>, <codeph>BMH</codeph>, and <codeph>InfraEnv</codeph> CRs are located.</li>
+            <li><codeph>spec.backupName</codeph> specifies the name of your <codeph>Backup</codeph> resource.</li>
+            <li><codeph>spec.veleroManagedClustersBackupName</codeph> can be omitted if you are not using Red Hat Advanced Cluster Management.</li>
+            <li><codeph>spec.restorePVs: true</codeph> starts the recovery of persistent volumes (PVs) and its pods.</li>
+            <li><codeph>spec.existingResourcePolicy: update</codeph> ensures that the existing objects are overwritten with the backed up content.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>Restore</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;restore_management_kubeconfig&gt; apply -f restore-hosted-cluster.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the value of the <codeph>status.phase</codeph> is <codeph>Completed</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;restore_management_kubeconfig&gt; \
+  get restore.velero.io &lt;restore_resource_name&gt; \
+  -n openshift-adp -o jsonpath='{.status.phase}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that all CRs are restored by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;restore_management_kubeconfig&gt; get infraenv -n &lt;agent_namespace&gt;</codeblock>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;restore_management_kubeconfig&gt; get agent -n &lt;agent_namespace&gt;</codeblock>
+          <codeblock outputclass="language-terminal">$  oc --kubeconfig &lt;restore_management_kubeconfig&gt; get bmh -n &lt;agent_namespace&gt;</codeblock>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;restore_management_kubeconfig&gt; get hostedcluster -n &lt;hosted_cluster_namespace&gt;</codeblock>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;restore_management_kubeconfig&gt; get nodepool -n &lt;hosted_cluster_namespace&gt;</codeblock>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;restore_management_kubeconfig&gt; get agentmachine -n &lt;hosted_controlplane_namespace&gt;</codeblock>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;restore_management_kubeconfig&gt; get agentcluster -n &lt;hosted_controlplane_namespace&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>If you plan to use the new management cluster as your main management cluster going forward, complete the following steps. Otherwise, if you plan to use the management cluster that you backed up from as your main management cluster, complete steps 5 - 8 in "Restoring a hosted cluster into the same management cluster by using OADP".
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Remove the Cluster API deployment from the management cluster that you backed up from by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;backup_management_kubeconfig&gt; delete deploy cluster-api \
+  -n &lt;hosted_control_plane_namespace&gt;</codeblock>
+              <p>Because only one Cluster API can access a cluster at a time, this step ensures that the Cluster API for the new management cluster functions correctly.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>After the restore process is complete, start the reconciliation of the <codeph>HostedCluster</codeph> and <codeph>NodePool</codeph> resources that you paused during backing up of the control plane workload:
+</cmd>
+            <info>
+              <ol>
+                <li>Start the reconciliation of the <codeph>HostedCluster</codeph> resource by running the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;restore_management_kubeconfig&gt; \
+  patch hostedcluster -n &lt;hosted_cluster_namespace&gt; &lt;hosted_cluster_name&gt; \
+  --type json \
+  -p '[{"op": "replace", "path": "/spec/pausedUntil", "value": "false"}]'</codeblock></li>
+                <li>Start the reconciliation of the <codeph>NodePool</codeph> resource by running the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;restore_management_kubeconfig&gt; \
+  patch nodepool -n &lt;hosted_cluster_namespace&gt; &lt;node_pool_name&gt; \
+  --type json \
+  -p '[{"op": "replace", "path": "/spec/pausedUntil", "value": "false"}]'</codeblock></li>
+                <li>Verify that the hosted cluster is reporting that the hosted control plane is available by running the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;restore_management_kubeconfig&gt; get hostedcluster</codeblock></li>
+                <li>Verify that the hosted cluster is reporting that the cluster operators are available by running the following command:
+<codeblock outputclass="language-terminal">$ oc get co --kubeconfig &lt;hosted_cluster_kubeconfig&gt;</codeblock></li>
+              </ol>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Start the reconciliation of the Agent provider resources that you paused during backing up of the control plane workload:
+</cmd>
+            <info>
+              <ol>
+                <li>Start the reconciliation of the <codeph>AgentCluster</codeph> resource by running the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;restore_management_kubeconfig&gt; \
+  annotate agentcluster -n &lt;hosted_control_plane_namespace&gt;  \
+  cluster.x-k8s.io/paused- --overwrite=true --all</codeblock></li>
+                <li>Start the reconciliation of the <codeph>AgentMachine</codeph> resource by running the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;restore_management_kubeconfig&gt; \
+  annotate agentmachine -n &lt;hosted_control_plane_namespace&gt;  \
+  cluster.x-k8s.io/paused- --overwrite=true --all</codeblock></li>
+                <li>Start the reconciliation of the <codeph>Cluster</codeph> resource by running the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;restore_management_kubeconfig&gt; \
+  annotate cluster -n &lt;hosted_control_plane_namespace&gt; \
+  cluster.x-k8s.io/paused- --overwrite=true --all</codeblock></li>
+              </ol>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the node pool is working as expected by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;restore_management_kubeconfig&gt; \
+  get nodepool -n &lt;hosted_cluster_namespace&gt;</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME       CLUSTER    DESIRED NODES   CURRENT NODES   AUTOSCALING   AUTOREPAIR   VERSION   UPDATINGVERSION   UPDATINGCONFIG   MESSAGE
+hosted-0   hosted-0   3               3               False         False        4.17.11   False             False</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Optional: To ensure that no conflicts exist and that the new management cluster has continued functionality, remove the <codeph>HostedCluster</codeph> resources from the backup management cluster by completing the following steps:
+</cmd>
+            <info>
+              <ol>
+                <li>In the management cluster that you backed up from, in the <codeph>ClusterDeployment</codeph> resource, set the <codeph>spec.preserveOnDelete</codeph> parameter to <codeph>true</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;backup_management_kubeconfig&gt; patch \
+  -n &lt;hosted_control_plane_namespace&gt; \
+  ClusterDeployment/&lt;hosted_cluster_name&gt; -p \
+  '{"spec":{"preserveOnDelete":'true'}}' \
+  --type=merge</codeblock><p>This step ensures that the hosts are not deprovisioned.</p></li>
+                <li>Delete the machines by running the following commands:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;backup_management_kubeconfig&gt; patch \
+  &lt;machine_name&gt; -n &lt;hosted_control_plane_namespace&gt; -p \
+  '[{"op":"remove","path":"/metadata/finalizers"}]' \
+  --type=merge</codeblock><codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;backup_management_kubeconfig&gt; \
+  delete machine &lt;machine_name&gt; \
+  -n &lt;hosted_control_plane_namespace&gt;</codeblock></li>
+                <li>Delete the <codeph>AgentCluster</codeph> and <codeph>Cluster</codeph> resources by running the following commands:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;backup_management_kubeconfig&gt; \
+  delete agentcluster &lt;hosted_cluster_name&gt; \
+  -n &lt;hosted_control_plane_namespace&gt;</codeblock><codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;backup_management_kubeconfig&gt; \
+  patch cluster &lt;cluster_name&gt; \
+  -n &lt;hosted_control_plane_namespace&gt; \
+  -p '[{"op":"remove","path":"/metadata/finalizers"}]' \
+  --type=json</codeblock><codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;backup_management_kubeconfig&gt; \
+  delete cluster &lt;cluster_name&gt; \
+  -n &lt;hosted_control_plane_namespace&gt;</codeblock></li>
+                <li>If you use Red Hat Advanced Cluster Management, delete the managed cluster by running the following commands:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;backup_management_kubeconfig&gt; \
+  patch managedcluster &lt;hosted_cluster_name&gt; \
+  -n &lt;hosted_cluster_namespace&gt; \
+  -p '[{"op":"remove","path":"/metadata/finalizers"}]' \
+  --type=json</codeblock><codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;backup_management_kubeconfig&gt; \
+  delete managedcluster &lt;hosted_cluster_name&gt; \
+  -n &lt;hosted_cluster_namespace&gt;</codeblock></li>
+                <li>Delete the <codeph>HostedCluster</codeph> resource by running the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;backup_management_kubeconfig&gt; \
+  delete hostedcluster \
+  -n &lt;hosted_cluster_namespace&gt; &lt;hosted_cluster_name&gt;</codeblock></li>
+              </ol>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

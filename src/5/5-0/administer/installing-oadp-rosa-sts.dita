@@ -1,0 +1,330 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installing-oadp-rosa-sts">
+  <title>Install the OADP Operator and provide the IAM role</title>
+  <shortdesc>Install OpenShift API for Data Protection (OADP) on clusters with AWS STS. AWS Security Token Service (AWS STS) is a global web service that provides short-term credentials for IAM or federated users. OpenShift Container Platform with STS is the recommended credential mode.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li><ph product="openshift-enterprise openshift-origin openshift-dedicated microshift">An OpenShift Container Platform</ph><ph product="openshift-rosa openshift-rosa-hcp">A OpenShift Container Platform</ph>
+cluster with the required access and tokens. For instructions, see the previous procedure <i>Preparing AWS credentials for OADP</i>. If you plan to use two different clusters for backing up and restoring, you must prepare AWS credentials, including <codeph>ROLE_ARN</codeph>, for each cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="important">
+        <p>Restic is unsupported.</p>
+        <p>Kopia file system backup (FSB) is supported when backing up file systems that do not support Container Storage Interface (CSI) snapshots.</p>
+        <p>Example file systems include the following:</p>
+        <ul>
+          <li>Amazon Elastic File System (EFS)</li>
+          <li>Network File System (NFS)</li>
+          <li><codeph>emptyDir</codeph> volumes</li>
+          <li>Local volumes</li>
+        </ul>
+        <p product="openshift-enterprise openshift-origin openshift-dedicated microshift">For backing up volumes, OADP on ROSA with AWS STS recommends native snapshots and Container Storage Interface (CSI) snapshots. Data Mover backups are supported, but can be slower than native snapshots.</p>
+        <p product="openshift-enterprise openshift-origin openshift-dedicated microshift">In an Amazon ROSA cluster that uses STS authentication, restoring backed-up data in a different AWS region is not supported.</p>
+        <p product="openshift-rosa openshift-rosa-hcp">For backing up volumes on clusters with AWS STS, OADP recommends native snapshots and Container Storage Interface (CSI) snapshots. Data Mover backups are supported, but can be slower than native snapshots.</p>
+        <p product="openshift-rosa openshift-rosa-hcp">In a OpenShift Container Platform cluster that uses STS authentication, restoring backed-up data in a different AWS region is not supported.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create
+<ph product="openshift-enterprise openshift-origin openshift-dedicated microshift">an OpenShift Container Platform</ph><ph product="openshift-rosa openshift-rosa-hcp">a OpenShift Container Platform</ph>
+secret from your AWS token file by entering the following commands:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create the credentials file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ cat &lt;&lt;EOF &gt; ${SCRATCH}/credentials
+  [default]
+  role_arn = ${ROLE_ARN}
+  web_identity_token_file = /var/run/secrets/openshift/serviceaccount/token
+  region = &lt;aws_region&gt;
+EOF</codeblock>
+              <p>Replace <codeph>&lt;aws_region&gt;</codeph> with the AWS region to use for the STS endpoint.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a namespace for OADP:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create namespace openshift-adp</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the OpenShift Container Platform secret:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc -n openshift-adp create secret generic cloud-credentials \
+  --from-file=${SCRATCH}/credentials</codeblock>
+              <div>
+                <note type="note">
+                  <p>In OpenShift Container Platform versions 4.15 and later, the OADP Operator supports a new standardized STS workflow through the Operator Lifecycle Manager (OLM) and Cloud Credentials Operator (CCO). In this workflow, you do not need to create the above secret, you only need to supply the role ARN during the installation of OLM-managed operators using the OpenShift Container Platform web console, for more information see <i>Installing from software catalog using the web console</i>.</p>
+                  <p>The preceding secret is created automatically by CCO.</p>
+                </note>
+              </div>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Install the OADP Operator:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>In the OpenShift Container Platform web console, browse to <b>Ecosystem</b> → <b>Software Catalog</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Search for the <b>OADP Operator</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>In the <b>role_ARN</b> field, paste the role_arn that you created previously and click <b>Install</b>.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create AWS cloud storage using your AWS credentials by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat &lt;&lt; EOF | oc create -f -
+  apiVersion: oadp.openshift.io/v1alpha1
+  kind: CloudStorage
+  metadata:
+    name: ${CLUSTER_NAME}-oadp
+    namespace: openshift-adp
+  spec:
+    creationSecret:
+      key: credentials
+      name: cloud-credentials
+    enableSharedConfig: true
+    name: ${CLUSTER_NAME}-oadp
+    provider: aws
+    region: $REGION
+EOF</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check your application’s storage default storage class by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pvc -n &lt;namespace&gt;</codeblock>
+          <codeblock outputclass="language-terminal">NAME     STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   AGE
+applog   Bound    pvc-351791ae-b6ab-4e8b-88a4-30f73caf5ef8   1Gi        RWO            gp3-csi        4d19h
+mysql    Bound    pvc-16b8e009-a20a-4379-accc-bc81fedd0621   1Gi        RWO            gp3-csi        4d19h</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the storage class by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get storageclass</codeblock>
+          <codeblock outputclass="language-terminal">NAME                PROVISIONER             RECLAIMPOLICY   VOLUMEBINDINGMODE      ALLOWVOLUMEEXPANSION   AGE
+gp2                 kubernetes.io/aws-ebs   Delete          WaitForFirstConsumer   true                   4d21h
+gp2-csi             ebs.csi.aws.com         Delete          WaitForFirstConsumer   true                   4d21h
+gp3                 ebs.csi.aws.com         Delete          WaitForFirstConsumer   true                   4d21h
+gp3-csi (default)   ebs.csi.aws.com         Delete          WaitForFirstConsumer   true                   4d21h</codeblock>
+          <note type="note">
+            <p>The following storage classes will work:</p>
+            <ul>
+              <li>gp3-csi</li>
+              <li>gp2-csi</li>
+              <li>gp3</li>
+              <li>gp2</li>
+            </ul>
+          </note>
+          <p>If the application or applications that are being backed up are all using persistent volumes (PVs) with Container Storage Interface (CSI), it is advisable to include the CSI plugin in the OADP DPA configuration.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>DataProtectionApplication</codeph> resource to configure the connection to the storage where the backups and volume snapshots are stored:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>If you are using only CSI volumes, deploy a Data Protection Application by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ cat &lt;&lt; EOF | oc create -f -
+  apiVersion: oadp.openshift.io/v1alpha1
+  kind: DataProtectionApplication
+  metadata:
+    name: ${CLUSTER_NAME}-dpa
+    namespace: openshift-adp
+  spec:
+    backupImages: true
+    features:
+      dataMover:
+        enable: false
+    backupLocations:
+    - bucket:
+        cloudStorageRef:
+          name: ${CLUSTER_NAME}-oadp
+        credential:
+          key: credentials
+          name: cloud-credentials
+        prefix: velero
+        default: true
+        config:
+          region: ${REGION}
+    configuration:
+      velero:
+        defaultPlugins:
+        - openshift
+        - aws
+        - csi
+      nodeAgent:
+        enable: false
+        uploaderType: kopia
+EOF</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry product="openshift-enterprise openshift-origin openshift-dedicated microshift">
+                  <dt>
+                    <ph product="openshift-enterprise openshift-origin openshift-dedicated microshift">
+                      <codeph>backupImages</codeph>
+                    </ph>
+                  </dt>
+                  <dd>
+                    <ph product="openshift-enterprise openshift-origin openshift-dedicated microshift">OpenShift Container Platform supports internal image backup. Set this field to <codeph>false</codeph> if you do not want to use image backup.</ph>
+                  </dd>
+                </dlentry>
+                <dlentry product="openshift-rosa openshift-rosa-hcp">
+                  <dt>
+                    <ph product="openshift-rosa openshift-rosa-hcp">
+                      <codeph>backupImages</codeph>
+                    </ph>
+                  </dt>
+                  <dd>
+                    <ph product="openshift-rosa openshift-rosa-hcp">ROSA supports internal image backup. Set this field to <codeph>false</codeph> if you do not want to use image backup.</ph>
+                  </dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>nodeAgent</codeph>
+                  </dt>
+                  <dd>See the important note regarding the <codeph>nodeAgent</codeph> attribute at the end of this procedure.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>uploaderType</codeph>
+                  </dt>
+                  <dd>Specifies the type of uploader. The built-in Data Mover uses Kopia as the default uploader mechanism regardless of the value of the <codeph>uploaderType</codeph> field.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If you are using CSI or non-CSI volumes, deploy a Data Protection Application by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ cat &lt;&lt; EOF | oc create -f -
+  apiVersion: oadp.openshift.io/v1alpha1
+  kind: DataProtectionApplication
+  metadata:
+    name: ${CLUSTER_NAME}-dpa
+    namespace: openshift-adp
+  spec:
+    backupImages: true
+    backupLocations:
+    - bucket:
+        cloudStorageRef:
+          name: ${CLUSTER_NAME}-oadp
+        credential:
+          key: credentials
+          name: cloud-credentials
+        prefix: velero
+        default: true
+        config:
+          region: ${REGION}
+    configuration:
+      velero:
+        defaultPlugins:
+        - openshift
+        - aws
+      nodeAgent:
+        enable: false
+        uploaderType: restic
+    snapshotLocations:
+      - velero:
+          config:
+            credentialsFile: /tmp/credentials/openshift-adp/cloud-credentials-credentials
+            enableSharedConfig: "true"
+            profile: default
+            region: ${REGION}
+          provider: aws
+EOF</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry product="openshift-enterprise openshift-origin openshift-dedicated microshift">
+                  <dt>
+                    <ph product="openshift-enterprise openshift-origin openshift-dedicated microshift">
+                      <codeph>backupImages</codeph>
+                    </ph>
+                  </dt>
+                  <dd>
+                    <ph product="openshift-enterprise openshift-origin openshift-dedicated microshift">OpenShift Container Platform supports internal image backup. Set this field to <codeph>false</codeph> if you do not want to use image backup.</ph>
+                  </dd>
+                </dlentry>
+                <dlentry product="openshift-rosa openshift-rosa-hcp">
+                  <dt>
+                    <ph product="openshift-rosa openshift-rosa-hcp">
+                      <codeph>backupImages</codeph>
+                    </ph>
+                  </dt>
+                  <dd>
+                    <ph product="openshift-rosa openshift-rosa-hcp">ROSA supports internal image backup. Set this field to <codeph>false</codeph> if you do not want to use image backup.</ph>
+                  </dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>nodeAgent</codeph>
+                  </dt>
+                  <dd>See the important note regarding the <codeph>nodeAgent</codeph> attribute at the end of this procedure.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>credentialsFile</codeph>
+                  </dt>
+                  <dd>Specifies the mounted location of the bucket credential on the pod.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>enableSharedConfig</codeph>
+                  </dt>
+                  <dd>Specifies whether the <codeph>snapshotLocations</codeph> can share or reuse the credential defined for the bucket.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>profile</codeph>
+                  </dt>
+                  <dd>Specifies the profile name set in the AWS credentials file.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>region</codeph>
+                  </dt>
+                  <dd>
+                    <p>Specifies your AWS region. This must be the same as the cluster region.</p>
+                    <p>You are now ready to back up and restore OpenShift Container Platform applications, as described in <i>Backing up applications</i>.</p>
+                  </dd>
+                </dlentry>
+              </dl>
+              <div>
+                <note type="important">
+                  <p>The <codeph>enable</codeph> parameter of <codeph>restic</codeph> is set to <codeph>false</codeph> in this configuration, because OADP does not support Restic in
+<ph product="openshift-enterprise openshift-origin openshift-dedicated microshift">OpenShift Container Platform</ph><ph product="openshift-rosa openshift-rosa-hcp">ROSA</ph>
+environments.</p>
+                </note>
+              </div>
+            </info>
+          </substep>
+        </substeps>
+        <info>
+          <p>If you want to use two different clusters for backing up and restoring, the two clusters must have the same AWS S3 storage names in both the cloud storage CR and the OADP <codeph>DataProtectionApplication</codeph> configuration.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

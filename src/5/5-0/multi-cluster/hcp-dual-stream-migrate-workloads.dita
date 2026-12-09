@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "technicalContent/dtd/task.dtd">
+<task id="GUID-149a5817-28b2-422a-89d7-cf3774283c4a">
+  <title>Migrating workloads between RHCOS major versions in hosted control planes</title>
+  <shortdesc>You can migrate workloads from a RHEL 9 <codeph>NodePool</codeph> resource to a RHEL 10 <codeph>NodePool</codeph> resource within the same <codeph>HostedCluster</codeph> resource by using the side-by-side <codeph>NodePool</codeph> resource strategy.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Your <codeph>HostedCluster</codeph> resource is running Red Hat OpenShift 5.0 or later.</li>
+        <li>No <codeph>ContainerRuntimeConfig</codeph> resources set <codeph>defaultRuntime: runc</codeph> for workloads you intend to migrate.</li>
+        <li>The cluster has enough capacity to run both the existing RHEL 9 <codeph>NodePool</codeph> resource and the new RHEL 10 <codeph>NodePool</codeph> resource simultaneously.</li>
+        <li>You have reviewed <codeph>PodDisruptionBudget</codeph> (PDB) resources in affected namespaces and confirmed that PDB constraints will not permanently block the drain.</li>
+        <li>The target platform and architecture support RHEL 10 boot images. For more information, see "Supported architectures for RHEL 10 <codeph>NodePool</codeph> resources".</li>
+      </ul>
+      <p>For a full pre-migration checklist, see "Prerequisites for migrating workloads between RHCOS major versions".</p>
+    </prereq>
+    <context>
+      <p>This approach runs both <codeph>NodePool</codeph> resources simultaneously, drains the old <codeph>NodePool</codeph> resource to move workloads, and then removes the old <codeph>NodePool</codeph> resource.</p>
+      <p>This procedure covers the <codeph>Replace</codeph> upgrade strategy, which is the default for cloud-based <codeph>NodePool</codeph> resources. For <codeph>NodePool</codeph> resources that use the <codeph>InPlace</codeph> upgrade strategy, typically on bare metal or on-premise deployments, draining is managed by an in-place upgrade tool that applies drain-and-reboot to each node.</p>
+      <p>In-place rollback from RHEL 10 to RHEL 9 on a <codeph>NodePool</codeph> resource is not supported and is permanently blocked by API validation. If you need to return workloads to RHEL 9 after they are running on RHEL 10 nodes, create a <codeph>NodePool</codeph> resource with <codeph>spec.osImageStream.name: rhel-9</codeph> and follow the same side-by-side migration procedure.</p>
+      <note type="important">
+        <p>Workloads that require the <codeph>runc</codeph> container runtime must remain on RHEL 9 <codeph>NodePool</codeph> resources and cannot be migrated to RHEL 10 <codeph>NodePool</codeph> resources. RHEL 10 does not include <codeph>runc</codeph>. Migrating workloads that depend on <codeph>runc</codeph> to a RHEL 10 <codeph>NodePool</codeph> resource causes the <codeph>ValidMachineConfig=False</codeph> condition to be set on the NodePool.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Complete the following steps on the management cluster:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Identify the name of the existing RHEL 9 <codeph>NodePool</codeph> resource and note the namespace by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get nodepool -n clusters</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a <codeph>NodePool</codeph> resource manifest file, for example <codeph>rhel10-nodepool.yaml</codeph>, with <codeph>spec.osImageStream.name</codeph> set to <codeph>rhel-10</codeph>, as shown in the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: hypershift.openshift.io/v1beta1
+kind: NodePool
+metadata:
+  name: &lt;new_nodepool_name&gt;
+  namespace: clusters
+spec:
+  clusterName: &lt;cluster_name&gt;
+  replicas: &lt;replica_count&gt;
+  osImageStream:
+    name: rhel-10
+  platform:
+    type: AWS
+    aws:
+      instanceType: m5.xlarge</codeblock>
+              <ul>
+                <li>Replace <codeph>&lt;new_nodepool_name&gt;</codeph> with the name for the new RHEL 10 <codeph>NodePool</codeph> resource.</li>
+                <li>Replace <codeph>&lt;cluster_name&gt;</codeph> with the name of the <codeph>HostedCluster</codeph> resource.</li>
+                <li>Replace <codeph>&lt;replica_count&gt;</codeph> with the number of compute nodes. Match or exceed the replica count of the old <codeph>NodePool</codeph> resource to maintain workload capacity during migration.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the new <codeph>NodePool</codeph> manifest by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f rhel10-nodepool.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Wait for all nodes in the new RHEL 10 <codeph>NodePool</codeph> resource to reach <codeph>Ready</codeph> status before proceeding by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get nodepool &lt;new_nodepool_name&gt; -n clusters -w</codeblock>
+              <p>Node provisioning typically takes 5–15 minutes depending on platform. If the <codeph>NodePool</codeph> resource does not reach a ready state within 30 minutes, check events by entering <codeph>oc describe nodepool &lt;new_nodepool_name&gt; -n clusters</codeph>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that <codeph>status.osImageStream</codeph> on the new <codeph>NodePool</codeph> resource shows <codeph>rhel-10</codeph> by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get nodepool &lt;new_nodepool_name&gt; -n clusters -o jsonpath='{.status.osImageStream}'</codeblock>
+              <p>The expected output is as follows:</p>
+              <codeblock outputclass="language-terminal">rhel-10</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Complete the following steps on the hosted cluster:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Cordon all nodes in the old RHEL 9 <codeph>NodePool</codeph> resource to prevent new workloads from being scheduled on them. List the nodes associated with the old <codeph>NodePool</codeph> resource by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get nodes -l hypershift.openshift.io/nodePool=&lt;old_nodepool_name&gt;</codeblock>
+              <p>Cordon all nodes at once by entering the following command:</p>
+              <codeblock outputclass="language-terminal">$ for node in $(oc get nodes -l hypershift.openshift.io/nodePool=&lt;old_nodepool_name&gt; -o name); do oc adm cordon "$node"; done</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Drain all nodes in the old RHEL 9 <codeph>NodePool</codeph> resource to evict workloads by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ for node in $(oc get nodes -l hypershift.openshift.io/nodePool=&lt;old_nodepool_name&gt; -o name); do oc adm drain "$node" --ignore-daemonsets --delete-emptydir-data; done</codeblock>
+              <note type="note">
+                <p>If a PDB blocks the drain, the command pauses and reports which pods cannot be evicted. Resolve the PDB constraint before continuing. You might need to temporarily scale up the affected workload or adjust the PDB during the migration window.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the workloads have moved to nodes in the new RHEL 10 <codeph>NodePool</codeph> resource.
+</cmd>
+            <info>
+              <ol>
+                <li>List the nodes in the new <codeph>NodePool</codeph> resource by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get nodes -l hypershift.openshift.io/nodePool=&lt;new_nodepool_name&gt;</codeblock></li>
+                <li>List all pods and confirm they are running on the new RHEL 10 nodes by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -A -o wide</codeblock><p>Confirm that pods formerly running on RHEL 9 nodes now show RHEL 10 node names in the <codeph>NODE</codeph> column and are in <codeph>Running</codeph> status.</p></li>
+              </ol>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>On the management cluster, delete the old RHEL 9 <codeph>NodePool</codeph> resource after confirming that all workloads are running successfully on RHEL 10 nodes by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete nodepool &lt;old_nodepool_name&gt; -n clusters</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>On the management cluster, confirm that the old <codeph>NodePool</codeph> resource no longer exists by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get nodepool -n clusters</codeblock><p>Ensure the old <codeph>NodePool</codeph> resource name is not in the output.</p></li>
+        <li>On the hosted cluster, confirm that all workloads are running on RHEL 10 nodes by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get nodes -l hypershift.openshift.io/nodePool=&lt;new_nodepool_name&gt;</codeblock><p>Ensure all nodes show <codeph>Ready</codeph> status with no taints from the drain operation.</p></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

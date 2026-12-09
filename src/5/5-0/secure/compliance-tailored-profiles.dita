@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="compliance-tailored-profiles">
+  <title>Use tailored profiles to extend existing ProfileBundles</title>
+  <shortdesc>Although the <codeph>TailoredProfile</codeph> CR enables the most common tailoring operations, you can use the XCCDF (Extensible Configuration Checklist Description Format) standard for even more flexibility in tailoring OpenSCAP profiles.</shortdesc>
+  <taskbody>
+    <context>
+      <p>In addition, if your organization has been using OpenScap previously, you might have an existing XCCDF tailoring file and can reuse it.</p>
+      <p>The <codeph>ComplianceSuite</codeph> object has an optional <codeph>TailoringConfigMap</codeph> attribute that you can point to a custom tailoring file. The value of the <codeph>TailoringConfigMap</codeph> attribute is a name of a config map, which must contain a key called <codeph>tailoring.xml</codeph> and the value of this key is the tailoring contents.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Browse the available rules for the Red Hat Enterprise Linux CoreOS (RHCOS) <codeph>ProfileBundle</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get rules.compliance -n openshift-compliance -l compliance.openshift.io/profile-bundle=rhcos4</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Browse the available variables in the same <codeph>ProfileBundle</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get variables.compliance -n openshift-compliance -l compliance.openshift.io/profile-bundle=rhcos4</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a tailored profile named <codeph>nist-moderate-modified</codeph>:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Choose which rules you want to add to the <codeph>nist-moderate-modified</codeph> tailored profile. This example extends the <codeph>rhcos4-moderate</codeph> profile by disabling two rules and changing one value. Use the <codeph>rationale</codeph> value to describe why these changes were made:
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>new-profile-node.yaml</codeph></b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: compliance.openshift.io/v1alpha1
+kind: TailoredProfile
+metadata:
+  name: nist-moderate-modified
+spec:
+  extends: rhcos4-moderate
+  description: NIST moderate profile
+  title: My modified NIST moderate profile
+  disableRules:
+  - name: rhcos4-file-permissions-var-log-messages
+    rationale: The file contains logs of error messages in the system
+  - name: rhcos4-account-disable-post-pw-expiration
+    rationale: No need to check this as it comes from the IdP
+  setValues:
+  - name: rhcos4-var-selinux-state
+    rationale: Organizational requirements
+    value: permissive</codeblock>
+              <table>
+                <title>Attributes for spec variables</title>
+                <tgroup cols="2">
+                  <colspec colname="col_1" colwidth="33.3333*"/>
+                  <colspec colname="col_2" colwidth="66.6667*"/>
+                  <thead>
+                    <row>
+                      <entry>Attribute</entry>
+                      <entry>Description</entry>
+                    </row>
+                  </thead>
+                  <tbody>
+                    <row>
+                      <entry>
+                        <p>
+                          <codeph>extends</codeph>
+                        </p>
+                      </entry>
+                      <entry>
+                        <p>Name of the <codeph>Profile</codeph> object upon which this <codeph>TailoredProfile</codeph> is built.</p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>
+                          <codeph>title</codeph>
+                        </p>
+                      </entry>
+                      <entry>
+                        <p>Human-readable title of the <codeph>TailoredProfile</codeph>.</p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>
+                          <codeph>disableRules</codeph>
+                        </p>
+                      </entry>
+                      <entry>
+                        <p>A list of name and rationale pairs. Each name refers to a name of a rule object that is to be disabled. The rationale value is human-readable text describing why the rule is disabled.</p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>
+                          <codeph>manualRules</codeph>
+                        </p>
+                      </entry>
+                      <entry>
+                        <p>A list of name and rationale pairs. When a manual rule is added, the check result status will always be <codeph>manual</codeph> and remediation will not be generated. This attribute is automatic and by default has no values when set as a manual rule.</p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>
+                          <codeph>enableRules</codeph>
+                        </p>
+                      </entry>
+                      <entry>
+                        <p>A list of name and rationale pairs. Each name refers to a name of a rule object that is to be enabled. The rationale value is human-readable text describing why the rule is enabled.</p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>
+                          <codeph>description</codeph>
+                        </p>
+                      </entry>
+                      <entry>
+                        <p>Human-readable text describing the <codeph>TailoredProfile</codeph>.</p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>
+                          <codeph>setValues</codeph>
+                        </p>
+                      </entry>
+                      <entry>
+                        <p>A list of name, rationale, and value groupings. Each name refers to a name of the value set. The rationale is human-readable text describing the set. The value is the actual setting.</p>
+                      </entry>
+                    </row>
+                  </tbody>
+                </tgroup>
+              </table>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add the <codeph>tailoredProfile.spec.manualRules</codeph> attribute:
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>tailoredProfile.spec.manualRules.yaml</codeph></b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: compliance.openshift.io/v1alpha1
+kind: TailoredProfile
+metadata:
+  name: ocp4-manual-scc-check
+spec:
+  extends: ocp4-cis
+  description: This profile extends ocp4-cis by forcing the SCC check to always return MANUAL
+  title: OCP4 CIS profile with manual SCC check
+  manualRules:
+    - name: ocp4-scc-limit-container-allowed-capabilities
+      rationale: We use third party software that installs its own SCC with extra privileges</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>TailoredProfile</codeph> object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -n openshift-compliance -f new-profile-node.yaml</codeblock>
+              <ul>
+                <li>The <codeph>TailoredProfile</codeph> object is created in the default <codeph>openshift-compliance</codeph> namespace.
+<p><b>Example output</b></p><codeblock outputclass="language-terminal">tailoredprofile.compliance.openshift.io/nist-moderate-modified created</codeblock></li>
+              </ul>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Define the <codeph>ScanSettingBinding</codeph> object to bind the new <codeph>nist-moderate-modified</codeph> tailored profile to the default <codeph>ScanSetting</codeph> object.
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>new-scansettingbinding.yaml</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: compliance.openshift.io/v1alpha1
+kind: ScanSettingBinding
+metadata:
+  name: nist-moderate-modified
+profiles:
+  - apiGroup: compliance.openshift.io/v1alpha1
+    kind: Profile
+    name: ocp4-moderate
+  - apiGroup: compliance.openshift.io/v1alpha1
+    kind: TailoredProfile
+    name: nist-moderate-modified
+settingsRef:
+  apiGroup: compliance.openshift.io/v1alpha1
+  kind: ScanSetting
+  name: default</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ScanSettingBinding</codeph> object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -n openshift-compliance -f new-scansettingbinding.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">scansettingbinding.compliance.openshift.io/nist-moderate-modified created</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

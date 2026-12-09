@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="specifying-host-groups-vsphere_configure-vsphere-zones-and-regions-post-installation">
+  <title>Specifying multiple host groups for your cluster on vSphere</title>
+  <shortdesc>You can configure the <codeph>infrastructures.config.openshift.io</codeph> configuration resource to specify multiple host groups for your OpenShift Container Platform cluster that runs on a VMware vSphere instance.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>ESXi hosts are grouped into host groups, which are linked via VM-host affinity rules to corresponding virtual machine (VM) groups. See the following example <codeph>govc</codeph> commands for details:
+<codeblock outputclass="language-terminal"># This example shows the correct configuration for a cluster with two host groups:
+
+# Create host groups:
+govc cluster.group.create -name &lt;host_group_1&gt; -host
+govc cluster.group.create -name &lt;host_group_2&gt; -host
+
+# Create VM groups:
+govc cluster.group.create -name &lt;vm_group_1&gt; -vm
+govc cluster.group.create -name &lt;vm_group_2&gt; -vm
+
+# Create VM-host affinity rules:
+govc cluster.rule.create -name &lt;rule_1&gt; -enable -vm-host -vm-group &lt;vm_group_1&gt; -host-affine-group &lt;host_group_1&gt;
+govc cluster.rule.create -name &lt;rule_2&gt; -enable -vm-host -vm-group &lt;vm_group_2&gt; -host-affine-group &lt;host_group_2&gt;
+
+# Add ESXi hosts to host groups:
+govc cluster.group.change -name &lt;host_group_1&gt; &lt;esxi_host_1_ip&gt;
+govc cluster.group.change -name &lt;host_group_2&gt; &lt;esxi_host_2_ip&gt;</codeblock></li>
+        <li><codeph>openshift-region</codeph> and <codeph>openshift-zone</codeph> tag categories are created on the vCenter server.</li>
+        <li>Compute clusters have tags from the <codeph>openshift-region</codeph> tag category.</li>
+        <li>ESXi hosts within host groups have tags from the <codeph>openshift-zone</codeph> tag category.</li>
+        <li><codeph>Host.Inventory.EditCluster</codeph> privilege is granted on the vSphere vCenter cluster object.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>This is necessary if your vSphere instance is in a stretched cluster configuration, with your ESXi hosts and storage distributed across multiple physical data centers. Use this procedure if you did not already configure host groups for your OpenShift Container Platform cluster at installation, or if you need to update your OpenShift Container Platform cluster with additional host groups.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Edit the infrastructure settings of your OpenShift Container Platform cluster.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>To copy your existing infrastructure settings to a file, run the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get infrastructures.config.openshift.io cluster -o yaml &gt; &lt;name_of_infrastructure_file&gt;.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Edit your infrastructure file to include a failure domain for each host group in your vSphere cluster. Refer to the following YAML file for an example of this configuration. Ensure you replace any values wrapped in angle brackets (<codeph>&lt; &gt;</codeph>) with your values:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: Infrastructure
+metadata:
+  name: cluster
+spec:
+  cloudConfig:
+    key: config
+    name: cloud-provider-config
+  platformSpec:
+    type: VSphere
+    vsphere:
+      apiServerInternalIPs:
+      - &lt;internal_ip_of_api_server&gt;
+      failureDomains:
+      - name: &lt;unique_name_for_failure_domain_1&gt;
+        region: &lt;cluster_1_region_tag&gt;
+        server: &lt;vcenter_server_ip_address&gt;
+        zoneAffinity:
+          type: HostGroup
+          hostGroup:
+            vmGroup: &lt;name_of_vm_group_1&gt;
+            hostGroup: &lt;name_of_host_group_1&gt;
+            vmHostRule: &lt;name_of_vm_host_affinity_rule_1&gt;
+        regionAffinity:
+          type: ComputeCluster
+        topology:
+          computeCluster: /&lt;data_center_1&gt;/host/&lt;cluster_1&gt;
+          datacenter: &lt;data_center_1&gt;
+          datastore: /&lt;data_center_1&gt;/datastore/&lt;datastore_1&gt;
+          networks:
+          - VM Network
+          resourcePool: /&lt;data_center_1&gt;/host/&lt;cluster_1&gt;/Resources
+          template: /&lt;data_center_1&gt;/vm/&lt;vm_template&gt;
+        zone: &lt;host_group_1_tag&gt;
+      - name: &lt;unique_name_for_failure_domain_2&gt;
+        region: &lt;cluster_1_region_tag&gt;
+        server: &lt;vcenter_server_ip_address&gt;
+        zoneAffinity:
+          type: HostGroup
+          hostGroup:
+            vmGroup: &lt;name_of_vm_group_2&gt;
+            hostGroup: &lt;name_of_host_group_2&gt;
+            vmHostRule: &lt;name_of_vm_host_affinity_rule_2&gt;
+        regionAffinity:
+          type: ComputeCluster
+        topology:
+          computeCluster: /&lt;data_center_1&gt;/host/&lt;cluster_1&gt;
+          datacenter: &lt;data_center_1&gt;
+          datastore: /&lt;data_center_1&gt;/datastore/&lt;datastore_1&gt;
+          networks:
+          - VM Network
+          resourcePool: /&lt;data_center_1&gt;/host/&lt;cluster_1&gt;/Resources
+          template: /&lt;data_center_1&gt;/vm/&lt;vm_template&gt;
+        zone: &lt;host_group_2_tag&gt;
+# ...</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>To update your cluster with these changes, run the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc replace -f &lt;name_of_infrastructure_file&gt;.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Update your <codeph>ControlPlaneMachineSet</codeph> custom resource (CR) with the new failure domains by completing the following steps:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Edit the <codeph>ControlPlaneMachineSet</codeph> CR by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc edit controlplanemachinesets.machine.openshift.io -n openshift-machine-api cluster</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Edit the <codeph>failureDomains</codeph> parameter as shown in the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      machine.openshift.io/cluster-api-cluster: jdoe3-whb8l
+      machine.openshift.io/cluster-api-machine-role: master
+      machine.openshift.io/cluster-api-machine-type: master
+  state: Active
+  strategy:
+    type: RollingUpdate
+  template:
+    machineType: machines_v1beta1_machine_openshift_io
+    machines_v1beta1_machine_openshift_io:
+      failureDomains:
+        platform: VSphere
+        vsphere:
+        - name: &lt;failure_domain_1_name&gt;
+        - name: &lt;failure_domain_2_name&gt;
+# ...</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that your control plane nodes have finished updating before proceeding further. To do this, run the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get controlplanemachinesets.machine.openshift.io -n openshift-machine-api</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create new <codeph>MachineSet</codeph> CRs for your failure domains.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>To retrieve the configuration of an existing <codeph>MachineSet</codeph> CR for use as a template, run the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get machinesets.machine.openshift.io -n openshift-machine-api &lt;existing_machine_set&gt; -o yaml &gt; machineset-&lt;failure_domain_name&gt;.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Copy the template as needed to create <codeph>MachineSet</codeph> CR files for each failure domain that you defined in your infrastructure file. Refer to the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+metadata:
+  labels:
+    machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+  name: &lt;machineset_name&gt;
+  namespace: openshift-machine-api
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+      machine.openshift.io/cluster-api-machineset: &lt;machineset_name&gt;
+  template:
+    metadata:
+      labels:
+        machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+        machine.openshift.io/cluster-api-machine-role: worker
+        machine.openshift.io/cluster-api-machine-type: worker
+        machine.openshift.io/cluster-api-machineset: &lt;machineset_name&gt;
+    spec:
+      lifecycleHooks: {}
+      metadata: {}
+      providerSpec:
+        value:
+          apiVersion: machine.openshift.io/v1beta1
+          credentialsSecret:
+            name: vsphere-cloud-credentials
+          diskGiB: &lt;disk_GiB&gt;
+          kind: VSphereMachineProviderSpec
+          memoryMiB: &lt;memory_in_MiB&gt;
+          metadata:
+            creationTimestamp: null
+          network:
+            devices:
+            - networkName: VM Network
+          numCPUs: &lt;number_of_cpus&gt;
+          numCoresPerSocket: &lt;number_of_cores_per_socket&gt;
+          snapshot: ""
+          template: &lt;template_name&gt;
+          userDataSecret:
+            name: worker-user-data
+          workspace:
+            datacenter: &lt;data_center_1&gt;
+            datastore: /&lt;data_center_1&gt;/datastore/&lt;datastore_1&gt;
+            folder: /&lt;data_center_1&gt;/vm/&lt;folder&gt;
+            resourcePool: /&lt;data_center_1&gt;/host/&lt;cluster_1&gt;/Resources
+            server: &lt;server_ip_address&gt;
+            vmGroup: &lt;name_of_vm_group_1&gt;
+# ...</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>For each <codeph>MachineSet</codeph> CR file, run the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f &lt;name_of_machine_set_file&gt;.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

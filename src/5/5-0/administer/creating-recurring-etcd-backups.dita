@@ -1,0 +1,310 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="creating-recurring-etcd-backups">
+  <title>Creating recurring automated etcd backups</title>
+  <shortdesc>You can create recurring automated etcd backups by applying a custom resource (CR) that defines a backup schedule and retention policy. Backup data is stored on either dynamically-provisioned or local storage.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have access to the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Use dynamically-provisioned storage to keep the created etcd backup data in a safe, external location if possible. If dynamically-provisioned storage is not available, consider storing the backup data on an NFS share to make backup recovery more accessible.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>If dynamically-provisioned storage is available, complete the following steps to create automated recurring backups:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a persistent volume claim (PVC) named <codeph>etcd-backup-pvc.yaml</codeph> with contents such as the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">kind: PersistentVolumeClaim
+apiVersion: v1
+metadata:
+  name: etcd-backup-pvc
+  namespace: openshift-etcd
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 200Gi
+  volumeMode: Filesystem
+  storageClassName: etcd-backup-local-storage</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.resources.requests.storage</codeph>
+                  </dt>
+                  <dd>
+                    <p>Specifies the amount of storage available to the PVC. Adjust this value for your requirements.</p>
+                    <note type="note">
+                      <p>Each of the following providers requires changes to the <codeph>accessModes</codeph> and <codeph>storageClassName</codeph> keys:</p>
+                      <table>
+                        <tgroup cols="3">
+                          <colspec colname="col_1" colwidth="33.3333*"/>
+                          <colspec colname="col_2" colwidth="33.3333*"/>
+                          <colspec colname="col_3" colwidth="33.3334*"/>
+                          <thead>
+                            <row>
+                              <entry>Provider</entry>
+                              <entry><codeph>accessModes</codeph> value</entry>
+                              <entry><codeph>storageClassName</codeph> value</entry>
+                            </row>
+                          </thead>
+                          <tbody>
+                            <row>
+                              <entry>
+                                <p>AWS with the <codeph>versioned-installer-efc_operator-ci</codeph> profile</p>
+                              </entry>
+                              <entry>
+                                <p>
+                                  <codeph>- ReadWriteMany</codeph>
+                                </p>
+                              </entry>
+                              <entry>
+                                <p>
+                                  <codeph>efs-sc</codeph>
+                                </p>
+                              </entry>
+                            </row>
+                            <row>
+                              <entry>
+                                <p>Google Cloud</p>
+                              </entry>
+                              <entry>
+                                <p>
+                                  <codeph>- ReadWriteMany</codeph>
+                                </p>
+                              </entry>
+                              <entry>
+                                <p>
+                                  <codeph>filestore-csi</codeph>
+                                </p>
+                              </entry>
+                            </row>
+                            <row>
+                              <entry>
+                                <p>Microsoft Azure</p>
+                              </entry>
+                              <entry>
+                                <p>
+                                  <codeph>- ReadWriteMany</codeph>
+                                </p>
+                              </entry>
+                              <entry>
+                                <p>
+                                  <codeph>azurefile-csi</codeph>
+                                </p>
+                              </entry>
+                            </row>
+                          </tbody>
+                        </tgroup>
+                      </table>
+                    </note>
+                  </dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the PVC by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f etcd-backup-pvc.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the PVC was created by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get pvc</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME              STATUS    VOLUME   CAPACITY   ACCESS MODES   STORAGECLASS   AGE
+etcd-backup-pvc   Bound                                                       51s</codeblock>
+              <note type="note">
+                <p>Dynamic PVCs stay in the <codeph>Pending</codeph> state until they are mounted.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If dynamically-provisioned storage is unavailable, create a local storage PVC by completing the following steps:
+</cmd>
+        <info>
+          <note type="warning">
+            <p>If you delete or otherwise lose access to the node that contains the stored backup data, you can lose data.</p>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Create a <codeph>StorageClass</codeph> CR file named <codeph>etcd-backup-local-storage.yaml</codeph> with the following contents:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: etcd-backup-local-storage
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: Immediate</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>StorageClass</codeph> CR by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f etcd-backup-local-storage.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a PV named <codeph>etcd-backup-pv-fs.yaml</codeph> from the applied <codeph>StorageClass</codeph> with contents such as the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: etcd-backup-pv-fs
+spec:
+  capacity:
+    storage: 100Gi
+  volumeMode: Filesystem
+  accessModes:
+  - ReadWriteMany
+  persistentVolumeReclaimPolicy: Delete
+  storageClassName: etcd-backup-local-storage
+  local:
+    path: /mnt/
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - &lt;example_control_plane_node&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.capacity.storage</codeph>
+                  </dt>
+                  <dd>Specifies the amount of storage available to the PV. Adjust this value for your requirements.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.nodeAffinity.required.nodeSelectorTerms.matchExpressions.values</codeph>
+                  </dt>
+                  <dd>
+                    <p>Specifies the control plane node to attach this PV to. Replace with the actual node name.</p>
+                    <note type="tip">
+                      <p>List the available nodes by running the following command:</p>
+                      <codeblock outputclass="language-terminal">$ oc get nodes</codeblock>
+                    </note>
+                  </dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the PV was created by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get pv</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                    CAPACITY   ACCESS MODES   RECLAIM POLICY   STATUS      CLAIM   STORAGECLASS                REASON   AGE
+etcd-backup-pv-fs       100Gi      RWX            Delete           Available           etcd-backup-local-storage            10s</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a PVC named <codeph>etcd-backup-pvc.yaml</codeph> with contents such as the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">kind: PersistentVolumeClaim
+apiVersion: v1
+metadata:
+  name: etcd-backup-pvc
+spec:
+  accessModes:
+  - ReadWriteMany
+  volumeMode: Filesystem
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: etcd-backup-local-storage</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.resources.requests.storage</codeph>
+                  </dt>
+                  <dd>Specifies the amount of storage available to the PVC. Adjust this value for your requirements.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the PVC by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f etcd-backup-pvc.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a CR file named <codeph>etcd-recurring-backups.yaml</codeph>. The contents of the CR define the schedule and retention type of automated backups.
+</cmd>
+        <info>
+          <ul>
+            <li>For the default retention type of <codeph>RetentionNumber</codeph> with 15 retained backups, use contents such as the following example:
+<codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1alpha1
+kind: Backup
+metadata:
+  name: etcd-recurring-backup
+spec:
+  etcd:
+    schedule: "20 4 * * *"
+    timeZone: "UTC"
+    pvcName: etcd-backup-pvc</codeblock><p>where:</p><dl><dlentry><dt><codeph>spec.etcd.schedule</codeph></dt><dd><p>Specifies the <codeph>CronTab</codeph> schedule for recurring backups. Adjust this value for your needs.</p><ol><li>To use retention based on the maximum number of backups, add the following key-value pairs to the <codeph>etcd</codeph> key:
+<codeblock outputclass="language-yaml">spec:
+  etcd:
+    retentionPolicy:
+      retentionType: RetentionNumber
+      retentionNumber:
+        maxNumberOfBackups: 5</codeblock><p>where:</p></li></ol></dd></dlentry><dlentry><dt><codeph>spec.etcd.retentionPolicy.retentionType</codeph></dt><dd>Specifies the retention type. Defaults to <codeph>RetentionNumber</codeph> if unspecified.</dd></dlentry><dlentry><dt><codeph>spec.etcd.retentionPolicy.retentionNumber.maxNumberOfBackups</codeph></dt><dd><p>Specifies the maximum number of backups to retain. Adjust this value for your needs. Defaults to 15 backups if unspecified.</p><note type="warning"><p>A known issue causes the number of retained backups to be one greater than the configured value.</p></note><ol><li>For retention based on the file size of backups, use the following:
+<codeblock outputclass="language-yaml">spec:
+  etcd:
+    retentionPolicy:
+      retentionType: RetentionSize
+      retentionSize:
+        maxSizeOfBackupsGb: 20</codeblock><p>where:</p></li></ol></dd></dlentry><dlentry><dt><codeph>spec.etcd.retentionPolicy.retentionSize.maxSizeOfBackupsGb</codeph></dt><dd><p>Specifies the maximum file size of the retained backups in gigabytes. Adjust this value for your needs. Defaults to 10 GB if unspecified.</p><note type="warning"><p>A known issue causes the maximum size of retained backups to be up to 10 GB greater than the configured value.</p></note></dd></dlentry></dl></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the cron job defined by the CRD by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f etcd-recurring-backup.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To find the created cron job, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get cronjob -n openshift-etcd</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="verifying-the-assumed-iam-role-in-your-pod">
+  <title>Verify the assumed IAM role in your pod</title>
+  <shortdesc>After deploying an <codeph>awsboto3sdk</codeph> pod in your project, verify that the pod identity webhook has mutated the pod and check that the required AWS environment variables, volume mount, and OpenID Connect (OIDC) token volume are present within the pod.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have created an AWS IAM role for your service account. For more information, see <i>Setting up an AWS IAM role for a service account</i>.</li>
+        <li>You have access to a OpenShift Container Platform cluster that uses the AWS Security Token Service (STS). Admin-level user privileges are not required.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have created a service account in your project that includes an <codeph>eks.amazonaws.com/role-arn</codeph> annotation that references the Amazon Resource Name (ARN) for the IAM role that you want the service account to assume.</li>
+        <li>You have deployed a pod in your user-defined project that includes an AWS SDK. The pod references the service account that uses the pod identity webhook to assume the AWS IAM role required to run the AWS SDK operations. For detailed steps, see <i>Deploying a pod that includes an AWS SDK</i>.
+<note type="note"><p>In this example procedure, a pod that includes the AWS Boto3 SDK for Python is used. For more information about installing and using the AWS Boto3 SDK, see the <xref format="html" href="https://boto3.amazonaws.com/v1/documentation/api/latest/index.html" scope="external">AWS Boto3 documentation</xref>. For details about other AWS SDKs, see <xref format="html" href="https://docs.aws.amazon.com/sdkref/latest/guide/overview.html" scope="external">AWS SDKs and Tools Reference Guide</xref> in the AWS documentation.</p></note></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can also verify that the service account assumes the AWS Identity and Access Management (IAM) role for your AWS account when you run AWS SDK operations in the pod.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Verify that the AWS environment variables, the volume mount, and the OIDC token volume are listed in the description of the deployed <codeph>awsboto3sdk</codeph> pod:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe pod awsboto3sdk</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Name:         awsboto3sdk
+Namespace:    &lt;project_name&gt;
+...
+Containers:
+  awsboto3sdk:
+    ...
+    Environment:
+      AWS_ROLE_ARN:                 &lt;aws_iam_role_arn&gt; <b outputclass="callout">①</b>
+      AWS_WEB_IDENTITY_TOKEN_FILE:  /var/run/secrets/eks.amazonaws.com/serviceaccount/token <b outputclass="callout">②</b>
+    Mounts:
+      /var/run/secrets/eks.amazonaws.com/serviceaccount from aws-iam-token (ro) <b outputclass="callout">③</b>
+...
+Volumes:
+  aws-iam-token: <b outputclass="callout">④</b>
+    Type:                    Projected (a volume that contains injected data from multiple sources)
+    TokenExpirationSeconds:  86400
+...</codeblock>
+          <dl>
+            <dlentry>
+              <dt>where</dt>
+              <dt>
+                <codeph>&lt;project_name&gt;</codeph>
+              </dt>
+              <dd>The name of your project.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;aws_iam_role_arn&gt;</codeph>
+              </dt>
+              <dd>Lists the <codeph>AWS_ROLE_ARN</codeph> environment variable that was injected into the pod by the pod identity webhook. The variable contains the ARN of the AWS IAM role to be assumed by the service account.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;aws_web_identity_token_file&gt;</codeph>
+              </dt>
+              <dd>Lists the <codeph>AWS_WEB_IDENTITY_TOKEN_FILE</codeph> environment variable that was injected into the pod by the pod identity webhook. The variable contains the full path of the OIDC token that is used to verify the service account identity.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>Mounts</codeph>
+              </dt>
+              <dd>Lists the volume mounts for the pod. The <codeph>aws-iam-token</codeph> volume mount that was injected into the pod by the pod identity webhook is listed here.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;aws-iam-token&gt;</codeph>
+              </dt>
+              <dd>Lists the <codeph>aws-iam-token</codeph> volume that is mounted onto the <codeph>/var/run/secrets/eks.amazonaws.com/serviceaccount</codeph> mount point. The volume contains the OIDC token that is used to authenticate the service account to assume the AWS IAM role.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Start an interactive terminal in the <codeph>awsboto3sdk</codeph> pod:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc exec -ti awsboto3sdk -- /bin/sh</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>In the interactive terminal for the pod, verify that the <codeph>$AWS_ROLE_ARN</codeph> environment variable was mutated into the pod by the pod identity webhook:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ echo $AWS_ROLE_ARN</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">arn:aws:iam::&lt;aws_account_id&gt;:role/&lt;aws_iam_role_name&gt;</codeblock>
+          <p>The output must specify the ARN for the AWS IAM role that has the permissions required to run AWS SDK operations.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>In the interactive terminal for the pod, verify that the <codeph>$AWS_WEB_IDENTITY_TOKEN_FILE</codeph> environment variable was mutated into the pod by the pod identity webhook:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ echo $AWS_WEB_IDENTITY_TOKEN_FILE</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">/var/run/secrets/eks.amazonaws.com/serviceaccount/token</codeblock>
+          <p>The output must specify the full path in the pod to the OIDC token for the service account.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>In the interactive terminal for the pod, verify that the <codeph>aws-iam-token</codeph> volume mount containing the OIDC token file was mounted by the pod identity webhook:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ mount | grep -is 'eks.amazonaws.com'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">tmpfs on /run/secrets/eks.amazonaws.com/serviceaccount type tmpfs (ro,relatime,seclabel,size=13376888k)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>In the interactive terminal for the pod, verify that an OIDC token file named <codeph>token</codeph> is present on the <codeph>/var/run/secrets/eks.amazonaws.com/serviceaccount/</codeph> mount point:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ls /var/run/secrets/eks.amazonaws.com/serviceaccount/token</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">/var/run/secrets/eks.amazonaws.com/serviceaccount/token <b outputclass="callout">①</b></codeblock>
+          <p>The OIDC token file in the <codeph>aws-iam-token</codeph> volume that was mounted in the pod by the pod identity webhook. The token is used to authenticate the identity of the service account in AWS.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>In the pod, verify that AWS Boto3 SDK operations run successfully:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>In the interactive terminal for the pod, start a Python 3 shell:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ python3</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>In the Python 3 shell, import the <codeph>boto3</codeph> module:
+</cmd>
+            <info>
+              <codeblock outputclass="language-python">&gt;&gt;&gt; import boto3</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a variable that includes the Boto3 <codeph>s3</codeph> service resource:
+</cmd>
+            <info>
+              <codeblock outputclass="language-python">&gt;&gt;&gt; s3 = boto3.resource('s3')</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Print the names of all of the S3 buckets in your AWS account:
+</cmd>
+            <info>
+              <codeblock outputclass="language-python">&gt;&gt;&gt; for bucket in s3.buckets.all():
+...     print(bucket.name)
+...</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-python">&lt;bucket_name&gt;
+&lt;bucket_name&gt;
+&lt;bucket_name&gt;
+...</codeblock>
+              <p>If the service account successfully assumed the AWS IAM role, the output lists all of the S3 buckets that are available in your AWS account.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

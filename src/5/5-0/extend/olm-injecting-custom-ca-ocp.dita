@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="olm-inject-custom-ca">
+  <title>Injecting a custom CA certificate</title>
+  <shortdesc>When a cluster administrator
+adds a custom CA certificate to a cluster using a config map, the Cluster Network Operator merges the user-provided certificates and system CA certificates into a single bundle.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to an OpenShift Container Platform cluster using an account with
+<codeph>cluster-admin</codeph> permissions.</li>
+        <li>Custom CA certificate added to the cluster using a config map.</li>
+        <li>Desired Operator installed and running on OLM.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can inject this merged bundle into your Operator running on Operator Lifecycle Manager (OLM), which is useful if you have a man-in-the-middle HTTPS proxy.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an empty config map in the namespace where the subscription for your Operator exists and include the following label:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trusted-ca
+  labels:
+    config.openshift.io/inject-trusted-cabundle: "true"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies the name of the config map.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.labels.config.openshift.io/inject-trusted-cabundle</codeph>
+              </dt>
+              <dd>
+                <p>Requests the Cluster Network Operator to inject the merged bundle when set to <codeph>"true"</codeph>.</p>
+                <p>After creating this config map, it is immediately populated with the certificate contents of the merged bundle.</p>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the <codeph>Subscription</codeph> object to include a <codeph>spec.config</codeph> section that mounts the <codeph>trusted-ca</codeph> config map as a volume to each container within a pod that requires a custom CA:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: my-operator
+spec:
+  package: etcd
+  channel: alpha
+  config:
+    selector:
+      matchLabels:
+        &lt;labels_for_pods&gt;
+    volumes:
+    - name: trusted-ca
+      configMap:
+        name: trusted-ca
+        items:
+          - key: ca-bundle.crt
+            path: tls-ca-bundle.pem
+    volumeMounts:
+    - name: trusted-ca
+      mountPath: /etc/pki/ca-trust/extracted/pem
+      readOnly: true</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.config</codeph>
+              </dt>
+              <dd>Specifies the configuration section. Add a <codeph>config</codeph> section if it does not exist.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.config.selector.matchLabels</codeph>
+              </dt>
+              <dd>Specifies labels to match pods that are owned by the Operator.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.config.volumes</codeph>
+              </dt>
+              <dd>Creates a <codeph>trusted-ca</codeph> volume.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.config.volumes[].configMap.items[].key</codeph>
+              </dt>
+              <dd>Specifies the config map key. <codeph>ca-bundle.crt</codeph> is required as the config map key.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.config.volumes[].configMap.items[].path</codeph>
+              </dt>
+              <dd>Specifies the config map path. <codeph>tls-ca-bundle.pem</codeph> is required as the config map path.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.config.volumeMounts</codeph>
+              </dt>
+              <dd>
+                <p>Creates a <codeph>trusted-ca</codeph> volume mount.</p>
+                <note type="note">
+                  <p>Deployments of an Operator can fail to validate the authority and display a <codeph>x509 certificate signed by unknown authority</codeph> error. This error can occur even after injecting a custom CA when using the subscription of an Operator. In this case, you can set the <codeph>mountPath</codeph> as <codeph>/etc/ssl/certs</codeph> for trusted-ca by using the subscription of an Operator.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

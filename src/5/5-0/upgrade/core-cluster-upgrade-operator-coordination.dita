@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="core-cluster-upgrade-operator-coordination">
+  <title>Coordinating OLM Operator updates with cluster updates</title>
+  <shortdesc>You can coordinate Operator Lifecycle Manager (OLM) Operator updates with OpenShift Container Platform cluster updates to ensure Operator compatibility.
+Incompatible Operators can block cluster updates or cause degraded cluster Operators after updates complete.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have an understanding of OLM concepts including subscriptions, channels, and <codeph>ClusterServiceVersions</codeph> (CSVs).</li>
+        <li>You have access to clusters with cluster-admin privileges.</li>
+        <li>Topology Aware Lifecycle Manager (TALM) is installed on the Red Hat Advanced Cluster Management (RHACM) hub cluster.</li>
+        <li>A cluster update is planned or in progress.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Check installed Operator versions and subscription channels by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get csv -A
+$ oc get subscription -A</codeblock>
+          <p>The following example shows the output:</p>
+          <codeblock outputclass="language-terminal">NAMESPACE                              NAME                                          VERSION   PHASE
+openshift-sriov-network-operator       sriov-network-operator.v4.20.0                4.20.0    Succeeded
+openshift-ptp                          ptp-operator.v4.20.0                          4.20.0    Succeeded
+openshift-cluster-node-tuning-operator node-tuning-operator.v4.20.0                  4.20.0    Succeeded</codeblock>
+          <p>The following example shows the output:</p>
+          <codeblock outputclass="language-terminal">NAMESPACE                              NAME                                PACKAGE                  SOURCE             CHANNEL
+openshift-sriov-network-operator       sriov-network-operator-subscription sriov-network-operator   redhat-operators   stable-4.20
+openshift-ptp                          ptp-operator-subscription           ptp-operator             redhat-operators   stable-4.20</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Identify Operators that need channel updates before the cluster update:
+</cmd>
+        <info>
+          <p>Review Operator compatibility in the OpenShift Container Platform release notes and identify which Operator channels support your target OpenShift Container Platform version.
+For a cluster updating from 4.20 to 4.21, identify Operators still on 4.20 channels.
+Refer to the <xref format="html" href="https://catalog.redhat.com/en" scope="external">Red Hat Catalog</xref> for compatibility details for each Operator.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an OLM Operator update policy.
+</cmd>
+        <info>
+          <p>In environments where Operator updates are set to manual approval, use a TALM-managed policy to coordinate Operator updates. When TALM enforces the policy, it automatically approves the Operator <codeph>InstallPlan</codeph>:</p>
+          <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: upgrade-olm-21
+  namespace: openshift-upgrade-policies
+  annotations:
+    ran.openshift.io/soak-seconds: "60"
+spec:
+  disabled: false
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: upgrade-olm-21
+        spec:
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: operators.coreos.com/v1alpha1
+                kind: Subscription
+                metadata:
+                  name: cluster-logging
+                  namespace: openshift-logging
+                spec:
+                  name: cluster-logging
+                  channel: stable-6.1
+                status:
+                  state: AtLatestKnown</codeblock>
+          <p>where:</p>
+          <div>
+            <ul>
+              <li><codeph>ran.openshift.io/soak-seconds</codeph>: Specifies the soak-seconds annotation that gives the catalog pod time to restart and OLM time to read version data from the new pod before evaluating the <codeph>Subscription</codeph> status. This avoids a race condition where the policy evaluates too quickly after a catalog image change.</li>
+              <li><codeph>channel</codeph>: Sets the channel only if it needs to change for the new version. Channels are determined by the Operator development team. Refer to the <xref format="html" href="https://catalog.redhat.com/en" scope="external">Red Hat Catalog</xref> for compatibility.</li>
+              <li><codeph>status.state: AtLatestKnown</codeph>: Ensures the Operator update completes before TALM proceeds to the next step.</li>
+            </ul>
+          </div>
+          <p>You can include multiple Operator subscriptions in the same policy. The following example shows multiple Operators in a single policy:</p>
+          <codeblock outputclass="language-yaml">spec:
+  disabled: false
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: upgrade-olm-20to21
+        spec:
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: operators.coreos.com/v1alpha1
+                kind: Subscription
+                metadata:
+                  name: sriov-network-operator-subscription
+                  namespace: openshift-sriov-network-operator
+                spec:
+                  name: sriov-network-operator
+                  channel: stable
+                  installPlanApproval: Manual
+                  source: redhat-operators
+                  sourceNamespace: openshift-marketplace
+                status:
+                  state: AtLatestKnown
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: operators.coreos.com/v1alpha1
+                kind: Subscription
+                metadata:
+                  name: kubernetes-nmstate-operator
+                  namespace: openshift-nmstate
+                spec:
+                  name: kubernetes-nmstate-operator
+                  channel: stable
+                  installPlanApproval: Manual
+                  source: redhat-operators
+                  sourceNamespace: openshift-marketplace
+                status:
+                  state: AtLatestKnown</codeblock>
+          <p>For an example of creating this policy with zero touch provisioning (ZTP), see <xref format="html" href="https://github.com/openshift-kni/telco-reference/blob/main/telco-core/configuration/core-upgrade.yaml#L68-L101" scope="external">Example OLM update policy in the OpenShift KNI reference repository</xref>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor Operator updates and verify the new versions by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get csv -n openshift-sriov-network-operator -w
+$ oc get csv -n openshift-sriov-network-operator -o jsonpath='{.items[?(@.spec.version=="4.21.0")].status.phase}'</codeblock>
+          <p>The Operator creates a new <codeph>ClusterServiceVersion</codeph> and transitions to the new version.</p>
+          <p>The following example shows the output:</p>
+          <codeblock outputclass="language-terminal">Succeeded</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>After the control plane update completes, check for pending Operator updates by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get csv -A</codeblock>
+          <p>Some Operators might not update until after the cluster update completes.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>If Operators are configured with manual approval, list and approve pending install plans by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get installplan -A
+$ oc patch installplan &lt;install_plan_name&gt; \
+  -n &lt;namespace&gt; \
+  --type merge \
+  -p '{"spec":{"approved":true}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify Operator health after cluster update by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get csv -A</codeblock>
+          <p>All Operators must show <codeph>Succeeded</codeph> phase.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify CNF-specific Operator pods and custom resources by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n openshift-sriov-network-operator
+$ oc get pods -n openshift-ptp
+$ oc get performanceprofile -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.conditions[?(@.type=="Applied")].status}{"\n"}{end}'
+$ oc get ptpconfig -n openshift-ptp
+$ oc get sriovnetworknodepolicy -n openshift-sriov-network-operator
+$ oc get sriovnetworknodepolicy -n openshift-sriov-network-operator -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.syncStatus}{"\n"}{end}'
+$ oc get pods -n openshift-ptp -l app=linuxptp-daemon -o wide</codeblock>
+          <p>All custom resources must show expected status.</p>
+          <p>Review Operator considerations specific to your deployment:</p>
+          <div>
+            <ul>
+              <li>Node Tuning Operator: The Node Tuning Operator provides performance tuning capabilities through <codeph>PerformanceProfile</codeph> custom resources. Verify that performance profiles are reconciled after the update.</li>
+              <li>SR-IOV Network Operator: The SR-IOV Network Operator might require node reboots when updating to new versions. Schedule Operator updates during maintenance windows to avoid unexpected node reboots.</li>
+              <li>PTP Operator: PTP configurations are sensitive to version changes. Validate PTP synchronization after Operator updates.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that all Operators and custom resources are healthy by running the following commands:
+<codeblock outputclass="language-terminal">$ oc get csv -A
+$ oc get pods -A | grep -E "openshift-sriov|openshift-ptp|openshift-performance"
+$ oc get performanceprofile,ptpconfig,sriovnetworknodepolicy -A</codeblock><p>All <codeph>ClusterServiceVersion</codeph> resources must show <codeph>Succeeded</codeph> phase.
+All Operator pods must be <codeph>Running</codeph> and ready.
+Custom resources must exist and show the expected configuration.</p></li>
+      </ol>
+    </result>
+    <tasktroubleshooting>
+      <ul>
+        <li>If an Operator blocks the cluster update, update the Operator subscription channel before updating the cluster.</li>
+        <li>If an Operator is stuck in <codeph>Installing</codeph> phase, check catalog source availability by running the following command:
+<codeblock outputclass="language-terminal">$ oc get catalogsource -n openshift-marketplace</codeblock></li>
+        <li>If a custom resource is not reconciling, check Operator logs by running the following command:
+<codeblock outputclass="language-terminal">$ oc logs -n &lt;operator_namespace&gt; deployment/&lt;operator_deployment&gt;</codeblock></li>
+        <li>If Operator pods are in <codeph>CrashLoopBackOff</codeph>, check for compatibility issues with the new cluster version.</li>
+      </ul>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="manually-create-iam-ibm-cloud_installing-ibm-cloud-vpc">
+  <title>Manually creating IAM</title>
+  <shortdesc>To install OpenShift Container Platform, the Cloud Credential Operator (CCO) must operate in manual mode. While the installation program configures the CCO for manual mode, you must specify the identity and access management secrets for your cloud provider.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have configured the <codeph>ccoctl</codeph> binary.</li>
+        <li>You have an existing <codeph>install-config.yaml</codeph> file.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can use the Cloud Credential Operator (CCO) utility (<codeph>ccoctl</codeph>) to create the required IBM Cloud® resources.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Edit the <codeph>install-config.yaml</codeph> configuration file so that the file includes the <codeph>credentialsMode</codeph> parameter set to <codeph>Manual</codeph>.
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>install-config.yaml</codeph> configuration file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+baseDomain: cluster1.example.com
+credentialsMode: Manual
+compute:
+- architecture: amd64
+  hyperthreading: Enabled</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>credentialsMode</codeph>
+              </dt>
+              <dd>Specifies the CCO credentials mode. Set the value to <codeph>Manual</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>To generate the manifests, run the following command from the directory that includes the installation program:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./openshift-install create manifests --dir &lt;installation_directory&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>From the directory that includes the installation program, set a <codeph>$RELEASE_IMAGE</codeph> variable with the release image from your installation file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ RELEASE_IMAGE=$(./openshift-install version | awk '/release image/ {print $3}')</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Extract the list of <codeph>CredentialsRequest</codeph> custom resources (CRs) from the OpenShift Container Platform release image by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm release extract \
+  --from=$RELEASE_IMAGE \
+  --credentials-requests \
+  --included \
+  --install-config=&lt;path_to_directory_with_installation_configuration&gt;/install-config.yaml \
+  --to=&lt;path_to_directory_for_credentials_requests&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>--included</codeph>
+              </dt>
+              <dd>Specifies that only the manifests that your specific cluster configuration requires are included.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>--install-config</codeph>
+              </dt>
+              <dd>Specifies the location of the <codeph>install-config.yaml</codeph> file.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>--to</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the path to the directory where you want to store the <codeph>CredentialsRequest</codeph> objects. If the specified directory does not exist, this command creates it.</p>
+                <p>This command creates a YAML file for each <codeph>CredentialsRequest</codeph> object.</p>
+                <p>
+                  <b>Sample <codeph>CredentialsRequest</codeph> object</b>
+                </p>
+                <codeblock outputclass="language-yaml">  apiVersion: cloudcredential.openshift.io/v1
+  kind: CredentialsRequest
+  metadata:
+    labels:
+      controller-tools.k8s.io: "1.0"
+    name: openshift-image-registry-ibmcos
+    namespace: openshift-cloud-credential-operator
+  spec:
+    secretRef:
+      name: installer-cloud-credentials
+      namespace: openshift-image-registry
+    providerSpec:
+      apiVersion: cloudcredential.openshift.io/v1
+      kind: IBMCloudProviderSpec
+      policies:
+      - attributes:
+        - name: serviceName
+          value: cloud-object-storage
+        roles:
+        - crn:v1:bluemix:public:iam::::role:Viewer
+        - crn:v1:bluemix:public:iam::::role:Operator
+        - crn:v1:bluemix:public:iam::::role:Editor
+        - crn:v1:bluemix:public:iam::::serviceRole:Reader
+        - crn:v1:bluemix:public:iam::::serviceRole:Writer
+      - attributes:
+        - name: resourceType
+          value: resource-group
+        roles:
+        - crn:v1:bluemix:public:iam::::role:Viewer</codeblock>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the service ID for each credential request, assign the policies defined, create an API key, and generate the secret:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ccoctl ibmcloud create-service-id \
+  --credentials-requests-dir=&lt;path_to_credential_requests_directory&gt; \
+  --name=&lt;cluster_name&gt; \
+  --output-dir=&lt;installation_directory&gt; \
+  --resource-group-name=&lt;resource_group_name&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;path_to_credential_requests_directory&gt;</codeph>
+              </dt>
+              <dd>Specifies the directory that has the files for the <codeph>CredentialsRequest</codeph> objects.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;cluster_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the OpenShift Container Platform cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;installation_directory&gt;</codeph>
+              </dt>
+              <dd>Specifies the directory in which you want the <codeph>ccoctl</codeph> utility to create objects. By default, the utility creates objects in the directory in which you run the commands. This parameter is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;resource_group_name&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the name of the resource group used for scoping the access policies. This parameter is optional.</p>
+                <div>
+                  <note type="note">
+                    <p>If you enabled Technology Preview features by using the <codeph>TechPreviewNoUpgrade</codeph> feature set for your cluster, you must include the <codeph>--enable-tech-preview</codeph> parameter in the configuration for the <codeph>CredentialsRequest</codeph> object.</p>
+                    <p>If you provided a wrong resource group name, the installation fails during the bootstrap phase. To find the correct resource group name, run the following command:</p>
+                    <codeblock outputclass="language-terminal">$ grep resourceGroupName &lt;installation_directory&gt;/manifests/cluster-infrastructure-02-config.yml</codeblock>
+                  </note>
+                </div>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Check that the appropriate secrets exist in the <codeph>manifests</codeph> directory of your cluster.</li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-controlling-dns-pod-placement">
+  <title>Control DNS pod placement</title>
+  <shortdesc>Control where CoreDNS and node-resolver pods run by using taints, tolerations, and selectors.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed the <codeph>oc</codeph> CLI.</li>
+        <li>You are logged in to the cluster as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>Your DNS Operator <codeph>managementState</codeph> is set to <codeph>Managed</codeph>.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The DNS Operator has two daemon sets: one for CoreDNS called <codeph>dns-default</codeph> and one for managing the <codeph>/etc/hosts</codeph> file called <codeph>node-resolver</codeph>.</p>
+      <p>You can assign and run CoreDNS pods on specified nodes. For example, if the cluster administrator has configured security policies that prohibit communication between pairs of nodes, you can configure CoreDNS pods to run on a restricted set of nodes.</p>
+      <p>DNS service is available to all pods if the following circumstances are true:</p>
+      <ul>
+        <li>DNS pods are running on some nodes in the cluster.</li>
+        <li>The nodes on which DNS pods are not running have network connectivity to nodes on which DNS pods are running,</li>
+      </ul>
+      <p>The <codeph>node-resolver</codeph> daemon set must run on every node host because it adds an entry for the cluster image registry to support pulling images. The <codeph>node-resolver</codeph> pods have only one job: to look up the <codeph>image-registry.openshift-image-registry.svc</codeph> service’s cluster IP address and add it to <codeph>/etc/hosts</codeph> on the node host so that the container runtime can resolve the service name.</p>
+      <p>As a cluster administrator, you can use a custom node selector to configure the daemon set for CoreDNS to run or not run on certain nodes.</p>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>To allow the daemon set for CoreDNS to run on certain nodes, configure a taint and toleration:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Set a taint on the nodes that you want to control DNS pod placement by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm taint nodes &lt;node_name&gt; dns-only=abc:NoExecute</codeblock>
+              <ul>
+                <li>Replace <codeph>&lt;node_name&gt;</codeph> with the actual name of the node.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Modify the DNS Operator object named <codeph>default</codeph> to include the corresponding toleration by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc edit dns.operator/default</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Specify a taint key and a toleration for the taint. The following toleration matches the taint set on the nodes.
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: DNS
+metadata:
+  name: default
+spec:
+  nodePlacement:
+    tolerations:
+    - effect: NoExecute
+      key: "dns-only"
+      operator: Equal
+      value: abc
+      tolerationSeconds: 3600</codeblock>
+              <ul>
+                <li>If the <codeph>key</codeph> field is set to <codeph>dns-only</codeph>, it can be tolerated indefinitely.</li>
+                <li>The <codeph>tolerationSeconds</codeph> field is optional.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Optional: To specify node placement using a node selector, modify the default DNS Operator:
+</cmd>
+            <info>
+              <ol>
+                <li>Edit the DNS Operator object named <codeph>default</codeph> to include a node selector:
+<codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: DNS
+metadata:
+  name: default
+spec:
+  nodePlacement:
+    nodeSelector:
+      node-role.kubernetes.io/control-plane: ""</codeblock><ul><li>The <codeph>spec.nodePlacement.nodeSelector</codeph> field in the example ensures that the CoreDNS pods run only on control plane nodes.</li></ul></li>
+              </ol>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps-unordered>
+  </taskbody>
+</task>

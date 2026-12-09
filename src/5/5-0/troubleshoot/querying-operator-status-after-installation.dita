@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="querying-operator-status-after-installation">
+  <title>Querying Operator status after installation</title>
+  <shortdesc>You can check Operator status at the end of an installation. Retrieve diagnostic data for Operators that do not become available. Review logs for any Operator pods that are listed as <codeph>Pending</codeph> or have an error status. Validate base images used by problematic pods.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li product="openshift-rosa openshift-dedicated">You have access to the cluster as a user with the <codeph>dedicated-admin</codeph> role.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Check that cluster Operators are all available at the end of an installation.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get clusteroperators</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that all of the required certificate signing requests (CSRs) are approved. Some nodes might not move to a <codeph>Ready</codeph> status and some cluster Operators might not become available if there are pending CSRs.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Check the status of the CSRs and ensure that you see a client and server request with the <codeph>Pending</codeph> or <codeph>Approved</codeph> status for each machine that you added to the cluster:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get csr</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME        AGE     REQUESTOR                                                                   CONDITION
+csr-8b2br   15m     system:serviceaccount:openshift-machine-config-operator:node-bootstrapper   Pending
+csr-8vnps   15m     system:serviceaccount:openshift-machine-config-operator:node-bootstrapper   Pending
+csr-bfd72   5m26s   system:node:ip-10-0-50-126.us-east-2.compute.internal                       Pending
+csr-c57lv   5m26s   system:node:ip-10-0-95-157.us-east-2.compute.internal                       Pending
+...</codeblock>
+              <ul>
+                <li>In this example, <codeph>csr-8b2br</codeph> represents a client request CSR.</li>
+                <li>The <codeph>csr-bfd72</codeph> represents a server request CSR.
+<p>In this example, two machines are joining the cluster. You might see more approved CSRs in the list.</p></li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If the CSRs were not approved, after all of the pending CSRs for the machines you added are in <codeph>Pending</codeph> status, approve the CSRs for your cluster machines:
+</cmd>
+            <info>
+              <note type="note">
+                <p>Because the CSRs rotate automatically, approve your CSRs within an hour of adding the machines to the cluster. If you do not approve them within an hour, the certificates will rotate, and more than two certificates will be present for each node. You must approve all of these certificates. After you approve the initial CSRs, the subsequent node client CSRs are automatically approved by the cluster <codeph>kube-controller-manager</codeph>.</p>
+              </note>
+              <note type="note">
+                <p>For clusters running on platforms that are not machine API enabled, such as bare metal and other user-provisioned infrastructure, you must implement a method of automatically approving the kubelet serving certificate requests (CSRs). If a request is not approved, then the <codeph>oc exec</codeph>, <codeph>oc rsh</codeph>, and <codeph>oc logs</codeph> commands cannot succeed, because a serving certificate is required when the API server connects to the kubelet. Any operation that contacts the Kubelet endpoint requires this certificate approval to be in place. The method must watch for new CSRs, confirm that the CSR was submitted by the <codeph>node-bootstrapper</codeph> service account in the <codeph>system:node</codeph> or <codeph>system:admin</codeph> groups, and confirm the identity of the node.</p>
+              </note>
+              <ul>
+                <li>To approve them individually, run the following command for each valid CSR:
+<codeblock outputclass="language-terminal">$ oc adm certificate approve &lt;csr_name&gt;</codeblock></li>
+                <li>To approve all pending CSRs, run the following command:
+<codeblock outputclass="language-terminal">$ oc get csr -o go-template='{{range .items}}{{if not .status}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' | xargs oc adm certificate approve</codeblock></li>
+              </ul>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>View Operator events:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe clusteroperator &lt;operator_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Review Operator pod status within the Operator’s namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n &lt;operator_namespace&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Obtain a detailed description for pods that do not have <codeph>Running</codeph> status:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe pod/&lt;operator_pod_name&gt; -n &lt;operator_namespace&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Inspect pod logs:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc logs pod/&lt;operator_pod_name&gt; -n &lt;operator_namespace&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>When experiencing pod base image related issues, review base image status.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Obtain details of the base image used by a problematic pod:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get pod -o "jsonpath={range .status.containerStatuses[*]}{.name}{'\t'}{.state}{'\t'}{.image}{'\n'}{end}" &lt;operator_pod_name&gt; -n &lt;operator_namespace&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>List base image release information:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm release info &lt;image_path&gt;:&lt;tag&gt; --commits</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

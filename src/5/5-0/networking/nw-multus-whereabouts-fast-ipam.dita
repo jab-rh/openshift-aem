@@ -1,0 +1,191 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-multus-whereabouts-fast-ipam">
+  <title>Fast IPAM configuration for the Whereabouts IPAM CNI plugin</title>
+  <shortdesc>Wherabouts is an IP Address Management (IPAM) Container Network Interface (CNI) plugin that assigns IP addresses at a cluster-wide level. Whereabouts does not require a Dynamic Host Configuration Protocol (DHCP) server.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You added the <codeph>whereabouts-shim</codeph> configuration to the <codeph>Network.operator.openshift.io</codeph> custom resource (CR), so that the Cluster Network Operator (CNO) can deploy the Whereabouts Controller. See "Creating a Whereabouts reconciler daemon set".</li>
+        <li>For the Fast IPAM feature to work, ensure that the <codeph>NetworkAttachmentDefinition</codeph> (NAD) and the pod exist in the same <codeph>openshift-multus</codeph> namespace.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>A typical Wherabouts workflow is described as follows:</p>
+      <ol>
+        <li>Whereabouts takes an address range in classless inter-domain routing (CIDR) notation, such as <codeph>192.168.2.0/24</codeph>, and assigns IP addresses within that range, such as <codeph>192.168.2.1</codeph> to <codeph>192.168.2.254</codeph>.</li>
+        <li>Whereabouts assigns an IP address, the lowest value address in a CIDR range, to a pod and tracks the IP address in a data store for the lifetime of that pod.</li>
+        <li>When the pod is removed, Whereabouts frees the address from the pod so that the address is available for assignment.</li>
+      </ol>
+      <p>To improve the performance of Whereabouts, especially if nodes in your cluster run a high amount of pods, you can enable the Fast IPAM feature.</p>
+      <p>Fast IPAM is a Technology Preview feature only.</p>
+      <note type="important">
+        <p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p>
+        <p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p>
+      </note>
+      <p>The Fast IPAM feature uses <codeph>nodeslicepools</codeph>, which are managed by the Whereabouts Controller, to optimize IP allocation for nodes.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Confirm that the Whereabouts Controller is running by entering the following command.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n openshift-multus | grep whereabouts-controller</codeblock>
+          <codeblock outputclass="language-terminal">whereabouts-controller-5cbfd6c475-fr7d7        1/1     Running            0               22s
+...</codeblock>
+          <note type="important">
+            <p>If the Whereabouts Controller is not running, the Fast IPAM does not work.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a NAD file for your cluster and add the Fast IPAM details to the file as demonstrated in the following example configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: "k8s.cni.cncf.io/v1"
+kind: NetworkAttachmentDefinition
+metadata:
+  name: wb-ipam
+  namespace: openshift-multus
+spec:
+  config: '{
+    "cniVersion": "0.3.0",
+    "name": "wb-ipam-cni-name",
+    "type": "bridge",
+    "bridge": "cni0",
+    "ipam": {
+      "type": "whereabouts",
+      "range": "10.5.0.0/20",
+      "node_slice_size": "/24"
+    }
+  }'
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>namespace</codeph>
+              </dt>
+              <dd>The namespace where CNO deploys the NAD.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>name</codeph>
+              </dt>
+              <dd>The name of the Whereabouts IPAM CNI plugin.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>type</codeph>
+              </dt>
+              <dd>The type of IPAM CNI plugin, such as <codeph>whereabouts</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>range</codeph>
+              </dt>
+              <dd>The IP address range for the IP pool that the Whereabouts IPAM CNI plugin uses for allocating IP addresses to pods.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>node_slice_size</codeph>
+              </dt>
+              <dd>Sets the slice size of IP addresses available to each node.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the Whereabouts IPAM CNI plugin annotation details to the YAML file for the pod:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: samplepod
+  annotations:
+  k8s.v1.cni.cncf.io/networks: openshift-multus/wb-ipam
+spec:
+  containers:
+  - name: samplecontainer
+  command: ["/bin/bash", "-c", "trap : TERM INT; sleep infinity &amp; wait"]
+  image: registry.redhat.io/ubi9/ubi-minimal
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>name</codeph>
+              </dt>
+              <dd>The name of the pod.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>k8s.v1.cni.cncf.io/networks</codeph>
+              </dt>
+              <dd>The annotation details that references the Whereabouts IPAM CNI plugin name that exists in the <codeph>openshift-multus</codeph> namespace.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>- name</codeph>
+              </dt>
+              <dd>The name of the container for the pod.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>command</codeph>
+              </dt>
+              <dd>Defines the entry point for the container and controls the behavior of the container in the Whereabouts IPAM CNI plugin.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the NAD file configuration to pods that exist on nodes that run in your cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;NAD_file_name&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Show the IP address details of the pod by entering the following command:
+<codeblock outputclass="language-terminal">$ oc describe pod &lt;pod_name&gt;</codeblock><codeblock outputclass="language-terminal">...
+k8s.v1.cni.cncf.io/network-status:
+  [{
+      "name": "ovn-kubernetes",
+      "interface": "eth0",
+      "ips": [
+          "10.128.3.174"
+      ],
+      "mac": "0a:58:0a:80:03:ae",
+      "default": true,
+      "dns": {}
+  },{
+      "name": "openshift-multus/wb-ipam",
+      "interface": "net1",
+      "ips": [
+          "10.5.0.1"
+      ],
+      "mac": "1a:04:6f:a4:15:3c",
+      "dns": {}
+  }]
+k8s.v1.cni.cncf.io/networks: openshift-multus/wb-ipam
+...</codeblock></li>
+        <li>Access the pod and confirm its interfaces by entering the following command:
+<codeblock outputclass="language-terminal">$ oc exec &lt;pod_name&gt; -- ip a</codeblock><codeblock outputclass="language-terminal">...
+3: net1@if439: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 1a:04:6f:a4:15:3c brd ff:ff:ff:ff:ff:ff link-netnsid 0
+    inet 10.5.0.1/20 brd 10.5.15.255 scope global net1
+       valid_lft forever preferred_lft forever
+    inet6 fe80::1804:6fff:fea4:153c/64 scope link
+       valid_lft forever preferred_lft forever
+...</codeblock><p>where:</p><p><codeph>inet</codeph>: Pod is attached to the <codeph>10.5.0.1</codeph> IP address on the <codeph>net1</codeph> interface as expected.</p></li>
+        <li>Check that the node selector pool exists in the <codeph>openshift-multus</codeph> namespace by entering the following command. The expected output shows the name of the node selector pool, such as <codeph>nodeslicepool, and the creation age in minutes, such as `32m</codeph>.
+<codeblock outputclass="language-terminal">$ oc get nodeslicepool -n openshift-multus</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME               AGE
+wb-ipam-cni-name   32m</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

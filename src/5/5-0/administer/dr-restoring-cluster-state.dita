@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="dr-scenario-2-restoring-cluster-state">
+  <title>Restoring to an earlier cluster state for more than one node</title>
+  <shortdesc>To restore your OpenShift Container Platform cluster with more than one control plane node to an earlier state, use a saved etcd snapshot after quorum loss or critical data deletion.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role through a certificate-based <codeph>kubeconfig</codeph> file, like the one that was used during installation.</li>
+        <li>You have a healthy control plane host to use as the recovery host.</li>
+        <li>You have SSH access to control plane hosts.</li>
+        <li>You have a backup directory containing both the <codeph>etcd</codeph> snapshot and the resources for the static pods, which were from the same backup. The file names in the directory must be in the following formats: <codeph>snapshot_&lt;datetimestamp&gt;.db</codeph> and <codeph>static_kuberesources_&lt;datetimestamp&gt;.tar.gz</codeph>.</li>
+        <li>Control plane nodes are accessible or bootable.</li>
+      </ul>
+      <note type="important">
+        <p>For non-recovery control plane nodes, it is not required to establish SSH connectivity or to stop the static pods. You can delete and re-create other non-recovery, control plane machines, one by one.</p>
+      </note>
+    </prereq>
+    <context>
+      <p>For a Two-Node with Fencing (TNF) setup, a single surviving node can continue to operate in degraded mode. Use a saved etcd backup to restore an earlier cluster state if only one node is operational, or when both nodes have failed and you need to restart the cluster from a known safe state. In both cases, perform the restore procedure on a single node. The peer node automatically synchronizes data with the restored node when it rejoins the cluster.</p>
+      <p>Before you restore from backup on the recovery host, shut down etcd on enough control plane nodes so the remaining members cannot form a quorum:</p>
+      <ul>
+        <li>Shut down etcd on 2 hosts in a 3-node cluster.</li>
+        <li>Shut down etcd on 3 hosts in a 4-node or 5-node cluster.</li>
+      </ul>
+      <p>If too few hosts are shut down, the other etcd members might still form a quorum and continue service while you restore.</p>
+      <note type="note">
+        <p>If your cluster uses a control plane machine set, see "Recovering a degraded etcd Operator" in the control plane machine set troubleshooting topic for an etcd recovery procedure. For OpenShift Container Platform on a single node, follow the procedure to restore to an earlier cluster state for a single node.</p>
+      </note>
+      <note type="important">
+        <p>When you restore your cluster, you must use an etcd backup that was taken from the same z-stream release. For example, an OpenShift Container Platform 5.0.2 cluster must use an etcd backup that was taken from 5.0.2.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Select a control plane host to use as the recovery host. This is the host that you run the restore operation on.</cmd>
+      </step>
+      <step>
+        <cmd>Establish SSH connectivity to each of the control plane nodes, including the recovery host.
+</cmd>
+        <info>
+          <p><codeph>kube-apiserver</codeph> becomes inaccessible after the restore process starts, so you cannot access the control plane nodes. Establish SSH connectivity to each control plane host in a separate terminal.</p>
+          <note type="important">
+            <p>If you do not complete this step, you cannot access the control plane hosts to complete the restore procedure, and you cannot recover your cluster from this state.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Using SSH, connect to each control plane node to disable etcd by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo -E /usr/local/bin/disable-etcd.sh</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Copy the etcd backup directory to the recovery control plane host.
+</cmd>
+        <info>
+          <p>This procedure assumes that you copied the <codeph>backup</codeph> directory containing the etcd snapshot and the resources for the static pods to the <codeph>/home/core/</codeph> directory of your recovery control plane host.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Use SSH to connect to the recovery host. Restore the cluster from an earlier backup by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo -E /usr/local/bin/cluster-restore.sh /home/core/&lt;etcd-backup-directory&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Exit the SSH session.</cmd>
+      </step>
+      <step>
+        <cmd>When the API responds, turn off the etcd Operator quorum guard by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch etcd/cluster --type=merge -p '{"spec": {"unsupportedConfigOverrides": {"useUnsupportedUnsafeNonHANonProductionUnstableEtcd": true}}}'</codeblock>
+          <note type="important">
+            <p>For a TNF setup, do not:</p>
+            <ul>
+              <li>Change the etcd Operator quorum setting.</li>
+              <li>Turn the etcd Operator quorum off.</li>
+              <li>Turn the etcd Operator quorum back on.</li>
+            </ul>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the recovery progress of the control plane by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm wait-for-stable-cluster</codeblock>
+          <note type="note">
+            <p>It can take up to 15 minutes for the control plane to recover. Wait for the control plane to recover before using the next step.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Enable the quorum guard by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch etcd/cluster --type=merge -p '{"spec": {"unsupportedConfigOverrides": null}}'</codeblock>
+        </info>
+      </step>
+    </steps>
+    <tasktroubleshooting>
+      <p>If the etcd static pods do not roll out, you can manually force an etcd redeployment from the <codeph>cluster-etcd-operator</codeph> by running the following command:</p>
+      <codeblock outputclass="language-terminal">$ oc patch etcd cluster -p='{"spec": {"forceRedeploymentReason": "recovery-'"$(date --rfc-3339=ns )"'"}}' --type=merge</codeblock>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

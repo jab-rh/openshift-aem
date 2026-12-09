@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="persistent-storage-csi-azure-file-cross-sub-dynamic-provisioning-procedure">
+  <title>Dynamic provisioning across subscriptions for Azure File</title>
+  <shortdesc>Enable Azure File dynamic provisioning across Azure subscriptions by granting the cluster’s Azure identity access to a storage account in a different subscription, then creating a storage class that references the target subscription.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Installed OpenShift Container Platform cluster on Azure with the service principal or managed identity as an Azure identity in one subscription (call it Subscription A)</li>
+        <li>Access to another subscription (call it Subscription B) with the storage that is in the same tenant as the cluster</li>
+        <li>Logged in to the Azure CLI</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Record the Azure identity (service principal or managed identity) by running the following applicable commands. The Azure identity is needed in a later step:
+</cmd>
+        <info>
+          <ul>
+            <li>If using the <i>service principal</i> as the Azure identity when installing the cluster:
+<codeblock outputclass="language-terminal">$ sp_id=$(oc -n openshift-cluster-csi-drivers get secret azure-file-credentials -o jsonpath='{.data.azure_client_id}' | base64 --decode)</codeblock><codeblock outputclass="language-terminal">$ az ad sp show --id ${sp_id} --query displayName --output tsv</codeblock></li>
+            <li>If using the <i>managed identity</i> as the Azure identity when installing the cluster:
+<codeblock outputclass="language-terminal">$ mi_id=$(oc -n openshift-cluster-csi-drivers get secret azure-file-credentials -o jsonpath='{.data.azure_client_id}' | base64 --decode)</codeblock><codeblock outputclass="language-terminal">$ az identity list --query "[?clientId=='${mi_id}'].{Name:name}" --output tsv</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Grant the Azure identity (service principal or managed identity) permission to access the resource group in another Subscription B where you want to provision the Azure File share by doing one of the following:
+</cmd>
+        <info>
+          <ul>
+            <li>Run the following Azure CLI command:
+<codeblock outputclass="language-terminal">az role assignment create \
+  --assignee &lt;object-id-or-app-id&gt; \
+  --role &lt;role-name&gt; \
+  --scope /subscriptions/&lt;subscription-id&gt;/resourceGroups/&lt;resource-group&gt;/providers/Microsoft.Storage/storageAccounts/&lt;storage-account-name&gt;</codeblock><ul><li><codeph>&lt;object-id-or-app-id&gt;</codeph>: Specifies the service principal or managed identity that you obtained from the previous step, such as <codeph>sp_id</codeph> or <codeph>mi_id</codeph>.</li><li><codeph>&lt;role-name&gt;</codeph>: Specifies the role name. Contributor or your own role with required permissions.</li><li><codeph>&lt;subscription-id&gt;</codeph>: Subscription B ID.</li><li><codeph>&lt;resource-group-name&gt;</codeph>: Subscription B resource group name.
+<p>Or</p></li></ul></li>
+            <li>Log in to the Azure portal and on the left menu, click <b>Resource groups</b>:
+<ol><li>Choose the resource group in Subscription B to which you want to assign a role by clicking <b>resource group</b> → <b>Access control (IAM)</b> → <b>Role assignments</b> tab to view current assignments, and then click <b>Add</b> &gt; <b>Add role assignment</b>.</li><li>On the <b>Role</b> tab, choose the contributor role to assign, and then click <b>Next</b>. You can also create and choose your own role with required permission.</li><li>On the <b>Members</b> tab:
+<ol><li>Choose an assignee by selecting the type of assignee: user, group, or service principal (or managed identity).</li><li>Click <b>Select members</b>.</li><li>Search for, and then select the desired service principal or managed identity recorded in the previous step.</li><li>Click <b>Select</b> to confirm.</li></ol></li><li>On the <b>Review + assign</b> tab, review the settings.</li><li>To finish the role assignment, click <b>Review + assign</b>.
+<note type="note"><p>If you only want to use a specific storage account to provision the Azure File share, you can also obtain the Azure identity (service principal or managed identity) permission to access the storage account by using similar steps.</p></note></li></ol></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an Azure File storage class by using a similar configuration to the following:
+</cmd>
+        <info>
+          <p>
+            <b>Example Azure File storage class YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml">allowVolumeExpansion: true
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: &lt;sc-name&gt;
+mount options:
+  - mfsymlinks
+  - cache=strict
+  - nosharesock
+  - actimeo=30
+parameters:
+  subscriptionID: &lt;xxxx-xxxx-xxxx-xxxx-xxxx&gt;
+  resourceGroup: &lt;resource group name&gt;
+  storageAccount: &lt;storage account&gt;
+  skuName: &lt;skuName&gt;
+provisioner: file.csi.azure.com
+reclaimPolicy: Delete
+volumeBindingMode: Immediate</codeblock>
+          <ul>
+            <li><codeph>metadata.name</codeph>: Specifies the name of the storage class.</li>
+            <li><codeph>parameters.subscriptionID</codeph>: Specifies the subscription B ID.</li>
+            <li><codeph>parameters.resourceGroup</codeph>: Specifies the Subscription B resource group name.</li>
+            <li><codeph>parameters.storageAccount</codeph>: Specifies the storage account name, if you want to specify your own.</li>
+            <li><codeph>parameters.skuName</codeph>: Specifies the name of the SKU type.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a persistent volume claim (PVC) that specifies the Azure File storage class that you created in the previous step by using a similar configuration to the following:
+</cmd>
+        <info>
+          <p>
+            <b>Example PVC YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: &lt;pvc-name&gt;
+spec:
+  storageClassName: &lt;sc-name-cross-sub&gt;
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 5Gi</codeblock>
+          <ul>
+            <li><codeph>metadata.name</codeph>: Specifies the name of the PVC.</li>
+            <li><codeph>spec.storageClassName</codeph>: Specifies the name of the storage class that you created in the previous step.</li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

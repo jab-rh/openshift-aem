@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="machine-lifecycle-hook-deletion-etcd">
+  <title>Quorum protection with machine lifecycle hooks</title>
+  <shortdesc>To protect etcd quorum on OpenShift Container Platform clusters that use the Machine API Operator, the etcd Operator uses lifecycle hooks for the machine deletion phase to implement a quorum protection mechanism.</shortdesc>
+  <conbody>
+    <p>By using a <codeph>preDrain</codeph> lifecycle hook, the etcd Operator can control when the pods on a control plane machine are drained and removed. To protect etcd quorum, the etcd Operator prevents the removal of an etcd member until it migrates that member onto a new node within the cluster.</p>
+    <p>This mechanism allows the etcd Operator precise control over the members of the etcd quorum and allows the Machine API Operator to safely create and remove control plane machines without specific operational knowledge of the etcd cluster.</p>
+    <section id="machine-lifecycle-hook-deletion-etcd-order">
+      <title>Control plane deletion with quorum protection processing order</title>
+      <p>When a control plane machine is replaced on a cluster that uses a control plane machine set, the cluster temporarily has four control plane machines. When the fourth control plane node joins the cluster, the etcd Operator starts a new etcd member on the replacement node. When the etcd Operator observes that the old control plane machine is marked for deletion, it stops the etcd member on the old node and promotes the replacement etcd member to join the quorum of the cluster.</p>
+      <p>The control plane machine <codeph>Deleting</codeph> phase proceeds in the following order:</p>
+      <ol>
+        <li>A control plane machine is slated for deletion.</li>
+        <li>The control plane machine enters the <codeph>Deleting</codeph> phase.</li>
+        <li>To satisfy the <codeph>preDrain</codeph> lifecycle hook, the etcd Operator takes the following actions:
+<div><ol><li>The etcd Operator waits until a fourth control plane machine is added to the cluster as an etcd member. This new etcd member has a state of <codeph>Running</codeph> but not <codeph>ready</codeph> until it receives the full database update from the etcd leader.</li><li>When the new etcd member receives the full database update, the etcd Operator promotes the new etcd member to a voting member and removes the old etcd member from the cluster.</li></ol></div><p>After this transition is complete, it is safe for the old etcd pod and its data to be removed, so the <codeph>preDrain</codeph> lifecycle hook is removed.</p></li>
+        <li>The control plane machine status condition <codeph>Drainable</codeph> is set to <codeph>True</codeph>.</li>
+        <li>The machine controller attempts to drain the node that is backed by the control plane machine.
+<ul><li>If draining fails, <codeph>Drained</codeph> is set to <codeph>False</codeph> and the machine controller attempts to drain the node again.</li><li>If draining succeeds, <codeph>Drained</codeph> is set to <codeph>True</codeph>.</li></ul></li>
+        <li>The control plane machine status condition <codeph>Drained</codeph> is set to <codeph>True</codeph>.</li>
+        <li>If no other Operators have added a <codeph>preTerminate</codeph> lifecycle hook, the control plane machine status condition <codeph>Terminable</codeph> is set to <codeph>True</codeph>.</li>
+        <li>The machine controller removes the instance from the infrastructure provider.</li>
+        <li>The machine controller deletes the <codeph>Node</codeph> object.</li>
+      </ol>
+      <p>
+        <b>YAML snippet demonstrating the etcd quorum protection <codeph>preDrain</codeph> lifecycle hook</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: Machine
+metadata:
+  ...
+spec:
+  lifecycleHooks:
+    preDrain:
+    - name: EtcdQuorumOperator
+      owner: clusteroperator/etcd
+  ...</codeblock>
+      <p>where:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>spec.lifecycleHooks.preDrain.name</codeph>
+          </dt>
+          <dd>Specifies the name of the <codeph>preDrain</codeph> lifecycle hook.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.lifecycleHooks.preDrain.owner</codeph>
+          </dt>
+          <dd>Specifies the hook-implementing controller that manages the <codeph>preDrain</codeph> lifecycle hook.</dd>
+        </dlentry>
+      </dl>
+    </section>
+  </conbody>
+</concept>

@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="create-standalone-config-iso_ibi-deploy-managed-clusters">
+  <title>Deploying a single-node OpenShift cluster using the openshift-install program</title>
+  <shortdesc>You can use the <codeph>openshift-install</codeph> program to configure and deploy a host that you preinstalled with an image-based installation. To configure the target host with site-specific details, you must create the following resources:</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You preinstalled a host with single-node OpenShift using an image-based installation.</li>
+        <li>You downloaded the latest version of the <codeph>openshift-install</codeph> program.</li>
+        <li>You created a pull secret to authenticate pull requests. For more information, see "Using image pull secrets".</li>
+      </ul>
+    </prereq>
+    <context>
+      <ul>
+        <li>The <codeph>install-config.yaml</codeph> installation manifest</li>
+        <li>The <codeph>image-based-config.yaml</codeph> manifest</li>
+      </ul>
+      <p>The <codeph>openshift-install</codeph> program uses these resources to generate a configuration ISO that you attach to the preinstalled target host to complete the deployment.</p>
+      <note type="note">
+        <p>For more information about the specifications for the <codeph>image-based-config.yaml</codeph> manifest, see "Reference specifications for the image-based-config.yaml manifest".</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a working directory by running the following:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ mkdir &lt;working_directory&gt;</codeblock>
+          <p>where <codeph>&lt;working_directory&gt;</codeph> is the name of your working directory, for example <codeph>ibi-config-iso-workdir</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the installation manifest:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>install-config</codeph> manifest, as in the following example:
+</cmd>
+            <info>
+              <div>
+                <codeblock outputclass="language-yaml">apiVersion: v1
+metadata:
+  name: sno-cluster-name
+baseDomain: host.example.com
+compute:
+  - architecture: amd64
+    hyperthreading: Enabled
+    name: worker
+    replicas: 0
+controlPlane:
+  architecture: amd64
+  hyperthreading: Enabled
+  name: master
+  replicas: 1
+networking:
+  machineNetwork:
+  - cidr: 192.168.200.0/24
+  #- cidr: fd01::/64
+platform:
+  none: {}
+fips: false
+cpuPartitioningMode: "AllNodes"
+pullSecret: '{"auths":{"&lt;your_pull_secret&gt;"}}}'
+sshKey: 'ssh-rsa &lt;your_ssh_pub_key&gt;'</codeblock>
+                <p>+
+For dual-stack networking, you can specify both IPv4 and IPv6 CIDRs using a list format in the <codeph>machineNetwork</codeph> field. The first CIDR in the list is the primary address family and must match the primary address family of the seed cluster.</p>
+                <note type="important">
+                  <p>If your cluster deployment requires a proxy configuration, you must do the following:</p>
+                  <ul>
+                    <li>Create a seed image from a seed cluster featuring a proxy configuration. The proxy configurations do not have to match.</li>
+                    <li>Configure the <codeph>machineNetwork</codeph> field in your installation manifest.</li>
+                  </ul>
+                </note>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Save the file in your working directory.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Optional. Create a configuration template in your working directory by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openshift-install image-based create config-template --dir ibi-config-iso-workdir/</codeblock>
+          <p>Example output:</p>
+          <codeblock outputclass="language-terminal">INFO Config-Template created in: ibi-config-iso-workdir</codeblock>
+          <p>The command creates the <codeph>image-based-config.yaml</codeph> configuration template in your working directory:</p>
+          <codeblock outputclass="language-yaml">#
+# Note: This is a sample ImageBasedConfig file showing
+# which fields are available to aid you in creating your
+# own image-based-config.yaml file.
+#
+apiVersion: v1beta1
+kind: ImageBasedConfig
+metadata:
+  name: example-image-based-config
+additionalNTPSources:
+  - 0.rhel.pool.ntp.org
+  - 1.rhel.pool.ntp.org
+hostname: change-to-hostname
+releaseRegistry: quay.io
+# networkConfig contains the network configuration for the host in NMState format.
+# See https://nmstate.io/examples.html for examples.
+networkConfig:
+  interfaces:
+    - name: eth0
+      type: ethernet
+      state: up
+      mac-address: 00:00:00:00:00:00
+      ipv4:
+        enabled: true
+        address:
+          - ip: 192.168.122.2
+            prefix-length: 23
+        dhcp: false</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit your configuration file:
+</cmd>
+        <info>
+          <p>Example <codeph>image-based-config.yaml</codeph> file:</p>
+          <codeblock outputclass="language-yaml">#
+# Note: This is a sample ImageBasedConfig file showing
+# which fields are available to aid you in creating your
+# own image-based-config.yaml file.
+#
+apiVersion: v1beta1
+kind: ImageBasedConfig
+metadata:
+  name: sno-cluster-name
+additionalNTPSources:
+  - 0.rhel.pool.ntp.org
+  - 1.rhel.pool.ntp.org
+hostname: host.example.com
+releaseRegistry: quay.io
+# networkConfig contains the network configuration for the host in NMState format.
+# See https://nmstate.io/examples.html for examples.
+networkConfig:
+    interfaces:
+      - name: ens1f0
+        type: ethernet
+        state: up
+        ipv4:
+          enabled: true
+          dhcp: false
+          auto-dns: false
+          address:
+            - ip: 192.168.200.25
+              prefix-length: 24
+        ipv6:
+          enabled: false
+    dns-resolver:
+      config:
+        server:
+          - 192.168.15.47
+          - 192.168.15.48
+    routes:
+      config:
+      - destination: 0.0.0.0/0
+        metric: 150
+        next-hop-address: 192.168.200.254
+        next-hop-interface: ens1f0</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the configuration ISO in your working directory by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openshift-install image-based create config-image --dir ibi-config-iso-workdir/</codeblock>
+          <p>Example output:</p>
+          <codeblock outputclass="language-terminal">INFO Adding NMConnection file &lt;ens1f0.nmconnection&gt;
+INFO Consuming Install Config from target directory
+INFO Consuming Image-based Config ISO configuration from target directory
+INFO Config-Image created in: ibi-config-iso-workdir/auth</codeblock>
+          <p>View the output in the working directory:</p>
+          <p>Example output:</p>
+          <codeblock outputclass="language-terminal">ibi-config-iso-workdir/
+├── auth
+│   ├── kubeadmin-password
+│   └── kubeconfig
+└── imagebasedconfig.iso</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Attach the <codeph>imagebasedconfig.iso</codeph> to the preinstalled host using your preferred method and restart the host to complete the configuration process and deploy the cluster.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>When the configuration process completes on the host, access the cluster to verify its status.</p>
+      <ol>
+        <li>Export the <codeph>kubeconfig</codeph> environment variable to your kubeconfig file by running the following command:
+<codeblock outputclass="language-terminal">$ export KUBECONFIG=ibi-config-iso-workdir/auth/kubeconfig</codeblock></li>
+        <li>Verify that the cluster is responding by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nodes</codeblock><p>Example output:</p><codeblock outputclass="language-terminal">NAME                                         STATUS   ROLES                  AGE     VERSION
+node/sno-cluster-name.host.example.com       Ready    control-plane,master   5h15m   v1.36.3</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

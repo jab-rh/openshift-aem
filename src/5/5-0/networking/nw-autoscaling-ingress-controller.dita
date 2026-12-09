@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-autoscaling-ingress-controller">
+  <title>Autoscale an Ingress Controller</title>
+  <shortdesc>You can automatically scale an Ingress Controller to dynamically meet routing performance or availability requirements. For example, the requirement to increase throughput.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have the OpenShift CLI (<codeph>oc</codeph>) installed.</li>
+        <li>You have access to an OpenShift Container Platform cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>On VMware vSphere, bare-metal, and Nutanix installer-provisioned infrastructure, scaling up Ingress Controller pods does not improve external traffic performance. To improve performance, ensure that you complete the following prerequisites:
+<ul><li>You manually configured a user-managed load balancer for your cluster.</li><li>You ensured that the load balancer was configured for the cluster nodes that handle incoming traffic from the Ingress Controller.</li></ul></li>
+        <li>You installed the Custom Metrics Autoscaler Operator and an associated KEDA Controller.
+<ul><li>You can install the Operator by using the software catalog on the web console. After you install the Operator, you can create an instance of <codeph>KedaController</codeph>.</li></ul></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The following procedure provides an example for scaling up the default Ingress Controller.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a service account to authenticate with Thanos by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -n openshift-ingress-operator serviceaccount thanos &amp;&amp; oc describe -n openshift-ingress-operator serviceaccount thanos</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Name:                thanos
+Namespace:           openshift-ingress-operator
+Labels:              &lt;none&gt;
+Annotations:         &lt;none&gt;
+Image pull secrets:  thanos-dockercfg-kfvf2
+Mountable secrets:   thanos-dockercfg-kfvf2
+Tokens:              &lt;none&gt;
+Events:              &lt;none&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Manually create the service account secret token with the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f - &lt;&lt;EOF
+apiVersion: v1
+kind: Secret
+metadata:
+  name: thanos-token
+  namespace: openshift-ingress-operator
+  annotations:
+    kubernetes.io/service-account.name: thanos
+type: kubernetes.io/service-account-token
+EOF</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Define a <codeph>TriggerAuthentication</codeph> object within the <codeph>openshift-ingress-operator</codeph> namespace by using the service account’s token.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create the <codeph>TriggerAuthentication</codeph> object and pass the value of the <codeph>secret</codeph> variable to the <codeph>TOKEN</codeph> parameter:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f - &lt;&lt;EOF
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: keda-trigger-auth-prometheus
+  namespace: openshift-ingress-operator
+spec:
+  secretTargetRef:
+  - parameter: bearerToken
+    name: thanos-token
+    key: token
+  - parameter: ca
+    name: thanos-token
+    key: ca.crt
+EOF</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create and apply a role for reading metrics from Thanos:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a new role, <codeph>thanos-metrics-reader.yaml</codeph>, that reads metrics from pods and nodes:
+</cmd>
+            <info>
+              <p>
+                <b>thanos-metrics-reader.yaml</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: thanos-metrics-reader
+  namespace: openshift-ingress-operator
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  - nodes
+  verbs:
+  - get
+- apiGroups:
+  - metrics.k8s.io
+  resources:
+  - pods
+  - nodes
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ""
+  resources:
+  - namespaces
+  verbs:
+  - get</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the new role by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f thanos-metrics-reader.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Add the new role to the service account by entering the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm policy -n openshift-ingress-operator add-role-to-user thanos-metrics-reader -z thanos --role-namespace=openshift-ingress-operator</codeblock>
+          <codeblock outputclass="language-terminal">$ oc adm policy -n openshift-ingress-operator add-cluster-role-to-user cluster-monitoring-view -z thanos</codeblock>
+          <note type="note">
+            <p>The argument <codeph>add-cluster-role-to-user</codeph> is only required if you use cross-namespace queries. The following step uses a query from the <codeph>kube-metrics</codeph> namespace which requires this argument.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a new <codeph>ScaledObject</codeph> YAML file, <codeph>ingress-autoscaler.yaml</codeph>, that targets the default Ingress Controller deployment:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>ScaledObject</codeph> definition</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: ingress-scaler
+  namespace: openshift-ingress-operator
+spec:
+  scaleTargetRef:
+    apiVersion: operator.openshift.io/v1
+    kind: IngressController
+    name: default
+    envSourceContainerName: ingress-operator
+  minReplicaCount: 1
+  maxReplicaCount: 20
+  cooldownPeriod: 1
+  pollingInterval: 1
+  triggers:
+  - type: prometheus
+    metricType: AverageValue
+    metadata:
+      serverAddress: https://thanos-querier.openshift-monitoring.svc.cluster.local:9091
+      namespace: openshift-ingress-operator
+      metricName: 'kube-node-role'
+      threshold: '1'
+      query: 'sum(kube_node_role{role="worker",service="kube-state-metrics"})'
+      authModes: "bearer"
+    authenticationRef:
+      name: keda-trigger-auth-prometheus</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.scaleTargetRef</codeph>
+              </dt>
+              <dd>Specifies the custom resource that you are targeting. In this case, the Ingress Controller.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.maxReplicaCount</codeph>
+              </dt>
+              <dd>Specifies the maximum number of replicas. If you omit this field, the default maximum is set to 100 replicas. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.triggers.metadata.serverAddress</codeph>
+              </dt>
+              <dd>Specifies the Thanos service endpoint in the <codeph>openshift-monitoring</codeph> namespace.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.triggers.metadata.namespace</codeph>
+              </dt>
+              <dd>The Ingress Operator namespace.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.triggers.metadata.query</codeph>
+              </dt>
+              <dd>
+                <p>This expression evaluates to however many worker nodes are present in the deployed cluster.</p>
+                <note type="important">
+                  <p>If you are using cross-namespace queries, you must target port 9091 and not port 9092 in the <codeph>serverAddress</codeph> field. You also must have elevated privileges to read metrics from this port.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the custom resource definition by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f ingress-autoscaler.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the default Ingress Controller is scaled out to match the value returned by the <codeph>kube-state-metrics</codeph> query by running the following commands:
+<ul><li>Use the <codeph>grep</codeph> command to search the Ingress Controller YAML file for the number of replicas:
+<codeblock outputclass="language-terminal">$ oc get -n openshift-ingress-operator ingresscontroller/default -o yaml | grep replicas:</codeblock></li><li>Get the pods in the <codeph>openshift-ingress</codeph> project:
+<codeblock outputclass="language-terminal">$ oc get pods -n openshift-ingress</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                             READY   STATUS    RESTARTS   AGE
+router-default-7b5df44ff-l9pmm   2/2     Running   0          17h
+router-default-7b5df44ff-s5sl5   2/2     Running   0          3d22h
+router-default-7b5df44ff-wwsth   2/2     Running   0          66s</codeblock></li></ul></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

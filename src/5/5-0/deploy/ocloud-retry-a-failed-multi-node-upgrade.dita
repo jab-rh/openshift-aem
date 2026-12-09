@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-retry-a-failed-multi-node-upgrade">
+  <title>Retry a failed multi-node cluster upgrade</title>
+  <shortdesc>When a standard platform upgrade fails on a multi-node cluster, the recovery path depends on the failure reason in the <codeph>UpgradeCompleted</codeph> condition. Input errors can be corrected in place, while timeout failures require investigating the spoke cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The <codeph>UpgradeCompleted</codeph> condition on the <codeph>ProvisioningRequest</codeph> CR shows <codeph>reason: PreconditionChecksFailed</codeph>, or <codeph>reason: TimedOut</codeph>.</li>
+        <li>You have access to the spoke cluster for investigation if the failure reason is <codeph>TimedOut</codeph>.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Check the <codeph>UpgradeCompleted</codeph> condition to determine the failure type by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt; \
+  -o jsonpath='{.status.conditions[?(@.type=="UpgradeCompleted")]}'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;uuid&gt;</codeph>
+              </dt>
+              <dd>Specifies the UUID of the <codeph>ProvisioningRequest</codeph> CR for the target cluster.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>If the <codeph>reason</codeph> is <codeph>PreconditionChecksFailed</codeph>, fix the input error directly:
+</cmd>
+        <info>
+          <p>The upgrade was not started or was rejected because a precondition was not met, such as a schema validation failure, version mismatch, or invalid <codeph>ClusterVersion</codeph> configuration. Patch the <codeph>ProvisioningRequest</codeph> CR with corrected <codeph>upgradeParameters</codeph> values or fix the referenced <codeph>ClusterTemplate</codeph> CR. The O-Cloud Manager re-evaluates the upgrade automatically after the change is detected.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>If the <codeph>reason</codeph> is <codeph>TimedOut</codeph>, investigate the spoke cluster to determine the root cause. Check the <codeph>UpgradeCompleted</codeph> condition <codeph>message</codeph> for details, which might include Cluster Version Operator conditions such as <codeph>Failing</codeph> or <codeph>Upgradeable=False</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Resolve the root cause on the spoke cluster, such as fixing a degraded Operator or clearing a misconfigured policy.</cmd>
+      </step>
+      <step>
+        <cmd>Revert the <codeph>ProvisioningRequest</codeph> CR to the original <codeph>ClusterTemplate</codeph> version by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch provisioningrequests.clcm.openshift.io &lt;uuid&gt; --type merge \
+  -p '{"spec":{"templateName":"&lt;template_name&gt;","templateVersion":"&lt;original_version&gt;"}}'</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;template_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the template name, such as <codeph>std-ran-du</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;original_version&gt;</codeph>
+                </dt>
+                <dd>Specifies the original <codeph>ClusterTemplate</codeph> version, such as <codeph>v4-Y-Z-1</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>ProvisioningRequest</codeph> CR to return to <codeph>provisioningPhase: fulfilled</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Re-trigger the upgrade by updating the <codeph>ProvisioningRequest</codeph> CR to the target <codeph>ClusterTemplate</codeph> CR version by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch provisioningrequests.clcm.openshift.io &lt;uuid&gt; --type merge \
+  -p '{"spec":{"templateName":"&lt;template_name&gt;","templateVersion":"&lt;target_version&gt;"}}'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;target_version&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the new <codeph>ClusterTemplate</codeph> CR version for the target release.</p>
+                <note type="note">
+                  <p>If the administrator completed the upgrade to the target version outside of the O-Cloud Manager, you can skip the revert and re-trigger steps. Instead, add or update a <codeph>ManagedCluster</codeph> label through the <codeph>ProvisioningRequest</codeph><codeph>clusterInstanceParameters</codeph> to trigger reconciliation:</p>
+                  <codeblock outputclass="language-terminal">$ oc patch provisioningrequests.clcm.openshift.io &lt;uuid&gt; --type merge \
+  -p '{"spec":{"templateParameters":{"clusterInstanceParameters":{"extraLabels":{"ManagedCluster":{"upgrade-reconcile":"true"}}}}}}'</codeblock>
+                  <p>The O-Cloud Manager detects that the spoke cluster is already running the target version and transitions the <codeph>ProvisioningRequest</codeph> CR to <codeph>provisioningPhase: fulfilled</codeph>.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the upgrade completed successfully by running the following command on the hub cluster:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                   DISPLAYNAME   AGE    PROVISIONPHASE   PROVISIONDETAILS
+123e4567-e89b-12d3-a456-426614174000                 300m   fulfilled        Upgrade to version 4.22.0 completed</codeblock></li>
+        <li>Verify the upgrade progress on the spoke cluster by running the following commands:
+<ol><li>Get the status of the upgrade by running the following command:
+<codeblock outputclass="language-terminal">$ oc adm upgrade</codeblock></li><li>Get the status of the machine config pools by running the following command:
+<codeblock outputclass="language-terminal">$ oc get mcp</codeblock></li></ol></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

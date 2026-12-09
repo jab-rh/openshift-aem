@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-custom-pre-caching-in-disconnected-environment">
+  <title>Pre-caching custom images in disconnected environments</title>
+  <shortdesc>The <codeph>--generate-imageset</codeph> argument stops the factory-precaching-cli tool after the <codeph>ImageSetConfiguration</codeph> custom resource (CR) is generated.</shortdesc>
+  <taskbody>
+    <context>
+      <p>This allows you to customize the <codeph>ImageSetConfiguration</codeph> CR before downloading any images.
+After you customized the CR, you can use the <codeph>--skip-imageset</codeph> argument to download the images that you specified in the <codeph>ImageSetConfiguration</codeph> CR.</p>
+      <p>You can customize the <codeph>ImageSetConfiguration</codeph> CR in the following ways:</p>
+      <ul>
+        <li>Add Operators and additional images</li>
+        <li>Remove Operators and additional images</li>
+        <li>Change Operator and catalog sources to local or disconnected registries</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Pre-cache the images:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># podman run -v /mnt:/mnt -v /root/.docker:/root/.docker --privileged --rm quay.io/openshift-kni/telco-ran-tools:latest -- factory-precaching-cli download \
+   -r 5.0.0 \
+   --acm-version 2.6.3 \
+   --mce-version 2.1.4 \
+   -f /mnt \
+   --img quay.io/custom/repository \
+   --du-profile -s \
+   --generate-imageset</codeblock>
+          <p>Where:</p>
+          <ul>
+            <li><codeph>factory-precaching-cli download</codeph> specifies the downloading function of the factory-precaching-cli tool.</li>
+            <li><codeph>-r 5.0.0</codeph> specifies the OpenShift Container Platform release version.</li>
+            <li><codeph>--acm-version 2.6.3</codeph> specifies the RHACM version.</li>
+            <li><codeph>--mce-version 2.1.4</codeph> specifies the multicluster engine version.</li>
+            <li><codeph>-f /mnt</codeph> specifies the folder where you want to download the images on the disk.</li>
+            <li><codeph>--img quay.io/custom/repository</codeph> is optional and specifies the repository where you store your additional images. These images are downloaded and pre-cached on the disk.</li>
+            <li><codeph>--du-profile -s</codeph> specifies pre-caching the Operators included in the DU configuration.</li>
+            <li><codeph>--generate-imageset</codeph> generates the <codeph>ImageSetConfiguration</codeph> CR only, which allows you to customize the CR.
+<p>The following is example output:</p><codeblock outputclass="language-terminal">Generated /mnt/imageset.yaml</codeblock><p>The following example shows the <codeph>ImageSetConfiguration</codeph> CR:</p><codeblock outputclass="language-yaml">apiVersion: mirror.openshift.io/v1alpha2
+kind: ImageSetConfiguration
+mirror:
+  platform:
+    channels:
+    - name: stable-5.0
+      minVersion: 5.0.0
+      maxVersion: 5.0.0
+  additionalImages:
+    - name: quay.io/custom/repository
+  operators:
+    - catalog: registry.redhat.io/redhat/redhat-operator-index:v5.0
+      packages:
+        - name: advanced-cluster-management
+          channels:
+             - name: 'release-2.6'
+               minVersion: 2.6.3
+               maxVersion: 2.6.3
+        - name: multicluster-engine
+          channels:
+             - name: 'stable-2.1'
+               minVersion: 2.1.4
+               maxVersion: 2.1.4
+        - name: local-storage-operator
+          channels:
+            - name: 'stable'
+        - name: ptp-operator
+          channels:
+            - name: 'stable'
+        - name: sriov-network-operator
+          channels:
+            - name: 'stable'
+        - name: cluster-logging
+          channels:
+            - name: 'stable'
+        - name: lvms-operator
+          channels:
+            - name: 'stable-5.0'
+        - name: amq7-interconnect-operator
+          channels:
+            - name: '1.10.x'
+        - name: bare-metal-event-relay
+          channels:
+            - name: 'stable'
+    - catalog: registry.redhat.io/redhat/certified-operator-index:v5.0
+      packages:
+        - name: sriov-fec
+          channels:
+            - name: 'stable'</codeblock><p>Where:</p></li>
+            <li><codeph>mirror.platform.channels.minVersion</codeph>, <codeph>mirror.platform.channels.maxVersion</codeph> — Specifies the platform versions that match the versions passed to the tool.</li>
+            <li><codeph>mirror.operators.packages.name: advanced-cluster-management</codeph>, <codeph>mirror.operators.packages.name: multicluster-engine</codeph> — Specifies the versions of RHACM and the multicluster engine Operator that match the versions passed to the tool.</li>
+            <li><codeph>mirror.operators.packages.name: local-storage-operator</codeph>, <codeph>mirror.operators.packages.name: ptp-operator</codeph>, <codeph>mirror.operators.packages.name: sriov-network-operator</codeph>, <codeph>mirror.operators.packages.name: cluster-logging</codeph>, <codeph>mirror.operators.packages.name: lvms-operator</codeph>, <codeph>mirror.operators.packages.name: amq7-interconnect-operator</codeph>, <codeph>mirror.operators.packages.name: bare-metal-event-relay</codeph>, <codeph>mirror.operators.packages.name: sriov-fec</codeph> — Specifies the CR contains all the specified DU Operators.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Customize the catalog resource in the CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: mirror.openshift.io/v1alpha2
+kind: ImageSetConfiguration
+mirror:
+  platform:
+[...]
+  operators:
+    - catalog: eko4.cloud.lab.eng.bos.redhat.com:8443/redhat/certified-operator-index:v5.0
+      packages:
+        - name: sriov-fec
+          channels:
+            - name: 'stable'</codeblock>
+          <p>When you download images by using a local or disconnected registry, you have to first add certificates for the registries that you want to pull the content from.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>To avoid any errors, copy the registry certificate into your server:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># cp /tmp/eko4-ca.crt /etc/pki/ca-trust/source/anchors/.</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Then, update the certificates truststore:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># update-ca-trust</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Mount the host <codeph>/etc/pki</codeph> folder into the factory-cli image:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># podman run -v /mnt:/mnt -v /root/.docker:/root/.docker -v /etc/pki:/etc/pki --privileged --rm quay.io/openshift-kni/telco-ran-tools:latest -- \
+factory-precaching-cli download \
+   -r 5.0.0 \
+   --acm-version 2.6.3 \
+   --mce-version 2.1.4 \
+   -f /mnt \
+   --img quay.io/custom/repository \
+   --du-profile -s \
+   --skip-imageset</codeblock>
+          <p>Where:</p>
+          <ul>
+            <li><codeph>factory-precaching-cli download</codeph> specifies the downloading function of the factory-precaching-cli tool.</li>
+            <li><codeph>-r 5.0.0</codeph> specifies the OpenShift Container Platform release version.</li>
+            <li><codeph>--acm-version 2.6.3</codeph> specifies the RHACM version.</li>
+            <li><codeph>--mce-version 2.1.4</codeph> specifies the multicluster engine version.</li>
+            <li><codeph>-f /mnt</codeph> specifies the folder where you want to download the images on the disk.</li>
+            <li><codeph>--img quay.io/custom/repository</codeph> is optional and specifies the repository where you store your additional images. These images are downloaded and pre-cached on the disk.</li>
+            <li><codeph>--du-profile -s</codeph> specifies pre-caching the Operators included in the DU configuration.</li>
+            <li><codeph>--skip-imageset</codeph> specifies to download the images in your customized <codeph>ImageSetConfiguration</codeph> CR.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Download the images without generating a new <codeph>imageSetConfiguration</codeph> CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># podman run -v /mnt:/mnt -v /root/.docker:/root/.docker --privileged --rm quay.io/openshift-kni/telco-ran-tools:latest -- factory-precaching-cli download -r 5.0.0 \
+--acm-version 2.6.3 --mce-version 2.1.4 -f /mnt \
+--img quay.io/custom/repository \
+--du-profile -s \
+--skip-imageset</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

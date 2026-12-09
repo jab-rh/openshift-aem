@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-vmfr-creating-vmbd">
+  <title>Create a VirtualMachineBackupsDiscovery CR</title>
+  <shortdesc>Create a <codeph>VirtualMachineBackupsDiscovery</codeph> (VMBD) custom resource (CR) to identify which Velero backups contain a specified virtual machine (VM). You can locate available backups before performing a file-level restore.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are logged in to the cluster with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the OADP Operator.</li>
+        <li>You have configured the <codeph>DataProtectionApplication</codeph> (DPA) CR with the VMFR feature enabled.</li>
+        <li>You have existing Velero backups that contain virtual machine data.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>After you create a VMBD CR, the CR undergoes the following phases:</p>
+      <ul>
+        <li>The initial phase for the CR is <codeph>New</codeph>.</li>
+        <li>The controller compiles candidate backups and verifies VM presence in each backup.</li>
+        <li>Upon successful discovery, the <codeph>status.phase</codeph> field of the VMBD CR is updated to <codeph>Completed</codeph>.</li>
+      </ul>
+      <note type="important">
+        <p>Create all VMFR custom resources in the protected namespace, which is <codeph>openshift-adp</codeph> by default.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>VirtualMachineBackupsDiscovery</codeph> CR YAML manifest file with the following configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: VirtualMachineBackupsDiscovery
+metadata:
+  name: find-my-vm-backups
+  namespace: openshift-adp
+spec:
+  virtualMachineName: "production-web-server"
+  virtualMachineNamespace: "production"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>name</codeph>
+              </dt>
+              <dd>Specifies a name for the VMBD CR. For example, <codeph>find-my-vm-backups</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>namespace</codeph>
+              </dt>
+              <dd>Specifies the namespace where the VMBD CR is created. This must be the OADP protected namespace, typically <codeph>openshift-adp</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>virtualMachineName</codeph>
+              </dt>
+              <dd>Specifies the name of the virtual machine to search for in backups. For example, <codeph>production-web-server</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>virtualMachineNamespace</codeph>
+              </dt>
+              <dd>Specifies the namespace of the target virtual machine. For example, <codeph>production</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: To filter backups by a time range, add <codeph>startTime</codeph> and <codeph>endTime</codeph> fields to the <codeph>spec</codeph> section:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: VirtualMachineBackupsDiscovery
+metadata:
+  name: find-my-vm-backups
+  namespace: openshift-adp
+spec:
+  virtualMachineName: "production-web-server"
+  virtualMachineNamespace: "production"
+  startTime: "2025-08-01"
+  endTime: "2025-09-01"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>startTime</codeph>
+              </dt>
+              <dd>Specifies the start of the time range to filter backups. Backups created before this date are excluded.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>endTime</codeph>
+              </dt>
+              <dd>Specifies the end of the time range to filter backups. Backups created after this date are excluded.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: To discover specific backups by name, add the <codeph>requestedBackups</codeph> field to the <codeph>spec</codeph> section:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: VirtualMachineBackupsDiscovery
+metadata:
+  name: find-my-vm-backups
+  namespace: openshift-adp
+spec:
+  virtualMachineName: "production-web-server"
+  virtualMachineNamespace: "production"
+  requestedBackups:
+    - "initial-backup-from-2024-01-01"
+    - "last-working-from-2025-07-28"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>requestedBackups</codeph>
+              </dt>
+              <dd>Specifies a list of backup names to include in the discovery. These backups are included regardless of any time range filter.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>To apply the VMBD CR configuration, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;vmbd_cr_filename&gt;</codeblock>
+          <p>Replace <codeph>&lt;vmbd_cr_filename&gt;</codeph> with the file name containing the VMBD CR configuration.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>To verify that the VMBD CR is successfully created and discovery is complete, run the following command:
+<codeblock outputclass="language-terminal">$ oc get vmbd find-my-vm-backups -n openshift-adp -o yaml</codeblock><codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: VirtualMachineBackupsDiscovery
+metadata:
+  name: find-my-vm-backups
+  namespace: openshift-adp
+spec:
+  virtualMachineName: "production-web-server"
+  virtualMachineNamespace: "production"
+status:
+  phase: Completed
+  validBackups:
+    - name: "backup-2025-09-20"
+      namespace: openshift-adp
+      createdAt: "2025-09-20T02:00:00Z"
+    - name: "backup-2025-09-15"
+      namespace: openshift-adp
+      createdAt: "2025-09-15T02:00:00Z"
+  backupDiscoveryProgress:
+    - name: "backup-2025-09-20"
+      namespace: openshift-adp
+      status: Completed
+      message: "VM found in backup"
+      createdAt: "2025-09-20T02:00:00Z"
+    - name: "backup-2025-09-15"
+      namespace: openshift-adp
+      status: Completed
+      message: "VM found in backup"
+      createdAt: "2025-09-15T02:00:00Z"
+  conditions:
+    - type: Ready
+      status: "True"
+      message: "Successfully discovered 2 valid backups"
+      reason: DiscoverySuccessful
+  discoveryStats:
+    totalCandidates: 2
+    completed: 2
+    failed: 0
+    inProgress: 0
+    pending: 0
+    skipped: 0
+  observedGeneration: 1</codeblock><p>where:</p><dl><dlentry><dt><codeph>phase: Completed</codeph></dt><dd>Specifies that the discovery process is complete.</dd></dlentry><dlentry><dt><codeph>validBackups</codeph></dt><dd>Specifies the list of backups that contain the specified virtual machine. Each entry includes the <codeph>name</codeph>, <codeph>namespace</codeph>, and <codeph>createdAt</codeph> timestamp.</dd></dlentry><dlentry><dt><codeph>backupDiscoveryProgress</codeph></dt><dd>Specifies the discovery progress for each candidate backup, including the <codeph>status</codeph> and <codeph>message</codeph>.</dd></dlentry><dlentry><dt><codeph>discoveryStats</codeph></dt><dd>Specifies the total number of candidate backups processed and the count of completed, failed, in-progress, pending, and skipped results.</dd></dlentry><dlentry><dt><codeph>observedGeneration</codeph></dt><dd>Specifies the last generation value processed by the controller.</dd></dlentry></dl></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

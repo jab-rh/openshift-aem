@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="enabling-etcd-encryption">
+  <title>Enable etcd encryption</title>
+  <shortdesc>Enable etcd encryption to protect sensitive cluster resources such as secrets, config maps, routes, and OAuth tokens at rest.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="warning">
+        <p>Do not back up etcd resources until the initial encryption process is completed. If the encryption process is not completed, the backup might be only partially encrypted.</p>
+        <p>After you enable etcd encryption, several changes can occur:</p>
+        <ul>
+          <li>The etcd encryption might affect the memory consumption of a few resources.</li>
+          <li>You might notice a transient effect on backup performance because the leader must serve the backup.</li>
+          <li>A disk I/O can affect the node that receives the backup state.</li>
+        </ul>
+      </note>
+      <p>You can encrypt the etcd database in either AES-GCM or AES-CBC encryption.</p>
+      <note type="note">
+        <p>To migrate your etcd database from one encryption type to the other, you can modify the API server’s <codeph>spec.encryption.type</codeph> field. Migration of the etcd data to the new encryption type occurs automatically.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Modify the <codeph>APIServer</codeph> object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit apiserver</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the <codeph>spec.encryption.type</codeph> field to <codeph>aesgcm</codeph> or <codeph>aescbc</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">spec:
+  encryption:
+    type: aesgcm</codeblock>
+          <ul>
+            <li>The <codeph>aesgcm</codeph> value specifies AES-GCM encryption. Alternatively, set the <codeph>type</codeph> field to <codeph>aescbc</codeph> for AES-CBC encryption.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the file to apply the changes.
+</cmd>
+        <info>
+          <p>The encryption process starts. It can take 20 minutes or longer for this process to complete, depending on the size of the etcd database.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Review the <codeph>Encrypted</codeph> status condition for the OpenShift API server to verify that its resources were successfully encrypted:
+<codeblock outputclass="language-terminal">$ oc get openshiftapiserver -o=jsonpath='{range .items[0].status.conditions[?(@.type=="Encrypted")]}{.reason}{"\n"}{.message}{"\n"}'</codeblock><p>The output shows <codeph>EncryptionCompleted</codeph> upon successful encryption:</p><codeblock outputclass="language-terminal">EncryptionCompleted
+All resources encrypted: routes.route.openshift.io</codeblock><p>If the output shows <codeph>EncryptionInProgress</codeph>, encryption is still in progress. Wait a few minutes and try again.</p></li>
+        <li>Review the <codeph>Encrypted</codeph> status condition for the Kubernetes API server to verify that its resources were successfully encrypted:
+<codeblock outputclass="language-terminal">$ oc get kubeapiserver -o=jsonpath='{range .items[0].status.conditions[?(@.type=="Encrypted")]}{.reason}{"\n"}{.message}{"\n"}'</codeblock><p>The output shows <codeph>EncryptionCompleted</codeph> upon successful encryption:</p><codeblock outputclass="language-terminal">EncryptionCompleted
+All resources encrypted: secrets, configmaps</codeblock><p>If the output shows <codeph>EncryptionInProgress</codeph>, encryption is still in progress. Wait a few minutes and try again.</p></li>
+        <li>Review the <codeph>Encrypted</codeph> status condition for the OpenShift OAuth API server to verify that its resources were successfully encrypted:
+<codeblock outputclass="language-terminal">$ oc get authentication.operator.openshift.io -o=jsonpath='{range .items[0].status.conditions[?(@.type=="Encrypted")]}{.reason}{"\n"}{.message}{"\n"}'</codeblock><p>The output shows <codeph>EncryptionCompleted</codeph> upon successful encryption:</p><codeblock outputclass="language-terminal">EncryptionCompleted
+All resources encrypted: oauthaccesstokens.oauth.openshift.io, oauthauthorizetokens.oauth.openshift.io</codeblock><p>If the output shows <codeph>EncryptionInProgress</codeph>, encryption is still in progress. Wait a few minutes and try again.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hosted-cluster-etcd-backup-restore-on-premise">
+  <title>Backing up etcd on a hosted cluster</title>
+  <shortdesc>Fix failures by taking a snapshot of etcd on a hosted cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The <codeph>oc</codeph> and <codeph>jq</codeph> binaries have been installed.</li>
+        <li>For hosted control planes on AWS, the OIDC provider configuration must be accessible so that any necessary fixes can be completed after the restore process. See the following procedure for more information about applying any necessary fixes.</li>
+        <li>For hosted control planes on bare metal, the <codeph>InfraEnv</codeph> resource must reside in a different namespace from the hosted control plane namespace. Do not delete the <codeph>InfraEnv</codeph> resource during the backup or restore process.</li>
+        <li>Management cluster prerequisites:
+<ul><li>A valid <codeph>StorageClass</codeph> resource is configured in the management cluster.</li><li>You have <codeph>cluster-admin</codeph> access to the management cluster.</li><li>You have access to online storage that is compatible with OpenShift API for Data Protection (OADP) cloud storage providers, such as Amazon Web Services (AWS) S3, Microsoft Azure, Google Cloud, or MinIO. If you use S3 for backup storage, ensure that IAM roles and policies are configured. For more information, see "Configuring Amazon Web Services".</li><li>Hosted control plane pods are accessible and functioning properly.</li><li>You have access to the <codeph>openshift-adp</codeph> subscription through a <codeph>CatalogSource</codeph> object.</li></ul></li>
+        <li>Service publishing strategy prerequisites for hosted clusters:
+<ul><li>The <codeph>APIServer</codeph> service must have a fixed hostname. Otherwise, the restore process fails and nodes cannot rejoin the cluster. For hosted control planes on AWS, the <codeph>APIServer</codeph> service can also use a <codeph>Route</codeph> service publishing strategy with a fixed hostname.</li><li>For production environments, it is strongly recommended to configure all services with fixed hostnames. By having fixed hostnames, you can ensure full service continuity and DNS consistency during the restore process on a different management cluster.</li><li>When you restore a hosted cluster to a different management cluster, all services in the hosted cluster must be configured with a fixed hostname in its <codeph>servicePublishingStrategy</codeph> property. This requirement applies to all platforms. Restoring a hosted cluster to a different management cluster is a Technology Preview feature. Restoring a hosted cluster to its original management cluster is supported.</li></ul></li>
+      </ul>
+      <note type="important">
+        <p>After you back up the hosted cluster, Red Hat recommends to also back up any workloads running in the data plane cluster before proceeding with the restore process. While the etcd backup captures the control plane state, the backup does not include application data or persistent volumes in the data plane.</p>
+      </note>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Set up environment variables for your hosted cluster by entering the following commands, replacing values as necessary:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ CLUSTER_NAME=my-cluster</codeblock>
+          <codeblock outputclass="language-terminal">$ HOSTED_CLUSTER_NAMESPACE=clusters</codeblock>
+          <codeblock outputclass="language-terminal">$ CONTROL_PLANE_NAMESPACE="${HOSTED_CLUSTER_NAMESPACE}-${CLUSTER_NAME}"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Pause reconciliation of the hosted cluster by entering the following command, replacing values as necessary:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch -n ${HOSTED_CLUSTER_NAMESPACE} hostedclusters/${CLUSTER_NAME} \
+  -p '{"spec":{"pausedUntil":"true"}}' --type=merge</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Take a snapshot of etcd by using one of the following methods:
+</cmd>
+        <info>
+          <ul>
+            <li>Use a previously backed-up snapshot of etcd.</li>
+            <li>If you have an available etcd pod, take a snapshot from the active etcd pod by completing the following steps:
+<ol><li>List etcd pods by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get -n ${CONTROL_PLANE_NAMESPACE} pods -l app=etcd</codeblock></li><li>Take a snapshot of the pod database and save it locally to your machine by entering the following commands:
+<codeblock outputclass="language-terminal">$ ETCD_POD=etcd-0</codeblock><codeblock outputclass="language-terminal">$ oc exec -n ${CONTROL_PLANE_NAMESPACE} -c etcd -t ${ETCD_POD} -- \
+  env ETCDCTL_API=3 /usr/bin/etcdctl \
+  --cacert /etc/etcd/tls/etcd-ca/ca.crt \
+  --cert /etc/etcd/tls/client/etcd-client.crt \
+  --key /etc/etcd/tls/client/etcd-client.key \
+  --endpoints=https://localhost:2379 \
+  snapshot save /var/lib/snapshot.db</codeblock></li><li>Verify that the snapshot is successful by entering the following command:
+<codeblock outputclass="language-terminal">$ oc exec -n ${CONTROL_PLANE_NAMESPACE} -c etcd -t ${ETCD_POD} -- \
+  env ETCDCTL_API=3 /usr/bin/etcdctl -w table snapshot status \
+  /var/lib/snapshot.db</codeblock></li></ol></li>
+            <li>Make a local copy of the snapshot:
+<ol><li>Copy the snapshot by entering the following command:
+<codeblock outputclass="language-terminal">$ oc cp -c etcd ${CONTROL_PLANE_NAMESPACE}/${ETCD_POD}:/var/lib/snapshot.db \
+  /tmp/etcd.snapshot.db</codeblock></li><li>Copy the snapshot database from etcd persistent storage:
+<ol><li>List etcd pods by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get -n ${CONTROL_PLANE_NAMESPACE} pods -l app=etcd</codeblock></li><li>Find a pod that is running and set its name as the value of <codeph>ETCD_POD: ETCD_POD=etcd-0</codeph>, and then copy its snapshot database by entering the following command:
+<codeblock outputclass="language-terminal">$ oc cp -c etcd \
+  ${CONTROL_PLANE_NAMESPACE}/${ETCD_POD}:/var/lib/data/member/snap/db \
+  /tmp/etcd.snapshot.db</codeblock></li></ol></li></ol></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

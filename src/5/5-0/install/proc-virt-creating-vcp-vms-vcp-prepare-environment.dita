@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="proc_virt-creating-vcp-vms_vcp-prepare-environment">
+  <title>Create control plane VMs</title>
+  <shortdesc>Create VMs on the hosting cluster that will become the control plane nodes for your virtualized control plane cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>KubeVirt Redfish is installed and configured on the hosting cluster.</li>
+        <li>The hosting cluster has a network configured to provide Layer 2 connectivity between VMs.</li>
+        <li>Logical Volume Manager (LVM) Storage is installed on the hosting cluster.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>VirtualMachine</codeph> CR for each control plane node by creating a YAML file with content such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: control-plane-0
+  namespace: &lt;vm_namespace&gt;
+  labels:
+    redfish-enabled: "true"
+    vcp-cluster: &lt;cluster_name&gt;
+spec:
+  runStrategy: Halted
+  dataVolumeTemplates:
+    - metadata:
+        name: control-plane-0-disk
+      spec:
+        source:
+          blank: {}
+        storage:
+          accessModes:
+            - ReadWriteOnce
+          volumeMode: Block
+          resources:
+            requests:
+              storage: 120Gi
+          storageClassName: &lt;storage_class&gt;
+  template:
+    metadata:
+      labels:
+        redfish-enabled: "true"
+        vcp-cluster: &lt;cluster_name&gt;
+    spec:
+      evictionStrategy: None
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  vcp-cluster: &lt;cluster_name&gt;
+              topologyKey: kubernetes.io/hostname
+      readinessProbe:
+        guestAgentPing: {}
+        initialDelaySeconds: 120
+        periodSeconds: 20
+        timeoutSeconds: 10
+        failureThreshold: 3
+        successThreshold: 3
+      domain:
+        rebootPolicy: Terminate
+        cpu:
+          cores: 8
+        memory:
+          guest: 16Gi
+        devices:
+          disks:
+            - name: rootdisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+          interfaces:
+            - name: default
+              macAddress: "52:54:00:00:00:01"
+              bridge: {}
+      networks:
+        - name: default
+          multus:
+            networkName: &lt;network_attachment_definition&gt;
+      volumes:
+        - name: rootdisk
+          dataVolume:
+            name: control-plane-0-disk
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            userData: |
+              #cloud-config
+              hostname: control-plane-0
+              user: core</codeblock>
+          <p>where:</p>
+          <ul>
+            <li><codeph>&lt;vm_namespace&gt;</codeph> specifies the namespace for the VMs. Must match the namespace specified in the KubeVirt Redfish chassis configuration.</li>
+            <li><codeph>redfish-enabled: "true"</codeph> is an example label. The label must match the <codeph>vm_selector</codeph> labels in the KubeVirt Redfish configuration so the VM is exposed through the Redfish API. You can use any label key and value, as long as both the VM and the KubeVirt Redfish configuration use the same label.</li>
+            <li><codeph>vcp-cluster: &lt;cluster_name&gt;</codeph> identifies which target cluster a VM belongs to. Replace <codeph>&lt;cluster_name&gt;</codeph> with the name of your target cluster. This label is used by anti-affinity rules and the pod disruption budget to scope operations to a single target cluster. This is important when a hosting cluster runs VMs for multiple target clusters.</li>
+            <li><codeph>evictionStrategy: None</codeph> prevents the hosting cluster from attempting to live-migrate control plane VMs during node drain operations. Live migration is not supported for virtualized control plane VMs.</li>
+            <li><codeph>affinity.podAntiAffinity</codeph> distributes control plane VMs across different physical nodes so that a single node failure affects only one VM. The label selector uses the <codeph>vcp-cluster</codeph> label to scope anti-affinity to VMs belonging to the same target cluster.</li>
+            <li><codeph>readinessProbe.guestAgentPing</codeph> verifies that the QEMU guest agent inside the VM is responsive. The hosting cluster uses this probe to determine whether the VM is healthy before allowing operations that affect other VMs.</li>
+            <li><codeph>runStrategy: Halted</codeph> specifies that VMs must be powered off initially. The installation powers them on by using the Redfish API.</li>
+            <li><codeph>rebootPolicy: Terminate</codeph> specifies the reboot behavior required for Redfish API boot override operations. Ensures the VM terminates cleanly when boot media changes.
+<note type="note"><p>The <codeph>RebootPolicy</codeph> feature gate enables the <codeph>rebootPolicy</codeph> field in <codeph>VirtualMachine</codeph> CR specifications. In {VirtProductName} {VirtVersion}, this feature gate is enabled by default.</p><p>The <codeph>rebootPolicy: Terminate</codeph> configuration is required when deploying a virtualized control plane cluster.</p></note></li>
+            <li><codeph>cores: 8</codeph> and <codeph>guest: 16Gi</codeph> specify the minimum recommended resources for control plane nodes.</li>
+            <li><codeph>dataVolumeTemplates</codeph> creates a blank root disk for the VM. The <codeph>120Gi</codeph> value matches the control plane VM storage requirements.</li>
+            <li><codeph>&lt;storage_class&gt;</codeph> specifies the LVM Storage <codeph>StorageClass</codeph> on the hosting cluster, for example <codeph>lvms-vg1</codeph>.</li>
+            <li><codeph>macAddress</codeph> specifies a fixed MAC address for the VM network interface. Use this same address for the <codeph>bootMACAddress</codeph> field in the installation configuration. Assign a unique MAC address to each control plane VM.</li>
+            <li><codeph>&lt;network_attachment_definition&gt;</codeph> specifies the name of a <codeph>NetworkAttachmentDefinition</codeph> configured on your hosting cluster. All control plane VMs must share the same L2 network segment. Common options include localnet, Linux bridge, or OVN Layer 2 networks.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f control-plane-0.yaml</codeblock>
+          <p>Create further VMs for <codeph>control-plane-1</codeph> and <codeph>control-plane-2</codeph> using the same specification, adjusting the <codeph>metadata.name</codeph>, <codeph>dataVolumeTemplates[].metadata.name</codeph>, <codeph>macAddress</codeph>, and cloud-init <codeph>hostname</codeph> for each VM.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>PodDisruptionBudget</codeph> to prevent the hosting cluster from evicting more than one control plane VM at a time:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: vcp-control-plane-pdb
+  namespace: &lt;vm_namespace&gt;
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      vcp-cluster: &lt;cluster_name&gt;</codeblock>
+          <p>where:</p>
+          <ul>
+            <li><codeph>minAvailable: 2</codeph> ensures that at least two control plane VMs remain running during node drain operations, which preserves <codeph>etcd</codeph> quorum. You must use <codeph>minAvailable</codeph> instead of <codeph>maxUnavailable</codeph> because the <codeph>VirtualMachineInstance</codeph> controller does not implement the Kubernetes scale subresource. A PDB with <codeph>maxUnavailable</codeph> cannot determine the expected pod count for VMs, which causes it to block all evictions.</li>
+            <li>The label selector uses the <codeph>vcp-cluster</codeph> label to scope the budget to VMs belonging to the same target cluster.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f vcp-control-plane-pdb.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the VMs are created and powered off by running the following command:
+<codeblock outputclass="language-terminal">$ oc get vm -n &lt;vm_namespace&gt;</codeblock><ul><li><codeph>&lt;vm_namespace&gt;</codeph> is the namespace of the VMs.
+<p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME               AGE   STATUS    READY
+control-plane-0    1m    Stopped   False
+control-plane-1    1m    Stopped   False
+control-plane-2    1m    Stopped   False</codeblock></li></ul></li>
+        <li>Verify that KubeVirt Redfish can discover the VMs by querying the Redfish API:
+<codeblock outputclass="language-terminal">$ curl -sk -u "&lt;username&gt;:&lt;password&gt;" \
+    https://&lt;kubevirt_redfish_route&gt;/redfish/v1/Systems</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

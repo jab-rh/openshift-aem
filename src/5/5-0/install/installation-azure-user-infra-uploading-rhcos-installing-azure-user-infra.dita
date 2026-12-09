@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-azure-user-infra-uploading-rhcos_installing-azure-user-infra">
+  <title>Uploading the RHCOS cluster image and bootstrap Ignition config file</title>
+  <shortdesc>To make the RHCOS cluster image and bootstrap Ignition config accessible during deployment, you can upload them to an Azure storage container.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Generate the Ignition config files for your cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The Azure client does not support deployments based on files existing locally. You
+must copy and store the RHCOS virtual hard disk (VHD) cluster image and bootstrap Ignition config file in a storage container so they are accessible during deployment.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an Azure storage account to store the VHD cluster image:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ az storage account create -g ${RESOURCE_GROUP} --location ${AZURE_REGION} --name ${CLUSTER_NAME}sa --kind Storage --sku Standard_LRS</codeblock>
+          <note type="warning">
+            <p>The Azure storage account name must be between 3 and 24 characters in length and
+use numbers and lower-case letters only. If your <codeph>CLUSTER_NAME</codeph> variable does
+not follow these restrictions, you must manually define the Azure storage
+account name. For more information on Azure storage account name restrictions,
+see <xref format="html" href="https://docs.microsoft.com/en-us/azure/azure-resource-manager/templates/error-storage-account-name" scope="external">Resolve errors for storage account names</xref>
+in the Azure documentation.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Export the storage account key as an environment variable:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export ACCOUNT_KEY=`az storage account keys list -g ${RESOURCE_GROUP} --account-name ${CLUSTER_NAME}sa --query "[0].value" -o tsv`</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Export the URL of the RHCOS VHD to an environment variable:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export VHD_URL=`openshift-install coreos print-stream-json | jq -r '.architectures.&lt;architecture&gt;."rhel-coreos-extensions"."azure-disk".url'`</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;architecture&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the architecture, valid values include <codeph>x86_64</codeph> or <codeph>aarch64</codeph>.</p>
+                <note type="important">
+                  <p>The RHCOS images might not change with every release of OpenShift Container Platform.
+You must specify an image with the highest version that is
+less than or equal to the OpenShift Container Platform version that you install. Use the image version
+that matches your OpenShift Container Platform version if it is available.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the storage container for the VHD:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ az storage container create --name vhd --account-name ${CLUSTER_NAME}sa --account-key ${ACCOUNT_KEY}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Copy the local VHD to a blob:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ az storage blob copy start --account-name ${CLUSTER_NAME}sa --account-key ${ACCOUNT_KEY} --destination-blob "rhcos.vhd" --destination-container vhd --source-uri "${VHD_URL}"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a blob storage container and upload the generated <codeph>bootstrap.ign</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ az storage container create --name files --account-name ${CLUSTER_NAME}sa --account-key ${ACCOUNT_KEY}</codeblock>
+          <codeblock outputclass="language-terminal">$ az storage blob upload --account-name ${CLUSTER_NAME}sa --account-key ${ACCOUNT_KEY} -c "files" -f "&lt;installation_directory&gt;/bootstrap.ign" -n "bootstrap.ign"</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

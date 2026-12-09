@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="zero-trust-manager-spire-server-config">
+  <title>Deploy the SPIRE Server</title>
+  <shortdesc>Deploy the SPIRE Server by configuring the <codeph>SpireServer</codeph> custom resource (CR). This establishes a central authority that manages and issues identities to the workloads in your cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed Zero Trust Workload Identity Manager in the cluster.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>SpireServer</codeph> CR:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>SpireServer</codeph> CR, for example, <codeph>SpireServer.yaml</codeph>:
+</cmd>
+            <info>
+              <p>The following is an example of a <codeph>SpireServer.yaml</codeph> file.</p>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: SpireServer
+metadata:
+ name: cluster
+spec:
+  logLevel: "info"
+  logFormat: "text"
+  jwtIssuer: "https://oidc-discovery.apps.cluster.example.com"
+  caValidity: "24h"
+  defaultX509Validity: "1h"
+  defaultJWTValidity: "5m"
+  jwtKeyType: "rsa-2048"
+  caSubject:
+    country: "US"
+    organization: "Example Corporation"
+    commonName: "SPIRE Server CA"
+  persistence:
+    size: "5Gi"
+    accessMode: "ReadWriteOnce"
+    storageClass: "gp3-csi"
+  datastore:
+    databaseType: "sqlite3"
+    connectionString: "/run/spire/data/datastore.sqlite3"
+    tlsSecretName: ""
+    maxOpenConns: 100
+    maxIdleConns: 10
+    connMaxLifetime: 0
+    disableMigration: "false"</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>metadata.name</codeph>
+                  </dt>
+                  <dd>Specifies that the value must be <codeph>cluster</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.logLevel</codeph>
+                  </dt>
+                  <dd>Specifies the logging level for the SPIRE Server. The valid options are <codeph>debug</codeph>, <codeph>info</codeph>, <codeph>warn</codeph>, and <codeph>error</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.logFormat</codeph>
+                  </dt>
+                  <dd>Specifies the logging format for the SPIRE Server. The valid options are <codeph>text</codeph> and <codeph>json</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.jwtIssuer</codeph>
+                  </dt>
+                  <dd>Specifies the JWT issuer URL. Must be a valid HTTPS or HTTP URL with a maximum length of 512 characters.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.caValidity</codeph>
+                  </dt>
+                  <dd>Specifies the validity period (Time to Live (TTL)) for the SPIRE Server’s CA certificate. This determines how long the server’s root or intermediate certificate is valid. The format is a duration string (for example, <codeph>24h</codeph>, <codeph>168h</codeph>).</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.defaultX509Validity</codeph>
+                  </dt>
+                  <dd>Specifies the default validity period (TTL) for X.509 SVIDs issued to workloads. This value is used if a specific TTL is not configured for a registration entry.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.defaultJWTValidity</codeph>
+                  </dt>
+                  <dd>Specifies thedefault validity period (TTL) for JWT SVIDs issued to workloads. This value is used if a specific TTL is not configured for a registration entry.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.jwtKeyType</codeph>
+                  </dt>
+                  <dd>Specifies the key type used for JWT signing. The valid options are <codeph>rsa-2048</codeph>, <codeph>rsa-4096</codeph>, <codeph>ec-p256</codeph>, and <codeph>ec-p384</codeph>. This field is optional.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.caSubject.country</codeph>
+                  </dt>
+                  <dd>Specifies the country for the SPIRE Server certificate authority (CA). Must be an ISO 3166-1 alpha-2 country code (2 characters).</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.caSubject.organization</codeph>
+                  </dt>
+                  <dd>Specifies the organization for the SPIRE Server CA. Maximum length is 64 characters.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.caSubject.commonName</codeph>
+                  </dt>
+                  <dd>Specifies the common name for the SPIRE Server CA. Maximum length is 255 characters.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.persistence.size</codeph>
+                  </dt>
+                  <dd>Specifies the size of the persistent volume (for example, <codeph>1Gi</codeph>, <codeph>5Gi</codeph>). Once set, this field is immutable.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.persistence.accessMode</codeph>
+                  </dt>
+                  <dd>Specifies the access mode for the persistent volume. The valid options are <codeph>ReadWriteOnce</codeph>, <codeph>ReadWriteOncePod</codeph>, and <codeph>ReadWriteMany</codeph>. Once set, this field is immutable.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.persistence.storageClass</codeph>
+                  </dt>
+                  <dd>Specifies the storage class to be used for the PVC. Once set, this field is immutable.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.datastore.databaseType</codeph>
+                  </dt>
+                  <dd>Specifies the type of database to use for the datastore. The valid options are <codeph>sql</codeph>, <codeph>sqlite3</codeph>, <codeph>postgres</codeph>, <codeph>mysql</codeph>, <codeph>aws_postgresql</codeph>, and <codeph>aws_mysql</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.datastore.connectionString</codeph>
+                  </dt>
+                  <dd>Specifies the connection string for the database. For PostgreSQL with SSL, include <codeph>sslmode</codeph> and certificate paths (for example, <codeph>dbname=spire user=spire host=postgres.example.com sslmode=verify-full</codeph>).</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.datastore.tlsSecretName</codeph>
+                  </dt>
+                  <dd>Specifies the name of a Kubernetes Secret containing TLS certificates for database connections. The Secret will be mounted at <codeph>/run/spire/db/certs</codeph>. This field is optional.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.datastore.maxOpenConns</codeph>
+                  </dt>
+                  <dd>Specifies the maximum number of open database connections. Must be between 1 and 10000.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.datastore.maxIdleConns</codeph>
+                  </dt>
+                  <dd>Specifies the maximum number of idle database connections in the pool. Must be between 0 and 10000.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.datastore.connMaxLifetime</codeph>
+                  </dt>
+                  <dd>Specifies the maximum lifetime of a database connection in seconds. A value of 0 means connections are not closed due to age.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.datastore.disableMigration</codeph>
+                  </dt>
+                  <dd>Specifies whether to disable automatic database migration. The valid options are <codeph>true</codeph> and <codeph>false</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f SpireServer.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the stateful set of SPIRE Server is ready and available by running the following command:
+<codeblock outputclass="language-terminal">$ oc get statefulset -l app.kubernetes.io/name=spire-server -n zero-trust-workload-identity-manager</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME            READY   AGE
+spire-server    1/1     65s</codeblock></li>
+        <li>Verify that the status of the SPIRE Server pod is <codeph>Running</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ oc get po -l app.kubernetes.io/name=spire-server -n zero-trust-workload-identity-manager</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME               READY   STATUS    RESTARTS        AGE
+spire-server-0     2/2     Running   1 (108s ago)    111s</codeblock></li>
+        <li>Verify that the persistent volume claim (PVC) is bound, by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pvc -l app.kubernetes.io/name=spire-server -n zero-trust-workload-identity-manager</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                        STATUS    VOLUME                                     CAPACITY   ACCESS MODES  STORAGECLASS  VOLUMEATTRIBUTECLASS  AGE
+spire-data-spire-server-0   Bound     pvc-27a36535-18a1-4fde-ab6d-e7ee7d3c2744   5Gi        RW0           gp3-csi       &lt;unset&gt;               22m</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

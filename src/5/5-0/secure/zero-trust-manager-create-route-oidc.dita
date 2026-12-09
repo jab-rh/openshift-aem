@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="zero-trust-manager-create-route-oidc">
+  <title>Configure the external certificate for the managed OIDC discovery provider route</title>
+  <shortdesc>Configure the managed OIDC discovery provider route to use an externally managed TLS certificate. By referencing a TLS secret, you can secure the OIDC endpoint with your own certificate credentials.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed Zero Trust Workload Identity Manager 0.2.0 or later.</li>
+        <li>You have deployed the SPIRE Server, SPIRE Agent, SPIFFEE CSI Driver, and the SPIRE OIDC Discovery Provider operands in the cluster.</li>
+        <li>You have installed the cert-manager Operator for Red Hat OpenShift. For more information, <xref format="html" href="https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html-single/security_and_compliance/index#cert-manager-operator-install" scope="external">Installing the cert-manager Operator for Red Hat OpenShift</xref>.</li>
+        <li>You have created a <codeph>ClusterIssuer</codeph> or <codeph>Issuer</codeph> configured with a publicly trusted CA service. For example, an Automated Certificate Management Environment (ACME) type <codeph>Issuer</codeph> with the "Let’s Encrypt ACME" service. For more information, see <xref format="html" href="https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html-single/security_and_compliance/index#cert-manager-operator-issuer-acme" scope="external">Configuring an ACME issuer</xref></li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>Role</codeph> to provide the router service account permissions to read the referenced secret by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create role secret-reader \
+  --verb=get,list,watch \
+  --resource=secrets \
+  --resource-name=$TLS_SECRET_NAME \
+  -n zero-trust-workload-identity-manager</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>RoleBinding</codeph> resource to bind the router service account with the newly created Role resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create rolebinding secret-reader-binding \
+  --role=secret-reader \
+  --serviceaccount=openshift-ingress:router \
+  -n zero-trust-workload-identity-manager</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the <codeph>SpireOIDCDIscoveryProvider</codeph> Custom Resource (CR) object to reference the Secret generated in the earlier step by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch SpireOIDCDiscoveryProvider cluster --type=merge -p='
+spec:
+  externalSecretRef: ${TLS_SECRET_NAME}
+'</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>In the <codeph>SpireOIDCDiscoveryProvider</codeph> CR, check if the <codeph>ManageRouteReady</codeph> condition is set to <codeph>True</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ oc wait --for=jsonpath='{.status.conditions[?(@.type=="ManagedRouteReady")].status}'=True SpireOIDCDiscoveryProvider/cluster --timeout=120s</codeblock></li>
+        <li>Verify that the OIDC endpoint can be accessed securely through HTTPS by running the following command:
+<codeblock outputclass="language-terminal">$ curl https://$JWT_ISSUER_ENDPOINT/.well-known/openid-configuration
+
+{
+  "issuer": "https://$JWT_ISSUER_ENDPOINT",
+  "jwks_uri": "https://$JWT_ISSUER_ENDPOINT/keys",
+  "authorization_endpoint": "",
+  "response_types_supported": [
+    "id_token"
+  ],
+  "subject_types_supported": [],
+  "id_token_signing_alg_values_supported": [
+    "RS256",
+    "ES256",
+    "ES384"
+  ]
+}%</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

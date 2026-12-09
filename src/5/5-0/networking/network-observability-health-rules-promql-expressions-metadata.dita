@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="network-observability-health-rules-promql-expressions-metadata">
+  <title>Health rule query and metadata reference</title>
+  <shortdesc>The <codeph>FlowCollector</codeph> health rule API maps to the Prometheus Operator to generate <codeph>PrometheusRule</codeph> objects. Use these base Prometheus Query Language (PromQL) patterns and metadata configurations to create custom health rules for network observability.</shortdesc>
+  <refbody>
+    <section>
+      <p>The <codeph>PrometheusRule</codeph> resource in the <codeph>netobserv</codeph> namespace can be viewed by running the following command:</p>
+      <codeblock outputclass="language-terminal">$ oc get prometheusrules -n netobserv -o yaml</codeblock>
+    </section>
+    <section id="example-query-surge-incoming-traffic">
+      <title>Customize alert logic with PromQL: Incoming traffic surge</title>
+      <p>The following PromQL query calculates the byte rate from the <codeph>openshift-ingress</codeph> namespace to any workload namespace over a 30-minute interval:</p>
+      <codeblock outputclass="language-promql">sum(rate(netobserv_workload_ingress_bytes_total{SrcK8S_Namespace="openshift-ingress"}[30m])) by (DstK8S_Namespace)</codeblock>
+      <p>Queries can be customized to filter low-bandwidth data, compare time periods, and establish thresholds.</p>
+      <dl>
+        <dlentry>
+          <dt>Data filtering</dt>
+          <dd>
+            <p>Appending <codeph>&gt; 1000</codeph> to the query removes rates lower than <codeph>1 KB/s</codeph> to filter low-bandwidth traffic.</p>
+            <p>
+              <codeph>(sum(rate(netobserv_workload_ingress_bytes_total{SrcK8S_Namespace="openshift-ingress"}[30m])) by (DstK8S_Namespace) &gt; 1000)</codeph>
+            </p>
+            <note type="note">
+              <p>The byte rate is relative to the sampling interval in the <codeph>FlowCollector</codeph> CR. Normalizing byte rates with the <codeph>netobserv_agent_sampling_rate</codeph> metric decouples the PromQL expression from the sampling configuration.</p>
+            </note>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Time comparison</dt>
+          <dd>
+            <p>The <codeph>offset</codeph> modifier compares data across different time periods. For example, <codeph>offset 1d</codeph> retrieves data from the previous day.</p>
+            <p>
+              <codeph>sum(rate(netobserv_workload_ingress_bytes_total{SrcK8S_Namespace="openshift-ingress"}[30m] offset 1d)) by (DstK8S_Namespace)</codeph>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Threshold application</dt>
+          <dd>A final threshold filters increases of less than a specific percentage. For example, <codeph>&gt; 100</codeph> removes increases lower than 100%.</dd>
+        </dlentry>
+      </dl>
+      <p>The following example shows a complete PromQL expression for a <codeph>PrometheusRule</codeph>:</p>
+      <codeblock outputclass="language-promql">expr: |-
+  (100 *
+    (
+      (sum(rate(netobserv_workload_ingress_bytes_total{SrcK8S_Namespace="openshift-ingress"}[30m])) by (DstK8S_Namespace) &gt; 1000)
+      - sum(rate(netobserv_workload_ingress_bytes_total{SrcK8S_Namespace="openshift-ingress"}[30m] offset 1d)) by (DstK8S_Namespace)
+    )
+    / sum(rate(netobserv_workload_ingress_bytes_total{SrcK8S_Namespace="openshift-ingress"}[30m] offset 1d)) by (DstK8S_Namespace))
+  &gt; 100</codeblock>
+    </section>
+    <section id="alert-metadata-fields">
+      <title>Alert metadata fields</title>
+      <p>Rule definitions require specific metadata for the Prometheus <codeph>Alertmanager</codeph> service and the <b>Network Health</b> dashboard. The following example shows an <codeph>AlertingRule</codeph> resource with configured metadata:</p>
+      <codeblock outputclass="language-yaml">apiVersion: monitoring.openshift.io/v1
+kind: AlertingRule
+metadata:
+  name: netobserv-alerts
+  namespace: openshift-monitoring
+spec:
+  groups:
+  - name: NetObservAlerts
+    rules:
+    - alert: NetObservIncomingBandwidth
+      annotations:
+        netobserv_io_network_health: '{"namespaceLabels":["DstK8S_Namespace"],"threshold":"100","unit":"%","upperBound":"500"}'
+        message: |-
+          Surge of incoming traffic detected: current traffic to {{ $labels.DstK8S_Namespace }} increased by more than 100% since yesterday.
+        summary: "Surge in incoming traffic"
+      expr: |-
+        # ... (PromQL expression)
+      for: 1m
+      labels:
+        app: netobserv
+        netobserv: "true"
+        severity: warning</codeblock>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>spec.groups.rules.alert.labels.netobserv</codeph>
+          </dt>
+          <dd>Specifies that the <b>Network Health</b> dashboard must detect the alert when set to <codeph>true</codeph>.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.groups.rules.alert.labels.severity</codeph>
+          </dt>
+          <dd>Specifies the alert severity. Valid values are <codeph>critical</codeph>, <codeph>warning</codeph>, or <codeph>info</codeph>.</dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="netobserv-io-network-health-annotation">
+      <title>The netobserv_io_network_health annotation fields</title>
+      <p>The optional <codeph>netobserv_io_network_health</codeph> annotation is a JSON string that controls how the alert renders on the <b>Network Health</b> page.</p>
+      <table>
+        <title>Fields for the <codeph>netobserv_io_network_health</codeph> annotation</title>
+        <tgroup cols="3">
+          <colspec colname="col_1" colwidth="20*"/>
+          <colspec colname="col_2" colwidth="20*"/>
+          <colspec colname="col_3" colwidth="60*"/>
+          <thead>
+            <row>
+              <entry>Field</entry>
+              <entry>Type</entry>
+              <entry>Description</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>
+                  <codeph>contextTab</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>String</p>
+              </entry>
+              <entry>
+                <p>The context tab in which the alert is displayed. Valid values include <codeph>netobserv</codeph>, <codeph>ovn</codeph>, <codeph>kiali</codeph>, or other third-party context identifiers. If not specified, the alert is displayed in the default NetObserv tab.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>displayName</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>String</p>
+              </entry>
+              <entry>
+                <p>A custom display name for the alert shown in the <b>Network Health</b> UI. If not specified, the alert uses the default naming convention.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>namespaceLabels</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>List of strings</p>
+              </entry>
+              <entry>
+                <p>One or more labels containing namespaces. Alerts are displayed under the <b>Namespaces</b> tab.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>nodeLabels</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>List of strings</p>
+              </entry>
+              <entry>
+                <p>One or more labels containing node names. Alerts are displayed under the <b>Nodes</b> tab.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>workloadLabels</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>List of strings</p>
+              </entry>
+              <entry>
+                <p>One or more labels containing owner or workload names. Alerts are displayed under the <b>Owners</b> tab when <codeph>kindLabels</codeph> is also provided.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>kindLabels</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>List of strings</p>
+              </entry>
+              <entry>
+                <p>One or more labels containing owner or workload kinds. Must be provided alongside <codeph>workloadLabels</codeph> for the alert to be displayed under the <b>Owners</b> tab.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>threshold</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>String</p>
+              </entry>
+              <entry>
+                <p>The alert threshold. This value should match the threshold in the PromQL expression.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>unit</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>String</p>
+              </entry>
+              <entry>
+                <p>The data unit for display purposes.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>upperBound</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>String</p>
+              </entry>
+              <entry>
+                <p>An upper bound value used to calculate scores on a closed scale. Metric values exceeding this bound are clamped.</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <note type="note">
+        <p>If both <codeph>namespaceLabels</codeph> and <codeph>nodeLabels</codeph> are provided, <codeph>namespaceLabels</codeph> takes priority. If neither is provided, the alert is displayed under the <b>Global</b> tab.</p>
+      </note>
+    </section>
+  </refbody>
+</reference>

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="images-configuration-registry-mirror">
+  <title>Understanding image registry repository mirroring</title>
+  <shortdesc>You must mirror images to update clusters in disconnected environments.</shortdesc>
+  <conbody>
+    <p>By setting up container registry repository mirroring, you can perform the following tasks:</p>
+    <ul>
+      <li>Configure your OpenShift Container Platform cluster to redirect requests to pull images from a repository on a source image registry and have it resolved by a repository on a mirrored image registry.</li>
+      <li>Identify multiple mirrored repositories for each target repository, to make sure that if one mirror is down, another can be used.</li>
+    </ul>
+    <p>Repository mirroring in OpenShift Container Platform includes the following attributes:</p>
+    <ul>
+      <li>Image pulls are resilient to registry downtimes.</li>
+      <li>Clusters in disconnected environments can pull images from critical locations, such as <codeph>quay.io</codeph>, and have registries behind a company firewall provide the requested images.</li>
+      <li>A particular order of registries is tried when an image pull request is made, with the permanent registry typically being the last one tried.</li>
+      <li>The mirror information you enter is added to the <codeph>/etc/containers/registries.conf</codeph> file on every node in the OpenShift Container Platform cluster.</li>
+      <li>When a node makes a request for an image from the source repository, it first tries each mirrored repository in the configured order until it finds the requested manifest. When a mirror is selected, if the mirror fails with transient error such as <codeph>HTTP 5xx</codeph> or <codeph>network timeout</codeph>, a <codeph>BLOB_UNKNOWN</codeph> error, or an <codeph>HTTP 429</codeph> error, the node tries the next mirror for the remaining blobs. If all mirrors fail, the cluster attempts the source repository as a fallback, by default. If successful, the image is pulled to the node.
+<note type="note"><p>If the <codeph>mirrorSourcePolicy</codeph> parameter is set to <codeph>NeverContactSource</codeph> in the <codeph>ImageDigestMirrorSet</codeph> or <codeph>ImageTagMirrorSet</codeph> CR, the node does not perform fallback upon failure. However, by default, the <codeph>mirrorSourcePolicy</codeph> parameter is set to <codeph>AllowContactingSource</codeph>, which allows for fallback.</p></note></li>
+    </ul>
+    <p>You can set up repository mirroring in the following ways:</p>
+    <ul>
+      <li>At OpenShift Container Platform installation:
+<p>By pulling container images needed by OpenShift Container Platform and then bringing those images behind your company’s firewall, you can install OpenShift Container Platform into a data center that is in a disconnected environment.</p></li>
+      <li>After OpenShift Container Platform installation:
+<p>If you did not configure mirroring during OpenShift Container Platform installation, you can do so postinstallation by using any of the following custom resource (CR) objects:</p><ul><li><codeph>ImageDigestMirrorSet</codeph> (IDMS). This object allows you to pull images from a mirrored registry by using digest specifications. The IDMS CR enables you to set a fallback policy by using the <codeph>mirrorSourcePolicy</codeph> field that allows or prevents continued attempts to pull from the source registry if the image pull fails. Use <codeph>AllowContactingSource</codeph> to allow fallback to the source registry or <codeph>NeverContactSource</codeph> to prevent it.</li><li><codeph>ImageTagMirrorSet</codeph> (ITMS). This object allows you to pull images from a mirrored registry by using image tags. The ITMS CR enables you to set a fallback policy by using the <codeph>mirrorSourcePolicy</codeph> field that allows or prevents continued attempts to pull from the source registry if the image pull fails. Use <codeph>AllowContactingSource</codeph> to allow fallback to the source registry or <codeph>NeverContactSource</codeph> to prevent it.</li><li><codeph>ImageContentSourcePolicy</codeph> (ICSP). This object allows you to pull images from a mirrored registry by using digest specifications. The ICSP CR always falls back to the source registry if a pull from a  mirrored registry fails.
+<note type="important"><p>Using an <codeph>ImageContentSourcePolicy</codeph> (ICSP) object to configure repository mirroring is a deprecated feature. Deprecated functionality is still included in OpenShift Container Platform and continues to be supported. It will be removed in a future release and is not recommended for new deployments.</p><p>If you have existing YAML files that you used to create <codeph>ImageContentSourcePolicy</codeph> objects, you can use the <codeph>oc adm migrate icsp</codeph> command to convert those files to a <codeph>ImageDigestMirrorSet</codeph> YAML files. For more information, see "Converting ImageContentSourcePolicy (ICSP) files for image registry repository mirroring".</p></note></li></ul></li>
+    </ul>
+    <p>Each of these custom resource objects identify the following information:</p>
+    <ul>
+      <li>The source of the container image repository you want to mirror.</li>
+      <li>A separate entry for each mirror repository you want to offer the content</li>
+    </ul>
+    <p>Note the following actions and how they affect node drain behavior:</p>
+    <ul>
+      <li>If you create an IDMS or ICSP CR object, the MCO does not drain or reboot the node.</li>
+      <li>If you create an ITMS CR object, the MCO drains and reboots the node.</li>
+      <li>If you delete an ITMS, IDMS, or ICSP CR object, the MCO drains and reboots the node.</li>
+      <li>If you modify an ITMS, IDMS, or ICSP CR object, the MCO drains and reboots the node.
+<note type="important"><ul><li>When the MCO detects any of the following changes, it applies the update without draining or rebooting the node:
+<ul><li>Changes to the SSH key in the <codeph>spec.config.passwd.users.sshAuthorizedKeys</codeph> parameter of a machine config.</li><li>Changes to the global pull secret or pull secret in the <codeph>openshift-config</codeph> namespace.</li><li>Automatic rotation of the <codeph>/etc/kubernetes/kubelet-ca.crt</codeph> certificate authority (CA) by the Kubernetes API Server Operator.</li></ul></li><li>When the MCO detects changes to the <codeph>/etc/containers/registries.conf</codeph> file, such as editing an <codeph>ImageDigestMirrorSet</codeph>, <codeph>ImageTagMirrorSet</codeph>, or <codeph>ImageContentSourcePolicy</codeph> object, it drains the corresponding nodes, applies the changes, and uncordons the nodes. The node drain does not happen for the following changes:
+<ul><li>The addition of a registry with the <codeph>pull-from-mirror = "digest-only"</codeph> parameter set for each mirror.</li><li>The addition of a mirror with the <codeph>pull-from-mirror = "digest-only"</codeph> parameter set in a registry.</li><li>The addition of items to the <codeph>unqualified-search-registries</codeph> list.</li></ul></li></ul></note></li>
+    </ul>
+    <p>For new clusters, you can use IDMS, ITMS, and ICSP CRs objects as needed. However, using IDMS and ITMS is recommended.</p>
+    <p>If you upgraded a cluster, any existing ICSP objects remain stable, and both IDMS and ICSP objects are supported. Workloads that use ICSP objects continue to function as expected. However, if you want to take advantage of the fallback policies introduced in the IDMS CRs, you can migrate current workloads to IDMS objects by using the <codeph>oc adm migrate icsp</codeph> command as shown in the <b>Converting ImageContentSourcePolicy (ICSP) files for image registry repository mirroring</b> section that follows. Migrating to IDMS objects does not require a cluster reboot.</p>
+    <note type="note">
+      <p>By default, if your cluster uses an <codeph>ImageDigestMirrorSet</codeph>, <codeph>ImageTagMirrorSet</codeph>, or <codeph>ImageContentSourcePolicy</codeph> object to configure repository mirroring, you must use a global pull secret for mirrored registries. You cannot add an image pull secret to a project.</p>
+      <p>However, you can configure a cluster-wide <codeph>CRIOCredentialProviderConfig</codeph> object to enable project-scoped image pull secrets that you can use with mirrored repositories. For more information, see "Configuring project-scoped image pull secrets for mirrored registries".</p>
+    </note>
+  </conbody>
+</concept>

@@ -1,0 +1,271 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installing-ocp-agent-inputs_prepare-pxe-assets-agent">
+  <title>Create the preferred configuration inputs</title>
+  <shortdesc>Create the preferred configuration inputs used to create the PXE files.</shortdesc>
+  <taskbody>
+    <context>
+      <note type="note">
+        <p>Configuring the <codeph>install-config.yaml</codeph> and <codeph>agent-config.yaml</codeph> files is the preferred method for using the Agent-based Installer. Using GitOps ZTP manifests is optional.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Install the <codeph>nmstate</codeph> dependency by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo dnf install /usr/bin/nmstatectl -y</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Place the <codeph>openshift-install</codeph> binary in a directory that is on your PATH.</cmd>
+      </step>
+      <step>
+        <cmd>Create a directory to store the install configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ mkdir ~/&lt;directory_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>install-config.yaml</codeph> file by running the following command:
+</cmd>
+        <info>
+          <div>
+            <codeblock outputclass="language-terminal">$ cat &lt;&lt; EOF &gt; ./&lt;directory_name&gt;/install-config.yaml
+apiVersion: v1
+baseDomain: test.example.com
+compute:
+- architecture: amd64
+  hyperthreading: Enabled
+  name: worker
+  replicas: 0
+controlPlane:
+  architecture: amd64
+  hyperthreading: Enabled
+  name: master
+  replicas: 1
+metadata:
+  name: sno-cluster
+networking:
+  clusterNetwork:
+  - cidr: 10.128.0.0/14
+    hostPrefix: 23
+  machineNetwork:
+  - cidr: 192.168.0.0/16
+  networkType: OVNKubernetes
+  serviceNetwork:
+  - 172.30.0.0/16
+platform:
+  none: {}
+pullSecret: '&lt;pull_secret&gt;'
+sshKey: '&lt;ssh_pub_key&gt;'
+additionalTrustBundle: |
+  -----BEGIN CERTIFICATE-----
+  ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ
+  -----END CERTIFICATE-----
+imageContentSources:
+- mirrors:
+  - &lt;local_registry&gt;/&lt;local_repository_name&gt;/release
+  source: quay.io/openshift-release-dev/ocp-release
+- mirrors:
+  - &lt;local_registry&gt;/&lt;local_repository_name&gt;/release
+  source: quay.io/openshift-release-dev/ocp-v4.0-art-dev
+EOF</codeblock>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>compute.architecture</codeph>
+                </dt>
+                <dd>
+                  <p>Specifies the system architecture. Valid values are <codeph>amd64</codeph>, <codeph>arm64</codeph>, <codeph>ppc64le</codeph>, and <codeph>s390x</codeph>.</p>
+                  <p>If you are using the release image with the <codeph>multi</codeph> payload, you can install the cluster on different architectures such as <codeph>arm64</codeph>, <codeph>amd64</codeph>, <codeph>s390x</codeph>, and <codeph>ppc64le</codeph>. Otherwise, you can install the cluster only on the <codeph>release architecture</codeph> displayed in the output of the <codeph>openshift-install version</codeph> command. For more information, see "Verifying the supported architecture for installing an Agent-based Installer cluster".</p>
+                </dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.name</codeph>
+                </dt>
+                <dd>Specifies your cluster name. This value is required.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>networking.networkingType</codeph>
+                </dt>
+                <dd>Specifies the cluster network plugin to install. The default value <codeph>OVNKubernetes</codeph> is the only supported value.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>platform</codeph>
+                </dt>
+                <dd>
+                  <p>Specifies your platform. If you set the platform to <codeph>vSphere</codeph>, <codeph>baremetal</codeph>, or <codeph>none</codeph>, you can configure IP address endpoints for cluster nodes in three ways: IPv4, IPv6, or IPv4 and IPv6 in parallel (dual-stack).</p>
+                  <p>
+                    <b>Example of dual-stack networking</b>
+                  </p>
+                  <codeblock outputclass="language-yaml">networking:
+  clusterNetwork:
+    - cidr: 172.21.0.0/16
+      hostPrefix: 23
+    - cidr: fd02::/48
+      hostPrefix: 64
+  machineNetwork:
+    - cidr: 192.168.11.0/16
+    - cidr: 2001:DB8::/32
+  serviceNetwork:
+    - 172.22.0.0/16
+    - fd03::/112
+  networkType: OVNKubernetes
+platform:
+  baremetal:
+    apiVIPs:
+    - 192.168.11.3
+    - 2001:DB8::4
+    ingressVIPs:
+    - 192.168.11.4
+    - 2001:DB8::5</codeblock>
+                  <note type="note">
+                    <p>For bare-metal platforms, host settings made in the platform section of the <codeph>install-config.yaml</codeph> file are used by default, unless they are overridden by configurations made in the <codeph>agent-config.yaml</codeph> file.</p>
+                  </note>
+                </dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>pullSecret</codeph>
+                </dt>
+                <dd>Specifies your pull secret.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>sshKey</codeph>
+                </dt>
+                <dd>Specifies your SSH public key.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>additionalTrustBundle</codeph>
+                </dt>
+                <dd>Specifies the contents of the certificate file that you used for your mirror registry.
+The certificate file can be an existing, trusted certificate authority or the self-signed certificate that you generated for the mirror registry.
+You must specify this parameter if you are using a disconnected mirror registry.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>imageContentSources</codeph>
+                </dt>
+                <dd>
+                  <p>Specifies the <codeph>imageContentSources</codeph> section according to the output of the command that you used to mirror the repository.
+You must specify this parameter if you are using a disconnected mirror registry.</p>
+                  <note type="important">
+                    <ul>
+                      <li>When using the <codeph>oc adm release mirror</codeph> command, use the output from the <codeph>imageContentSources</codeph> section.</li>
+                      <li>When using the <codeph>oc mirror</codeph> command, use the <codeph>repositoryDigestMirrors</codeph> section of the <codeph>ImageContentSourcePolicy</codeph> file that results from running the command.</li>
+                      <li>The <codeph>ImageContentSourcePolicy</codeph> resource is deprecated.</li>
+                    </ul>
+                  </note>
+                </dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>agent-config.yaml</codeph> file by running the following command:
+</cmd>
+        <info>
+          <div>
+            <codeblock outputclass="language-terminal">$ cat &gt; agent-config.yaml &lt;&lt; EOF
+apiVersion: v1beta1
+kind: AgentConfig
+metadata:
+  name: sno-cluster
+rendezvousIP: 192.168.111.80
+hosts:
+  - hostname: master-0
+    interfaces:
+      - name: eno1
+        macAddress: 00:ef:44:21:e6:a5
+    rootDeviceHints:
+      deviceName: /dev/sdb
+    networkConfig:
+      interfaces:
+        - name: eno1
+          type: ethernet
+          state: up
+          mac-address: 00:ef:44:21:e6:a5
+          ipv4:
+            enabled: true
+            address:
+              - ip: 192.168.111.80
+                prefix-length: 23
+            dhcp: false
+      dns-resolver:
+        config:
+          server:
+            - 192.168.111.1
+      routes:
+        config:
+          - destination: 0.0.0.0/0
+            next-hop-address: 192.168.111.2
+            next-hop-interface: eno1
+            table-id: 254
+EOF</codeblock>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>rendezvousIP</codeph>
+                </dt>
+                <dd>Specifies the IP address used to determine which node performs the bootstrapping process as well as running the <codeph>assisted-service</codeph> component.
+You must provide the rendezvous IP address when you do not specify at least one host’s IP address in the <codeph>networkConfig</codeph> parameter. If this address is not provided, one IP address is selected from the provided hosts' <codeph>networkConfig</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>hosts</codeph>
+                </dt>
+                <dd>Specifies host configuration. The number of hosts defined must not exceed the total number of hosts defined in the <codeph>install-config.yaml</codeph> file, which is the sum of the values of the <codeph>compute.replicas</codeph> and <codeph>controlPlane.replicas</codeph> parameters. This configuration is optional.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>hosts.hostname</codeph>
+                </dt>
+                <dd>Specifies a value that overrides the hostname obtained from either the Dynamic Host Configuration Protocol (DHCP) or a reverse DNS lookup. Each host must have a unique hostname supplied by one of these methods. This configuration is optional.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>hosts.rootDeviceHints</codeph>
+                </dt>
+                <dd>
+                  <p>Specifies a configuration that enables provisioning of the Red Hat Enterprise Linux CoreOS (RHCOS) image to a particular device. The installation program examines the devices in the order it discovers them, and compares the discovered values with the hint values. It uses the first discovered device that matches the hint value.</p>
+                  <note type="note">
+                    <p>This parameter is mandatory for FCP multipath configurations on IBM Z.</p>
+                  </note>
+                </dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>hosts.networkConfig</codeph>
+                </dt>
+                <dd>Specifies the network interface configuration of a host in NMState format. This configuration is optional.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: To create an iPXE script, add the <codeph>bootArtifactsBaseURL</codeph> to the <codeph>agent-config.yaml</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1beta1
+kind: AgentConfig
+metadata:
+  name: sno-cluster
+rendezvousIP: 192.168.111.80
+bootArtifactsBaseURL: &lt;asset_server_URL&gt;</codeblock>
+          <p>Where <codeph>&lt;asset_server_URL&gt;</codeph> is the URL of the server you will upload the PXE assets to.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

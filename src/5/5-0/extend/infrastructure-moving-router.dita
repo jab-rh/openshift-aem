@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="infrastructure-moving-router">
+  <title>Move the router</title>
+  <shortdesc>Deploying the router pod on an infrastructure node can reduce your OpenShift Container Platform subscription size. Move the router pod by editing the <codeph>IngressController</codeph> object in the <codeph>openshift-ingress-operator</codeph> namespace. By default, the pod is deployed to a worker node.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Configure additional compute machine sets in your OpenShift Container Platform cluster.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>View the <codeph>IngressController</codeph> custom resource for the router Operator by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get ingresscontroller default -n openshift-ingress-operator -o yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: IngressController
+metadata:
+  creationTimestamp: 2019-04-18T12:35:39Z
+  finalizers:
+  - ingresscontroller.operator.openshift.io/finalizer-ingresscontroller
+  generation: 1
+  name: default
+  namespace: openshift-ingress-operator
+  resourceVersion: "11341"
+  selfLink: /apis/operator.openshift.io/v1/namespaces/openshift-ingress-operator/ingresscontrollers/default
+  uid: 79509e05-61d6-11e9-bc55-02ce4781844a
+spec: {}
+status:
+  availableReplicas: 2
+  conditions:
+  - lastTransitionTime: 2019-04-18T12:36:15Z
+    status: "True"
+    type: Available
+  domain: apps.&lt;cluster&gt;.example.com
+  endpointPublishingStrategy:
+    type: LoadBalancerService
+  selector: ingresscontroller.operator.openshift.io/deployment-ingresscontroller=default</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit the <codeph>ingresscontroller</codeph> resource and change the <codeph>nodeSelector</codeph> to use the <codeph>infra</codeph> label by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit ingresscontroller default -n openshift-ingress-operator</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: IngressController
+metadata:
+  creationTimestamp: "2025-03-26T21:15:43Z"
+  finalizers:
+  - ingresscontroller.operator.openshift.io/finalizer-ingresscontroller
+  generation: 1
+  name: default
+# ...
+spec:
+  nodePlacement:
+    nodeSelector:
+      matchLabels:
+        node-role.kubernetes.io/infra: ""
+    tolerations:
+    - effect: NoSchedule
+      key: node-role.kubernetes.io/infra
+      value: reserved
+# ...</codeblock>
+          <p>Add a <codeph>nodeSelector</codeph> parameter with the appropriate value to the component you want to move. You can use a <codeph>nodeSelector</codeph> parameter in the format shown or use <codeph>&lt;key&gt;: &lt;value&gt;</codeph> pairs, based on the value specified for the node. If you added a taint to the infrastructure node, also add a matching toleration.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Confirm that the router pod is running on the <codeph>infra</codeph> node.
+<ol><li>View the list of router pods and note the node name of the running pod by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pod -n openshift-ingress -o wide</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                              READY     STATUS        RESTARTS   AGE       IP           NODE                           NOMINATED NODE   READINESS GATES
+router-default-86798b4b5d-bdlvd   1/1      Running       0          28s       10.130.2.4   ip-10-0-217-226.ec2.internal   &lt;none&gt;           &lt;none&gt;
+router-default-955d875f4-255g8    0/1      Terminating   0          19h       10.129.2.4   ip-10-0-148-172.ec2.internal   &lt;none&gt;           &lt;none&gt;</codeblock><p>In this example, the running pod is on the <codeph>ip-10-0-217-226.ec2.internal</codeph> node.</p></li><li>View the node status of the running pod by running the following command:
+<codeblock outputclass="language-terminal">$ oc get node &lt;node_name&gt;</codeblock><p>Specify the <codeph>&lt;node_name&gt;</codeph> that you obtained from the pod list.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                          STATUS  ROLES         AGE   VERSION
+ip-10-0-217-226.ec2.internal  Ready   infra,worker  17h   v1.36.3</codeblock><p>Because the role list includes <codeph>infra</codeph>, the pod is running on the correct node.</p></li></ol></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

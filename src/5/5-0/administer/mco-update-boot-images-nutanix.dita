@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="mco-update-boot-images-nutanix">
+  <title>Manually updating the boot image on a Nutanix cluster</title>
+  <shortdesc>You can manually update the boot image for your Nutanix cluster by configuring your machine sets to use the latest OpenShift Container Platform image as the boot image to ensure that new nodes can scale up properly.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have completed the general boot image prerequisites as described in the "Prerequisites" section of the <xref format="html" href="https://access.redhat.com/articles/7053165#prerequisites-2" scope="external">OpenShift Container Platform Boot Image Updates knowledgebase article</xref>.</li>
+        <li>You have downloaded the latest version of the OpenShift Container Platform installation program, openshift-install, from the <xref format="html" href="https://console.redhat.com/openshift" scope="external">OpenShift Cluster Manager</xref>. For more information, see "Obtaining the installation program."</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have installed the <xref format="html" href="https://stedolan.github.io/jq/" scope="external"><codeph>jq</codeph></xref> program.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>The standard boot image management feature is not supported for Nutanix clusters.</p>
+      </note>
+      <p>The following procedure, which includes steps to create environment variables that facilitate running the required commands, shows how to obtain Nutanix authentication credentials, download a boot image, upload that image to the Nutanix Prism Central, and modify your compute machine sets to use the new boot image.</p>
+      <p>This procedure requires Nutanix authentication credentials, which you need to access Prism Central. If you need to recover your credentials, you can get them from an OpenShift Container Platform secret, the name of which you can find in the default compute machine set. You can decrypt this secret and export the credentials to create the <codeph>clouds.yaml</codeph> file, as described in the following procedure.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>If you need to recover your Nutanix authentication credentials, perform the following steps:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Obtain the name of the secret that contains your credentials by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get machineset -n openshift-machine-api -o yaml | grep credentialsSecret -A 1</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">    credentialsSecret:
+      name: nutanix-credentials</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Decrypt the secret by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get secret &lt;secret_name&gt; -n openshift-machine-api -o jsonpath='{.data.credentials}' | base64 -d</codeblock>
+              <p>Replace <codeph>&lt;secret_name&gt;</codeph> with the name of the secret, which you obtained in the previous step.</p>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">[{"type":"basic_auth","data":{"prismCentral":{"username":"","password":""},"prismElements":null}}]</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Set an environment variable for the Nutanix username by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export USER="&lt;username&gt;"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set an environment variable for the Nutanix password by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export PASS="&lt;password&gt;"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>If you need to recover your IP address for Prism Central, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get configmap cloud-provider-config -n openshift-config -o jsonpath='{.data.config}' | grep prismCentral -A 8</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">    "prismCentral": {
+        "address": "",
+        "port": 9440,
+        "credentialRef": {
+            "kind": "Secret",
+            "name": "nutanix-credentials",
+            "namespace": "openshift-cloud-controller-manager"
+        }
+    },</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>prismCentral.address</codeph>
+              </dt>
+              <dd>Specifies the Prism Central IP address.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Set an environment variables for the Prism Central IP address by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export PC_IP="&lt;prism_central_ip_address&gt;"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Obtain the boot image and upload the image to Prism Central:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Obtain the URL of the RHCOS image you want to use as the boot image and set the location in an environment variable by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export RHCOS_URL=$(openshift-install coreos print-stream-json | jq -r '.architectures.x86_64.artifacts.nutanix.formats.qcow2.disk.location')</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Set an environment variable to create a descriptive name for your boot image in Prism Central by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export IMAGE_NAME="&lt;descriptive_image_name&gt;"</codeblock>
+              <p>Setting a descriptive name for your boot image in Prism Central, such as using the Red Hat Enterprise Linux CoreOS (RHCOS) version number in the image name, makes it easier to track which version is currently deployed if you update the cluster in the future.</p>
+              <p>
+                <b>Example command</b>
+              </p>
+              <codeblock outputclass="language-terminal">$ export IMAGE_NAME="rhcos-9.6-boot-image"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Upload the image to Prism Central by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ curl -k -u "$USER:$PASS" \
+  -X POST "https://$PC_IP:9440/api/nutanix/v3/images" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "spec": {
+      "name": "'"$IMAGE_NAME"'",
+      "resources": {
+        "image_type": "DISK_IMAGE",
+        "source_uri": "'"$RHCOS_URL"'"
+      }
+    },
+    "metadata": {
+      "kind": "image"
+    }
+  }'</codeblock>
+              <p><codeph>USER</codeph>,<codeph>PASS</codeph>, <codeph>IMAGE_NAME</codeph>, and <codeph>RHCOS_URL</codeph> are environment variables you created in previous steps.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Optional: Verify that the image is uploaded by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ curl -k -u "$USER:$PASS" \
+  -X POST "https://$PC_IP:9440/api/nutanix/v3/images/list" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "kind": "image",
+    "filter": "name=='"$IMAGE_NAME"'"
+  }'</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">{
+  "name": "&lt;image-name&gt;",
+  "state": "COMPLETE"
+}</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Update each of your compute machine sets to include the new boot image:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Obtain the name of your machine sets for use in the following step by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get machineset -n openshift-machine-api</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                                 DESIRED   CURRENT   READY   AVAILABLE   AGE
+rhhdrbk-b5564-4pcm9-worker-0         3         3         3       3           123m
+ci-ln-xj96skb-72292-48nm5-worker-d   1         1         1       1           27m</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Edit a machine set to update the <codeph>image</codeph> field in the <codeph>providerSpec</codeph> stanza to add your boot image by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc patch machineset &lt;machineset_name&gt; -n openshift-machine-api --type merge -p '{"spec":{"template":{"spec":{"providerSpec":{"value":{"image":{"type":"name","name":"'${IMAGE_NAME}'"}}}}}}}'</codeblock>
+              <p>Replace <codeph>&lt;machineset_name&gt;</codeph> with the name of your machine set.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If boot image skew enforcement in your cluster is set to the manual mode, update the version of the new boot image in the <codeph>MachineConfiguration</codeph> object as described in "Updating the boot image skew enforcement version".</cmd>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Scale up a machine set to check that the new node is using the new boot image:
+<ol><li>Increase the machine set replicas by one to trigger a new machine by running the following command:
+<codeblock outputclass="language-terminal">$ oc scale --replicas=&lt;count&gt; machineset &lt;machineset_name&gt; -n openshift-machine-api</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;count&gt;</codeph></dt><dd>Specifies the total number of replicas, including any existing replicas, that you want for this machine set.</dd></dlentry><dlentry><dt><codeph>&lt;machineset_name&gt;</codeph></dt><dd>Specifies the name of the machine set to scale.</dd></dlentry></dl></li><li>Optional: View the status of the machine set as it provisions by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machines.machine.openshift.io -n openshift-machine-api -w</codeblock><p>It can take several minutes for the machine set to achieve the <codeph>Running</codeph> state.</p></li><li>Verify that the new node has been created and is in the <codeph>Ready</codeph> state by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nodes</codeblock></li></ol></li>
+        <li>Verify that the new node is using the new boot image by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;new_node&gt; -- chroot /host cat /sysroot/.coreos-aleph-version.json</codeblock><p>Replace <codeph>&lt;new_node&gt;</codeph> with the name of your new node.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">{
+# ...
+    "ref": "docker://ostree-image-signed:oci-archive:/rhcos-9.6.20251212-1-ostree.x86_64.ociarchive",
+    "version": "9.6.20251212-1"
+}</codeblock><p>where:</p><dl><dlentry><dt><codeph>version</codeph></dt><dd>Specifies the boot image version.</dd></dlentry></dl></li>
+        <li>Verify that the boot image is the same version as the image you uploaded in a previous step by running the following command:
+<codeblock outputclass="language-terminal">$ echo ${RHCOS_URL}</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">https://rhcos.mirror.openshift.com/art/storage/prod/streams/rhel-9.6/builds/9.6.20251212-1/x86_64/rhcos-9.6.20251212-1-nutanix.x86_64.qcow2</codeblock><p>After you migrate all machine sets to the new boot image, you can remove the old boot image from Prism Central.</p></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

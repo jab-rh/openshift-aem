@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="nw-dpf-ts-dpu-provisioning">
+  <title>DPU provisioning does not start</title>
+  <shortdesc>If DPU provisioning does not start immediately after you add worker nodes to the management cluster, verify that certificate signing requests (CSRs), controller pods, Node Feature Discovery (NFD) labels, and DPF resource objects are in the correct state.</shortdesc>
+  <refbody>
+    <section>
+      <dl>
+        <dlentry>
+          <dt>Verify that all worker CSRs are approved</dt>
+          <dd>
+            <p>Run the following command to list the CSR status on the management cluster:</p>
+            <codeblock outputclass="language-terminal">$ oc get csr</codeblock>
+            <p>Ensure that all CSRs for the worker nodes show an <codeph>Approved</codeph> status.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Verify that all DPF controller pods are running</dt>
+          <dd>
+            <p>Run the following command to check the status of the DPF Operator pods:</p>
+            <codeblock outputclass="language-terminal">$ oc get pod -n dpf-operator-system</codeblock>
+            <p>Ensure that all pods are in a <codeph>Running</codeph> state.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Verify that worker nodes are labeled for DPU provisioning by NFD</dt>
+          <dd>
+            <p>Run the following command to confirm that the <codeph>dpu-enabled</codeph> label is present on the worker nodes:</p>
+            <codeblock outputclass="language-terminal">$ oc get nodes -l feature.node.kubernetes.io/dpu-enabled=""</codeblock>
+            <p>The output lists the worker nodes that NFD has labeled for DPU provisioning.
+For example:</p>
+            <p>
+              <b>Example output</b>
+            </p>
+            <codeblock outputclass="language-terminal">NAME           STATUS     ROLES               AGE   VERSION
+host-worker1   NotReady   worker,worker-dpu   62s   v1.36.3
+host-worker2   NotReady   worker,worker-dpu   66s   v1.36.3</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Check BFB object status</dt>
+          <dd>
+            <p>Run the following command to verify that the BlueField Bootstream File (BFB) image is downloaded and ready:</p>
+            <codeblock outputclass="language-terminal">$ oc describe bfb -n dpf-operator-system bf-bundle</codeblock>
+            <p>Check the <codeph>status.conditions</codeph> field for download progress and any error messages.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Verify that the BFB image URL is reachable</dt>
+          <dd>
+            <p>If the BFB download fails, run the following command to confirm that the image URL is reachable, replacing <codeph>$BFB_URL</codeph> with the image URL:</p>
+            <codeblock outputclass="language-terminal">$ curl -I $BFB_URL</codeblock>
+            <p>Ensure that the response returns a <codeph>200 OK</codeph> status code. If the download fails, verify network connectivity to the image registry, check for firewall or proxy restrictions, and ensure that sufficient disk space is available on the node.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Monitor DPU provisioning progress</dt>
+          <dd>
+            <p>Run the following command to watch the DPU objects progress through provisioning:</p>
+            <codeblock outputclass="language-terminal">$ oc get dpu -n dpf-operator-system -w</codeblock>
+            <p>Wait for each DPU to progress from <codeph>Pending</codeph> to <codeph>Provisioning</codeph> to <codeph>Ready</codeph>.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Verify that the DPU hardware is detected on the worker node</dt>
+          <dd>
+            <p>Open a debug shell on the worker node:</p>
+            <codeblock outputclass="language-terminal">$ oc debug node/&lt;worker-node-name&gt;</codeblock>
+            <p>Inside the debug shell, run the following commands to confirm that a BlueField device is present:</p>
+            <codeblock outputclass="language-terminal">sh-5.1# chroot /host</codeblock>
+            <codeblock outputclass="language-terminal">sh-5.1# lspci | grep -i mellanox</codeblock>
+            <p>If the DPU is not listed, verify that it is properly seated in the PCIe slot and that it is not disabled in the server BIOS.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Verify DPU firmware and software compatibility</dt>
+          <dd>
+            <p>Inside the debug shell, run the following command to check the DPU firmware version:</p>
+            <codeblock outputclass="language-terminal">sh-5.1# mlxfwmanager --query</codeblock>
+            <p>Confirm that the BlueField firmware and DOCA software versions on the DPU are compatible with the DPF Operator version that you deployed.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Check <codeph>DPUDeployment</codeph> object status</dt>
+          <dd>
+            <p>Inspect the <codeph>DPUDeployment</codeph> object for information about the following resources:</p>
+            <div>
+              <ul>
+                <li>BFB object state</li>
+                <li><codeph>DPUServiceTemplate</codeph> objects state</li>
+                <li><codeph>DPUServiceConfiguration</codeph> objects state</li>
+              </ul>
+            </div>
+            <p>Run the following command to view the full <codeph>DPUDeployment</codeph> status:</p>
+            <codeblock outputclass="language-terminal">$ oc get dpudeployments -n dpf-operator-system dpudeployment -o yaml</codeblock>
+            <p>Alternatively, run the following <codeph>dpfctl</codeph> command for a summarized view:</p>
+            <codeblock outputclass="language-terminal">$ oc -n dpf-operator-system exec deploy/dpf-operator-controller-manager -- /dpfctl describe dpudeployments</codeblock>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+  </refbody>
+</reference>

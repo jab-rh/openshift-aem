@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="zero-trust-manager-config-cert-manager">
+  <title>Configuring the cert-manager upstream authority plugin</title>
+  <shortdesc>Configure SPIRE Server to obtain intermediate signing certificates from cert-manager Operator for Red Hat OpenShift by setting <codeph>spec.upstreamAuthority.certManager</codeph> on the <codeph>SpireServer</codeph> custom resource.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed Zero Trust Workload Identity Manager and deployed a <codeph>SpireServer</codeph> CR.</li>
+        <li>You have completed preparing cert-manager Operator for Red Hat OpenShift for SPIRE Server use, including creating an <codeph>Issuer</codeph> or <codeph>ClusterIssuer</codeph>.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Zero Trust Workload Identity Manager generates SPIRE Server configuration and reconciles the SPIRE Server `StatefulSet.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Export the current <codeph>SpireServer</codeph> CR to a file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get spireserver cluster -o yaml &gt; SpireServer-cert-manager.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>In the <codeph>SpireServer-cert-manager.yaml</codeph>, add the <codeph>upstreamAuthority</codeph> section under <codeph>spec:</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: SpireServer
+metadata:
+  name: cluster
+spec:
+  logLevel: "info"
+  logFormat: "text"
+  jwtIssuer: "https://oidc-discovery.apps.cluster.example.com"
+  caValidity: "24h"
+  defaultX509Validity: "1h"
+  defaultJWTValidity: "5m"
+  jwtKeyType: "rsa-2048"
+  caSubject:
+    country: "US"
+    organization: "Example Corporation"
+    commonName: "SPIRE Server CA"
+  persistence:
+    size: "5Gi"
+    accessMode: "ReadWriteOnce"
+    storageClass: "gp3-csi"
+  datastore:
+    databaseType: "sqlite3"
+    connectionString: "/run/spire/data/datastore.sqlite3"
+    tlsSecretName: ""
+    maxOpenConns: 100
+    maxIdleConns: 10
+    connMaxLifetime: 0
+    disableMigration: "false"
+  upstreamAuthority:
+    certManager:
+      namespace: cert-manager
+      issuerName: spire-ca
+      issuerKind: Issuer
+      issuerGroup: cert-manager.io</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamAuthority.certManager.namespace</codeph>
+              </dt>
+              <dd>Specifies the namespace where SPIRE Server creates <codeph>CertificateRequest</codeph> resources. For a namespace-scoped <codeph>Issuer</codeph>, this must match the <codeph>Issuer</codeph> namespace. For a <codeph>ClusterIssuer</codeph>, any namespace is valid.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamAuthority.certManager.issuerName</codeph>
+              </dt>
+              <dd>Specifies the name of the <codeph>Issuer</codeph> or <codeph>ClusterIssuer</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamAuthority.certManager.issuerKind</codeph>
+              </dt>
+              <dd>Specifies the <codeph>Issuer</codeph> or <codeph>ClusterIssuer</codeph>. The default is <codeph>Issuer</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamAuthority.certManager.issuerGroup</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the API group of the issuer. The default is <codeph>cert-manager.io</codeph>.</p>
+                <note type="note">
+                  <p>On OpenShift Container Platform, SPIRE Server uses its in-cluster <codeph>ServiceAccount</codeph>. Zero Trust Workload Identity Manager grants <codeph>CertificateRequest</codeph> permissions when <codeph>spec.upstreamAuthority.certManager</codeph> is configured.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the updated CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f SpireServer-cert-manager.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for Zero Trust Workload Identity Manager to reconcile the SPIRE Server by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc rollout status statefulset/spire-server -n zero-trust-workload-identity-manager</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that SPIRE Server is healthy and that logs show the <codeph>UpstreamAuthority</codeph> plugin loaded by running the following commands:
+<codeblock outputclass="language-terminal">$ oc exec -n zero-trust-workload-identity-manager statefulset/spire-server -c spire-server -- \
+    /opt/spire/bin/spire-server healthcheck</codeblock></li>
+      </ol>
+      <codeblock>$ oc logs statefulset/spire-server -n zero-trust-workload-identity-manager -c spire-server --tail=50</codeblock>
+      <ol>
+        <li>Confirm that a cert-manager-signed intermediate certificate is present by running the following command:
+<codeblock outputclass="language-terminal">$ oc exec -n zero-trust-workload-identity-manager statefulset/spire-server -c spire-server -- \
+    /opt/spire/bin/spire-server bundle show</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

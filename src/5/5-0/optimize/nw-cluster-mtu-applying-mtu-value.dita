@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-cluster-mtu-applying-mtu-value">
+  <title>Apply the new hardware MTU value</title>
+  <shortdesc>You must apply the new hardware maximum transmission unit (MTU) value to your nodes by updating the underlying network interfaces and verifying that the Machine Config Operator successfully reboots each node.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Update the underlying network interface MTU value:
+</cmd>
+        <info>
+          <ul>
+            <li>If you are specifying the new MTU with a NetworkManager connection configuration, enter the following command. The MachineConfig Operator automatically performs a rolling reboot of the nodes in your cluster.
+<codeblock outputclass="language-terminal">$ for manifest in control-plane-interface worker-interface; do
+    oc create -f $manifest.yaml
+  done</codeblock></li>
+            <li>If you are specifying the new MTU with a DHCP server option or a kernel command line and PXE, make the necessary changes for your infrastructure.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>As the Machine Config Operator updates machines in each machine config pool, the Operator reboots each node one by one. You must wait until all the nodes are updated. Check the machine config pool status by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machineconfigpools</codeblock>
+          <p>A successfully updated node has the following status: <codeph>UPDATED=true</codeph>, <codeph>UPDATING=false</codeph>, <codeph>DEGRADED=false</codeph>.</p>
+          <note type="note">
+            <p>By default, the Machine Config Operator updates one machine per pool at a time, causing the total time the migration takes to increase with the size of the cluster.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm the status of the new machine configuration on the hosts:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>To list the machine configuration state and the name of the applied machine configuration, enter the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc describe node | egrep "hostname|machineconfig"</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-text">kubernetes.io/hostname=master-0
+machineconfiguration.openshift.io/currentConfig: rendered-master-c53e221d9d24e1c8bb6ee89dd3d8ad7b
+machineconfiguration.openshift.io/desiredConfig: rendered-master-c53e221d9d24e1c8bb6ee89dd3d8ad7b
+machineconfiguration.openshift.io/reason:
+machineconfiguration.openshift.io/state: Done</codeblock>
+              <p>Verify that the following statements are true:</p>
+              <div>
+                <ul>
+                  <li>The value of <codeph>machineconfiguration.openshift.io/state</codeph> field is <codeph>Done</codeph>.</li>
+                  <li>The value of the <codeph>machineconfiguration.openshift.io/currentConfig</codeph> field is equal to the value of the <codeph>machineconfiguration.openshift.io/desiredConfig</codeph> field.</li>
+                </ul>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>To confirm that the machine config is correct, enter the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get machineconfig &lt;config_name&gt; -o yaml | grep path:</codeblock>
+              <div>
+                <p>where:</p>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;config_name&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the name of the machine config from the <codeph>machineconfiguration.openshift.io/currentConfig</codeph> field.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+              <p>If the machine config is successfully deployed, the previous output contains the <codeph>/etc/NetworkManager/conf.d/99-&lt;interface&gt;-mtu.conf</codeph> file path and the <codeph>ExecStart=/usr/local/bin/mtu-migration.sh</codeph> line.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

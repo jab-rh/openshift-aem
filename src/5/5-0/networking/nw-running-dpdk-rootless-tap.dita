@@ -1,0 +1,342 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-running-dpdk-rootless-tap">
+  <title>Use the TAP CNI to run a rootless DPDK workload with kernel access</title>
+  <shortdesc>DPDK applications can use <codeph>virtio-user</codeph> as an exception path to inject certain types of packets, such as log messages, into the kernel for processing.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have installed the SR-IOV Network Operator.</li>
+        <li>You are logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>Ensure that <codeph>setsebools container_use_devices=on</codeph> is set as root on all nodes.
+<note type="note"><p>Use the Machine Config Operator to set this SELinux boolean.</p></note></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>In OpenShift Container Platform version 4.14 and later, you can use non-privileged pods to run DPDK applications alongside the tap CNI plugin. To enable this functionality, you need to mount the <codeph>vhost-net</codeph> device by setting the <codeph>needVhostNet</codeph> parameter to <codeph>true</codeph> within the <codeph>SriovNetworkNodePolicy</codeph> object.</p>
+      <fig>
+        <title>DPDK and TAP example configuration</title>
+        <image href="../images/348_OpenShift_rootless_DPDK_0923.png" placement="break">
+          <alt>DPDK and TAP plugin</alt>
+        </image>
+      </fig>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a file, such as <codeph>test-namespace.yaml</codeph>, with content such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Namespace
+metadata:
+  name: test-namespace
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/warn: privileged
+    security.openshift.io/scc.podSecurityLabelSync: "false"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the new <codeph>Namespace</codeph> object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f test-namespace.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file, such as <codeph>sriov-node-network-policy.yaml</codeph>, with content such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetworkNodePolicy
+metadata:
+ name: sriovnic
+ namespace: openshift-sriov-network-operator
+spec:
+ deviceType: netdevice
+ isRdma: true
+ needVhostNet: true
+ nicSelector:
+   vendor: "15b3"
+   deviceID: "101b"
+   rootDevices: ["00:05.0"]
+ numVfs: 10
+ priority: 99
+ resourceName: sriovnic
+ nodeSelector:
+    feature.node.kubernetes.io/network-sriov.capable: "true"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.deviceType</codeph>
+              </dt>
+              <dd>Specifies that the profile is tailored specifically for Mellanox Network Interface Controllers (NICs). Set to <codeph>netdevice</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.isRdma</codeph>
+              </dt>
+              <dd>Setting to <codeph>true</codeph> is only required for a Mellanox NIC.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.needVhostNet</codeph>
+              </dt>
+              <dd>Setting to <codeph>true</codeph> mounts the <codeph>/dev/net/tun</codeph> and <codeph>/dev/vhost-net</codeph> devices into the container so the application can create a tap device and connect the tap device to the DPDK workload.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.nicSelector.vendor</codeph>
+              </dt>
+              <dd>Specifies the vendor hexadecimal code of the SR-IOV network device. The value <codeph>"15b3"</codeph> is associated with a Mellanox NIC.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.nicSelector.deviceID</codeph>
+              </dt>
+              <dd>Specifies the device hexadecimal code of the SR-IOV network device.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetworkNodePolicy</codeph> object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f sriov-node-network-policy.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the following <codeph>SriovNetwork</codeph> object, and then save the YAML in the <codeph>sriov-network-attachment.yaml</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetwork
+metadata:
+ name: sriov-network
+ namespace: openshift-sriov-network-operator
+spec:
+ networkNamespace: test-namespace
+ resourceName: sriovnic
+ spoofChk: "off"
+ trust: "on"</codeblock>
+          <note type="note">
+            <p>See the "Configuring SR-IOV additional network" section for a detailed explanation on each option in <codeph>SriovNetwork</codeph>.</p>
+          </note>
+          <p>An optional library, <codeph>app-netutil</codeph>, provides several API methods for gathering network information about a container’s parent pod.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetwork</codeph> object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f sriov-network-attachment.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file, such as <codeph>tap-example.yaml</codeph>, that defines a network attachment definition, with content such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: "k8s.cni.cncf.io/v1"
+kind: NetworkAttachmentDefinition
+metadata:
+ name: tap-one
+ namespace: test-namespace
+spec:
+ config: '{
+   "cniVersion": "0.4.0",
+   "name": "tap",
+   "plugins": [
+     {
+        "type": "tap",
+        "multiQueue": true,
+        "selinuxcontext": "system_u:system_r:container_t:s0"
+     },
+     {
+       "type":"tuning",
+       "capabilities":{
+         "mac":true
+       }
+     }
+   ]
+ }'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.namespace</codeph>
+              </dt>
+              <dd>Specifies the same <codeph>target_namespace</codeph> where the <codeph>SriovNetwork</codeph> object is created.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>NetworkAttachmentDefinition</codeph> object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f tap-example.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file, such as <codeph>dpdk-pod-rootless.yaml</codeph>, with content such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: dpdk-app
+  namespace: test-namespace
+  annotations:
+    k8s.v1.cni.cncf.io/networks: '[
+      {"name": "sriov-network", "namespace": "test-namespace"},
+      {"name": "tap-one", "interface": "ext0", "namespace": "test-namespace"}]'
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: "worker-0"
+  securityContext:
+      fsGroup: 1001
+      runAsGroup: 1001
+      seccompProfile:
+        type: RuntimeDefault
+  containers:
+  - name: testpmd
+    image: &lt;DPDK_image&gt;
+    securityContext:
+      capabilities:
+        drop: ["ALL"]
+        add:
+          - IPC_LOCK
+          - NET_RAW #for mlx only
+      runAsUser: 1001
+      privileged: false
+      allowPrivilegeEscalation: true
+      runAsNonRoot: true
+    volumeMounts:
+    - mountPath: /mnt/huge
+      name: hugepages
+    resources:
+      limits:
+        openshift.io/sriovnic: "1"
+        memory: "1Gi"
+        cpu: "4"
+        hugepages-1Gi: "4Gi"
+      requests:
+        openshift.io/sriovnic: "1"
+        memory: "1Gi"
+        cpu: "4"
+        hugepages-1Gi: "4Gi"
+    command: ["sleep", "infinity"]
+  runtimeClassName: performance-cnf-performanceprofile
+  volumes:
+  - name: hugepages
+    emptyDir:
+      medium: HugePages</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.namespace</codeph>
+              </dt>
+              <dd>Specifies the same <codeph>target_namespace</codeph> in which the <codeph>SriovNetwork</codeph> object is created. If you want to create the pod in a different namespace, change <codeph>target_namespace</codeph> in both the <codeph>Pod</codeph> spec and the <codeph>SriovNetwork</codeph> object.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.securityContext.fsGroup</codeph>
+              </dt>
+              <dd>Sets the group ownership of volume-mounted directories and files created in those volumes.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.securityContext.runAsGroup</codeph>
+              </dt>
+              <dd>Specifies the primary group ID used for running the container.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.image</codeph>
+              </dt>
+              <dd>Specifies the DPDK image that contains your application and the DPDK library used by application.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.securityContext.capabilities.drop</codeph>
+              </dt>
+              <dd>Removing all capabilities (<codeph>ALL</codeph>) from the container’s <codeph>securityContext</codeph> means that the container has no special privileges beyond what is necessary for normal operation.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.securityContext.capabilities.add</codeph>
+              </dt>
+              <dd>Specifies additional capabilities required by the application inside the container for hugepage allocation, system resource allocation, and network interface access. These capabilities must also be set in the binary file by using the <codeph>setcap</codeph> command. Mellanox network interface controller (NIC) requires the <codeph>NET_RAW</codeph> capability.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.securityContext.runAsUser</codeph>
+              </dt>
+              <dd>Specifies the user ID used for running the container.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.securityContext.privileged</codeph>
+              </dt>
+              <dd>Setting to <codeph>false</codeph> indicates that the container or containers within the pod should not be granted privileged access to the host system.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.securityContext.allowPrivilegeEscalation</codeph>
+              </dt>
+              <dd>Setting to <codeph>true</codeph> allows a container to escalate its privileges beyond the initial non-root privileges it might have been assigned.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.securityContext.runAsNonRoot</codeph>
+              </dt>
+              <dd>Setting to <codeph>true</codeph> ensures that the container runs with a non-root user. This helps enforce the principle of least privilege, limiting the potential impact of compromising the container and reducing the attack surface.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.volumeMounts.mountPath</codeph>
+              </dt>
+              <dd>Specifies the path where a hugepage volume is mounted in the DPDK pod. The hugepage volume is backed by the <codeph>emptyDir</codeph> volume type with the medium being <codeph>Hugepages</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.resources.limits.openshift.io/sriovnic</codeph>
+              </dt>
+              <dd>Optional: Specifies the number of DPDK devices allocated for the DPDK pod. If not explicitly specified, this resource request and limit is automatically added by the SR-IOV network resource injector. The SR-IOV network resource injector is an admission controller component managed by SR-IOV Operator. It is enabled by default and can be disabled by setting the <codeph>enableInjector</codeph> option to <codeph>false</codeph> in the default <codeph>SriovOperatorConfig</codeph> CR.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.resources.limits.cpu</codeph>
+              </dt>
+              <dd>Specifies the number of CPUs. The DPDK pod usually requires exclusive CPUs to be allocated from the kubelet. This is achieved by setting CPU Manager policy to <codeph>static</codeph> and creating a pod with <codeph>Guaranteed</codeph> QoS.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.resources.limits.hugepages-1Gi</codeph>
+              </dt>
+              <dd>Specifies the hugepage size <codeph>hugepages-1Gi</codeph> or <codeph>hugepages-2Mi</codeph> and the quantity of hugepages that will be allocated to the DPDK pod. Configure <codeph>2Mi</codeph> and <codeph>1Gi</codeph> hugepages separately. Configuring <codeph>1Gi</codeph> hugepage requires adding kernel arguments to Nodes. For example, adding kernel arguments <codeph>default_hugepagesz=1GB</codeph>, <codeph>hugepagesz=1G</codeph> and <codeph>hugepages=16</codeph> will result in <codeph>16*1Gi</codeph> hugepages be allocated during system boot.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.runtimeClassName</codeph>
+              </dt>
+              <dd>Specifies the performance profile runtime class. If your performance profile is not named <codeph>cnf-performance profile</codeph>, replace that string with the correct performance profile name.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the DPDK pod by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f dpdk-pod-rootless.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

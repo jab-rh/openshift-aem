@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="spo-replicating-controllers">
+  <title>Replicate controllers and SecurityContextConstraints</title>
+  <shortdesc>Deploy SELinux policies for replicating controllers such as deployments or daemon sets so the pods those controllers create can use custom SELinux policies.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Pods that the controllers create do not run with the identity of the user who creates the workload. Unless you select a <codeph>ServiceAccount</codeph>, the pods might use a restricted <codeph>SecurityContextConstraints</codeph> (SCC) object that does not allow custom security policies.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a project by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project nginx-secure</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the following <codeph>RoleBinding</codeph> object to allow SELinux policies to be used in the <codeph>nginx-secure</codeph> namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">kind: RoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: spo-nginx
+  namespace: nginx-secure
+subjects:
+- kind: ServiceAccount
+  name: spo-deploy-test
+roleRef:
+  kind: Role
+  name: spo-nginx
+  apiGroup: rbac.authorization.k8s.io</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Role</codeph> object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  creationTimestamp: null
+  name: spo-nginx
+  namespace: nginx-secure
+rules:
+- apiGroups:
+  - security.openshift.io
+  resources:
+  - securitycontextconstraints
+  resourceNames:
+  - privileged
+  verbs:
+  - use</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ServiceAccount</codeph> object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ServiceAccount
+metadata:
+  creationTimestamp: null
+  name: spo-deploy-test
+  namespace: nginx-secure</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Deployment</codeph> object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: selinux-test
+  namespace: nginx-secure
+  metadata:
+    labels:
+      app: selinux-test
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: selinux-test
+  template:
+    metadata:
+      labels:
+        app: selinux-test
+    spec:
+      serviceAccountName: spo-deploy-test
+      securityContext:
+        seLinuxOptions:
+          type: nginx-secure.process
+      containers:
+      - name: nginx-unpriv
+        image: quay.io/security-profiles-operator/test-nginx-unprivileged:1.21
+        ports:
+        - containerPort: 8080</codeblock>
+          <p>The <codeph>spec.template.spec.securityContext.seLinuxOptions.type</codeph> must exist before the Deployment is created.</p>
+          <note type="note">
+            <p>The SELinux type is not specified in the workload and is handled by the SCC. When the pods are created by the deployment and the <codeph>ReplicaSet</codeph>, the pods will run with the appropriate profile.</p>
+          </note>
+          <p>Ensure that your SCC is usable by only the correct service account. Refer to <i>Additional resources</i> for more information.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

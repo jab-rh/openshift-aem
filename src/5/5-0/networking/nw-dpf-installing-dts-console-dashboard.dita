@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-dpf-installing-dts-console-dashboard">
+  <title>Install the DTS console dashboard</title>
+  <shortdesc>You can install a DTS dashboard that integrates directly into the OpenShift Container Platform web console.
+This dashboard provides visibility of DPU telemetry metrics without requiring Grafana or additional tools.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>User workload monitoring is enabled in OpenShift Container Platform.</li>
+        <li>The DTS <codeph>ServiceMonitor</codeph> is configured and collecting metrics.</li>
+        <li>You have access to the management cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a file named <codeph>dts-console-dashboard.yaml</codeph> with the following content to define a console dashboard <codeph>ConfigMap</codeph> in the <codeph>openshift-config-managed</codeph> namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dpf-dts-console-dashboard
+  namespace: openshift-config-managed
+  labels:
+    console.openshift.io/dashboard: "true"
+data:
+  doca-dpu-telemetry-dts.json: |
+    {
+      "title": "DOCA DPU Telemetry (DTS)",
+      "uid": "doca-dpu-telemetry-dts-console",
+      "editable": false,
+      "schemaVersion": 16,
+      "tags": ["dpf", "dpu", "dts", "telemetry"],
+      "timezone": "browser",
+      "time": {"from": "now-1h", "to": "now"},
+      "refresh": "30s",
+      "templating": {"list": []},
+      "rows": [
+        {
+          "title": "PCIe / Link",
+          "showTitle": true,
+          "height": "250px",
+          "panels": [
+            {
+              "type": "graph", "title": "PCIe Link Speed (GT/s)", "span": 6,
+              "datasource": "prometheus", "nullPointMode": "null",
+              "legend": {"show": true},
+              "yaxes": [{"format": "none", "show": true}, {"format": "none", "show": false}],
+              "targets": [
+                {"refId": "A", "format": "time_series", "intervalFactor": 2,
+                 "expr": "current_link_speed", "legendFormat": "{{source}} {{hca}}"}
+              ]
+            },
+            {
+              "type": "graph", "title": "PCIe Link Width (lanes)", "span": 6,
+              "datasource": "prometheus", "nullPointMode": "null",
+              "legend": {"show": true},
+              "yaxes": [{"format": "none", "show": true}, {"format": "none", "show": false}],
+              "targets": [
+                {"refId": "A", "format": "time_series", "intervalFactor": 2,
+                 "expr": "current_link_width", "legendFormat": "{{source}} {{hca}}"}
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Uplink Throughput (p0/p1)",
+          "showTitle": true,
+          "height": "250px",
+          "panels": [
+            {
+              "type": "graph", "title": "Uplink RX (bits/s)", "span": 6,
+              "datasource": "prometheus", "nullPointMode": "null",
+              "legend": {"show": true, "values": true, "avg": true, "max": true, "alignAsTable": true, "rightSide": true},
+              "yaxes": [{"format": "bps", "show": true}, {"format": "bps", "show": false}],
+              "targets": [
+                {"refId": "A", "format": "time_series", "intervalFactor": 2,
+                 "expr": "sum by(source)(rate({__name__=~\"p[01]_eth_rx_bytes\"}[5m])) * 8",
+                 "legendFormat": "{{source}}"}
+              ]
+            },
+            {
+              "type": "graph", "title": "Uplink TX (bits/s)", "span": 6,
+              "datasource": "prometheus", "nullPointMode": "null",
+              "legend": {"show": true, "values": true, "avg": true, "max": true, "alignAsTable": true, "rightSide": true},
+              "yaxes": [{"format": "bps", "show": true}, {"format": "bps", "show": false}],
+              "targets": [
+                {"refId": "A", "format": "time_series", "intervalFactor": 2,
+                 "expr": "sum by(source)(rate({__name__=~\"p[01]_eth_tx_bytes\"}[5m])) * 8",
+                 "legendFormat": "{{source}}"}
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Uplink Packets &amp; Errors",
+          "showTitle": true,
+          "height": "250px",
+          "panels": [
+            {
+              "type": "graph", "title": "Uplink packets/s (rx + tx)", "span": 6,
+              "datasource": "prometheus", "nullPointMode": "null",
+              "legend": {"show": true, "alignAsTable": true, "rightSide": true},
+              "yaxes": [{"format": "pps", "show": true}, {"format": "pps", "show": false}],
+              "targets": [
+                {"refId": "A", "format": "time_series", "intervalFactor": 2,
+                 "expr": "sum by(source)(rate({__name__=~\"p[01]_eth_rx_packets\"}[5m]))",
+                 "legendFormat": "{{source}} rx"},
+                {"refId": "B", "format": "time_series", "intervalFactor": 2,
+                 "expr": "sum by(source)(rate({__name__=~\"p[01]_eth_tx_packets\"}[5m]))",
+                 "legendFormat": "{{source}} tx"}
+              ]
+            },
+            {
+              "type": "graph", "title": "Uplink errors &amp; drops/s", "span": 6,
+              "datasource": "prometheus", "nullPointMode": "null",
+              "legend": {"show": true, "alignAsTable": true, "rightSide": true},
+              "yaxes": [{"format": "cps", "show": true}, {"format": "cps", "show": false}],
+              "targets": [
+                {"refId": "A", "format": "time_series", "intervalFactor": 2,
+                 "expr": "sum by(source)(rate({__name__=~\"p[01]_eth_rx_errors\"}[5m])) + sum by(source)(rate({__name__=~\"p[01]_eth_tx_errors\"}[5m])) + sum by(source)(rate({__name__=~\"p[01]_eth_rx_dropped\"}[5m])) + sum by(source)(rate({__name__=~\"p[01]_eth_tx_dropped\"}[5m])) + sum by(source)(rate({__name__=~\"p[01]_eth_rx_crc_errors\"}[5m]))",
+                 "legendFormat": "{{source}}"}
+              ]
+            }
+          ]
+        },
+        {
+          "title": "NIC Channel Activity",
+          "showTitle": true,
+          "height": "250px",
+          "panels": [
+            {
+              "type": "graph", "title": "NIC channel poll/s", "span": 6,
+              "datasource": "prometheus", "nullPointMode": "null",
+              "legend": {"show": true, "alignAsTable": true, "rightSide": true},
+              "yaxes": [{"format": "cps", "show": true}, {"format": "cps", "show": false}],
+              "targets": [
+                {"refId": "A", "format": "time_series", "intervalFactor": 2,
+                 "expr": "sum by(source)(rate(ch_poll[5m]))", "legendFormat": "{{source}}"}
+              ]
+            },
+            {
+              "type": "graph", "title": "NIC channel events/s", "span": 6,
+              "datasource": "prometheus", "nullPointMode": "null",
+              "legend": {"show": true, "alignAsTable": true, "rightSide": true},
+              "yaxes": [{"format": "cps", "show": true}, {"format": "cps", "show": false}],
+              "targets": [
+                {"refId": "A", "format": "time_series", "intervalFactor": 2,
+                 "expr": "sum by(source)(rate(ch_events[5m]))", "legendFormat": "{{source}}"}
+              ]
+            }
+          ]
+        }
+      ]
+    }</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the console dashboard:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f dts-console-dashboard.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the dashboard <codeph>ConfigMap</codeph> is created:
+<codeblock outputclass="language-terminal">$ oc -n openshift-config-managed get configmap dpf-dts-console-dashboard</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                        DATA   AGE
+dpf-dts-console-dashboard   1      ...</codeblock></li>
+        <li>Access the dashboard in the OpenShift Container Platform web console:
+<ol><li>Navigate to <b>Observe</b> → <b>Dashboards</b>.</li><li>In the <b>Dashboard</b> dropdown menu, select <b>DOCA DPU Telemetry (DTS)</b>.
+<p>The dashboard displays PCIe link speed and width, uplink throughput, packets per second, errors and drops per second, and NIC channel activity, with each DPU as its own line.</p></li></ol></li>
+      </ol>
+      <note type="note">
+        <p>The DTS console dashboard renders against the platform Thanos or user workload monitoring Prometheus instance.
+No Grafana dependency is required for basic DPU telemetry viewing.</p>
+      </note>
+    </result>
+  </taskbody>
+</task>

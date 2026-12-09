@@ -1,0 +1,292 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-usecase-include-ca-cert-backup">
+  <title>Back up an application and its self-signed CA certificate</title>
+  <shortdesc>The <codeph>s3.openshift-storage.svc</codeph> service, provided by ODF, uses a Transport Layer Security protocol (TLS) certificate that is signed with the self-signed service CA.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed the OADP Operator.</li>
+        <li>You installed the ODF Operator.</li>
+        <li>You have an application with a database running in a separate namespace.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>To prevent a <codeph>certificate signed by unknown authority</codeph> error, you must include a self-signed CA certificate in the backup storage location (BSL) section of <codeph>DataProtectionApplication</codeph> custom resource (CR). For this situation, you must complete the following tasks:</p>
+      <ul>
+        <li>Request a NooBaa bucket by creating an object bucket claim (OBC).</li>
+        <li>Extract the bucket details.</li>
+        <li>Include a self-signed CA certificate in the <codeph>DataProtectionApplication</codeph> CR.</li>
+        <li>Back up an application.</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an OBC manifest to request a NooBaa bucket as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: objectbucket.io/v1alpha1
+kind: ObjectBucketClaim
+metadata:
+  name: test-obc
+  namespace: openshift-adp
+spec:
+  storageClassName: openshift-storage.noobaa.io
+  generateBucketName: test-backup-bucket</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>test-obc</codeph>
+              </dt>
+              <dd>Specifies the name of the object bucket claim.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>test-backup-bucket</codeph>
+              </dt>
+              <dd>Specifies the name of the bucket.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the OBC by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;obc_file_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>When you create an OBC, ODF creates a <codeph>secret</codeph> and a <codeph>ConfigMap</codeph> with the same name as the object bucket claim. The <codeph>secret</codeph> object contains the bucket credentials, and the <codeph>ConfigMap</codeph> object contains information to access the bucket. To get the bucket name and bucket host from the generated config map, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc extract --to=- cm/test-obc</codeblock>
+          <p><codeph>test-obc</codeph> is the name of the OBC.</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal"># BUCKET_NAME
+backup-c20...41fd
+# BUCKET_PORT
+443
+# BUCKET_REGION
+
+# BUCKET_SUBREGION
+
+# BUCKET_HOST
+s3.openshift-storage.svc</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To get the bucket credentials from the <codeph>secret</codeph> object, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc extract --to=- secret/test-obc</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal"># AWS_ACCESS_KEY_ID
+ebYR....xLNMc
+# AWS_SECRET_ACCESS_KEY
+YXf...+NaCkdyC3QPym</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>cloud-credentials</codeph> file with the object bucket credentials by using the following example configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">[default]
+aws_access_key_id=&lt;AWS_ACCESS_KEY_ID&gt;
+aws_secret_access_key=&lt;AWS_SECRET_ACCESS_KEY&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>cloud-credentials</codeph> secret with the <codeph>cloud-credentials</codeph> file content by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create secret generic \
+  cloud-credentials \
+  -n openshift-adp \
+  --from-file cloud=cloud-credentials</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Extract the service CA certificate from the <codeph>openshift-service-ca.crt</codeph> config map by running the following command. Ensure that you encode the certificate in <codeph>Base64</codeph> format and note the value to use in the next step.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get cm/openshift-service-ca.crt \
+  -o jsonpath='{.data.service-ca\.crt}' | base64 -w0; echo</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0...
+....gpwOHMwaG9CRmk5a3....FLS0tLS0K</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the <codeph>DataProtectionApplication</codeph> CR manifest file with the bucket name and CA certificate as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+metadata:
+  name: oadp-backup
+  namespace: openshift-adp
+spec:
+  configuration:
+    nodeAgent:
+      enable: true
+      uploaderType: kopia
+    velero:
+      defaultPlugins:
+        - aws
+        - openshift
+        - csi
+      defaultSnapshotMoveData: true
+  backupLocations:
+    - velero:
+        config:
+          profile: "default"
+          region: noobaa
+          s3Url: https://s3.openshift-storage.svc
+          s3ForcePathStyle: "true"
+          insecureSkipTLSVerify: "false"
+        provider: aws
+        default: true
+        credential:
+          key: cloud
+          name:  cloud-credentials
+        objectStorage:
+          bucket: &lt;bucket_name&gt;
+          prefix: oadp
+          caCert: &lt;ca_cert&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>insecureSkipTLSVerify</codeph>
+              </dt>
+              <dd>Specifies whether SSL/TLS security is enabled. If set to <codeph>true</codeph>, SSL/TLS security is disabled. If set to <codeph>false</codeph>, SSL/TLS security is enabled.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;bucket_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the bucket extracted in an earlier step.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;ca_cert&gt;</codeph>
+              </dt>
+              <dd>Specifies the <codeph>Base64</codeph> encoded certificate from the previous step.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>DataProtectionApplication</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;dpa_filename&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>DataProtectionApplication</codeph> CR is created successfully by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get dpa -o yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+items:
+- apiVersion: oadp.openshift.io/v1alpha1
+  kind: DataProtectionApplication
+  metadata:
+    namespace: openshift-adp
+    #...#
+  spec:
+    backupLocations:
+    - velero:
+        config:
+          #...#
+  status:
+    conditions:
+    - lastTransitionTime: "20....9:54:02Z"
+      message: Reconcile complete
+      reason: Complete
+      status: "True"
+      type: Reconciled
+kind: List
+metadata:
+  resourceVersion: ""</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the backup storage location (BSL) is available by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get backupstoragelocations.velero.io -n openshift-adp</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME           PHASE       LAST VALIDATED   AGE   DEFAULT
+dpa-sample-1   Available   3s               15s   true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the <codeph>Backup</codeph> CR by using the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  name: test-backup
+  namespace: openshift-adp
+spec:
+  includedNamespaces:
+  - &lt;application_namespace&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;application_namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace for the application to back up.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Backup</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;backup_cr_filename&gt;</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the <codeph>Backup</codeph> object is in the <codeph>Completed</codeph> phase by running the following command:
+<codeblock outputclass="language-terminal">$ oc describe backup test-backup -n openshift-adp</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Name:         test-backup
+Namespace:    openshift-adp
+# ....#
+Status:
+  Backup Item Operations Attempted:  1
+  Backup Item Operations Completed:  1
+  Completion Timestamp:              2024-09-25T10:17:01Z
+  Expiration:                        2024-10-25T10:16:31Z
+  Format Version:                    1.1.0
+  Hook Status:
+  Phase:  Completed
+  Progress:
+    Items Backed Up:  34
+    Total Items:      34
+  Start Timestamp:    2024-09-25T10:16:31Z
+  Version:            1
+Events:               &lt;none&gt;</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

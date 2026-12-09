@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="olm-creating-catalog-from-index">
+  <title>Add a catalog source to a cluster</title>
+  <shortdesc>To make Operators from a custom index image available for installation, create a catalog source that adds the catalog content to your cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You built and pushed an index image to a registry.</li>
+        <li product="openshift-enterprise openshift-origin microshift">You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li product="openshift-dedicated openshift-rosa openshift-rosa-hcp">You have access to the cluster as a user with the <codeph>dedicated-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p><ph product="openshift-enterprise openshift-origin microshift">Cluster administrators</ph><ph product="openshift-dedicated openshift-rosa openshift-rosa-hcp">Administrators with the <codeph>dedicated-admin</codeph> role</ph>
+can create a <codeph>CatalogSource</codeph> object that references an index image. The software catalog uses catalog sources to populate the user interface.</p>
+      <note product="openshift-enterprise openshift-origin microshift" type="tip">
+        <p>Alternatively, you can use the web console to manage catalog sources. From the <b>Administration</b> → <b>Cluster Settings</b> → <b>Configuration</b> → <b>OperatorHub</b> page, click the <b>Sources</b> tab, where you can create, update, delete, disable, and enable individual sources.</p>
+      </note>
+      <note product="openshift-dedicated openshift-rosa openshift-rosa-hcp" type="tip">
+        <p>Alternatively, you can use the web console to manage catalog sources. From the <b>Home</b> → <b>Search</b> page, select a project, click the <b>Resources</b> drop-down and search for <codeph>CatalogSource</codeph>. You can create, update, delete, disable, and enable individual sources.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>CatalogSource</codeph> object that references your index image.
+If you used the <codeph>oc adm catalog mirror</codeph> command to mirror your catalog to a target registry, you can use the generated <codeph>catalogSource.yaml</codeph> file in your manifests directory as a starting point.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Modify the following to your specifications and save it as a <codeph>catalogSource.yaml</codeph> file:
+</cmd>
+            <info>
+              <div>
+                <codeblock outputclass="language-yaml">apiVersion: operators.coreos.com/v1alpha1
+kind: CatalogSource
+metadata:
+  name: my-operator-catalog
+  namespace: openshift-marketplace
+spec:
+  sourceType: grpc
+  grpcPodConfig:
+    securityContextConfig: &lt;security_mode&gt;
+  image: &lt;registry&gt;/&lt;namespace&gt;/redhat-operator-index:v5.0
+  displayName: My Operator Catalog
+  publisher: &lt;publisher_name&gt;
+  updateStrategy:
+    registryPoll:
+      interval: 30m</codeblock>
+                <p>where:</p>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>metadata.name</codeph>
+                    </dt>
+                    <dd>Specifies the value for the <codeph>metadata.name</codeph> parameter. If you mirrored content to local files before uploading to a registry, remove any backslash (<codeph>/</codeph>) characters from the <codeph>metadata.name</codeph> field to avoid an "invalid resource name" error when you create the object.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>metadata.namespace</codeph>
+                    </dt>
+                    <dd>Specifies the value for the <codeph>metadata.namespace</codeph> parameter. If you want the catalog source to be available globally to users in all namespaces, specify the <codeph>openshift-marketplace</codeph> namespace. Otherwise, you can specify a different namespace for the catalog to be scoped and available only for that namespace.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.grpcPodConfig.securityContextConfig</codeph>
+                    </dt>
+                    <dd>
+                      <p>Specifies the value of <codeph>legacy</codeph> or <codeph>restricted</codeph>. If the field is not set, the default value is <codeph>legacy</codeph>. In a future OpenShift Container Platform release, it is planned that the default value will be <codeph>restricted</codeph>.</p>
+                      <note type="note">
+                        <p>If your catalog cannot run with <codeph>restricted</codeph> permissions, it is recommended that you manually set this field to <codeph>legacy</codeph>.</p>
+                      </note>
+                    </dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.image</codeph>
+                    </dt>
+                    <dd>Specifies your index image. If you specify a tag after the image name, for example <codeph>:v5.0</codeph>, the catalog source pod uses an image pull policy of <codeph>Always</codeph>, meaning the pod always pulls the image before starting the container. If you specify a digest, for example <codeph>@sha256:&lt;id&gt;</codeph>, the image pull policy is <codeph>IfNotPresent</codeph>, meaning the pod pulls the image only if it does not already exist on the node.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.publisher</codeph>
+                    </dt>
+                    <dd>Specifies your name or an organization name publishing the catalog.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.updateStrategy.registryPoll</codeph>
+                    </dt>
+                    <dd>Specifies the value for the <codeph>spec.updateStrategy.registryPoll</codeph> parameter. The catalog sources can automatically check for new versions to keep up to date.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Use the file to create the <codeph>CatalogSource</codeph> object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f catalogSource.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Verify the following resources are created successfully.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Check the pods:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get pods -n openshift-marketplace</codeblock>
+              <p>The following is example output:</p>
+              <codeblock outputclass="language-terminal">NAME                                    READY   STATUS    RESTARTS  AGE
+my-operator-catalog-6njx6               1/1     Running   0         28s
+marketplace-operator-d9f549946-96sgr    1/1     Running   0         26h</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Check the catalog source:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get catalogsource -n openshift-marketplace</codeblock>
+              <p>The following is example output:</p>
+              <codeblock outputclass="language-terminal">NAME                  DISPLAY               TYPE PUBLISHER  AGE
+my-operator-catalog   My Operator Catalog   grpc            5s</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Check the package manifest:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get packagemanifest -n openshift-marketplace</codeblock>
+              <p>The following is example output:</p>
+              <codeblock outputclass="language-terminal">NAME                          CATALOG               AGE
+jaeger-product                My Operator Catalog   93s</codeblock>
+              <p>You can now install the Operators from the <b>Software Catalog</b> page on your OpenShift Container Platform web console.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

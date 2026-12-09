@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-azure-private-access_deploying-hosted-control-planes-on-azure">
+  <title>Accessing a private Azure hosted cluster</title>
+  <shortdesc>After you create a private hosted cluster, you need to take additional steps to access it.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You completed the steps in "Creating a private Azure hosted cluster".</li>
+      </ul>
+    </prereq>
+    <steps-unordered>
+      <step>
+        <cmd>To access a private hosted cluster by generating a <codeph>kubeconfig</codeph> file, enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ hcp create kubeconfig \
+  --name ${CLUSTER_NAME} \
+  --port-forward &gt; ${CLUSTER_NAME}-kubeconfig</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>If you have access to the management cluster, you can port forward to the API server to access the private hosted cluster.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Port forward to the <codeph>kube-apiserver</codeph> service by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ kubectl port-forward svc/kube-apiserver \
+  -n clusters-${CLUSTER_NAME} 6443:6443 &amp;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Access the hosted cluster by using the <codeph>kubeconfig</codeph> file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-bash">$ KUBECONFIG=${CLUSTER_NAME}-kubeconfig oc get nodes</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If you have a virtual machine (VM) in an Azure Virtual Network (VNet) that is peered with the hosted cluster’s VNet, you can access the API server, but you must first link the private DNS zones to the peered VNet.
+</cmd>
+        <info>
+          <note type="note">
+            <p>The Control Plane Operator links private DNS zones only to the hosted cluster’s VNet. If you want to resolve the API server hostname from a peered VNet, you must manually link the private DNS zones to that VNet as shown in the following steps. Otherwise, DNS resolution fails from the peered VNet.</p>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Link the private DNS zone to your peered VNet as shown in the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-bash">$ PEERED_VNET_ID="/subscriptions/&lt;sub&gt;/resourceGroups/&lt;rg&gt;/providers/Microsoft.Network/virtualNetworks/&lt;vnet&gt;"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Enter the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ az network private-dns link vnet create \
+  --resource-group "${MANAGED_RG_NAME}" \
+  --zone-name "${CLUSTER_NAME}.hypershift.local" \
+  --name "peered-vnet-link" \
+  --virtual-network "${PEERED_VNET_ID}" \
+  --registration-enabled false</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If you also need base-domain resolution, enter the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ az network private-dns link vnet create \
+  --resource-group "${MANAGED_RG_NAME}" \
+  --zone-name "${PARENT_DNS_ZONE}" \
+  --name "peered-vnet-basedomain-link" \
+  --virtual-network "${PEERED_VNET_ID}" \
+  --registration-enabled false</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Access the cluster as shown in the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-bash">$ KUBECONFIG=${CLUSTER_NAME}-kubeconfig oc get nodes</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps-unordered>
+  </taskbody>
+</task>

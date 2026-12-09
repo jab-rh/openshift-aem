@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-extending-trusted-scheduler-images">
+  <title>Extending the trusted scheduler image list</title>
+  <shortdesc>You can extend the trusted scheduler image list by adding custom scheduler image digests to the <codeph>SCHEDULER_IMAGE_DIGESTS</codeph> environment variable.
+Supply a digest if your upgrade requires a scheduler image from another stream, or if the built-in list is missing the latest scheduler digest release.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have the SHA-256 digest of your custom scheduler image.</li>
+        <li>You have verified the integrity and source of the custom scheduler image.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Obtain the SHA-256 digest of your custom scheduler image by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc image info &lt;your_custom_scheduler_image&gt; -o json | jq -r '.digest'</codeblock>
+          <p>Below is an example of the output:</p>
+          <codeblock outputclass="language-terminal">sha256:819186877851017bb783d0c291fb990b7136c64a1fac7b031942e4ee1e0c3d53</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the digest to the NUMA Resources Operator subscription’s trusted list by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch subscription numaresources-operator \
+  -n openshift-numaresources \
+  --type=merge \
+  -p '{"spec":{"config":{"env":[{"name":"SCHEDULER_IMAGE_DIGESTS","value":"sha256:819186877851017bb783d0c291fb990b7136c64a1fac7b031942e4ee1e0c3d53"}]}}}'</codeblock>
+          <note type="note">
+            <p>To add multiple custom digests, use a comma-separated list of digests in the <codeph>value</codeph> field.</p>
+            <p>For example:</p>
+            <codeblock outputclass="language-terminal">$ oc patch subscription numaresources-operator \
+  -n openshift-numaresources \
+  --type=merge \
+  -p '{"spec":{"config":{"env":[{"name":"SCHEDULER_IMAGE_DIGESTS","value":"sha256:&lt;digest_1&gt;,sha256:&lt;digest_2&gt;"}]}}}'</codeblock>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command with the <codeph>-w</codeph> option to watch the NUMA Resources Operator pod restart with the new configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n openshift-numaresources -w</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the <codeph>NUMAResourcesScheduler</codeph> custom resource to use the digest-based image reference by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch numaresourcesscheduler numaresourcesscheduler \
+  --type=merge \
+  -p '{"spec":{"imageSpec":"&lt;your_registry&gt;/&lt;your_image&gt;@sha256:819186877851017bb783d0c291fb990b7136c64a1fac7b031942e4ee1e0c3d53"}}'</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the NUMA Resources Operator deployment has the updated trusted image list by running the following command:
+<codeblock outputclass="language-terminal">$ oc get deployment numaresources-controller-manager \
+  -n openshift-numaresources \
+  -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="SCHEDULER_IMAGE_DIGESTS")].value}{"\n"}'</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">sha256:819186877851017bb783d0c291fb990b7136c64a1fac7b031942e4ee1e0c3d53</codeblock></li>
+        <li>Verify that the scheduler is not in a degraded state by running the following command:
+<codeblock outputclass="language-terminal">$ oc get numaresourcesscheduler numaresourcesscheduler \
+  -o jsonpath='{range .status.conditions[?(@.type=="Degraded")]}{.status}{" - "}{.reason}{": "}{.message}{"\n"}{end}'</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">False - Degraded:</codeblock><p>A status of <codeph>False</codeph> means that the scheduler is not degraded.</p></li>
+        <li>Verify that the scheduler pods are running with your custom image by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -n openshift-numaresources -l app=secondary-scheduler \
+  -o jsonpath='{.items[0].spec.containers[0].image}{"\n"}'</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

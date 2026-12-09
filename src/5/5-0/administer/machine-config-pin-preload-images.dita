@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="machine-config-pin-preload-images">
+  <title>Pin images</title>
+  <shortdesc>You can pin images to your nodes by using a <codeph>PinnedImageSet</codeph> custom resource (CR) making the images available to your nodes when needed for operations such as updating a cluster or deploying an application.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The pinned image set defines the list of images to pre-load and the machine config pool to which the images should be pinned.</p>
+      <p>The images are stored in the <codeph>/etc/crio/crio.conf.d/50-pinned-images</codeph> file on the nodes.</p>
+      <note type="note">
+        <p>Only images that you can successfully inspect with the <codeph>podman manifest inspect &lt;IMAGE_URL&gt;</codeph> command can be used with a pinned image set. Image inspections could fail due to unsupported manifest formats, registry authorization issues, invalid schemas, network connectivity issues, or other issues.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a YAML file that defines the <codeph>PinnedImageSet</codeph> object, similar to the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: PinnedImageSet
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: worker
+  name: worker-pinned-images
+spec:
+  pinnedImages:
+   - name: quay.io/openshift-release-dev/ocp-release@sha256:513cf1028aa1a021fa73d0601427a0fbcf6d212b88aaf9d76d4e4841a061e44e
+   - name: quay.io/openshift-release-dev/ocp-release@sha256:61eae2d261e54d1b8a0e05f6b5326228b00468364563745eed88460af04f909b</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.labels</codeph>
+                </dt>
+                <dd>Specifies an optional node selector to specify the machine config pool to pin the images to. If not specified, the images are pinned to all nodes in the cluster.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.pinnedImages</codeph>
+                </dt>
+                <dd>Specifies a list of one or more images to pre-load.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>PinnedImageSet</codeph> object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;file_name&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Check that the pinned image set is reported in the machine config node object for the affected machine config pool by running the following command:
+<codeblock outputclass="language-terminal">$ oc describe machineconfignode &lt;machine_config_node_name&gt;</codeblock><p><b>Example command</b></p><codeblock outputclass="language-terminal">$ oc describe machineconfignode ci-ln-25hlkvt-72292-jrs48-worker-a-2bdj</codeblock><p><b>Example output for a successful image pull and pin</b></p><codeblock outputclass="language-terminal">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfigNode
+metadata:
+  creationTimestamp: "2025-04-28T18:40:29Z"
+  generation: 3
+  name: &lt;machine_config_node_name&gt;
+# ...
+status
+  pinnedImageSets:
+  - currentGeneration: 1
+    desiredGeneration: 1
+    name: worker-pinned-images</codeblock><p>where:</p><div><dl><dlentry><dt><codeph>status.pinnedImageSets</codeph></dt><dd>Specifies that the <codeph>PinnedImageSet</codeph> object you created is associated with the machine config node.</dd></dlentry></dl></div><p>Any failures or error messages would appear in the <codeph>MachineConfigNode</codeph> object status fields, as shown in the following example:</p><p><b>Example output for a failed image pull and pin</b></p><codeblock outputclass="language-terminal">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfigNode
+metadata:
+  creationTimestamp: "2025-04-28T18:40:29Z"
+  generation: 3
+  name: &lt;machine_config_node_name&gt;
+# ...
+  - lastTransitionTime: "2025-04-29T19:37:23Z"
+    message: One or more PinnedImageSet is experiencing an error. See PinnedImageSet
+      list for more details.
+    reason: PrefetchFailed
+    status: "True"
+    type: PinnedImageSetsDegraded
+  configVersion:
+    current: rendered-worker-cef1b52c532e19a20add12e369261fba
+    desired: rendered-worker-cef1b52c532e19a20add12e369261fba
+  observedGeneration: 3
+  pinnedImageSets:
+  - desiredGeneration: 1
+    lastFailedGeneration: 1
+    lastFailedGenerationError: 'failed to execute podman manifest inspect for "quay.io/rh-ee/machine-config-operator@sha256:65d3a308767b1773b6e3499dde6ef085753d7e20e685f78841079":
+      exit status 125'
+    name: worker-pinned-images</codeblock></li>
+        <li>Check that the pinned image file is created and contains the correct images.
+<ol><li>Start a debug session for a node by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock></li><li>Set <codeph>/host</codeph> as the root directory within the debug shell by running the following command:
+<codeblock outputclass="language-terminal">sh-5.1# chroot /host</codeblock></li><li>Verify the contents of the pinned image file by running the following command:
+<codeblock outputclass="language-terminal">$ cat /etc/crio/crio.conf.d/50-pinned-images</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">[crio]
+  [crio.image]
+    pinned_images = ["quay.io/openshift-release-dev/ocp-release@sha256:4198606580b69c8335ad7ae531c3a74e51aee25db5faaf368234e8c8dae5cbea", "quay.io/openshift-release-dev/ocp-release@sha256:513cf1028aa1a021fa73d0601427a0fbcf6d212b88aaf9d76d4e4841a061e44e", "quay.io/openshift-release-dev/ocp-release@sha256:61eae2d261e54d1b8a0e05f6b5326228b00468364563745eed88460af04f909b"]</codeblock><p>where:</p><dl><dlentry><dt><codeph>pinnedImages</codeph></dt><dd>Specifies the images that have been pulled and pinned for the affected machine config pool.</dd></dlentry></dl></li></ol></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

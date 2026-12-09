@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-ingress-controller-nodeportservice-projects">
+  <title>Add a single NodePort service to an Ingress Controller</title>
+  <shortdesc>To prevent port conflicts, instead of creating a <codeph>NodePort</codeph>-type <codeph>Service</codeph> for each project, create a custom Ingress Controller that can use the <codeph>NodePortService</codeph> endpoint publishing strategy.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You created a wildcard DNS record.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Consider this configuration for your Ingress Controller when you want to apply a set of routes, through Ingress sharding, to nodes that might already have a <codeph>HostNetwork</codeph> Ingress Controller.</p>
+      <p>Before you set a <codeph>NodePort</codeph>-type <codeph>Service</codeph> for each project, read the following considerations:</p>
+      <ul>
+        <li>You must create a wildcard DNS record for the <codeph>Nodeport</codeph> Ingress Controller domain. A Nodeport Ingress Controller route can be reached from the address of a worker node. For more information about the required DNS records for routes, see "User-provisioned DNS requirements".</li>
+        <li>You must expose a route for your service and specify the <codeph>--hostname</codeph> argument for your custom Ingress Controller domain.</li>
+        <li>You must append the port that is assigned to the <codeph>NodePort</codeph>-type <codeph>Service</codeph> in the route so that you can access application pods.</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a custom resource (CR) file for the Ingress Controller:
+</cmd>
+        <info>
+          <p>
+            <b>Example of a CR file that defines information for the <codeph>IngressController</codeph> object</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: IngressController
+metadata:
+  name: &lt;custom_ic_name&gt;
+  namespace: openshift-ingress-operator
+spec:
+  replicas: 1
+  domain: &lt;custom_ic_domain_name&gt;
+  nodePlacement:
+    nodeSelector:
+      matchLabels:
+        &lt;key&gt;: &lt;value&gt;
+  namespaceSelector:
+    matchLabels:
+      &lt;key&gt;: &lt;value&gt;
+  endpointPublishingStrategy:
+    type: NodePortService
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies a custom <codeph>name</codeph> for the <codeph>IngressController</codeph> CR.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.domain</codeph>
+              </dt>
+              <dd>Specifies the DNS name that the Ingress Controller services. For example, the default ingresscontroller domain is <codeph>apps.ipi-cluster.example.com</codeph>, so you would specify the <codeph>&lt;custom_ic_domain_name&gt;</codeph> as <codeph>nodeportsvc.ipi-cluster.example.com</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>nodeSelector.matchLabels.&lt;key&gt;</codeph>
+              </dt>
+              <dd>Specifies the label for the nodes that include the custom Ingress Controller.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>namespaceSelector.matchLabels.&lt;key&gt;</codeph>
+              </dt>
+              <dd>Specifies the label for a set of namespaces. Substitute <codeph>&lt;key&gt;:&lt;value&gt;</codeph> with a map of key-value pairs where <codeph>&lt;key&gt;</codeph> is a unique name for the new label and <codeph>&lt;value&gt;</codeph> is its value. For example: <codeph>ingresscontroller: custom-ic</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Add a label to a node by using the <codeph>oc label node</codeph> command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label node &lt;node_name&gt; &lt;key&gt;=&lt;value&gt;</codeblock>
+          <ul>
+            <li><codeph>&lt;key&gt;=&lt;value&gt;</codeph>: Where <codeph>&lt;value&gt;</codeph> must match the key-value pair specified in the <codeph>nodePlacement</codeph> section of your <codeph>IngressController</codeph> CR.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>IngressController</codeph> object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;ingress_controller_cr&gt;.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Find the port for the service created for the <codeph>IngressController</codeph> CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get svc -n openshift-ingress</codeblock>
+          <p>
+            <b>Example output that shows port <codeph>80:32432/TCP</codeph> for the <codeph>router-nodeport-custom-ic3</codeph> service</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                        TYPE        CLUSTER-IP       EXTERNAL-IP   PORT(S)                                     AGE
+router-internal-default      ClusterIP   172.30.195.74    &lt;none&gt;        80/TCP,443/TCP,1936/TCP                     223d
+router-nodeport-custom-ic3   NodePort    172.30.109.219   &lt;none&gt;        80:32432/TCP,443:31366/TCP,1936:30499/TCP   155m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To create a new project, enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project &lt;project_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To label the new namespace, enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label namespace &lt;project_name&gt; &lt;key&gt;=&lt;value&gt;</codeblock>
+          <ul>
+            <li><codeph>&lt;key&gt;=&lt;value&gt;</codeph>:: Where <codeph>&lt;key&gt;=&lt;value&gt;</codeph> must match the value in the <codeph>namespaceSelector</codeph> section of your Ingress Controller CR.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a new application in your cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-app --image=&lt;image_name&gt;</codeblock>
+          <ul>
+            <li><codeph>&lt;image_name&gt;</codeph>: An example of <codeph>&lt;image_name&gt;</codeph> is <codeph>quay.io/openshifttest/hello-openshift:multiarch</codeph>.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Route</codeph> object for a service, so that the pod can use the service to expose the application external to the cluster.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc expose svc/&lt;service_name&gt; --hostname=&lt;svc_name&gt;-&lt;project_name&gt;.&lt;custom_ic_domain_name&gt;</codeblock>
+          <note type="note">
+            <p>You must specify the domain name of your custom Ingress Controller in the <codeph>--hostname</codeph> argument. If you do not do this, the Ingress Operator uses the default Ingress Controller to serve all the routes for your cluster.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Check that the route has the <codeph>Admitted</codeph> status and that it includes metadata for the custom Ingress Controller:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get route/hello-openshift -o json | jq '.status.ingress'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal"># ...
+{
+  "conditions": [
+    {
+      "lastTransitionTime": "2024-05-17T18:25:41Z",
+      "status": "True",
+      "type": "Admitted"
+    }
+  ],
+  [
+    {
+      "host": "hello-openshift.nodeportsvc.ipi-cluster.example.com",
+      "routerCanonicalHostname": "router-nodeportsvc.nodeportsvc.ipi-cluster.example.com",
+      "routerName": "nodeportsvc", "wildcardPolicy": "None"
+    }
+  ],
+}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the default <codeph>IngressController</codeph> CR to prevent the default Ingress Controller from managing the <codeph>NodePort</codeph>-type <codeph>Service</codeph>. The default Ingress Controller will continue to monitor all other cluster traffic.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch --type=merge -n openshift-ingress-operator ingresscontroller/default --patch '{"spec":{"namespaceSelector":{"matchExpressions":[{"key":"&lt;key&gt;","operator":"NotIn","values":["&lt;value&gt;]}]}}}'</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the DNS entry can route inside and outside of your cluster by entering the following command. The command outputs the IP address of the node that received the label from running the <codeph>oc label node</codeph> command earlier in the procedure.
+<codeblock outputclass="language-terminal">$ dig +short &lt;svc_name&gt;-&lt;project_name&gt;.&lt;custom_ic_domain_name&gt;</codeblock></li>
+        <li>To verify that your cluster uses the IP addresses from external DNS servers for DNS resolution, check the connection of your cluster by entering the following command:
+<codeblock outputclass="language-terminal">$ curl &lt;svc_name&gt;-&lt;project_name&gt;.&lt;custom_ic_domain_name&gt;:&lt;port&gt; <b outputclass="callout">①</b></codeblock><ul><li><codeph>&lt;custom_ic_domain_name&gt;:&lt;port&gt;</codeph>: Where <codeph>&lt;port&gt;</codeph> is the node port from the <codeph>NodePort</codeph>-type <codeph>Service</codeph>. Based on example output from the <codeph>oc get svc -n openshift-ingress</codeph> command, the <codeph>80:32432/TCP</codeph> HTTP route means that <codeph>32432</codeph> is the node port.
+<p><b>Output example</b></p><codeblock outputclass="language-terminal">Hello OpenShift!</codeblock></li></ul></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

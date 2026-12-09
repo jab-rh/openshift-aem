@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="backing-up-etcd-data">
+  <title>Backing up etcd data</title>
+  <shortdesc>You can back up etcd data by creating an etcd snapshot and saving the static pod resources on a control plane host. This backup preserves the cluster state and provides the resources required to restore etcd at a later time.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have verified whether the cluster-wide proxy is enabled.
+<note type="tip"><p>You can check whether the proxy is enabled by reviewing the output of <codeph>oc get proxy cluster -o yaml</codeph>. The proxy is enabled if the <codeph>httpProxy</codeph>, <codeph>httpsProxy</codeph>, and <codeph>noProxy</codeph> fields have values set.</p></note></li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="important">
+        <p>Only save a backup from a single control plane host. Do not take a backup from each control plane host in the cluster.</p>
+      </note>
+      <p>For a Two-Node with Fencing (TNF) setup, follow the steps to back up etcd data on only one node in the cluster. The cluster restore process is driven by data from a single node, so you can perform the etcd backup steps on only one node.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Start a debug session as root for a control plane node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc debug --as-root node/&lt;node_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Change your root directory to <codeph>/host</codeph> in the debug shell:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">sh-4.4# chroot /host</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>If the cluster-wide proxy is enabled, export the <codeph>NO_PROXY</codeph>, <codeph>HTTP_PROXY</codeph>, and <codeph>HTTPS_PROXY</codeph> environment variables by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export HTTP_PROXY=http://&lt;your_proxy.example.com&gt;:8080</codeblock>
+          <codeblock outputclass="language-terminal">$ export HTTPS_PROXY=https://&lt;your_proxy.example.com&gt;:8080</codeblock>
+          <codeblock outputclass="language-terminal">$ export NO_PROXY=&lt;example.com&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the <codeph>cluster-backup.sh</codeph> script with the path to the directory where you want to save the backup:
+</cmd>
+        <info>
+          <note type="tip">
+            <p>The <codeph>cluster-backup.sh</codeph> script is maintained as a component of the etcd Cluster Operator and is a wrapper around the <codeph>etcdctl snapshot save</codeph> command.</p>
+          </note>
+          <codeblock outputclass="language-terminal">sh-4.4# /usr/local/bin/cluster-backup.sh /home/core/assets/backup</codeblock>
+          <p>
+            <b>Example script output</b>
+          </p>
+          <codeblock outputclass="language-terminal">found latest kube-apiserver: /etc/kubernetes/static-pod-resources/kube-apiserver-pod-6
+found latest kube-controller-manager: /etc/kubernetes/static-pod-resources/kube-controller-manager-pod-7
+found latest kube-scheduler: /etc/kubernetes/static-pod-resources/kube-scheduler-pod-6
+found latest etcd: /etc/kubernetes/static-pod-resources/etcd-pod-3
+ede95fe6b88b87ba86a03c15e669fb4aa5bf0991c180d3c6895ce72eaade54a1
+etcdctl version: 3.4.14
+API version: 3.4
+{"level":"info","ts":1624647639.0188997,"caller":"snapshot/v3_snapshot.go:119","msg":"created temporary db file","path":"/home/core/assets/backup/snapshot_2021-06-25_190035.db.part"}
+{"level":"info","ts":"2021-06-25T19:00:39.030Z","caller":"clientv3/maintenance.go:200","msg":"opened snapshot stream; downloading"}
+{"level":"info","ts":1624647639.0301006,"caller":"snapshot/v3_snapshot.go:127","msg":"fetching snapshot","endpoint":"https://10.0.0.5:2379"}
+{"level":"info","ts":"2021-06-25T19:00:40.215Z","caller":"clientv3/maintenance.go:208","msg":"completed snapshot read; closing"}
+{"level":"info","ts":1624647640.6032252,"caller":"snapshot/v3_snapshot.go:142","msg":"fetched snapshot","endpoint":"https://10.0.0.5:2379","size":"114 MB","took":1.584090459}
+{"level":"info","ts":1624647640.6047094,"caller":"snapshot/v3_snapshot.go:152","msg":"saved","path":"/home/core/assets/backup/snapshot_2021-06-25_190035.db"}
+Snapshot saved at /home/core/assets/backup/snapshot_2021-06-25_190035.db
+{"hash":3866667823,"revision":31407,"totalKey":12828,"totalSize":114446336}
+snapshot db and kube resources are successfully saved to /home/core/assets/backup</codeblock>
+          <p>In this example, two files are created in the <codeph>/home/core/assets/backup/</codeph> directory on the control plane host:</p>
+          <ul>
+            <li><codeph>snapshot_&lt;datetimestamp&gt;.db</codeph>: This file is the etcd snapshot. The <codeph>cluster-backup.sh</codeph> script confirms the validity of the snapshot.</li>
+            <li><codeph>static_kuberesources_&lt;datetimestamp&gt;.tar.gz</codeph>: This file contains the resources for the static pods. If etcd encryption is enabled, it also contains the encryption keys for the etcd snapshot.
+<note type="note"><p>If etcd encryption is enabled, store this second file separately from the etcd snapshot for security reasons. However, this file is required to restore from the etcd snapshot.</p><p>The etcd encryption only encrypts values, not keys. This means that resource types, namespaces, and object names are not encrypted.</p></note></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

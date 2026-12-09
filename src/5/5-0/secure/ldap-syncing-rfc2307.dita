@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ldap-syncing-rfc2307">
+  <title>Sync groups using the RFC 2307 schema</title>
+  <shortdesc>Sync LDAP groups by using the RFC 2307 schema so you can mirror direct group membership from your LDAP server in OpenShift Container Platform.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>An LDAP sync configuration file exists. This procedure uses an example file named <codeph>rfc2307_config.yaml</codeph>.</li>
+        <li product="openshift-enterprise openshift-origin microshift">You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li product="openshift-dedicated openshift-rosa openshift-rosa-hcp">You have access to the cluster as a user with the <codeph>dedicated-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>For the RFC 2307 schema, the following examples synchronize a group named <codeph>admins</codeph> that has two members: <codeph>Jane</codeph> and <codeph>Jim</codeph>. The examples explain:</p>
+      <ul>
+        <li>How the group and users are added to the LDAP server.</li>
+        <li>What the resulting group record in OpenShift Container Platform is after synchronization.</li>
+      </ul>
+      <note type="note">
+        <p>These examples assume that all users are direct members of their respective groups. Specifically, no groups have other groups as members. For information on how to sync nested groups, see "LDAP nested membership sync".</p>
+      </note>
+      <p>In the RFC 2307 schema, users and groups exist on the LDAP server as first-class entries, and group membership is stored in attributes on the group. The following snippet of <codeph>ldif</codeph> defines the users and group for this
+schema:</p>
+      <codeblock outputclass="language-ldif">  dn: ou=users,dc=example,dc=com
+  objectClass: organizationalUnit
+  ou: users
+  dn: cn=Jane,ou=users,dc=example,dc=com
+  objectClass: person
+  objectClass: organizationalPerson
+  objectClass: inetOrgPerson
+  cn: Jane
+  sn: Smith
+  displayName: Jane Smith
+  mail: jane.smith@example.com
+  dn: cn=Jim,ou=users,dc=example,dc=com
+  objectClass: person
+  objectClass: organizationalPerson
+  objectClass: inetOrgPerson
+  cn: Jim
+  sn: Adams
+  displayName: Jim Adams
+  mail: jim.adams@example.com
+  dn: ou=groups,dc=example,dc=com
+  objectClass: organizationalUnit
+  ou: groups
+  dn: cn=admins,ou=groups,dc=example,dc=com
+  objectClass: groupOfNames
+  cn: admins
+  owner: cn=admin,dc=example,dc=com
+  description: System Administrators
+  member: cn=Jane,ou=users,dc=example,dc=com
+  member: cn=Jim,ou=users,dc=example,dc=com</codeblock>
+      <p>where:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>dn: cn=admins,ou=groups,dc=example,dc=com</codeph>
+          </dt>
+          <dd>Specifies that this group is a first-class entry in the LDAP server.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>member: cn=Jane,ou=users,dc=example,dc=com</codeph>
+          </dt>
+          <dd>Specifies that the members of a group are listed with an identifying reference as attributes on the group.</dd>
+        </dlentry>
+      </dl>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>Sync with the <codeph>rfc2307_config.yaml</codeph> file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm groups sync --sync-config=rfc2307_config.yaml --confirm</codeblock>
+          <p>After you run the sync command, the following group record is created in OpenShift Container Platform:</p>
+          <codeblock outputclass="language-yaml">apiVersion: user.openshift.io/v1
+kind: Group
+metadata:
+  annotations:
+    openshift.io/ldap.sync-time: 2015-10-13T10:08:38-0400
+    openshift.io/ldap.uid: cn=admins,ou=groups,dc=example,dc=com
+    openshift.io/ldap.url: LDAP_SERVER_IP:389
+  creationTimestamp:
+  name: admins
+users:
+- jane.smith@example.com
+- jim.adams@example.com</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.annotations.openshift.io/ldap.sync-time</codeph>
+              </dt>
+              <dd>Specifies the last time this OpenShift Container Platform group was synchronized with the LDAP server, in ISO 8601
+format.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.annotations.openshift.io/ldap.uid</codeph>
+              </dt>
+              <dd>Specifies the unique identifier for the group on the LDAP server.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.annotations.openshift.io/ldap.url</codeph>
+              </dt>
+              <dd>Specifies the IP address and host of the LDAP server where the record of the group is stored.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies the name of the group as specified by the sync file.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>users</codeph>
+              </dt>
+              <dd>Specifies the users that are members of the group, named as specified by the sync file.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps-unordered>
+  </taskbody>
+</task>

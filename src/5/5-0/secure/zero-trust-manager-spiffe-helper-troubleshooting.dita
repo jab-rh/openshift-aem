@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="zero-trust-manager-spiffe-helper-troubleshooting">
+  <title>Troubleshooting SPIFFE Helper deployments</title>
+  <shortdesc>Resolve common issues when deploying the SPIFFE Helper image with Zero Trust Workload Identity Manager, and use the diagnostic <codeph>oc</codeph> commands to verify readiness, sidecars, and on-disk SVID certificates.</shortdesc>
+  <refbody>
+    <section id="zero-trust-manager-spiffe-helper-common-issues">
+      <title>Common issues</title>
+      <dl>
+        <dlentry>
+          <dt>Certificate output directory is empty</dt>
+          <dd>SPIFFE Helper cannot reach the Workload API, cannot write to <codeph>cert_dir</codeph>, or the workload is not registered with SPIFFE Runtime Environment. Confirm the <codeph>ZeroTrustWorkloadIdentityManager</codeph> custom resource reports <codeph>Ready</codeph>, the CSI volume is mounted at the path in <codeph>agent_address</codeph>, and a matching <codeph>ClusterSPIFFEID</codeph> exists for the pod namespace and labels. Verify <codeph>cert_dir</codeph> exists before SPIFFE Helper starts; an <codeph>emptyDir</codeph> volume satisfies this requirement.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Init container exits but TLS files are missing</dt>
+          <dd>The init container must run with <codeph>-daemon-mode=false</codeph>. Check init container logs. If SPIFFE Helper reports configuration warnings about ignored <codeph>cmd</codeph> or <codeph>renew_signal</codeph>, that is expected in non-daemon mode. Ensure the certificate volume is shared with the main application container.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Sidecar runs but certificates are not renewed</dt>
+          <dd>Confirm the sidecar container does not set <codeph>-daemon-mode=false</codeph>. Check sidecar logs for Workload API or write errors. If writes fail, SPIFFE Helper logs the error and does not run <codeph>cmd</codeph> or PID-file notification logic.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Application does not pick up renewed certificates</dt>
+          <dd>SPIFFE Helper overwrites files in <codeph>cert_dir</codeph>; it does not notify your application unless you configure <codeph>cmd</codeph>, <codeph>pid_file_name</codeph>, or the application watches or polls the directory. For sidecar deployments with empty <codeph>cmd</codeph>, the application must reload TLS from disk. For PostgreSQL, configure the managed-child pattern with <codeph>psql</codeph> and <codeph>pg_reload_conf()</codeph> in the server sidecar.</dd>
+        </dlentry>
+        <dlentry>
+          <dt><codeph>cmd</codeph> or <codeph>renew_signal</codeph> appears to have no effect</dt>
+          <dd>In non-daemon mode, SPIFFE Helper ignores <codeph>cmd</codeph> and <codeph>renew_signal</codeph>. In daemon mode, <codeph>cmd</codeph> and PID-file logic run only after a successful X.509 write. JWT bundle or JWT SVID updates do not trigger them. If <codeph>renew_signal</codeph> is empty while <codeph>cmd</codeph> is set, the child starts on first write but later renewals send no signal.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Cannot signal the application container from the helper sidecar</dt>
+          <dd>Containers in the same pod use separate process namespaces by default. <codeph>pid_file_name</codeph> and <codeph>cmd</codeph> cannot signal another container unless you set <codeph>shareProcessNamespace: true</codeph> or run the reload command as a child of SPIFFE Helper. The PostgreSQL example uses <codeph>cmd</codeph> to run <codeph>psql</codeph> locally instead of signaling the database container.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Configuration validation fails for <codeph>pid_file_name</codeph></dt>
+          <dd><codeph>renew_signal</codeph> is required when <codeph>pid_file_name</codeph> is set. <codeph>pid_file_name</codeph> is not valid in non-daemon mode.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Workload API socket is not accessible</dt>
+          <dd>Verify the CSI volume is mounted and the socket path matches <codeph>agent_address</codeph>, typically <codeph>/spiffe-workload-api/spire-agent.sock</codeph>. Confirm the Zero Trust Workload Identity Manager operands are running and the pod service account matches the <codeph>ClusterSPIFFEID</codeph> selectors.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Permission denied when reading certificate files</dt>
+          <dd>Check file ownership and permissions on the shared volume. Consider setting <codeph>fsGroup</codeph> in the pod <codeph>securityContext</codeph> so the application container can read files written by SPIFFE Helper. Mount the certificate directory read-only in the application container when possible.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Image pull errors for the SPIFFE Helper image</dt>
+          <dd>Confirm your cluster can pull <codeph>registry.redhat.io/zero-trust-workload-identity-manager/spiffe-helper-rhel9:&lt;version&gt;</codeph>. If you use a custom image, verify the registry credentials and image reference in the deployment manifest.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>PostgreSQL mTLS connection fails after deployment</dt>
+          <dd>Confirm SPIFFE Helper wrote files to <codeph>/opt/postgresql-certs</codeph>, the client certificate CN matches the PostgreSQL user, and <codeph>pg_hba.conf</codeph> requires certificate authentication. Compare server and client SVIDs with <codeph>openssl x509 -noout -text</codeph>.</dd>
+        </dlentry>
+      </dl>
+      <p id="zero-trust-manager-spiffe-helper-diagnostic-commands">Use the following <codeph>oc</codeph> commands when investigating SPIFFE Helper deployments and workloads such as PostgreSQL.</p>
+    </section>
+    <section id="zero-trust-manager-spiffe-helper-verify-readiness">
+      <title>Verify Zero Trust Workload Identity Manager readiness</title>
+      <codeblock outputclass="language-terminal">$ oc get ZeroTrustWorkloadIdentityManager cluster \
+  -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}{"\n"}'</codeblock>
+      <codeblock outputclass="language-terminal">$ oc get clusterspiffeid</codeblock>
+    </section>
+    <section id="zero-trust-manager-spiffe-helper-inspect-pods">
+      <title>Inspect SPIFFE Helper pods</title>
+      <codeblock outputclass="language-terminal">$ oc get pods -n postgresql-spiffe</codeblock>
+      <codeblock outputclass="language-terminal">$ oc get pods -n postgresql-spiffe-client</codeblock>
+    </section>
+    <section id="zero-trust-manager-spiffe-helper-review-logs">
+      <title>Review SPIFFE Helper logs</title>
+      <codeblock outputclass="language-terminal">$ oc logs -n postgresql-spiffe deployment/postgresql-spiffe -c spiffe-helper-init</codeblock>
+      <codeblock outputclass="language-terminal">$ oc logs -n postgresql-spiffe deployment/postgresql-spiffe -c spiffe-helper</codeblock>
+      <codeblock outputclass="language-terminal">$ oc logs -n postgresql-spiffe-client deployment/postgresql-spiffe-client -c spiffe-helper</codeblock>
+    </section>
+    <section id="zero-trust-manager-spiffe-helper-verify-svid-certificates">
+      <title>Verify on-disk SVID certificates</title>
+      <codeblock outputclass="language-terminal">$ oc rsh -n postgresql-spiffe deployment/postgresql-spiffe -c postgresql-spiffe \
+  -- ls -la /opt/postgresql-certs</codeblock>
+      <codeblock outputclass="language-terminal">$ oc rsh -n postgresql-spiffe deployment/postgresql-spiffe -c postgresql-spiffe -- \
+  cat /opt/postgresql-certs/svid.pem | openssl x509 -noout -dates -subject</codeblock>
+    </section>
+  </refbody>
+</reference>

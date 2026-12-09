@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-authenticating-with-oauth2">
+  <title>Authenticate using OAuth2</title>
+  <shortdesc>In production environments, the O-Cloud Manager REST API supports OAuth2 authentication with mutual TLS (mTLS) for SMO frameworks and external automation systems. You must acquire a JSON Web Token (JWT) from the authorization server configured in the <codeph>Inventory</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The O-Cloud Manager Operator is installed and running on the hub cluster.</li>
+        <li>You configured mTLS for API access. For more information, see "Configure mTLS for API access".</li>
+        <li>You have the TLS client certificate and private key for API access.</li>
+        <li>You have the CA certificate bundle that trusts the OAuth2 server and O-Cloud Manager ingress.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Get the base URL for all O-Cloud Manager API requests from the ingress routes by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export API_BASE_URL=$(oc get routes -n oran-o2ims -o jsonpath='{.items[0].spec.host}')</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Acquire an OAuth2 token from the authorization server by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export MY_TOKEN=$(curl -s \
+  --cert /path/to/client.crt \
+  --key /path/to/client.key \
+  --cacert /path/to/ca-bundle.crt \
+  -X POST https://&lt;oauth_server_hostname&gt;/realms/&lt;realm&gt;/protocol/openid-connect/token \
+  -d grant_type=client_credentials \
+  -d client_id=&lt;oauth_client_id&gt; \
+  -d client_secret=&lt;oauth_client_secret&gt; \
+  -d 'scope=profile openid role:ocloud-manager' | jq -j .access_token)</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>/path/to/client.crt</codeph>
+              </dt>
+              <dd>Specifies the path to the TLS client certificate. This is the same certificate configured in the <codeph>Inventory</codeph> CR’s <codeph>spec.smo.tls.secretName</codeph> field.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>/path/to/client.key</codeph>
+              </dt>
+              <dd>Specifies the path to the TLS private key corresponding to the client certificate.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>/path/to/ca-bundle.crt</codeph>
+              </dt>
+              <dd>Specifies the path to the CA certificate bundle that trusts the OAuth2 server.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;oauth_server_hostname&gt;/realms/&lt;realm&gt;</codeph>
+              </dt>
+              <dd>Specifies the OAuth2 authorization server hostname and realm, matching the <codeph>spec.smo.oauth.url</codeph> value in the <codeph>Inventory</codeph> CR.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;oauth_client_id&gt;</codeph>
+              </dt>
+              <dd>Specifies the OAuth2 client ID for the SMO or API consumer.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;oauth_client_secret&gt;</codeph>
+              </dt>
+              <dd>Specifies the corresponding OAuth2 client secret.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the connection by querying the O-Cloud information endpoint by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -s \
+  --cert /path/to/client.crt \
+  --key /path/to/client.key \
+  --cacert /path/to/ca-bundle.crt \
+  -H "Authorization: Bearer ${MY_TOKEN}" \
+  "https://${API_BASE_URL}/O2ims_infrastructureInventory/v2" | jq</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>A successful response returns O-Cloud metadata including the unique identifier and supported API versions.
+<note type="note"><p>When using mTLS, include the <codeph>--cert</codeph>, <codeph>--key</codeph>, and <codeph>--cacert</codeph> flags in all subsequent API requests. If the ingress certificate is signed by a publicly trusted CA, the <codeph>--cacert</codeph> flag can be omitted.</p></note></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

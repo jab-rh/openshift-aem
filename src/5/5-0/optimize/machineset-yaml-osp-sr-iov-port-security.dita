@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="machineset-yaml-osp-sr-iov-port-security">
+  <title>Sample YAML for SR-IOV deployments where port security is disabled</title>
+  <shortdesc>To create single-root I/O virtualization (SR-IOV) ports on a network that has port security disabled, define a compute machine set that includes the ports as items in the <codeph>spec.template.spec.providerSpec.value.ports</codeph> list.</shortdesc>
+  <conbody>
+    <p>This difference from the standard SR-IOV compute machine set is due to the automatic security group and allowed address pair configuration that occurs for ports that are created by using the network and subnet interfaces.</p>
+    <p>Ports that you define for machines subnets require:</p>
+    <ul>
+      <li>Allowed address pairs for the API and ingress virtual IP ports</li>
+      <li>The compute security group</li>
+      <li>Attachment to the machines network and subnet</li>
+    </ul>
+    <note type="note">
+      <p>Only parameters that are specific to SR-IOV deployments where port security is disabled are described in this sample. To review a more general sample, see "Sample YAML for a compute machine set custom resource that uses SR-IOV on RHOSP".</p>
+    </note>
+    <p>
+      <b>An example compute machine set that uses SR-IOV networks and has port security disabled</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+metadata:
+  labels:
+    machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+    machine.openshift.io/cluster-api-machine-role: &lt;node_role&gt;
+    machine.openshift.io/cluster-api-machine-type: &lt;node_role&gt;
+  name: &lt;infrastructure_id&gt;-&lt;node_role&gt;
+  namespace: openshift-machine-api
+spec:
+  replicas: &lt;number_of_replicas&gt;
+  selector:
+    matchLabels:
+      machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+      machine.openshift.io/cluster-api-machineset: &lt;infrastructure_id&gt;-&lt;node_role&gt;
+  template:
+    metadata:
+      labels:
+        machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+        machine.openshift.io/cluster-api-machine-role: &lt;node_role&gt;
+        machine.openshift.io/cluster-api-machine-type: &lt;node_role&gt;
+        machine.openshift.io/cluster-api-machineset: &lt;infrastructure_id&gt;-&lt;node_role&gt;
+    spec:
+      metadata: {}
+      providerSpec:
+        value:
+          apiVersion: machine.openshift.io/v1alpha1
+          cloudName: openstack
+          cloudsSecret:
+            name: openstack-cloud-credentials
+            namespace: openshift-machine-api
+          flavor: &lt;nova_flavor&gt;
+          image: &lt;glance_image_name_or_location&gt;
+          kind: OpenstackProviderSpec
+          ports:
+            - allowedAddressPairs:
+              - ipAddress: &lt;API_VIP_port_IP&gt;
+              - ipAddress: &lt;ingress_VIP_port_IP&gt;
+              fixedIPs:
+                - subnetID: &lt;machines_subnet_UUID&gt;
+              nameSuffix: nodes
+              networkID: &lt;machines_network_UUID&gt;
+              securityGroups:
+                  - &lt;compute_security_group_UUID&gt;
+            - networkID: &lt;SRIOV_network_UUID&gt;
+              nameSuffix: sriov
+              fixedIPs:
+                - subnetID: &lt;SRIOV_subnet_UUID&gt;
+              tags:
+                - sriov
+              vnicType: direct
+              portSecurity: False
+          primarySubnet: &lt;machines_subnet_UUID&gt;
+          serverMetadata:
+            Name: &lt;infrastructure_ID&gt;-&lt;node_role&gt;
+            openshiftClusterID: &lt;infrastructure_id&gt;
+          tags:
+          - openshiftClusterID=&lt;infrastructure_id&gt;
+          trunk: false
+          userDataSecret:
+            name: worker-user-data
+          configDrive: true</codeblock>
+    <p>where:</p>
+    <div>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>&lt;API_VIP_port_IP&gt;</codeph>
+          </dt>
+          <dd>Specifies the allowed address for the API port. This value is paired with the allowed address for the ingress port.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>&lt;ingress_VIP_port_IP&gt;</codeph>
+          </dt>
+          <dd>Specifies the allowed address for the ingress port. This value is paired with the allowed address for the API port.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>&lt;machines_subnet_UUID&gt;</codeph>
+          </dt>
+          <dd>Specifies the machines subnet.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>&lt;machines_network_UUID&gt;</codeph>
+          </dt>
+          <dd>Specifies the machines network.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>&lt;compute_security_group_UUID&gt;</codeph>
+          </dt>
+          <dd>Specifies the compute machines security group.</dd>
+        </dlentry>
+      </dl>
+    </div>
+    <note type="note">
+      <p>The value of the <codeph>spec.template.spec.providerSpec.value.configDrive</codeph> parameter must be <codeph>true</codeph>.</p>
+      <p>Trunking is enabled for ports that are created by entries in the networks and subnets lists. The names of ports that are created from these lists follow the pattern <codeph>&lt;machine_name&gt;-&lt;nameSuffix&gt;</codeph>. The <codeph>nameSuffix</codeph> field is required in port definitions.</p>
+      <p>You can enable trunking for each port.</p>
+      <p>Optionally, you can add tags to ports as part of their <codeph>tags</codeph> lists.</p>
+    </note>
+  </conbody>
+</concept>

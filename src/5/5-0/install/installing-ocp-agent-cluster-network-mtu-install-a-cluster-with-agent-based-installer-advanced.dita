@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installing-ocp-agent-cluster-network-mtu_install-a-cluster-with-agent-based-installer-advanced">
+  <title>Configuring cluster network MTU at installation time</title>
+  <shortdesc>You can explicitly set the cluster network maximum transmission unit (MTU) during installation by placing a <codeph>Network</codeph> custom resource (CR) as an additional manifest in the <codeph>openshift</codeph> directory of your Agent-based Installer configuration.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have created the <codeph>install-config.yaml</codeph> and <codeph>agent-config.yaml</codeph> files for your installation.</li>
+        <li>You have created the <codeph>openshift</codeph> subdirectory within your installation directory as described in "Creating a directory to contain additional manifests".</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Setting the cluster network MTU with additional headroom during deployment prevents the need for a Day 2 MTU update that requires at least two rolling reboots of all cluster nodes.</p>
+      <p>During installation, the Cluster Network Operator (CNO) automatically calculates the cluster network MTU based on the primary network interface MTU.
+When you enable IPsec at installation time, the calculation includes both the OVN-Kubernetes overhead of 100 bytes and the IPsec overhead.
+If you plan to enable IPsec or another encapsulation technology as a Day 2 operation, the calculated MTU includes only the OVN-Kubernetes overhead and might be insufficient.</p>
+      <p>By explicitly setting the cluster network MTU at installation time, you can include additional headroom for those future needs and avoid a disruptive MTU migration.</p>
+      <note type="important">
+        <p>The cluster network MTU value must be lower than the machine network MTU by at least 100 bytes to account for OVN-Kubernetes overlay overhead.
+If you plan to enable IPsec as a Day 2 operation, allow an additional 46 bytes for IPsec headroom.
+For example, with a machine network MTU of <codeph>9100</codeph> bytes, set the cluster network MTU to <codeph>8900</codeph> bytes, which accounts for the following offset:</p>
+        <ul>
+          <li>OVN-Kubernetes overhead: 100 bytes</li>
+          <li>IPsec headroom: 46 bytes</li>
+          <li>Extra headroom: 54 bytes</li>
+          <li>Total offset: 200 bytes</li>
+        </ul>
+        <p>To avoid selecting an MTU value that a node cannot support, verify the maximum MTU (<codeph>maxmtu</codeph>) that the network interface accepts by running the <codeph>ip -d link</codeph> command.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>In your <codeph>agent-config.yaml</codeph> file, set the machine network MTU on the network interface for each host by using NMState configuration.
+</cmd>
+        <info>
+          <p>The following example configures an Ethernet interface with MTU <codeph>9100</codeph>:</p>
+          <codeblock outputclass="language-yaml">apiVersion: v1beta1
+kind: AgentConfig
+metadata:
+  name: sno-cluster
+rendezvousIP: 192.168.111.80
+hosts:
+  - hostname: master-0
+    interfaces:
+      - name: eno1
+        macAddress: 00:ef:44:21:e6:a5
+    networkConfig:
+      interfaces:
+        - name: eno1
+          type: ethernet
+          state: up
+          mtu: 9100
+          ipv4:
+            enabled: true
+            dhcp: false
+            address:
+              - ip: "192.168.111.80"
+                prefix-length: 24</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Network</codeph> CR manifest file named <codeph>set-cluster-mtu.yaml</codeph> that sets the cluster network MTU:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: Network
+metadata:
+  name: cluster
+spec:
+  defaultNetwork:
+    ovnKubernetesConfig:
+      mtu: 8900</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>mtu</codeph>
+              </dt>
+              <dd>Specifies the cluster network MTU value. This value must be at least 100 bytes less than the machine network MTU. In this example, the value is 200 bytes less than the machine network MTU of 9100 to allow headroom for IPsec and other future requirements.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Place the <codeph>set-cluster-mtu.yaml</codeph> manifest file in the <codeph>openshift</codeph> subdirectory of your installation directory:
+</cmd>
+        <info>
+          <codeblock outputclass="language-text">&lt;installation_directory&gt;/
+├── install-config.yaml
+├── agent-config.yaml
+└── openshift/
+    └── set-cluster-mtu.yaml</codeblock>
+          <note type="note">
+            <p>Manifests in the <codeph>openshift</codeph> directory cannot override default cluster manifests. This restriction does not affect the <codeph>Network</codeph> CR for cluster network MTU because MTU configuration is not part of the default manifest set.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the agent image and boot your servers as described in "Creating and booting the agent image".
+</cmd>
+        <info>
+          <p>During cluster installation, the installation program applies the <codeph>Network</codeph> CR as an additional manifest, and the CNO uses the specified MTU value instead of auto-calculating it.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>After the cluster installation is complete, verify the cluster network MTU by running the following command:
+<codeblock outputclass="language-terminal">$ oc get networks.operator.openshift.io cluster -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: Network
+metadata:
+  name: cluster
+# ...
+spec:
+  # ...
+  defaultNetwork:
+    ovnKubernetesConfig:
+      # ...
+      mtu: 8900</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

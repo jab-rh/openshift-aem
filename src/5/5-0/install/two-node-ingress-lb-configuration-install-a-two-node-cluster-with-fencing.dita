@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="two-node-ingress-lb-configuration_install-a-two-node-cluster-with-fencing">
+  <title>Configuring an Ingress load balancer for a two-node cluster with fencing</title>
+  <shortdesc>You must configure an external Ingress load balancer (LB) before you install a two-node OpenShift cluster with fencing. The Ingress LB forwards external application traffic to the Ingress Controller pods that run on the control plane nodes. Both nodes can actively receive traffic.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have two control plane nodes with fencing enabled.</li>
+        <li>You have network connectivity from the load balancer to both control plane nodes.</li>
+        <li>You created DNS records for <codeph>api.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeph> and <codeph>*.apps.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeph>.</li>
+        <li>You have an external load balancer that supports health checks on endpoints.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Configure the load balancer to forward traffic for the following ports:
+</cmd>
+        <info>
+          <ul>
+            <li><codeph>6443</codeph>: Kubernetes API server</li>
+            <li><codeph>80</codeph> and <codeph>443</codeph>: Application ingress
+<p>You must forward traffic to both control plane nodes.</p></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure health checks on the load balancer. You must monitor the backend endpoints so that the load balancer only sends traffic to nodes that respond.</cmd>
+      </step>
+      <step>
+        <cmd>Configure the load balancer to forward traffic to both control plane nodes. The following example shows how to configure two control plane nodes:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">frontend api_frontend
+    bind *:6443
+    mode tcp
+    default_backend api_backend
+
+backend api_backend
+    mode tcp
+    balance roundrobin
+    server cp0 &lt;cp0_ip&gt;:6443 check
+    server cp1 &lt;cp1_ip&gt;:6443 check
+
+frontend ingress_frontend
+    bind *:80
+    bind *:443
+    mode tcp
+    default_backend ingress_backend
+
+backend ingress_backend
+    mode tcp
+    balance roundrobin
+    server cp0 &lt;cp0_ip&gt;:80 check
+    server cp1 &lt;cp1_ip&gt;:80 check
+    server cp0 &lt;cp0_ip&gt;:443 check
+    server cp1 &lt;cp1_ip&gt;:443 check</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the load balancer configuration:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>From an external client, run the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ curl -k https://api.&lt;cluster_name&gt;.&lt;base_domain&gt;:6443/version</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>From an external client, access an application route by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ curl https://&lt;app&gt;.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeblock>
+              <p>You can shut down a control plane node and verify that the load balancer stops sending traffic to that node while the other node continues to serve requests.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

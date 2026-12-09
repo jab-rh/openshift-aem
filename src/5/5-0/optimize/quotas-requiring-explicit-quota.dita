@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-explicit-resource-quotas">
+  <title>Configuring explicit resource quotas</title>
+  <shortdesc>Configure explicit resource quotas in a project request template to apply specific resource quotas in new projects.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to the cluster as a user with the cluster-admin role.</li>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Add a resource quota definition to a project request template:
+</cmd>
+        <info>
+          <ul>
+            <li>If a project request template does not exist in a cluster:
+<ol><li>Create a bootstrap project template and output it to a file called <codeph>template.yaml</codeph>:
+<codeblock outputclass="language-terminal">$ oc adm create-bootstrap-project-template -o yaml &gt; template.yaml</codeblock></li><li>Add a resource quota definition to <codeph>template.yaml</codeph>. The following example defines a resource quota named 'storage-consumption'. The definition must be added before the <codeph>parameters:</codeph> section in the template:
+<codeblock outputclass="language-yaml">- apiVersion: v1
+  kind: ResourceQuota
+  metadata:
+    name: storage-consumption
+    namespace: ${PROJECT_NAME}
+  spec:
+    hard:
+      persistentvolumeclaims: "10"
+      requests.storage: "50Gi"
+      gold.storageclass.storage.k8s.io/requests.storage: "10Gi"
+      silver.storageclass.storage.k8s.io/requests.storage: "20Gi"
+      silver.storageclass.storage.k8s.io/persistentvolumeclaims: "5"
+      bronze.storageclass.storage.k8s.io/requests.storage: "0"
+      bronze.storageclass.storage.k8s.io/persistentvolumeclaims: "0"</codeblock><p>where:</p><dl><dlentry><dt><codeph>spec.hard.persistentvolumeclaims</codeph></dt><dd>The total number of persistent volume claims in a project.</dd></dlentry><dlentry><dt><codeph>spec.hard.requests.storage</codeph></dt><dd>Across all persistent volume claims in a project, the sum of storage requested cannot exceed this value.</dd></dlentry><dlentry><dt><codeph>spec.hard.gold.storageclass.storage.k8s.io/requests.storage</codeph></dt><dd>Across all persistent volume claims in a project, the sum of storage requested in the gold storage class cannot exceed this value.</dd></dlentry><dlentry><dt><codeph>spec.hard.silver.storageclass.storage.k8s.io/requests.storage</codeph></dt><dd>Across all persistent volume claims in a project, the sum of storage requested in the silver storage class cannot exceed this value.</dd></dlentry><dlentry><dt><codeph>spec.hard.silver.storageclass.storage.k8s.io/persistentvolumeclaims</codeph></dt><dd>Across all persistent volume claims in a project, the total number of claims in the silver storage class cannot exceed this value.</dd></dlentry><dlentry><dt><codeph>spec.hard.bronze.storageclass.storage.k8s.io/requests.storage</codeph></dt><dd>Across all persistent volume claims in a project, the sum of storage requested in the bronze storage class cannot exceed this value. When this value is set to <codeph>0</codeph>, the bronze storage class cannot request storage.</dd></dlentry><dlentry><dt><codeph>spec.hard.bronze.storageclass.storage.k8s.io/persistentvolumeclaims</codeph></dt><dd>Across all persistent volume claims in a project, the sum of storage requested in the bronze storage class cannot exceed this value. When this value is set to <codeph>0</codeph>, the bronze storage class cannot create claims.</dd></dlentry></dl></li><li>Create a project request template from the modified <codeph>template.yaml</codeph> file in the <codeph>openshift-config</codeph> namespace:
+<codeblock outputclass="language-terminal">$ oc create -f template.yaml -n openshift-config</codeblock><note type="note"><p>To include the configuration as a <codeph>kubectl.kubernetes.io/last-applied-configuration</codeph> annotation, add the <codeph>--save-config</codeph> option to the <codeph>oc create</codeph> command.</p></note><p>By default, the template is called <codeph>project-request</codeph>.</p></li></ol></li>
+            <li>If a project request template already exists within a cluster:
+<note type="note"><p>If you declaratively or imperatively manage objects within your cluster by using configuration files, edit the existing project request template through those files instead.</p></note><ol><li>List templates in the <codeph>openshift-config</codeph> namespace:
+<codeblock outputclass="language-terminal">$ oc get templates -n openshift-config</codeblock></li><li>Edit an existing project request template:
+<codeblock outputclass="language-terminal">$ oc edit template &lt;project_request_template&gt; -n openshift-config</codeblock></li><li>Add a resource quota definition, such as the preceding <codeph>storage-consumption</codeph> example, into the existing template. The definition must be added before the <codeph>parameters:</codeph> section in the template.</li></ol></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>If you created a project request template, reference it in the cluster’s project configuration resource:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Access the project configuration resource for editing:
+</cmd>
+            <info>
+              <ul>
+                <li>By using the web console:
+<ol><li>Navigate to the <b>Administration</b> → <b>Cluster Settings</b> page.</li><li>Click <b>Configuration</b> to view all configuration resources.</li><li>Find the entry for <b>Project</b> and click <b>Edit YAML</b>.</li></ol></li>
+                <li>By using the CLI:
+<ol><li>Edit the <codeph>project.config.openshift.io/cluster</codeph> resource:
+<codeblock outputclass="language-terminal">$ oc edit project.config.openshift.io/cluster</codeblock></li></ol></li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Update the <codeph>spec</codeph> section of the project configuration resource to include the <codeph>projectRequestTemplate</codeph> and <codeph>name</codeph> parameters. The following example references the default project request template name <codeph>project-request</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: Project
+metadata:
+#  ...
+spec:
+  projectRequestTemplate:
+    name: project-request</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Verify that the resource quota is applied when projects are created:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a project:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc new-project &lt;project_name&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>List the project’s resource quotas:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get resourcequotas</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Describe the resource quota in detail:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc describe resourcequotas &lt;resource_quota_name&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

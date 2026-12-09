@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-create-ingress-dns-records_install-on-aws-upi">
+  <title>Creating the Ingress DNS records</title>
+  <shortdesc>If you removed the DNS zone configuration during installation, you must manually create DNS records that point to the Ingress load balancer so that your OpenShift Container Platform cluster routes are reachable.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You deployed an OpenShift Container Platform cluster on Amazon Web Services (AWS) that uses infrastructure that you provisioned.</li>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You installed the <codeph>jq</codeph> package.</li>
+        <li>You downloaded the AWS CLI and installed it on your computer. See
+<xref format="html" href="https://docs.aws.amazon.com/cli/latest/userguide/install-bundle.html" scope="external">Install the AWS CLI Using the Bundled Installer (Linux, macOS, or Unix)</xref>.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can create either a wildcard record or specific records. While the following procedure uses A records, you can use other record types that you require, such as CNAME or alias.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Find the routes to create.
+</cmd>
+        <info>
+          <ul>
+            <li>To create a wildcard record, use <codeph>*.apps.&lt;cluster_name&gt;.&lt;domain_name&gt;</codeph>, where <codeph>&lt;cluster_name&gt;</codeph> is your cluster name, and <codeph>&lt;domain_name&gt;</codeph> is the Route 53 base domain for your OpenShift Container Platform cluster.</li>
+            <li>To create specific records, you must create a record for each route that your cluster uses, as shown in the output of the following command:
+<codeblock outputclass="language-terminal">$ oc get --all-namespaces -o jsonpath='{range .items[*]}{range .status.ingress[*]}{.host}{"\n"}{end}{end}' routes</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">oauth-openshift.apps.&lt;cluster_name&gt;.&lt;domain_name&gt;
+console-openshift-console.apps.&lt;cluster_name&gt;.&lt;domain_name&gt;
+downloads-openshift-console.apps.&lt;cluster_name&gt;.&lt;domain_name&gt;
+alertmanager-main-openshift-monitoring.apps.&lt;cluster_name&gt;.&lt;domain_name&gt;
+prometheus-k8s-openshift-monitoring.apps.&lt;cluster_name&gt;.&lt;domain_name&gt;</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Retrieve the Ingress Operator load balancer status and note the value of the external IP address that it uses, which the <codeph>EXTERNAL-IP</codeph> column displays:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-ingress get service router-default</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME             TYPE           CLUSTER-IP      EXTERNAL-IP                            PORT(S)                      AGE
+router-default   LoadBalancer   172.30.62.215   ab3...28.us-east-2.elb.amazonaws.com   80:31499/TCP,443:30693/TCP   5m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Locate the hosted zone ID for the load balancer:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws elb describe-load-balancers | jq -r '.LoadBalancerDescriptions[] | select(.DNSName == "&lt;external_ip&gt;").CanonicalHostedZoneNameID'</codeblock>
+          <p>For <codeph>&lt;external_ip&gt;</codeph>, specify the value of the external IP address of the Ingress Operator load balancer that you obtained.</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Z3AADJGX6KTTL2</codeblock>
+          <p>The output of this command is the load balancer hosted zone ID.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Obtain the public hosted zone ID for your cluster’s domain:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws route53 list-hosted-zones-by-name \
+            --dns-name "&lt;domain_name&gt;" \
+            --query 'HostedZones[? Config.PrivateZone != `true` &amp;&amp; Name == `&lt;domain_name&gt;.`].Id'
+            --output text</codeblock>
+          <p>For <codeph>&lt;domain_name&gt;</codeph>, specify the Route 53 base domain for your OpenShift Container Platform cluster.</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">/hostedzone/Z3URY6TWQ91KVV</codeblock>
+          <p>The command output displays the public hosted zone ID for your domain. In this example, it is <codeph>Z3URY6TWQ91KVV</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the alias records to your private zone:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws route53 change-resource-record-sets --hosted-zone-id "&lt;private_hosted_zone_id&gt;" --change-batch '{
+&gt;   "Changes": [
+&gt;     {
+&gt;       "Action": "CREATE",
+&gt;       "ResourceRecordSet": {
+&gt;         "Name": "\\052.apps.&lt;cluster_domain&gt;",
+&gt;         "Type": "A",
+&gt;         "AliasTarget":{
+&gt;           "HostedZoneId": "&lt;hosted_zone_id&gt;",
+&gt;           "DNSName": "&lt;external_ip&gt;.",
+&gt;           "EvaluateTargetHealth": false
+&gt;         }
+&gt;       }
+&gt;     }
+&gt;   ]
+&gt; }'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;private_hosted_zone_id&gt;</codeph>
+              </dt>
+              <dd>Specifies the value from the output of the CloudFormation template for DNS and load balancing.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;cluster_domain&gt;</codeph>
+              </dt>
+              <dd>Specifies the domain or subdomain that you use with your OpenShift Container Platform cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;hosted_zone_id&gt;</codeph>
+              </dt>
+              <dd>Specifies the public hosted zone ID for the load balancer that you obtained.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;external_ip&gt;</codeph>
+              </dt>
+              <dd>Specifies the value of the external IP address of the Ingress Operator load balancer. Ensure that you include the trailing period (<codeph>.</codeph>) in this parameter value.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the records to your public zone:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws route53 change-resource-record-sets --hosted-zone-id "&lt;public_hosted_zone_id&gt;"" --change-batch '{
+&gt;   "Changes": [
+&gt;     {
+&gt;       "Action": "CREATE",
+&gt;       "ResourceRecordSet": {
+&gt;         "Name": "\\052.apps.&lt;cluster_domain&gt;",
+&gt;         "Type": "A",
+&gt;         "AliasTarget":{
+&gt;           "HostedZoneId": "&lt;hosted_zone_id&gt;",
+&gt;           "DNSName": "&lt;external_ip&gt;.",
+&gt;           "EvaluateTargetHealth": false
+&gt;         }
+&gt;       }
+&gt;     }
+&gt;   ]
+&gt; }'</codeblock>
+          <p>where:
+<codeph>&lt;public_hosted_zone_id&gt;</codeph>:: Specifies the public hosted zone for your domain.
+<codeph>&lt;cluster_domain&gt;</codeph>:: Specifies the domain or subdomain that you use with your OpenShift Container Platform cluster.
+<codeph>&lt;hosted_zone_id&gt;</codeph>:: Specifies the public hosted zone ID for the load balancer that you obtained.
+<codeph>&lt;external_ip&gt;</codeph>:: Specifies the value of the external IP address of the Ingress Operator load balancer. Ensure that you include the trailing period (<codeph>.</codeph>) in this parameter value.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="mco-update-boot-images-ibm-cloud">
+  <title>Manually updating the boot image on an IBM Cloud® cluster</title>
+  <shortdesc>For an IBM Cloud cluster, you can manually update the boot image for the compute nodes in your cluster by configuring your machine sets to use the latest OpenShift Container Platform image as the boot image to help ensure any new nodes can scale up properly.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have completed the general boot image prerequisites as described in the "Prerequisites" section of the <xref format="html" href="https://access.redhat.com/articles/7053165#prerequisites-2" scope="external">OpenShift Container Platform Boot Image Updates knowledgebase article</xref>.</li>
+        <li>You have downloaded the latest version of the OpenShift Container Platform installation program, openshift-install, from the <xref format="html" href="https://console.redhat.com/openshift" scope="external">OpenShift Cluster Manager</xref>. For more information, see "Obtaining the installation program."</li>
+        <li>You have the OpenShift CLI (<codeph>oc</codeph>) installed.</li>
+        <li>You have the <xref format="html" href="https://cloud.ibm.com/docs/cli?topic=cli-getting-started" scope="external">IBM Cloud CLI</xref> installed.</li>
+        <li>You have installed the IBM Cloud Virtual Private Cloud (VPC) CLI plugin.</li>
+        <li>You have installed the IBM Cloud Object Storage plugin.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>The standard boot image management feature is not supported for IBM Cloud clusters.</p>
+      </note>
+      <p>The following procedure, which includes steps to create environment variables that facilitate running the required commands, shows how to obtain IBM Cloud authentication credentials, download a boot image, upload that image to the IBM Cloud image service, and modify your compute machine sets to use the new boot image.</p>
+      <p>This procedure uses the default IBM Cloud Cloud Object Storage (COS) bucket in your cluster, which was created during cluster installation. Each COS bucket has a specific Cloud Resource Name (CRN), which the IBM Cloud CLI uses the to select the correct COS bucket. The following procedure shows how to obtain the CRN for the default COS bucket. For more information on the CRN, see <xref format="html" href="https://cloud.ibm.com/docs/account?topic=account-crn" scope="external">Cloud Resource Names in the IBM Cloud documentation</xref>.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Obtain the resource group and region from the <codeph>infrastructure</codeph> object and set the values in an environment variable by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export RESOURCE_GROUP=$(oc get infrastructure cluster -o jsonpath='{.status.infrastructureName}')</codeblock>
+          <codeblock outputclass="language-terminal">$ export REGION=$(oc get infrastructure cluster -o jsonpath='{.status.platformStatus.ibmcloud.location}')</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Generate an IBM Cloud API key and log in to your IBM Cloud:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Follow the instructions in <xref format="html" href="https://www.ibm.com/docs/en/masv-and-l/cd?topic=cli-creating-your-cloud-api-key" scope="external">Creating your IBM Cloud API key in the IBM Cloud</xref> documentation to generate the API key.
+</cmd>
+            <info>
+              <p>To ensure that the key has the appropriate permissions, you must use the same IBM Cloud account used to create the OpenShift Container Platform cluster when generating the key.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Set the API key in an environment variable by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export IBM_API_KEY=&lt;Your_IBM_Cloud_API_Key&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Log in to your IBM Cloud by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ibmcloud login --apikey ${IBM_API_KEY} -r ${REGION} -g ${RESOURCE_GROUP}</codeblock>
+              <p><codeph>IBM_API_KEY</codeph>, <codeph>REGION</codeph>, and <codeph>RESOURCE_GROUP</codeph> are environment variables you created in previous steps.</p>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">API endpoint: https://cloud.ibm.com
+Authenticating...
+Retrieving API key token...
+OK
+
+Targeted account OpenShift-QE (xxxxxxxxxxxxxxxx) &lt;-&gt; xxxxxx
+
+Targeted resource group xxxxxxx-ibm3h-9pbgg
+
+Targeted region eu-gb
+
+
+API endpoint:     https://cloud.ibm.com
+Region:           eu-gb
+User:             xxxxx
+Account:          xxxxx
+Resource group:   xxxxx</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Obtain the URL of the RHCOS image to use as the boot image and set the location in an environment variable by running one of the following commands, based on your cluster architecture:
+</cmd>
+        <info>
+          <ul>
+            <li>Linux (x86_64, amd64):
+<codeblock outputclass="language-terminal">$ export RHCOS_URL=$(openshift-install coreos print-stream-json | jq -r '.architectures.x86_64.artifacts.ibmcloud.formats["qcow2.gz"].disk.location')</codeblock></li>
+            <li>Linux on IBM Z® and IBM® LinuxONE (s390x):
+<codeblock outputclass="language-terminal">export RHCOS_URL=$(openshift-install coreos print-stream-json | jq -r '.architectures.s390x.artifacts.ibmcloud.formats["qcow2.gz"].disk.location')</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Obtain the boot image:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Download the image by using the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ curl -L -o /tmp/rhcos-new.qcow2.gz "${RHCOS_URL}"</codeblock>
+              <p><codeph>RHCOS_URL</codeph> is the environment variable you created in a previous step.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Decompress the downloaded image by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gunzip /tmp/rhcos-new.qcow2.gz</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Upload the boot image to the default IBM Cloud Cloud Object Storage (COS) bucket:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Obtain the CRN for your COS bucket and set the CRN in an environment variable by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export COS_CRN=$(ibmcloud resource service-instance "${RESOURCE_GROUP}-cos" --output json | jq -r '.[0].crn')</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Optional: Check that the CRN is correct by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ echo ${COS_CRN}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Configure the default COS bucket with the CRN by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ibmcloud cos config crn --crn "${COS_CRN}"</codeblock>
+              <p><codeph>COS_CRN</codeph> is the environment variable you created in a previous step.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Upload the boot image to the COS bucket by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ibmcloud cos object-put --bucket "${RESOURCE_GROUP}-vsi-image" --key "rhcos-new.qcow2" --body /tmp/rhcos-new.qcow2 --region "${REGION}"</codeblock>
+              <p><codeph>RESOURCE_GROUP</codeph> and <codeph>REGION</codeph> are environment variables you created in previous steps.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Optional: Check that image was uploaded to the COS bucket by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ibmcloud cos objects --bucket "${RESOURCE_GROUP}-vsi-image" --region "${REGION}"</codeblock>
+              <p><codeph>RESOURCE_GROUP</codeph> and <codeph>REGION</codeph> are environment variables you created in previous steps.</p>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">OK
+Found 2 objects in bucket 'xxxxxx-ibm3h-9pbgg-vsi-image':</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Set an environment variable to create a descriptive name for your boot image:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export IMAGE_NAME="&lt;descriptive_image_name&gt;"</codeblock>
+              <p>Setting a descriptive name for your boot image, such as using the Red Hat Enterprise Linux CoreOS (RHCOS) version number in the image name, makes it easier to track which version is currently deployed if you update the cluster in the future.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a custom image for your IBM Cloud Virtual Private Cloud (VPC) from the uploaded boot image by running one of the following commands, based on your cluster architecture:
+</cmd>
+            <info>
+              <div>
+                <ul>
+                  <li>Linux (x86_64, amd64):
+<codeblock outputclass="language-terminal">$ ibmcloud is image-create "${RESOURCE_GROUP}-${IMAGE_NAME}" --file "cos://${REGION}/${RESOURCE_GROUP}-vsi-image/rhcos-new.qcow2" --os-name rhel-coreos-stable-amd64 --resource-group-name "${RESOURCE_GROUP}"</codeblock><p>You must set  the <codeph>--os-name</codeph> argument to <codeph>rhel-coreos-stable-amd64</codeph> as shown. This parameter configures several Red Hat Enterprise Linux CoreOS (RHCOS) default values that are required.</p><p><codeph>RESOURCE_GROUP</codeph>, <codeph>IMAGE_NAME</codeph>, and <codeph>REGION</codeph> are environment variables you created in previous steps.</p></li>
+                  <li>Linux on IBM Z® and IBM® LinuxONE (s390x):
+<codeblock outputclass="language-terminal">$ ibmcloud is image-create "${RESOURCE_GROUP}-${IMAGE_NAME}" --file "cos://${REGION}/${RESOURCE_GROUP}-vsi-image/rhcos-new.qcow2" --os-name red-8-s390x-byol --resource-group-name "${RESOURCE_GROUP}"</codeblock><p>You must set  the <codeph>--os-name</codeph> argument to <codeph>red-8-s390x-byol</codeph> as shown. This parameter configures several Red Hat Enterprise Linux CoreOS (RHCOS) default values that are required.</p><p><codeph>RESOURCE_GROUP</codeph>, <codeph>IMAGE_NAME</codeph>, and <codeph>REGION</codeph> are environment variables you created in previous steps.</p></li>
+                </ul>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Optional: Observe the new image being uploaded until its status changes from <codeph>pending</codeph> to <codeph>available</codeph>.
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ watch ibmcloud is image "${RESOURCE_GROUP}-${IMAGE_NAME}"</codeblock>
+              <p><codeph>RESOURCE_GROUP</codeph> and <codeph>IMAGE_NAME</codeph> are environment variables you created in previous steps.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Update each of your compute machine sets to include the new boot image:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Obtain the name of your machine sets for use in the following step by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get machineset -n openshift-machine-api</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                                 DESIRED   CURRENT   READY   AVAILABLE   AGE
+rhhdrbk-b5564-4pcm9-worker-0         3         3         3       3           123m
+ci-ln-xj96skb-72292-48nm5-worker-d   1         1         1       1           27m</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Edit a machine set to update the <codeph>image</codeph> field in the <codeph>providerSpec</codeph> stanza to add your boot image by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc patch machineset &lt;machineset-name&gt; -n openshift-machine-api --type merge \
+  -p '{"spec":{"template":{"spec":{"providerSpec":{"value":{"image":"'${RESOURCE_GROUP}'-'${IMAGE_NAME}'"}}}}}}'</codeblock>
+              <p>Replace <codeph>&lt;machineset_name&gt;</codeph> with the name of your machine set.</p>
+              <p><codeph>IMAGE_NAME</codeph> is the environment variable you created in a previous step.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If boot image skew enforcement in your cluster is set to the manual mode, update the version of the new boot image in the <codeph>MachineConfiguration</codeph> object as described in "Updating the boot image skew enforcement version".</cmd>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Scale up a machine set to check that the new node is using the new boot image:
+<div><ol><li>Increase the machine set replicas by one to trigger a new machine by running the following command:
+<codeblock outputclass="language-terminal">$ oc scale --replicas=&lt;count&gt; machineset &lt;machineset_name&gt; -n openshift-machine-api</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;count&gt;</codeph></dt><dd>Specifies the total number of replicas, including any existing replicas, that you want for this machine set.</dd></dlentry><dlentry><dt><codeph>&lt;machineset_name&gt;</codeph></dt><dd>Specifies the name of the machine set to scale.</dd></dlentry></dl></li><li>Optional: View the status of the machine set as it provisions by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machines.machine.openshift.io -n openshift-machine-api -w</codeblock><p>It can take several minutes for the machine set to achieve the <codeph>Running</codeph> state.</p></li><li>Verify that the new node has been created and is in the <codeph>Ready</codeph> state by running the following command.
+<codeblock outputclass="language-terminal">$ oc get nodes</codeblock></li><li>Verify that the new node is using the new boot image by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;new_node&gt; -- chroot /host cat /sysroot/.coreos-aleph-version.json</codeblock><p>Replace <codeph>&lt;new_node&gt;</codeph> with the name of your new node.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">{
+# ...
+    "ref": "docker://ostree-image-signed:oci-archive:/rhcos-9.6.20251212-1-ostree.x86_64.ociarchive",
+    "version": "9.6.20251212-1"
+}</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;version&gt;</codeph></dt><dd>Specifies the boot image version.</dd></dlentry></dl></li></ol></div><p>After you migrate all machine sets to the new boot image, the old boot image is no longer needed. You can remove the old boot image from your COS bucket.</p></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

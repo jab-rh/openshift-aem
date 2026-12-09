@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="velero-oomkilled-large-kopia-repos">
+  <title>Velero server terminates with OOMKilled when accessing large Kopia repositories</title>
+  <shortdesc>If the Velero server accesses large Kopia repositories, the Velero pod might crash and report an <codeph>OOMKilled</codeph> event.</shortdesc>
+  <taskbody>
+    <context>
+      <p>During operations that access large Kopia repositories, such as backup deletion or checking repository existence, the Velero pod crashes and reports an <codeph>OOMKilled</codeph> event.</p>
+      <p>This issue is typically caused by high memory usage when the Velero server loads many Kopia index blobs and related repository metadata. When the Backup Repository controller accesses a large-scale repository, the required memory can exceed the default limits.</p>
+      <p>To resolve this issue, identify the peak memory usage and increase the memory limits in the <codeph>DataProtectionApplication</codeph> (DPA) custom resource (CR) so that the Velero server has enough memory to load the repository metadata.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Check the Velero logs around the time of the <codeph>OOMKilled</codeph> event for repository-open or index-loading activity.</cmd>
+      </step>
+      <step>
+        <cmd>Note the approximate maximum memory usage observed for the Velero pod by using a command such as <codeph>oc top pods</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Edit the <codeph>DataProtectionApplication</codeph> CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit dpa <i>&lt;dpa_name&gt;</i> -n openshift-adp</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;dpa_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of your <codeph>DataProtectionApplication</codeph> CR.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Increase the Velero container memory request or limit in the <codeph>spec.configuration.velero.podConfig</codeph> block to exceed the observed peak. For example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">spec:
+  configuration:
+    velero:
+      podConfig:
+        resourceAllocations:
+          limits:
+            memory: <i>&lt;memory_limit&gt;</i>
+          requests:
+            memory: 512Mi</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;memory_limit&gt;</codeph>
+              </dt>
+              <dd>Specifies a value that exceeds the maximum memory usage you observed in the logs, for example, <codeph>2Gi</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Save your changes.
+</cmd>
+        <info>
+          <p>The Velero pod redeploys automatically with the new limits.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the environment and repeat the process if necessary until <codeph>OOMKilled</codeph> events no longer occur.</cmd>
+      </step>
+      <step>
+        <cmd>Record the final stable memory values for your environment to use for future sizing guidance.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

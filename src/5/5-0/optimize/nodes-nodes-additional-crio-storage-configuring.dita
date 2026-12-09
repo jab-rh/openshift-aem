@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-nodes-additional-crio-storage-configuring">
+  <title>Configuring additional CRI-O storage locations</title>
+  <shortdesc>To reduce application startup time and make your applications run more efficiently, you can configure additional storage locations for the CRI-O container engine by using the <codeph>ContainerRuntimeConfig</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>If you are configuring the <codeph>additionalImageStores</codeph> or <codeph>additionalLayerStores</codeph> field, the target storage paths must exist and be accessible on the nodes and the container image or layers must be present in the directory. For network storage, ensure the paths are mounted before applying the configuration.</li>
+        <li>If you are configuring the <codeph>additionalLayerStores</codeph> field, you must meet the following additional prerequisites:
+<ul><li>You must install a supported storage plugin binary on each node, such as Stargz Store or Nydus Storage Plugin. You must install the plugin by using one of the following methods:
+<ul><li>Use a daemon set to run the plugin as a privileged container.</li><li>Use a machine config to install the binary and configure it as a systemd service.</li><li>Use Image mode for OpenShift to install the plugin in a custom RHCOS image.</li></ul></li><li>You converted the container images to a lazy-pull-compatible format, such as eStargz or Nydus. See "eStargz format" or "Nydus format" for more information.</li><li>Your container registry must support HTTP range requests.</li></ul></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Use the <codeph>additionalArtifactStores</codeph>, <codeph>additionalImageStores</codeph>, and <codeph>additionalLayerStores</codeph> fields in a <codeph>ContainerRuntimeConfig</codeph> to specify read-only locations where CRI-O stores and resolves OCI artifacts, container images, or container image layers. CRI-O checks these locations in order before falling back to the default storage location.</p>
+      <note type="important">
+        <p>When using multiple <codeph>ContainerRuntimeConfig</codeph> resources, merge all additional storage configurations into a single <codeph>ContainerRuntimeConfig</codeph> for each machine config pool. Multiple <codeph>ContainerRuntimeConfig</codeph> resources affecting the same configuration file might result in only a subset of the changes taking effect.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a YAML file for the <codeph>ContainerRuntimeConfig</codeph> CR similar to the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: ContainerRuntimeConfig
+metadata:
+  name: crio-additional-stores
+spec:
+  machineConfigPoolSelector:
+    matchLabels:
+      pools.operator.machineconfiguration.openshift.io/worker: ""
+  containerRuntimeConfig:
+    additionalArtifactStores:
+      - path: /mnt/ssd-artifacts
+      - path: /mnt/nfs-shared-artifacts
+    additionalImageStores:
+      - path: /mnt/nfs-image-cache
+      - path: /mnt/ssd-images
+    additionalLayerStores:
+      - path: /var/lib/stargz-store</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>spec.machineConfigPoolSelector.matchLabels</codeph>
+                </dt>
+                <dd>Specifies a label associated with the nodes that you want to update.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.containerRuntimeConfig.additionalArtifactStores.path</codeph>
+                </dt>
+                <dd>Optional: Specifies the path to the directory that contains OCI artifacts. CRI-O searches for content in an <codeph>artifacts/</codeph> subdirectory within this path. You can specify up to 10 directories.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.containerRuntimeConfig.additionalImageStores.path</codeph>
+                </dt>
+                <dd>Optional: Specifies the path to an NFS share or other location that contains pre-populated container images. You can specify up to 10 directories.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.containerRuntimeConfig.additionalLayerStores.path</codeph>
+                </dt>
+                <dd>Optional: Specifies the path to the directory that contains lazy-pull-compatible-formatted container image layers. You can specify up to 5 directories.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>The specified path must meet the following criteria:</p>
+          <div>
+            <ul>
+              <li>Contains between 1 and 256 characters</li>
+              <li>Is an absolute path, starting with the <codeph>/</codeph> character</li>
+              <li>Contains only alphanumeric characters: <codeph>a-z</codeph>, <codeph>A-Z</codeph>, <codeph>0-9</codeph>, <codeph>/</codeph>, <codeph>.</codeph>, <codeph>_</codeph>, and <codeph>-</codeph></li>
+              <li>Cannot contain consecutive forward slashes</li>
+            </ul>
+          </div>
+          <p>You can configure any combination of these three additional CRI-O storage locations.</p>
+          <p>For a layer store, the MCO automatically appends the <codeph>:ref</codeph> suffix to the path when writing to the <codeph>storage.conf</codeph> file. This suffix switches the container storage library from storing actual image layers (blobs) to storing references (pointers) to where those layers can be found, which is required for the lazy-pulling plugins. You do not need to include the suffix in the <codeph>ContainerRuntimeConfig</codeph> path.</p>
+          <note type="note">
+            <p>If a path does not exist or is inaccessible at runtime, CRI-O generates a warning and continues with the remaining stores. The default storage location is always used as a fallback.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ContainerRuntimeConfig</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;container_runtime_config&gt;.yaml</codeblock>
+          <p>Replace <codeph>&lt;container_runtime_config&gt;</codeph> with the name of the YAML file.</p>
+          <p>After you configure any of these new storage locations, the Machine Config Operator (MCO) reboots the affected nodes with the new configuration.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>After the nodes have returned to the <codeph>Ready</codeph> status, check that the new stores have been added to the node configuration:
+<ol><li>Start a debug pod by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock><p>where <codeph>&lt;node_name&gt;</codeph> specifies the name of one of the nodes in the affected machine config pool.</p></li><li>Set <codeph>/host</codeph> as the root directory within the debug shell by running the following command:
+<codeblock outputclass="language-terminal">sh-5.1# chroot /host</codeblock><ul><li>For an artifact store, review the contents of the <codeph>/etc/crio/crio.conf.d/01-ctrcfg-additionalArtifactStores</codeph> file by running the following command:
+<codeblock outputclass="language-terminal">sh-5.1# cat /etc/crio/crio.conf.d/01-ctrcfg-additionalArtifactStores</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">[crio]
+  [crio.runtime]
+    additional_artifact_stores = ["/mnt/ssd-artifacts", "/mnt/nfs-shared-artifacts"]</codeblock></li><li>For an image store, review the contents of the <codeph>/etc/containers/storage.conf</codeph> file by running the following command:
+<codeblock outputclass="language-terminal">sh-5.1# cat /etc/containers/storage.conf</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">[storage]
+  [storage.options]
+   additionalimagestores = ["/mnt/nfs-image-cache", "/mnt/ssd-images"]</codeblock></li><li>For a layer store, review the contents of the <codeph>/etc/containers/storage.conf</codeph> file by running the following command:
+<codeblock outputclass="language-terminal">sh-5.1# cat /etc/containers/storage.conf</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">[storage]
+  [storage.options]
+   additionallayerstores = ["/var/lib/stargz-store:ref"]</codeblock></li></ul></li></ol></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

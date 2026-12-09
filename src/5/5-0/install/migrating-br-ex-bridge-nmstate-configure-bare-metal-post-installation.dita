@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="migrating-br-ex-bridge-nmstate_configure-bare-metal-post-installation">
+  <title>Migrating a configured br-ex bridge to NMState</title>
+  <shortdesc>If you used the <codeph>configure-ovs.sh</codeph> shell script to set a <codeph>br-ex</codeph> bridge during cluster installation, you can migrate the <codeph>br-ex</codeph> bridge to NMState as a postinstallation task. NMState provides a declarative and idempotent way to handle configuring the <codeph>br-ex</codeph> bridge.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You used the <codeph>configure-ovs.sh</codeph> shell script to set a <codeph>br-ex</codeph> bridge for your cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>The initial steps in the procedure do not show example configurations. For detailed example configurations that would represent objects to create during cluster installation, see the "Creating a manifest object that includes a customized br-ex bridge" link in the <i>Additional resources</i> section.</p>
+      </note>
+      <p>After you migrate your configured <codeph>br-ex</codeph> bridge to NMState, you cannot reverse the operation. This means that you cannot migrate back to the shell script version of the <codeph>br-ex</codeph> bridge.</p>
+      <note type="important">
+        <p>Misconfiguring any files that form part of the migration operation can cause disruptive changes to your cluster. Reverting these changes might not always be possible.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an NMState configuration file for your customized <codeph>br-ex</codeph> bridge network. In a later step, the <codeph>MachineConfig</codeph> object saves the NMState configuration file in the <codeph>/etc/nmstate/openshift</codeph> directory path.</cmd>
+      </step>
+      <step>
+        <cmd>Use the <codeph>cat</codeph> command to base64-encode the contents of the NMState configuration file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat &lt;nmstate_configuration&gt;.yaml | base64</codeblock>
+          <p>Replace <codeph>&lt;nmstate_configuration&gt;</codeph> with the name of your NMState resource YAML file.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>MachineConfig</codeph> manifest file and define a customized <codeph>br-ex</codeph> bridge network configuration in the file. Specify the path to the <codeph>base64-encoded</codeph> NMState configuration file. This embeds the file contents in the <codeph>MachineConfig</codeph> manifest file.
+</cmd>
+        <info>
+          <note type="important">
+            <p>To ensure network stability and performance, you must explicitly declare the MTU in the manifest for every interface. Do not rely on automatic MTU configuration. The MTU configured on a bridge port or VLAN-tagged interface must not exceed the maximum frame size supported by the attached physical medium. A mismatch causes packet fragmentation or connectivity loss.</p>
+          </note>
+          <p>You can use NMState to apply various network settings across cluster nodes. As an example, the following configuration sets the MTU to <codeph>9000</codeph> for both a physical device and a bridge interface. You must encode the file in base64 format and then embed the output in a <codeph>MachineConfig</codeph> manifest file. The <codeph>MachineConfig</codeph> manifest file writes to <codeph>/etc/nmstate/openshift/cluster.yml</codeph> or a per-node path under <codeph>/etc/nmstate/openshift/</codeph>.</p>
+          <p>
+            <b>NMState file before encoding</b>
+          </p>
+          <codeblock outputclass="language-yaml"># ...
+interfaces:
+# ...
+- name: enp2s0
+  type: ethernet
+  state: up
+  mtu: 9000
+# ...
+- name: br-ex
+  type: ovs-interface
+  state: up
+  copy-mac-from: enp2s0
+  mtu: 9000
+# ...</codeblock>
+          <p>
+            <b>MachineConfig embeds the encoded file</b>
+          </p>
+          <codeblock outputclass="language-yaml"># ...
+  kind: MachineConfig
+  metadata:
+# ...
+spec:
+  config:
+# ...
+    storage:
+      files:
+      - contents:
+          source: data:text/plain;charset=utf-8;base64,&lt;base64_encoded_nmstate_configuration&gt;
+# ...
+        path: /etc/nmstate/openshift/cluster.yml
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the updates from the <codeph>MachineConfig</codeph> object to your cluster by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;machine_config&gt;.yml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a bare <codeph>MachineConfig</codeph> object but do not make any configuration changes to the file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: master
+  name: 10-force-reboot-master
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+    storage:
+      files:
+      - contents:
+          source: data:text/plain;charset=utf-8;base64,
+        mode: 0644
+        overwrite: true
+        path: /etc/force-reboot
+---
+apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: worker
+  name: 10-force-reboot-worker
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+    storage:
+      files:
+      - contents:
+          source: data:text/plain;charset=utf-8;base64,
+        mode: 0644
+        overwrite: true
+        path: /etc/force-reboot
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Start a reboot operation by applying the bare <codeph>MachineConfig</codeph> object configuration to your cluster by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;bare_machine_config&gt;.yml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the bare <codeph>MachineConfig</codeph> object by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete machineconfig &lt;machine_config_name&gt;</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Use the <codeph>nmstatectl</codeph> tool to check the configuration for the <codeph>br-ex</codeph> bridge interface by running the following command. The tool checks a node that runs the <codeph>br-ex</codeph> bridge interface. The tool does not check the location where you deployed the <codeph>MachineConfig</codeph> objects.
+<codeblock outputclass="language-terminal">$ sudo nmstatectl show br-ex</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

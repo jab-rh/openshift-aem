@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-creating-nrop-cr-hosted-control-plane">
+  <title>Create the NUMAResourcesOperator custom resource for hosted control planes</title>
+  <shortdesc>After you install the NUMA Resources Operator, create the <codeph>NUMAResourcesOperator</codeph> custom resource (CR). The CR instructs the NUMA Resources Operator to install all the cluster infrastructure that is needed to support the NUMA-aware scheduler on hosted control planes, including daemon sets and APIs.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>Installed the NUMA Resources Operator.</li>
+      </ul>
+    </prereq>
+    <context>
+      <div>
+        <p>Creating the NUMAResourcesOperator custom resource for hosted control planes is a Technology Preview feature only.</p>
+        <note type="important">
+          <p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p>
+          <p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p>
+        </note>
+      </div>
+    </context>
+    <steps>
+      <step>
+        <cmd>Export the management cluster kubeconfig file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export KUBECONFIG=&lt;path-to-management-cluster-kubeconfig&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Find the <codeph>node-pool-name</codeph> for your cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig="$MGMT_KUBECONFIG" get np -A</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAMESPACE   NAME                     CLUSTER       DESIRED NODES   CURRENT NODES   AUTOSCALING   AUTOREPAIR   VERSION   UPDATINGVERSION   UPDATINGCONFIG   MESSAGE
+clusters    democluster-us-east-1a   democluster   1               1               False         False        5.0.0    False             False</codeblock>
+          <p>The <codeph>node-pool-name</codeph> is the <codeph>NAME</codeph> field in the output. In this example, the <codeph>node-pool-name</codeph> is <codeph>democluster-us-east-1a</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file named <codeph>nrop-hcp.yaml</codeph> with at least the following content:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: nodetopology.openshift.io/v1
+kind: NUMAResourcesOperator
+metadata:
+  name: numaresourcesoperator
+spec:
+  nodeGroups:
+  - poolName: democluster-us-east-1a
+# ...</codeblock>
+          <ul>
+            <li><codeph>spec.nodeGroups.poolName</codeph>: Specifies the <codeph>poolName</codeph>. The example shows the <codeph>node-pool-name</codeph> pool name that was retrieved from a previous step.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>On the management cluster, run the following command to list the available secrets:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get secrets -n clusters</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                              TYPE                      DATA   AGE
+builder-dockercfg-25qpp           kubernetes.io/dockercfg   1      128m
+default-dockercfg-mkvlz           kubernetes.io/dockercfg   1      128m
+democluster-admin-kubeconfig      Opaque                    1      127m
+democluster-etcd-encryption-key   Opaque                    1      128m
+democluster-kubeadmin-password    Opaque                    1      126m
+democluster-pull-secret           Opaque                    1      128m
+deployer-dockercfg-8lfpd          kubernetes.io/dockercfg   1      128m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Extract the <codeph>kubeconfig</codeph> file for the hosted cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get secret &lt;SECRET_NAME&gt; -n clusters -o jsonpath='{.data.kubeconfig}' | base64 -d &gt; hosted-cluster-kubeconfig</codeblock>
+          <p>
+            <b>Example</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ oc get secret democluster-admin-kubeconfig -n clusters -o jsonpath='{.data.kubeconfig}' | base64 -d &gt; hosted-cluster-kubeconfig</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Export the hosted cluster <codeph>kubeconfig</codeph> file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export HC_KUBECONFIG=&lt;path_to_hosted-cluster-kubeconfig&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>NUMAResourcesOperator</codeph> CR by running the following command on the hosted cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f nrop-hcp.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the NUMA Resources Operator deployed successfully by running the following command:
+<codeblock outputclass="language-terminal">$ oc get numaresourcesoperators.nodetopology.openshift.io</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                    AGE
+numaresourcesoperator   27s</codeblock></li>
+        <li>After a few minutes, run the following command to verify that the required resources deployed successfully:
+<codeblock outputclass="language-terminal">$ oc get all -n openshift-numaresources</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                                    READY   STATUS    RESTARTS   AGE
+pod/numaresources-controller-manager-7d9d84c58d-qk2mr   1/1     Running   0          12m
+pod/numaresourcesoperator-democluster-7d96r             2/2     Running   0          97s
+pod/numaresourcesoperator-democluster-crsht             2/2     Running   0          97s
+pod/numaresourcesoperator-democluster-jp9mw             2/2     Running   0          97s</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

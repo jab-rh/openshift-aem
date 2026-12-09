@@ -1,0 +1,263 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="ztp-image-based-upgrade-concept">
+  <title>Managing the image-based upgrade at scale using the ImageBasedGroupUpgrade CR on the hub</title>
+  <shortdesc>The <codeph>ImageBasedGroupUpgrade</codeph> CR combines the <codeph>ImageBasedUpgrade</codeph> and <codeph>ClusterGroupUpgrade</codeph> APIs.</shortdesc>
+  <conbody>
+    <p>For example, you can define the cluster selection and rollout strategy with the <codeph>ImageBasedGroupUpgrade</codeph> API in the same way as the <codeph>ClusterGroupUpgrade</codeph> API.
+The stage transitions are different from the <codeph>ImageBasedUpgrade</codeph> API.
+You can use the <codeph>ImageBasedGroupUpgrade</codeph> API to combine several stage transitions, also called actions, into one step that share one rollout strategy.</p>
+    <example>
+      <title>Example <codeph>ImageBasedGroupUpgrade.yaml</codeph></title>
+      <codeblock outputclass="language-yaml">apiVersion: lcm.openshift.io/v1alpha1
+kind: ImageBasedGroupUpgrade
+metadata:
+  name: &lt;filename&gt;
+  namespace: default
+spec:
+  clusterLabelSelectors:
+    - matchExpressions:
+      - key: name
+        operator: In
+        values:
+        - spoke1
+        - spoke4
+        - spoke6
+  ibuSpec:
+    seedImageRef:
+      image: quay.io/seed/image:5.0.0
+      version: 5.0.0
+      pullSecretRef:
+        name: "&lt;seed_pull_secret&gt;"
+    extraManifests:
+      - name: example-extra-manifests
+        namespace: openshift-lifecycle-agent
+    oadpContent:
+      - name: oadp-cm
+        namespace: openshift-adp
+  plan:
+    - actions: ["Prep", "Upgrade", "FinalizeUpgrade"]
+      rolloutStrategy:
+        maxConcurrency: 200
+        timeout: 2400</codeblock>
+      <p>Where:</p>
+      <ul>
+        <li><codeph>clusterLabelSelectors</codeph>: Clusters to upgrade.</li>
+        <li><codeph>seedImageRef</codeph>: Target platform version, the seed image, and the secret required to access the image.</li>
+      </ul>
+    </example>
+    <section>
+      <p>If you add the seed image pull secret in the hub cluster, in the same namespace as the <codeph>ImageBasedGroupUpgrade</codeph> resource, the secret is added to the manifest list for the <codeph>Prep</codeph> stage. The secret is recreated in each spoke cluster in the <codeph>openshift-lifecycle-agent</codeph> namespace.</p>
+    </section>
+    <example>
+      <ul>
+        <li><codeph>extraManifests</codeph>: Optional: Applies additional manifests, which are not in the seed image, to the target cluster. Also applies <codeph>ConfigMap</codeph> objects for custom catalog sources.</li>
+        <li><codeph>oadpContent</codeph>: <codeph>ConfigMap</codeph> resources that contain the OADP <codeph>Backup</codeph> and <codeph>Restore</codeph> CRs.</li>
+        <li><codeph>plan</codeph>: Upgrade plan details.</li>
+        <li><codeph>maxConcurrency</codeph>: Number of clusters to update in a batch.</li>
+        <li><codeph>timeout</codeph>: Timeout limit to complete the action in minutes.</li>
+      </ul>
+    </example>
+    <section id="ztp-image-based-upgrade-supported-combinations">
+      <title>Supported action combinations</title>
+      <p>Actions are the list of stage transitions that TALM completes in the steps of an upgrade plan for the selected group of clusters.
+Each <codeph>action</codeph> entry in the <codeph>ImageBasedGroupUpgrade</codeph> CR is a separate step and a step has one or several actions that share the same rollout strategy.
+You can achieve more control over the rollout strategy for each action by separating actions into steps.</p>
+      <p>You can combine these actions differently in your upgrade plan and you can add the next steps later.
+Wait until the earlier steps either complete or fail before adding a step to your plan.
+The first action of an added step for clusters that failed a earlier steps must be either <codeph>Abort</codeph> or <codeph>Rollback</codeph>.</p>
+      <note type="important">
+        <p>You cannot remove actions or steps from an ongoing plan.</p>
+      </note>
+      <p>The following table shows example plans for different levels of control over the rollout strategy:</p>
+      <table>
+        <title>Example upgrade plans</title>
+        <tgroup cols="2">
+          <colspec colname="col_1" colwidth="*"/>
+          <colspec colname="col_2" colwidth="*"/>
+          <thead>
+            <row>
+              <entry>Example plan</entry>
+              <entry>Description</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <codeblock outputclass="language-yaml">plan:
+- actions: ["Prep", "Upgrade", "FinalizeUpgrade"]
+  rolloutStrategy:
+    maxConcurrency: 200
+    timeout: 60</codeblock>
+              </entry>
+              <entry>
+                <p>All actions share the same strategy</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <codeblock outputclass="language-yaml">plan:
+- actions: ["Prep", "Upgrade"]
+  rolloutStrategy:
+    maxConcurrency: 200
+    timeout: 60
+- actions: ["FinalizeUpgrade"]
+  rolloutStrategy:
+    maxConcurrency: 500
+    timeout: 10</codeblock>
+              </entry>
+              <entry>
+                <p>Some actions share the same strategy</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <codeblock outputclass="language-yaml">plan:
+- actions: ["Prep"]
+  rolloutStrategy:
+    maxConcurrency: 200
+    timeout: 60
+- actions: ["Upgrade"]
+  rolloutStrategy:
+    maxConcurrency: 200
+    timeout: 20
+- actions: ["FinalizeUpgrade"]
+  rolloutStrategy:
+    maxConcurrency: 500
+    timeout: 10</codeblock>
+              </entry>
+              <entry>
+                <p>All actions have different strategies</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <note type="important">
+        <p>Clusters that fail one of the actions will skip the remaining actions in the same step.</p>
+      </note>
+      <p>The <codeph>ImageBasedGroupUpgrade</codeph> API accepts the following actions:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>Prep</codeph>
+          </dt>
+          <dd>Start preparing the upgrade resources by moving to the <codeph>Prep</codeph> stage.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>Upgrade</codeph>
+          </dt>
+          <dd>Start the upgrade by moving to the <codeph>Upgrade</codeph> stage.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>FinalizeUpgrade</codeph>
+          </dt>
+          <dd>Complete the upgrade on selected clusters that completed the <codeph>Upgrade</codeph> action by moving to the <codeph>Idle</codeph> stage.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>Rollback</codeph>
+          </dt>
+          <dd>Start a rollback only on successfully upgraded clusters by moving to the <codeph>Rollback</codeph> stage.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>FinalizeRollback</codeph>
+          </dt>
+          <dd>Complete the rollback by moving to the <codeph>Idle</codeph> stage.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>AbortOnFailure</codeph>
+          </dt>
+          <dd>Cancel the upgrade on selected clusters that failed the <codeph>Prep</codeph> or <codeph>Upgrade</codeph> actions by moving to the <codeph>Idle</codeph> stage.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>Abort</codeph>
+          </dt>
+          <dd>Cancel an ongoing upgrade only on clusters that are not yet upgraded by moving to the <codeph>Idle</codeph> stage.</dd>
+        </dlentry>
+      </dl>
+      <p>The following action combinations are supported. A pair of brackets signifies one step in the <codeph>plan</codeph> section:</p>
+      <ul>
+        <li><codeph>["Prep"]</codeph>, <codeph>["Abort"]</codeph></li>
+        <li>
+          <codeph>["Prep", "Upgrade", "FinalizeUpgrade"]</codeph>
+        </li>
+        <li><codeph>["Prep"]</codeph>, <codeph>["AbortOnFailure"]</codeph>, <codeph>["Upgrade"]</codeph>, <codeph>["AbortOnFailure"]</codeph>, <codeph>["FinalizeUpgrade"]</codeph></li>
+        <li>
+          <codeph>["Rollback", "FinalizeRollback"]</codeph>
+        </li>
+      </ul>
+      <p>Use one of the following combinations when you need to resume or cancel an ongoing upgrade from a completely new <codeph>ImageBasedGroupUpgrade</codeph> CR:</p>
+      <ul>
+        <li>
+          <codeph>["Upgrade","FinalizeUpgrade"]</codeph>
+        </li>
+        <li>
+          <codeph>["FinalizeUpgrade"]</codeph>
+        </li>
+        <li>
+          <codeph>["FinalizeRollback"]</codeph>
+        </li>
+        <li>
+          <codeph>["Abort"]</codeph>
+        </li>
+        <li>
+          <codeph>["AbortOnFailure"]</codeph>
+        </li>
+      </ul>
+    </section>
+    <section id="ztp-image-based-upgrade-cluster-labeling">
+      <title>Labeling for cluster selection</title>
+      <p>Use the <codeph>spec.clusterLabelSelectors</codeph> field for initial cluster selection.
+In addition, TALM labels the managed clusters according to the results of their last stage transition.</p>
+      <p>When a stage completes or fails, TALM marks the relevant clusters with the following labels:</p>
+      <ul>
+        <li>
+          <codeph>lcm.openshift.io/ibgu-&lt;stage&gt;-completed</codeph>
+        </li>
+        <li>
+          <codeph>lcm.openshift.io/ibgu-&lt;stage&gt;-failed</codeph>
+        </li>
+      </ul>
+      <p>Use these cluster labels to cancel or roll back an upgrade on a group of clusters after troubleshooting the issues.</p>
+      <note type="important">
+        <p>If you are using the <codeph>ImageBasedGroupUpgrade</codeph> CR to upgrade your clusters, ensure that you update the <codeph>lcm.openshift.io/ibgu-&lt;stage&gt;-completed</codeph> or <codeph>lcm.openshift.io/ibgu-&lt;stage&gt;-failed</codeph> cluster labels properly after performing troubleshooting or recovery steps on the managed clusters.
+This ensures that the TALM continues to manage the image-based upgrade for the cluster.</p>
+      </note>
+      <p>For example, if you want to cancel the upgrade for all managed clusters except for clusters that successfully completed the upgrade, you can add an <codeph>Abort</codeph> action to your plan.
+The <codeph>Abort</codeph> action moves back the <codeph>ImageBasedUpgrade</codeph> CR to the <codeph>Idle</codeph> stage, which cancels the upgrade on clusters that are not yet upgraded.
+Adding a separate <codeph>Abort</codeph> action ensures that the TALM does not perform the <codeph>Abort</codeph> action on clusters that have the <codeph>lcm.openshift.io/ibgu-upgrade-completed</codeph> label.</p>
+      <p>The TALM removes the cluster labels after successfully canceling or finalizing the upgrade.</p>
+    </section>
+    <section id="ztp-image-based-upgrade-status-monitoring">
+      <title>Status monitoring</title>
+      <p>The <codeph>ImageBasedGroupUpgrade</codeph> CR ensures a better monitoring experience by aggregating status reporting for all clusters in one place.
+You can monitor the following actions:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>status.clusters.completedActions</codeph>
+          </dt>
+          <dd>Shows all completed actions defined in the <codeph>plan</codeph> section.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>status.clusters.currentAction</codeph>
+          </dt>
+          <dd>Shows all actions that are currently in progress.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>status.clusters.failedActions</codeph>
+          </dt>
+          <dd>Shows all failed actions along with a detailed error message.</dd>
+        </dlentry>
+      </dl>
+    </section>
+  </conbody>
+</concept>

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="rn-ocp-release-notes-notable-changes">
+  <title>Notable technical changes</title>
+  <shortdesc>This section includes several technical changes for OpenShift Container Platform 5.0.</shortdesc>
+  <refbody>
+    <section>
+      <dl>
+        <dlentry>
+          <dt>The NUMA Resources Operator validates the secondary scheduler image</dt>
+          <dd>
+            <div>
+              <p>Before this update, the NUMA Resources Operator did not validate the image that you set in the <codeph>spec.imageSpec</codeph> field of the <codeph>NUMAResourcesScheduler</codeph> custom resource (CR). Because this CR is cluster-scoped and the scheduler runs with high privileges, a user with write access to the CR could run an arbitrary container image with scheduler privileges.</p>
+              <p>With this release, the NUMA Resources Operator validates the scheduler image by default. The Operator accepts only digest-based image references, such as <codeph>registry.redhat.io/openshift4/noderesourcetopology-scheduler-rhel9@sha256:&lt;digest&gt;</codeph>, and the digest must match one of the trusted scheduler images that are embedded in the Operator for the current or previous release stream. If you specify an image that does not meet these requirements, the <codeph>NUMAResourcesScheduler</codeph> resource enters a <codeph>Degraded</codeph> state with the reason <codeph>InvalidSchedulerImage</codeph>.</p>
+              <note type="important">
+                <p>If you set a custom image in the <codeph>spec.imageSpec</codeph> field of the <codeph>NUMAResourcesScheduler</codeph> CR, for example, a tag-based reference, the resource enters a <codeph>Degraded</codeph> state after you upgrade to this release. To restore the scheduler, perform one of the following actions:</p>
+                <ul>
+                  <li>Update the <codeph>spec.imageSpec</codeph> field to reference the scheduler image by its <codeph>sha256</codeph> digest instead of a tag, and make sure that the image you are using is in the current production stream.</li>
+                  <li>Add the digest of your custom image to the trusted list by setting the <codeph>SCHEDULER_IMAGE_DIGESTS</codeph> environment variable in the Operator subscription.</li>
+                  <li>Disable validation by setting the <codeph>SCHEDULER_IMAGE_VALIDATION</codeph> environment variable to <codeph>false</codeph> in the Operator subscription. Disabling validation removes this security protection, so avoid it unless necessary.</li>
+                </ul>
+              </note>
+              <p><!-- For more information about the NUMA Resources Operator and the <codeph>NUMAResourcesScheduler</codeph> CR, see <xref href="GUID-5baba807-db84-4f13-b6bc-0b2ff13ff843.dita#cnf-numa-aware-scheduling">Scheduling NUMA-aware workloads</xref>.--> (<xref format="html" href="https://issues.redhat.com/browse/OCPBUGS-94176" scope="external">OCPBUGS-94176</xref>)</p>
+            </div>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>The NUMA Resources Operator validates the Resource Topology Exporter image</dt>
+          <dd>
+            <div>
+              <p>Before this update, the NUMA Resources Operator did not validate the Resource Topology Exporter (RTE) image that you set in the <codeph>spec.imageSpec</codeph> field of the <codeph>NUMAResourcesOperator</codeph> custom resource (CR). Because the RTE runs as a daemon set on worker nodes with elevated read privileges, a user with write access to the CR could run an arbitrary container image with those privileges.</p>
+              <p>With this release, the NUMA Resources Operator does not allow a custom RTE image by default. If you set the exporter image in the <codeph>spec.imageSpec</codeph> field of the <codeph>NUMAResourcesOperator</codeph> CR, the resource enters a <codeph>Degraded</codeph> state with the reason <codeph>CustomUserImage</codeph> and the Operator does not reconcile the resource. Leave the <codeph>spec.imageSpec</codeph> field unset so that the Operator uses the default RTE image for your OpenShift Container Platform release. In a disconnected environment, the image mirroring configuration for the Operator container redirects the default image to your internal registry.</p>
+              <note type="important">
+                <p>If you set a custom image in the <codeph>spec.imageSpec</codeph> field of the <codeph>NUMAResourcesOperator</codeph> CR, the resource enters a <codeph>Degraded</codeph> state after you upgrade to this release. To restore the deployment, perform one of the following actions:</p>
+                <ul>
+                  <li>Remove the <codeph>spec.imageSpec</codeph> field from the <codeph>NUMAResourcesOperator</codeph> CR so that the Operator uses the default RTE image.</li>
+                  <li>Disable validation by setting the <codeph>EXPORTER_IMAGE_RESTRICTION</codeph> environment variable to <codeph>false</codeph> in the Operator subscription. Disabling validation removes this security protection, so avoid it unless necessary.</li>
+                </ul>
+              </note>
+              <p><!-- For more information about the NUMA Resources Operator and the <codeph>NUMAResourcesOperator</codeph> CR, see <xref href="GUID-5baba807-db84-4f13-b6bc-0b2ff13ff843.dita#cnf-numa-aware-scheduling">Scheduling NUMA-aware workloads</xref>. --> (<xref format="html" href="https://issues.redhat.com/browse/OCPBUGS-94176" scope="external">OCPBUGS-94176</xref>)</p>
+            </div>
+          </dd>
+        </dlentry>
+      </dl>
+      <dl>
+        <dlentry>
+          <dt>KMS v2 encryption updates (Technology Preview)</dt>
+          <dd>
+            <p>Kubernetes KMS v2 encryption for etcd now uses an OLM-managed architecture where KMS plugins run as sidecar containers alongside the API server, configured through a <codeph>VaultKMSConfig</codeph> custom resource. This release adds direct migration between KMS providers, per-node KMS plugin health reporting, and pre-flight validation of KMS configuration changes. HashiCorp Vault Enterprise is the only supported KMS provider.</p>
+            <p>For more information, see <xref href="../secure/proc-kms-configuring.dita#kms-configuring">Configuring KMS encryption</xref>.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Increase in leader elections</dt>
+          <dd>
+            <p>In this release, a new feature completes a preemptive leader transfer before attempting to defragment the leader. The purpose of the transfer is to lower the risk of a timeout-triggered leader election while the leader is unavailable during defragmentation. While a timeout-based leader election usually indicates a problem, the leader election that is caused by the transfer is an expedited leader election. It does not indicate a problem.</p>
+            <p>This feature safely causes leader elections to increase by, at most during normal operations, once per the etcd Operator defragmentation reconciliation cycle. This increase should not affect the existing <codeph>too many leader election</codeph> alerts. Those alerts are still a reliable indicator for whether the cluster is suffering from excessive, unexpected leader elections, which can potentially cause disruptions.</p>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+  </refbody>
+</reference>

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="virt-removing-interface-from-nodes">
+  <title>Remove an interface from nodes</title>
+  <shortdesc>You can remove an interface from one or more nodes in the cluster by editing the <codeph>NodeNetworkConfigurationPolicy</codeph> object and setting the <codeph>state</codeph> of the interface to <codeph>absent</codeph>.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Removing an interface from a node does not automatically restore the node network configuration to a previous state. If you want to restore the previous state, you will need to define that node network configuration in the policy.</p>
+      <p>If you remove a bridge or bonding interface, any node NICs in the cluster that were previously attached or subordinate to that bridge or bonding interface are placed in a <codeph>down</codeph> state and become unreachable. To avoid losing connectivity, configure the node NIC in the same policy so that it has a status of <codeph>up</codeph> and either DHCP or a static IP address.</p>
+      <note type="note">
+        <p>Deleting the node network policy that added an interface does not change the configuration of the policy on the node. Although a <codeph>NodeNetworkConfigurationPolicy</codeph> is an object in the cluster, the object only represents the requested configuration. Similarly, removing an interface does not delete the policy.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Update the <codeph>NodeNetworkConfigurationPolicy</codeph> manifest used to create the interface. The following example removes a Linux bridge and configures the <codeph>eth1</codeph> NIC with DHCP to avoid losing connectivity:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: &lt;br1-eth1-policy&gt;
+spec:
+  nodeSelector:
+    node-role.kubernetes.io/worker: ""
+  desiredState:
+    interfaces:
+    - name: br1
+      type: linux-bridge
+      state: absent
+    - name: eth1
+      type: ethernet
+      state: up
+      ipv4:
+        dhcp: true
+        enabled: true</codeblock>
+          <ul>
+            <li><codeph>metadata.name</codeph> defines the name of the policy.</li>
+            <li><codeph>spec.nodeSelector</codeph> defines the <codeph>nodeSelector</codeph> parameter. This parameter is optional. If you do not include the <codeph>nodeSelector</codeph> parameter, the policy applies to all nodes in the cluster. This example uses the <codeph>node-role.kubernetes.io/worker: ""</codeph> node selector to select all worker nodes in the cluster.</li>
+            <li><codeph>spec.desiredState.interfaces</codeph> defines the name, type, and desired state of an interface. This example creates both Linux bridge and Ethernet networking interfaces. Setting <codeph>state: absent</codeph> removes the interface.</li>
+            <li><codeph>spec.desiredState.interfaces.ipv4</codeph> defines <codeph>ipv4</codeph> settings for the interface. These settings are optional. If you do not use <codeph>dhcp</codeph>, you can either set a static IP or leave the interface without an IP address. Setting <codeph>enabled: true</codeph> enables <codeph>ipv4</codeph> in this example.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the policy on the node and remove the interface:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;filename.yaml&gt;</codeblock>
+          <p>Where <codeph>&lt;filename.yaml&gt;</codeph> is the filename of the policy manifest.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="core-cluster-upgrade-z-stream">
+  <title>Updating clusters with z-stream releases</title>
+  <shortdesc>You can update clusters to z-stream patch releases by using RHACM policies and Topology Aware Lifecycle Manager (TALM).
+Z-stream updates apply security fixes and bug fixes with minimal risk and should be performed regularly to maintain cluster security.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have completed the pre-update health check successfully.</li>
+        <li>TALM is installed and configured on the Red Hat Advanced Cluster Management (RHACM) hub cluster.</li>
+        <li>A z-stream patch release is available on the Red Hat Customer Portal.</li>
+        <li>A recent etcd backup exists that was created within the past 24 hours.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Apply z-stream updates as soon as they become available to address critical vulnerabilities and maintain security compliance.</p>
+      <note type="note">
+        <p>The following procedure uses <codeph>spoke1</codeph> and <codeph>spoke2</codeph> as example cluster names. Replace these with your actual cluster names throughout.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Verify the current cluster version by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get clusterversion</codeblock>
+          <p>The following example shows the output:</p>
+          <codeblock outputclass="language-terminal">NAME      VERSION   AVAILABLE   PROGRESSING   SINCE   STATUS
+version   4.20.0    True        False         30d     Cluster version is 4.20.0</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check for available z-stream updates by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm upgrade</codeblock>
+          <p>The following example shows the output:</p>
+          <codeblock outputclass="language-terminal">Cluster version is 4.20.0
+
+Upstream is unset, so the cluster will use an appropriate default.
+Channel: stable-4.20 (available channels: candidate-4.20, eus-4.20, fast-4.20, stable-4.20)
+
+Recommended updates:
+
+  VERSION     IMAGE
+  4.20.1      quay.io/openshift-release-dev/ocp-release@sha256:abc123...
+  4.20.2      quay.io/openshift-release-dev/ocp-release@sha256:def456...</codeblock>
+          <p>Review the OpenShift Container Platform release notes for the target version to identify security fixes and bug fixes included in the z-stream release.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a RHACM policy for the z-stream update:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: core-upgrade-4.20.1-policy
+  namespace: openshift-upgrade-policies
+spec:
+  remediationAction: inform
+  disabled: false
+  policy-templates:
+  - objectDefinition:
+      apiVersion: policy.open-cluster-management.io/v1
+      kind: ConfigurationPolicy
+      metadata:
+        name: upgrade-cluster-version
+      spec:
+        remediationAction: inform
+        severity: high
+        object-templates:
+        - complianceType: musthave
+          objectDefinition:
+            apiVersion: config.openshift.io/v1
+            kind: ClusterVersion
+            metadata:
+              name: version
+            spec:
+              channel: stable-4.20
+              desiredUpdate:
+                version: 4.20.1</codeblock>
+          <p>Replace <codeph>4.20.1</codeph> with your target z-stream version.
+The policy is set to <codeph>inform</codeph> so it does not immediately push the update.
+The <codeph>ClusterGroupUpgrade</codeph> custom resource (CR) enforces the policy at the scheduled update time.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the policy to the RHACM hub cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f core-upgrade-4.20.1-policy.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the policy and placement resources were created by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get policy core-upgrade-4.20.1-policy -n openshift-upgrade-policies
+$ oc get placementbinding -n openshift-upgrade-policies
+$ oc get placement -n openshift-upgrade-policies</codeblock>
+          <p>The following example shows the output:</p>
+          <codeblock outputclass="language-terminal">NAME                           REMEDIATION ACTION   COMPLIANCE STATE   AGE
+core-upgrade-4.20.1-policy    inform               NonCompliant       30s</codeblock>
+          <p>If no <codeph>PlacementBinding</codeph> or <codeph>Placement</codeph> exists, the policy will not apply to any clusters.
+Create appropriate placement resources for your target clusters.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>ClusterGroupUpgrade</codeph> CR for the z-stream update:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: core-zstream-upgrade-4.20.1
+  namespace: openshift-upgrade-policies
+spec:
+  clusters:
+  - spoke1
+  - spoke2
+  managedPolicies:
+  - core-upgrade-4.20.1-policy
+  enable: false
+  remediationStrategy:
+    maxConcurrency: 2
+    timeout: 60</codeblock>
+          <p>where:</p>
+          <div>
+            <ul>
+              <li><codeph>clusters</codeph>: Specifies your target cluster names.</li>
+              <li><codeph>maxConcurrency</codeph>: Specifies the number of clusters to update simultaneously.</li>
+              <li><codeph>timeout</codeph>: Specifies the maximum time in minutes to wait for each cluster update. For example, 60 equals 1 hour per cluster.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply and enable the <codeph>ClusterGroupUpgrade</codeph> CR to start the update by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f core-zstream-cgu.yaml
+$ oc patch cgu core-zstream-upgrade-4.20.1 \
+  -n openshift-upgrade-policies \
+  --type merge \
+  -p '{"spec":{"enable":true}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the update progress by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get cgu core-zstream-upgrade-4.20.1 -n openshift-upgrade-policies -w
+$ oc --context=spoke1 get clusterversion -w
+$ oc --context=spoke1 get co</codeblock>
+          <p>The <codeph>ClusterGroupUpgrade</codeph> CR progresses through these states:</p>
+          <div>
+            <ul>
+              <li><codeph>Preparing</codeph>: TALM validates cluster readiness</li>
+              <li><codeph>InProgress</codeph>: Clusters are updating</li>
+              <li><codeph>Complete</codeph>: All clusters successfully updated</li>
+            </ul>
+          </div>
+          <p>Operators update sequentially during the z-stream update.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify the cluster version and Operator health by running the following commands:
+<codeblock outputclass="language-terminal">$ oc --context=spoke1 get clusterversion -o jsonpath='{.items[0].status.desired.version}'
+$ oc --context=spoke1 get co</codeblock><p>The cluster version must show the target z-stream version.
+All Operators must show <codeph>AVAILABLE=True</codeph>, <codeph>PROGRESSING=False</codeph>, <codeph>DEGRADED=False</codeph>.</p></li>
+        <li>Check workload health by running the following command:
+<codeblock outputclass="language-terminal">$ oc --context=spoke1 get pods -A | grep -v Running | grep -v Completed</codeblock><p>Pods must not show unexpected failures or crash loops.</p></li>
+        <li>Verify CNF-specific resources by running the following commands:
+<codeblock outputclass="language-terminal">$ oc --context=spoke1 get performanceprofile
+$ oc --context=spoke1 get ptpconfig -n openshift-ptp
+$ oc --context=spoke1 get sriovnetworknodepolicy -n openshift-sriov-network-operator</codeblock><p>All custom resources must show expected status.</p></li>
+        <li>Run smoke tests for critical workloads to ensure functionality after the update.</li>
+      </ol>
+    </result>
+    <tasktroubleshooting>
+      <ul>
+        <li>If the <codeph>ClusterGroupUpgrade</codeph> CR is stuck in <codeph>Preparing</codeph> state, check policy compliance in RHACM by running the following command:
+<codeblock outputclass="language-terminal">$ oc get policy core-upgrade-4.20.1-policy -n openshift-upgrade-policies</codeblock></li>
+        <li>If a cluster Operator becomes degraded during the update, check Operator logs by running the following command:
+<codeblock outputclass="language-terminal">$ oc --context=spoke1 logs -n openshift-&lt;operator_namespace&gt; deployment/&lt;operator_deployment&gt;</codeblock></li>
+        <li>If the update exceeds the timeout, investigate slow nodes or image pull issues by running the following command:
+<codeblock outputclass="language-terminal">$ oc --context=spoke1 get events -A --sort-by='.lastTimestamp' | tail -20</codeblock></li>
+      </ul>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="nodes-pods-adjust-resources-in-place-about">
+  <title>About in-place pod resizing</title>
+  <shortdesc>You can use in-place pod resizing to change the CPU and memory resources for containers within a running pod without suffering the downtime or state loss associated with a pod restart.</shortdesc>
+  <refbody>
+    <section>
+      <p>The standard methods for changing pod CPU and memory resources cause the pod to be re-created, potentially causing disruption. You can use in-place pod resizing to scale pod resources up or down without application disruption.</p>
+      <p>When using in-place pod resizing to change CPU or memory resources, you can control whether a pod is restarted by configuring a resize policy in the pod specification. The following example resize policy requires a pod restart upon changing the memory resources, but prevents a restart for CPU resource changes.</p>
+      <p>
+        <b>Example resource policy</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: resize-demo
+spec:
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: pause
+# ...
+    resizePolicy:
+    - resourceName: cpu
+      restartPolicy: NotRequired
+    - resourceName: memory
+      restartPolicy: RestartContainer</codeblock>
+      <p>where:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>spec.containers.resizePolicy</codeph>
+          </dt>
+          <dd>Specifies a resize policy.</dd>
+        </dlentry>
+      </dl>
+      <note type="note">
+        <p>Memory limits cannot be decreased unless the resize policy for <codeph>memory</codeph> is <codeph>RestartContainer</codeph>.</p>
+      </note>
+      <p>You cannot add or modify a resize policy to an existing pod, but you can add or edit the policy in the pod’s owner object, such as a deployment, if the pod has an owner object.</p>
+      <p>Using in-place pod resizing requires that you use the <codeph>--subresource resize</codeph> flag when editing a pod in the OpenShift CLI (<codeph>oc</codeph>), as shown in the following examples:</p>
+      <p>
+        <b>Example commands</b>
+      </p>
+      <codeblock outputclass="language-terminal">$ oc edit pod &lt;pod_name&gt;  --subresource resize</codeblock>
+      <codeblock outputclass="language-terminal">$ oc apply -f &lt;file_name&gt;.yaml --subresource resize</codeblock>
+      <codeblock outputclass="language-terminal">$ oc patch pod &lt;pod_name&gt; --subresource resize --patch \
+  '{"spec":{"containers":[{"name":"pause", "resources":{"requests":{"cpu":"800m"}, "limits":{"cpu":"800m"}}}]}}'</codeblock>
+      <p>Because you need to use the <codeph>--subresource resize</codeph> flag with a resize policy, you cannot edit the pod resources in the OpenShift Container Platform web console.</p>
+      <p>If the resize policy is <codeph>NotRequired</codeph> and you change the request or limits, the pod is not restarted.</p>
+      <codeblock outputclass="language-terminal">$ oc get pods</codeblock>
+      <p>
+        <b>Example output</b>
+      </p>
+      <codeblock outputclass="language-terminal">NAME                          READY   STATUS    RESTARTS     AGE
+resize-pod                    1/1     Running   0            5s</codeblock>
+      <p>If the resize policy is <codeph>RestartContainer</codeph> and you change the request or limits, the pod is restarted.</p>
+      <codeblock outputclass="language-terminal">$ oc get pods</codeblock>
+      <p>
+        <b>Example output</b>
+      </p>
+      <codeblock outputclass="language-terminal">NAME                         READY   STATUS    RESTARTS    AGE
+resize-pod                   1/1     Running   1 (5s ago)  5s</codeblock>
+      <p>After making the resource changes, the pod status conditions indicate the state of a resize request by using the following messages:</p>
+      <ul>
+        <li><codeph>PodResizeInProgress</codeph>: The kubelet is able to allocate the requested resources and the change is being applied.</li>
+        <li><codeph>PodResizePending</codeph>: The kubelet cannot immediately make the change for one of the following reasons:
+<ul><li><codeph>Infeasible</codeph>: The requested resize cannot be executed on the current node. For example, requesting more resources than the node has available would result in an <codeph>Infeasible</codeph> condition.</li><li><codeph>Deferred</codeph>: The requested resize is currently not possible, but might become possible at a later time. For example, if another pod is removed from the node, the requested resources might become available. The kubelet retries the resize when conditions on the node change.</li></ul></li>
+        <li><codeph>Error</codeph>: The kubelet is experiencing an error during the resource allocation and reports the reason for the error in the message field.</li>
+      </ul>
+      <p>
+        <b>Example status for an infeasible change</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: resize-demo
+# ...
+status:
+  conditions:
+  - lastProbeTime: "2025-09-03T15:00:50Z"
+    lastTransitionTime: "2025-09-03T15:00:50Z"
+    message: 'Node didn''t have enough capacity: cpu, requested: 1000000, capacity:
+      3500'
+    reason: Infeasible
+    status: "True"
+    type: PodResizePending</codeblock>
+      <p>Note the following limitations:</p>
+      <ul>
+        <li>In-place pod resizing is not supported for non-restartable init containers and ephemeral containers.</li>
+        <li>In-place pod resizing is not allowed if the changes violate other pod mutability constraints, such as the pod QoS class.</li>
+        <li>Pods managed by a static <codeph>cpuManagerPolicy</codeph> or <codeph>memoryManagerPolicy</codeph> parameter cannot be resized with in-place pod resizing.</li>
+        <li>Pods utilizing swap memory must use the <codeph>RestartContainer</codeph> policy for memory requests with in-place pod resizing.</li>
+      </ul>
+    </section>
+  </refbody>
+</reference>

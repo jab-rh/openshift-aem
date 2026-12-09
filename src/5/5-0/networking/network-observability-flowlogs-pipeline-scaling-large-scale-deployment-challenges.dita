@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="network-observability-flowlogs-pipeline-scaling-large-scale-deployment-challenges">
+  <title>Performance challenges in large-scale deployments</title>
+  <shortdesc>In large-scale deployments, each <codeph>flowlogs-pipeline</codeph> instance independently queries the Kubernetes API server to enrich flows with metadata, resulting in a linear increase in API queries as instances scale.</shortdesc>
+  <conbody>
+    <p>The <codeph>flowlogs-pipeline</codeph> component enriches network flow data with Kubernetes metadata, such as pod names, labels, and namespace information. To retrieve this metadata, each <codeph>flowlogs-pipeline</codeph> instance independently queries the Kubernetes API server using informers that watch for resource changes.</p>
+    <section id="api-server-load-at-scale">
+      <title>API server load at scale</title>
+      <p>In the default deployment model, the number of API queries increases linearly with the number of <codeph>flowlogs-pipeline</codeph> instances:</p>
+      <ul>
+        <li>Each <codeph>flowlogs-pipeline</codeph> pod maintains separate informers for pods, nodes, services, and other Kubernetes resources.</li>
+        <li>Every informer establishes a watch connection to the API server.</li>
+        <li>Resource updates are sent independently to each <codeph>flowlogs-pipeline</codeph> instance.</li>
+      </ul>
+      <p>For example, in a cluster with 10 <codeph>flowlogs-pipeline</codeph> processor pods, the API server handles 10 times the watch connections and update notifications compared to a single instance. As you scale <codeph>flowlogs-pipeline</codeph> horizontally to handle increased network traffic, the API server load multiplies accordingly.</p>
+    </section>
+    <section id="resource-consumption-patterns">
+      <title>Resource consumption patterns</title>
+      <p>This architecture creates several performance challenges:</p>
+      <dl>
+        <dlentry>
+          <dt>Memory footprint</dt>
+          <dd>Each <codeph>flowlogs-pipeline</codeph> instance maintains a full in-memory cache of all watched Kubernetes resources. In large clusters with thousands of pods and services, this cache can consume significant memory per instance.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>CPU utilization</dt>
+          <dd>Processing redundant API server updates and maintaining separate caches increases CPU usage across all <codeph>flowlogs-pipeline</codeph> pods.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>API server impact</dt>
+          <dd>The cumulative load from multiple <codeph>flowlogs-pipeline</codeph> instances can degrade API server performance, potentially affecting other cluster components that depend on the API server for critical operations.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Network bandwidth</dt>
+          <dd>Duplicate resource updates consume network bandwidth between the API server and <codeph>flowlogs-pipeline</codeph> instances.</dd>
+        </dlentry>
+      </dl>
+      <p>These resource consumption patterns become particularly pronounced in clusters with:</p>
+      <ul>
+        <li>High pod churn rates where applications frequently scale up and down</li>
+        <li>Large numbers of namespaces and services</li>
+        <li>Multiple <codeph>flowlogs-pipeline</codeph> instances deployed to handle high network traffic volumes</li>
+      </ul>
+    </section>
+  </conbody>
+</concept>

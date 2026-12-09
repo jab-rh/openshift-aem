@@ -1,0 +1,226 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="rotating-bound-service-keys">
+  <title>Rotating Google Cloud OIDC bound service account signer keys</title>
+  <shortdesc>You can rotate the bound service account signer key for an OpenShift Container Platform cluster
+on Google Cloud
+that uses the Cloud Credential Operator (CCO) in manual mode with
+GCP Workload Identity.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the OpenShift CLI (<codeph>oc</codeph>) as a user with the <codeph>cluster-admin</codeph> role.</li>
+      </ul>
+      <ul>
+        <li>You have added one of the following authentication options to the Google Cloud account that the <codeph>ccoctl</codeph> utility uses:
+<ul><li>The <b>IAM Workload Identity Pool Admin</b> role</li><li>The following granular permissions:
+<div><ul><li><codeph>storage.objects.create</codeph></li><li><codeph>storage.objects.delete</codeph></li></ul></div></li></ul></li>
+        <li>You have configured the <codeph>ccoctl</codeph> utility.</li>
+        <li>Your cluster is in a stable state.
+You can confirm that the cluster is stable by running the following command:
+<codeblock outputclass="language-terminal">$ oc adm wait-for-stable-cluster --minimum-stable-period=5s</codeblock></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>To rotate the key, you delete the existing key on your cluster, which causes the Kubernetes API server to create a new key.
+To reduce authentication failures during this process, you must immediately add the new public key to the existing issuer file.
+After the cluster is using the new key for authentication, you can remove any remaining keys.</p>
+      <note type="important">
+        <p>The process to rotate OIDC bound service account signer keys is disruptive and takes a significant amount of time.
+Some steps are time-sensitive.
+Before proceeding, observe the following considerations:</p>
+        <ul>
+          <li>Read the following steps and ensure that you understand and accept the time requirement.
+The exact time requirement varies depending on the individual cluster, but it is likely to require at least one hour.</li>
+          <li>To reduce the risk of authentication failures, ensure that you understand and prepare for the time-sensitive steps.</li>
+          <li>During this process, you must refresh all service accounts and restart all pods on the cluster.
+These actions are disruptive to workloads.
+To mitigate this impact, you can temporarily halt these services and then redeploy them when the cluster is ready.</li>
+        </ul>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Configure the following environment variables:
+</cmd>
+        <info>
+          <codeblock outputclass="language-text">CURRENT_ISSUER=$(oc get authentication cluster -o jsonpath='{.spec.serviceAccountIssuer}')
+GCP_BUCKET=$(echo ${CURRENT_ISSUER} | cut -d "/" -f4)
+CLUSTER_NAME=${GCP_BUCKET%-*}</codeblock>
+          <note type="note">
+            <p>Your cluster might differ from this example, and the resource names might not be derived identically from the cluster name.
+Ensure that you specify the correct corresponding resource names for your cluster.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a temporary directory to use and assign it an environment variable by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ TEMPDIR=$(mktemp -d)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To cause the Kubernetes API server to create a new bound service account signing key, you delete the next bound service account signing key.
+</cmd>
+        <info>
+          <note type="important">
+            <p>After you complete this step, the Kubernetes API server starts to roll out a new key.
+To reduce the risk of authentication failures, complete the remaining steps as quickly as possible.
+The remaining steps might be disruptive to workloads.</p>
+          </note>
+          <p>When you are ready, delete the next bound service account signing key by running the following command:</p>
+          <codeblock outputclass="language-terminal">$ oc delete secrets/next-bound-service-account-signing-key \
+  -n openshift-kube-apiserver-operator</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Download the public key from the service account signing key secret that the Kubernetes API server created by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get secret/next-bound-service-account-signing-key \
+  -n openshift-kube-apiserver-operator \
+  -ojsonpath='{ .data.service-account\.pub }' | base64 \
+  -d &gt; ${TEMPDIR}/serviceaccount-signer.public</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Use the public key to create a <codeph>keys.json</codeph> file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ccoctl gcp create-workload-identity-provider \
+  --dry-run \
+  --output-dir=${TEMPDIR} \
+  --public-key-file=${TEMPDIR}/serviceaccount-signer.public \
+  --name fake \
+  --project fake \
+  --workload-identity-pool fake</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>--dry-run</codeph>
+              </dt>
+              <dd>The dry run mode outputs files, including the new <codeph>keys.json</codeph> file, to the disk without making API calls.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>--public-key-file</codeph>
+              </dt>
+              <dd>The path to the public key that you downloaded in the previous step.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>--name</codeph>
+              </dt>
+              <dd>Some parameters do not require real values because the <codeph>--dry-run</codeph> option does not make any API calls.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Rename the <codeph>keys.json</codeph> file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cp ${TEMPDIR}/&lt;number&gt;-keys.json ${TEMPDIR}/jwks.new.json</codeblock>
+          <p>where <codeph>&lt;number&gt;</codeph> is a two-digit numerical value that varies depending on your environment.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Download the existing <codeph>keys.json</codeph> file from the cloud provider by running the following command:
+</cmd>
+        <info>
+          <ul>
+            <li>For Google Cloud clusters that store OIDC keys in a public bucket, run the following command:
+<codeblock outputclass="language-terminal">$ gcloud storage cp gs://${GCP_BUCKET}/keys.json ${TEMPDIR}/jwks.current.json</codeblock></li>
+            <li>For Google Cloud clusters that attach OIDC keys directly to the workload identity pool, run the following command:
+<codeblock outputclass="language-terminal">$ gcloud iam workload-identity-pools providers describe \
+  --format json \
+  --location global \
+  --workload-identity-pool ${CLUSTER_NAME} ${CLUSTER_NAME} \
+  | jq -r ".oidc.jwksJson" &gt; ${TEMPDIR}/jwks.current.json</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Combine the two <codeph>keys.json</codeph> files by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ jq -s '{ keys: map(.keys[])}' ${TEMPDIR}/jwks.current.json ${TEMPDIR}/jwks.new.json &gt; ${TEMPDIR}/jwks.combined.json</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To enable authentication for the old and new keys during the rotation, upload the combined <codeph>keys.json</codeph> file to the cloud provider by running the following command:
+</cmd>
+        <info>
+          <ul>
+            <li>For Google Cloud clusters that store OIDC keys in a public bucket, run the following command:
+<codeblock outputclass="language-terminal">$ gcloud storage cp ${TEMPDIR}/jwks.combined.json gs://${GCP_BUCKET}/keys.json</codeblock></li>
+            <li>For Google Cloud clusters that attach OIDC keys directly to the workload identity pool, run the following command:
+<codeblock outputclass="language-terminal">$ gcloud iam workload-identity-pools providers update-oidc ${CLUSTER_NAME} \
+  --location=global \
+  --workload-identity-pool=${CLUSTER_NAME} \
+  --jwk-json-path=${TEMPDIR}/jwks.combined.json</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the Kubernetes API server to update and use the new key.
+You can monitor the update progress by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm wait-for-stable-cluster</codeblock>
+          <p>This process might take 15 minutes or longer.
+The following output indicates that the process is complete:</p>
+          <codeblock outputclass="language-text">All clusteroperators are stable</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To ensure that all pods on the cluster use the new key, you must restart them.
+</cmd>
+        <info>
+          <note type="important">
+            <p>This step maintains uptime for services that are configured for high availability across multiple nodes, but might cause downtime for any services that are not.</p>
+          </note>
+          <p>Restart all of the pods in the cluster by running the following command:</p>
+          <codeblock outputclass="language-terminal">$ oc adm reboot-machine-config-pool mcp/worker mcp/master</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the restart and update process by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm wait-for-node-reboot nodes --all</codeblock>
+          <p>This process might take 15 minutes or longer.
+The following output indicates that the process is complete:</p>
+          <codeblock outputclass="language-text">All nodes rebooted</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the update progress by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm wait-for-stable-cluster</codeblock>
+          <p>This process might take 15 minutes or longer.
+The following output indicates that the process is complete:</p>
+          <codeblock outputclass="language-text">All clusteroperators are stable</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Replace the combined <codeph>keys.json</codeph> file with the updated <codeph>keys.json</codeph> file on the cloud provider by running the following command:
+</cmd>
+        <info>
+          <ul>
+            <li>For Google Cloud clusters that store OIDC keys in a public bucket, run the following command:
+<codeblock outputclass="language-terminal">$ gcloud storage cp ${TEMPDIR}/jwks.new.json gs://${GCP_BUCKET}/keys.json</codeblock></li>
+            <li>For Google Cloud clusters that attach OIDC keys directly to the workload identity pool, run the following command:
+<codeblock outputclass="language-terminal">$ gcloud iam workload-identity-pools providers update-oidc ${CLUSTER_NAME} \
+  --location=global \
+  --workload-identity-pool=${CLUSTER_NAME} \
+  --jwk-json-path=${TEMPDIR}/jwks.new.json</codeblock></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

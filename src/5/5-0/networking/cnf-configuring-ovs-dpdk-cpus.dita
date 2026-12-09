@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-configuring-ovs-dpdk-cpus">
+  <title>Reserve OVS-DPDK CPUs with a performance profile</title>
+  <shortdesc>Create or update a <codeph>PerformanceProfile</codeph> custom resource (CR) that reserves CPUs for OVS-DPDK by setting <codeph>spec.cpu.ovsDpdk</codeph>. You can optionally add the <codeph>performance.openshift.io/cpu-load-balancing-ovs-dpdk</codeph> annotation in the same CR to disable kernel scheduler load balancing on the OVS-DPDK CPUs.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have identified whether workload partitioning was enabled at cluster installation (<codeph>cpuPartitioningMode: AllNodes</codeph>).</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Generate a base performance profile by using the Performance Profile Creator (PPC) tool with <codeph>must-gather</codeph> data from your cluster:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Collect <codeph>must-gather</codeph> data from the cluster by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm must-gather</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Generate the base profile by running the PPC tool:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ podman run --entrypoint performance-profile-creator \
+  -v &lt;path_to_must_gather&gt;:/must-gather:z \
+  registry.redhat.io/openshift4/ose-cluster-node-tuning-rhel9-operator:v5.0 \
+  --must-gather-dir-path /must-gather \
+  --mcp-name=&lt;mcp_name&gt; \
+  --profile-name=ovs-dpdk-isolation \
+  --reserved-cpu-count=&lt;reserved_count&gt; \
+  --ovs-dpdk-cpu-count=&lt;ovs_dpdk_count&gt; \
+  --rt-kernel=true \
+  --split-reserved-cpus-across-numa=false \
+  --power-consumption-mode=ultra-low-latency \
+  &gt; my-performance-profile.yaml</codeblock>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;path_to_must_gather&gt;</codeph>
+                    </dt>
+                    <dd>Replace with the path to the <codeph>must-gather</codeph> output directory created by the <codeph>oc adm must-gather</codeph> command. The directory name follows the pattern <codeph>must-gather.local.&lt;id&gt;</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;mcp_name&gt;</codeph>
+                    </dt>
+                    <dd>Replace with the name of the machine config pool for the target nodes. For single-node OpenShift, use <codeph>--mcp-name=master</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;reserved_count&gt;</codeph>
+                    </dt>
+                    <dd>Replace with the number of CPUs to reserve for platform and cluster management.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;ovs_dpdk_count&gt;</codeph>
+                    </dt>
+                    <dd>Replace with the number of CPUs to reserve for OVS-DPDK. When you specify this parameter, the PPC tool populates <codeph>spec.cpu.ovsDpdk</codeph> with the specified number of CPUs.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+              <note type="note">
+                <p>For more information about other PPC arguments, see "Running the Performance Profile Creator using Podman".</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Review and edit the generated profile to ensure that the CPUs in <codeph>spec.cpu.ovsDpdk</codeph> are on the same NUMA node as the OVS-DPDK NICs by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat my-performance-profile.yaml</codeblock>
+          <p>The PPC tool allocates CPUs by count and ensures they are siblings on the same physical core, but does not consider NUMA locality relative to the OVS-DPDK NICs. Verify that the <codeph>ovsDpdk</codeph> CPUs match the NUMA node identified in the prerequisites. If the allocated CPUs are on the wrong NUMA node, edit the <codeph>ovsDpdk</codeph> field to specify CPUs from the correct NUMA node. Ensure that the CPUs you specify are not already in the <codeph>reserved</codeph> set.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>If workload partitioning is not enabled on your cluster, edit the generated PerformanceProfile to add the <codeph>strict-cpu-reservation</codeph> annotation. This prevents <codeph>Burstable</codeph> and <codeph>BestEffort</codeph> pods from running on reserved CPUs:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: performance.openshift.io/v2
+kind: PerformanceProfile
+metadata:
+  name: ovs-dpdk-isolation
+  annotations:
+    kubeletconfig.experimental: |
+      {
+       "cpuManagerPolicyOptions":{"strict-cpu-reservation":"true"}
+      }
+spec:
+  cpu:
+    isolated: "4-7"
+    ovsDpdk: "2-3"
+    reserved: "0-1"
+  machineConfigPoolSelector:
+    pools.operator.machineconfiguration.openshift.io/worker: ""
+  nodeSelector:
+    node-role.kubernetes.io/worker: ""</codeblock>
+          <note type="note">
+            <p>If workload partitioning is enabled, skip this step.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: To disable kernel scheduler load balancing on the OVS-DPDK CPUs, add the <codeph>performance.openshift.io/cpu-load-balancing-ovs-dpdk</codeph> annotation set to <codeph>disable</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: performance.openshift.io/v2
+kind: PerformanceProfile
+metadata:
+  name: ovs-dpdk-isolation
+  annotations:
+    performance.openshift.io/cpu-load-balancing-ovs-dpdk: "disable"
+    kubeletconfig.experimental: |
+      {
+       "cpuManagerPolicyOptions":{"strict-cpu-reservation":"true"}
+      }
+spec:
+  cpu:
+    isolated: "4-7"
+    ovsDpdk: "2-3"
+    reserved: "0-1"
+  machineConfigPoolSelector:
+    pools.operator.machineconfiguration.openshift.io/worker: ""
+  nodeSelector:
+    node-role.kubernetes.io/worker: ""</codeblock>
+          <p>Omit the <codeph>kubeletconfig.experimental</codeph> annotation if workload partitioning is enabled on your cluster.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the performance profile by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f my-performance-profile.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the Machine Config Operator to apply the configuration and for the target nodes to reboot. Confirm that the relevant machine config pool has finished updating by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get mcp -w</codeblock>
+          <p>The pool that matches your profile selector must show <codeph>UPDATED=True</codeph> and <codeph>UPDATING=False</codeph>. Press Ctrl+C to stop watching.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the performance profile is available by running the following command:
+<codeblock outputclass="language-terminal">$ oc get performanceprofile ovs-dpdk-isolation -o yaml</codeblock><p>Check the status conditions in the output. The <codeph>Available</codeph> condition must have <codeph>status: "True"</codeph> and the <codeph>Degraded</codeph> condition must have <codeph>status: "False"</codeph>.</p><p>A properly configured system generates an output similar to this healthy profile example:</p><codeblock outputclass="language-yaml">status:
+  conditions:
+  - status: "True"
+    type: Available
+  - status: "False"
+    type: Degraded
+  runtimeClass: performance-ovs-dpdk-isolation</codeblock><note type="note"><p>If the <codeph>Degraded</codeph> condition shows <codeph>status: "True"</codeph> with <codeph>reason: OvsDpdkCPUsPrerequisiteNotMet</codeph>, the OVS-DPDK CPU feature requires strict CPU reservation. Verify that workload partitioning is enabled or that you have added the <codeph>kubeletconfig.experimental</codeph> annotation to configure <codeph>strict-cpu-reservation</codeph> in the performance profile, then reapply the profile.</p></note></li>
+        <li>Verify that <codeph>kubelet</codeph> reserved system CPUs are the union of <codeph>reserved</codeph> and <codeph>ovsDpdk</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ oc get --raw "/api/v1/nodes/&lt;node_name&gt;/proxy/configz" | \
+  python3 -c 'import sys,json; print(json.load(sys.stdin)["kubeletconfig"]["reservedSystemCPUs"])'</codeblock><p>The reported set must equal the union of <codeph>reserved</codeph> and <codeph>ovsDpdk</codeph>. For example, with <codeph>reserved: "0-1"</codeph> and <codeph>ovsDpdk: "2-3"</codeph>, the output is <codeph>0-3</codeph>.</p></li>
+        <li>Start a debug session on a node that matches the performance profile by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock></li>
+        <li>Set <codeph>/host</codeph> as the root directory for the debug shell by running the following command:
+<codeblock outputclass="language-terminal"># chroot /host</codeblock></li>
+        <li>Verify that kernel boot parameters include the OVS-DPDK CPUs by running the following command:
+<codeblock outputclass="language-terminal"># cat /proc/cmdline</codeblock><p>Confirm the following:</p><ul><li><codeph>isolcpus</codeph> includes the union of <codeph>isolated</codeph> and <codeph>ovsDpdk</codeph> CPUs.</li><li><codeph>nohz_full</codeph> and <codeph>rcu_nocbs</codeph> include the <codeph>ovsDpdk</codeph> CPUs.</li><li><codeph>systemd.cpu_affinity</codeph> does not include the <codeph>ovsDpdk</codeph> CPUs.</li></ul></li>
+        <li>Verify that IRQ balancing excludes the OVS-DPDK CPUs by running the following command:
+<codeblock outputclass="language-terminal"># grep -E "^IRQBALANCE_BANNED_CPUS=" /etc/sysconfig/irqbalance</codeblock><p>Confirm that <codeph>IRQBALANCE_BANNED_CPUS</codeph> includes a hex mask that covers the <codeph>ovsDpdk</codeph> CPUs. For example, <codeph>ovsDpdk: "2-3"</codeph> (CPUs 2 and 3) produces <codeph>IRQBALANCE_BANNED_CPUS=c</codeph>. The mask value is not zero-padded.</p></li>
+        <li>Verify that the default SMP affinity mask excludes the OVS-DPDK CPUs by running the following command:
+<codeblock outputclass="language-terminal"># cat /proc/irq/default_smp_affinity</codeblock><p>The mask must clear the bits for <codeph>ovsDpdk</codeph> CPUs. For example, with <codeph>ovsDpdk: "2-3"</codeph> on an 8-CPU node, the output is <codeph>f3</codeph>.</p></li>
+        <li>Verify that the OVS-DPDK cgroup slice has the correct exclusive CPUs assigned by running the following command:
+<codeblock outputclass="language-terminal"># cat /sys/fs/cgroup/ovs.slice/ovs-vswitchd.service/ovsdpdk.slice/cpuset.cpus.exclusive</codeblock><p>The output must match the <codeph>ovsDpdk</codeph> value from the performance profile. For example, with <codeph>ovsDpdk: "2-3"</codeph>, the output is <codeph>2-3</codeph>.</p></li>
+      </ol>
+      <note type="note">
+        <p>These checks confirm that the platform configuration for OVS-DPDK CPU isolation is in place. Measuring OVS-DPDK dataplane throughput and packet loss requires your OVS-DPDK application test environment.</p>
+      </note>
+    </result>
+  </taskbody>
+</task>

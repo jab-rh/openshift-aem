@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="rhcos-add-extensions">
+  <title>Add extensions to RHCOS</title>
+  <shortdesc>You can add software packages to Red Hat Enterprise Linux CoreOS (RHCOS) systems by using extension packages to add a minimal set of features to specific nodes.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Have a running OpenShift Container Platform cluster (version 4.6 or later).</li>
+        <li>Log in to the cluster as a user with administrative privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>RHCOS is a minimal container-oriented op-system-base-full operating system, designed to provide a common set of capabilities to OpenShift Container Platform clusters across all platforms. Although adding software packages to RHCOS systems is generally discouraged, you can add any of the following extensions to extend RHCOS:</p>
+      <ul>
+        <li><b>usbguard</b>: The <codeph>usbguard</codeph> extension protects RHCOS systems from attacks by intrusive USB devices. For <codeph>usbguard</codeph>, you must create additional <codeph>MachineConfig</codeph> objects to start and enable the services as described in the following procedure. For more information, see <xref format="html" href="https://access.redhat.com/documentation/en-us/red_hat_enterprise_linux/9/html-single/security_hardening/index#usbguard_protecting-systems-against-intrusive-usb-devices" scope="external">USBGuard</xref>.</li>
+        <li><b>kerberos</b>: The <codeph>kerberos</codeph> extension provides a mechanism that allows both users and machines to identify themselves to the network to receive defined, limited access to the areas and services that an administrator has configured. For more information, see <xref format="html" href="https://access.redhat.com/documentation/en-us/red_hat_enterprise_linux/7/html/system-level_authentication_guide/using_kerberos" scope="external">Using Kerberos</xref>, including how to set up a Kerberos client and mount a Kerberized NFS share.</li>
+        <li><b>sandboxed-containers</b>: The <codeph>sandboxed-containers</codeph> extension contains RPMs for Kata, QEMU, and its dependencies. For more information, see <xref format="html" href="https://docs.redhat.com/en/documentation/openshift_sandboxed_containers/latest" scope="external">OpenShift Sandboxed Containers</xref>.</li>
+        <li><b>ipsec</b>: The <codeph>ipsec</codeph> extension contains RPMs for libreswan and NetworkManager-libreswan.</li>
+        <li><b>wasm</b>: The <codeph>wasm</codeph> extension enables Developer Preview functionality in OpenShift Container Platform for users who want to use WASM-supported workloads.</li>
+        <li><b>sysstat</b>: Adding the <codeph>sysstat</codeph> extension provides additional performance monitoring for OpenShift Container Platform nodes, including the system activity reporter (<codeph>sar</codeph>) command for collecting and reporting information.</li>
+        <li><b>kernel-devel</b>: The <codeph>kernel-devel</codeph> extension provides kernel headers and makefiles sufficient to build modules against the kernel package.</li>
+      </ul>
+      <p>The following procedure describes how to use a machine config to add one or more extensions to your RHCOS nodes.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a Butane configuration file named <codeph>80-worker-usbguard.bu</codeph> to add the extension, manage the configuration files, and enable the service.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">variant: openshift
+version: 5.0.0
+metadata:
+  name: 80-worker-usbguard
+  labels:
+    machineconfiguration.openshift.io/role: worker
+extensions:
+  - usbguard
+storage:
+  files:
+    - path: /etc/usbguard/usbguard-daemon.conf
+      mode: 0600
+      overwrite: true
+      contents:
+        inline: |
+          RuleFile=/etc/usbguard/rules.conf
+          PresentDevicePolicy=apply-policy
+          IPCAllowedGroups=wheel
+    - path: /etc/usbguard/rules.conf
+      mode: 0600
+      overwrite: false
+      contents:
+        inline: |
+          allow id 1d6b:0002 serial "0000:00:14.0" name "EHCI Host Controller"
+systemd:
+  units:
+    - name: usbguard.service
+      enabled: true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Convert the Butane configuration into a <codeph>MachineConfig</codeph> manifest by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ butane 80-worker-usbguard.bu -o 80-worker-usbguard.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>MachineConfig</codeph> to the cluster by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f 80-worker-usbguard.yaml</codeblock>
+          <p>This sets all compute nodes to install the <codeph>usbguard</codeph> RPM package, write the required configuration files, and enable the systemd daemon within a single node rollout cycle.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Check that the new machine config was successfully created by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get machineconfig 80-worker-usbguard</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                GENERATEDBYCONTROLLER IGNITIONVERSION AGE
+80-worker-usbguard                        3.5.0           57s</codeblock></li>
+        <li>Check that the machine config is now applied and that the nodes are not in a degraded state. This operation might take a few minutes. The worker pool will show the updates in progress, as each machine successfully has the new machine config applied:
+<codeblock outputclass="language-terminal">$ oc get machineconfigpool</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME   CONFIG             UPDATED UPDATING DEGRADED MACHINECOUNT READYMACHINECOUNT UPDATEDMACHINECOUNT DEGRADEDMACHINECOUNT AGE
+master rendered-master-35 True    False    False    3            3                 3                   0                    34m
+worker rendered-worker-d8 False   True     False    3            1                 1                   0                    34m</codeblock></li>
+        <li>After the pool reports <codeph>UPDATED</codeph> as <codeph>True</codeph>, verify that the extension package was installed and that the service is running normally by debugging a compute node. You can complete these tasks by running the following commands:
+<codeblock outputclass="language-terminal">$ oc get node | grep worker</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                        STATUS  ROLES    AGE   VERSION
+ip-10-0-169-2.us-east-2.compute.internal    Ready   worker   102m  v1.36.3</codeblock><codeblock outputclass="language-terminal">$ oc debug node/ip-10-0-169-2.us-east-2.compute.internal</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">...
+To use host binaries, run `chroot /host`
+sh-4.4# chroot /host
+sh-4.4# rpm -q usbguard
+usbguard-0.7.4-4.el8.x86_64.rpm
+...
+sh-4.4# systemctl status usbguard.service
+usbguard.service - USBGuard daemon
+        Loaded: loaded (/usr/lib/systemd/system/usbguard.service; enabled; preset: disabled)
+        Active: active (running)</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

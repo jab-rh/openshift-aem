@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="etcd-crashloop-after-quota-increase">
+  <title>Recovering etcd from CrashLoopBackOff after increasing backend quota</title>
+  <shortdesc>If you increase the <codeph>backendQuotaGiB</codeph> setting and the etcd pods enter a <codeph>CrashLoopBackOff</codeph> state, verify whether the failure is memory-related, confirm control plane sizing, and follow supported member recovery steps.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have cluster administrator access.</li>
+        <li>Control plane node memory meets sizing guidance for the configured <codeph>backendQuotaGiB</codeph> setting, or you can increase node memory before recovery.</li>
+      </ul>
+      <p>Before you begin this procedure, it is useful to have a current etcd backup, but it is not required.</p>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Verify whether etcd containers were out-of-memory by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n openshift-etcd -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.containerStatuses[*]}{.name}{": "}{.lastState.terminated.reason}{" "}{end}{"\n"}{end}'</codeblock>
+          <p>If the reason is <codeph>OOMKilled</codeph>, insufficient memory is the likely cause.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the node memory and the etcd resident memory by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm top nodes --selector=node-role.kubernetes.io/control-plane=</codeblock>
+          <p>In the OpenShift Container Platform web console, in the <b>Observe</b> → <b>Metrics</b> view, query <codeph>process_resident_memory_bytes{job="etcd"}</codeph> and compare results to the sizing table in "Selectable etcd database size for large clusters".</p>
+        </info>
+      </step>
+      <step>
+        <cmd>If control plane memory is below the recommended range for your configured quota, increase memory on all control plane nodes before proceeding. Recovery attempts fail if nodes remain undersized.</cmd>
+      </step>
+      <step>
+        <cmd>Take a restorable etcd snapshot before member-level recovery by running <codeph>cluster-backup.sh</codeph> on a control plane node. For more information, see "Backing up and restoring etcd data". Save the snapshot and static pod resources to a secure location outside the cluster.
+</cmd>
+        <info>
+          <p>Optionally, collect supplemental diagnostics by entering the following command:</p>
+          <codeblock outputclass="language-terminal">$ oc adm inspect co/etcd</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>For a single crash-looping etcd member with sufficient memory and no data corruption, complete the following steps:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Follow the steps in "Replacing an unhealthy etcd member whose etcd pod is crashlooping" to replace the unhealthy member.</cmd>
+          </substep>
+          <substep>
+            <cmd>Verify etcd cluster health by entering the following commands:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get etcd cluster -o yaml</codeblock>
+              <codeblock outputclass="language-terminal">$ oc get pods -n openshift-etcd</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If recovery fails after memory correction and member replacement, collect must-gather logs and contact Red Hat Support. Do not attempt unsupported quota decreases.</cmd>
+      </step>
+      <step>
+        <cmd>If you must run at a lower <codeph>backendQuotaGiB</codeph>, restore the cluster from an etcd backup taken before the quota increase.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>All etcd pods in <codeph>openshift-etcd</codeph> are <codeph>Running</codeph> and ready.</li>
+        <li>The <codeph>oc get etcd cluster -o jsonpath='{.items[0].status.conditions[?(@.type=="EtcdMembersAvailable")].status}'</codeph> command returns <codeph>True</codeph>.</li>
+        <li>No recurring <codeph>OOMKilled</codeph> terminations occur on etcd containers.</li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "technicalContent/dtd/concept.dtd">
+<concept id="GUID-f29e9c28-2f7d-41a9-b256-454aa702010d">
+  <title>Network observability automatic installation process</title>
+<shortdesc>When you run the openshift-install program with the <codeph>NetworkObservabilityInstall</codeph> feature gate enabled, cluster installation automatically deploys network observability. You do not need to add configuration to install-config.yaml unless you want to override the defaults.</shortdesc>
+  <conbody>
+    <section id="installation-flow">
+      <title>Installation flow</title>
+      <p>If the <codeph>NetworkObservabilityInstall</codeph> feature gate is not enabled, automatic network observability installation does not occur during cluster creation.</p>
+      <p>When the feature gate is enabled, you can choose one of the following outcomes:</p>
+      <dl>
+        <dlentry>
+          <dt>Default (enabled on supported cluster types)</dt>
+          <dd>
+            <p>Standard multi-node and hosted control planes clusters enable network observability by default. You do not need to add or change the <codeph>networkObservability</codeph> section in your <codeph>install-config.yaml</codeph> file.</p>
+            <p>With this default configuration:</p>
+            <ul>
+              <li>The Cluster Network Operator (CNO) automatically installs network observability on standard multi-node clusters and hosted control planes clusters.</li>
+              <li>Single-node OpenShift clusters do not install network observability by default due to resource constraints.</li>
+            </ul>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Do not install</dt>
+          <dd>
+            <p>Add the following configuration to your <codeph>install-config.yaml</codeph> file to prevent installation on all cluster types:</p>
+            <codeblock outputclass="language-yaml">networking:
+  networkObservability:
+    installationPolicy: NoAction</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Always install and enable</dt>
+          <dd>
+            <p>Add the following configuration to your <codeph>install-config.yaml</codeph> file to install network observability on all cluster types, including single-node OpenShift clusters:</p>
+            <codeblock outputclass="language-yaml">networking:
+  networkObservability:
+    installationPolicy: InstallAndEnable</codeblock>
+          </dd>
+        </dlentry>
+      </dl>
+      <p>During cluster installation, the following sequence occurs:</p>
+      <ol>
+        <li>You optionally configure the <codeph>networking.networkObservability.installationPolicy</codeph> field in the <codeph>install-config.yaml</codeph> file to override the default behavior.</li>
+        <li>The <codeph>openshift-install</codeph> program generates the Network CR using the network observability configuration in the <codeph>install-config.yaml</codeph> file.</li>
+        <li>The Cluster Network Operator (CNO) reads the <codeph>installationPolicy</codeph> field in the Network custom resource (CR) if it exists. Based on the <codeph>installationPolicy</codeph> value and your cluster type, the CNO applies the default, <codeph>NoAction</codeph>, or <codeph>InstallAndEnable</codeph> outcome.</li>
+        <li>If the policy enables installation on your cluster type, the CNO:
+          <ul>
+            <li>Installs the Network Observability Operator</li>
+            <li>Creates a default <codeph>FlowCollector</codeph> configuration that starts collecting network flow data</li>
+          </ul>
+        </li>
+        <li>If the effective policy is <codeph>NoAction</codeph>, the CNO skips network observability installation.</li>
+      </ol>
+      <note type="note">
+        <p>The automatic installation process deploys the Network Observability Operator in the <codeph>netobserv-operator</codeph> namespace and creates the FlowCollector in the <codeph>netobserv</codeph> namespace, the same namespaces used by standard Operator installation.</p>
+      </note>
+    </section>
+    <section id="configuration-copying">
+      <title>Configuration copying</title>
+      <p>When you override the default behavior, the <codeph>install-config.yaml</codeph> file contains the network observability configuration. The following example sets <codeph>installationPolicy</codeph> to <codeph>InstallAndEnable</codeph>:</p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+baseDomain: example.com
+networking:
+  networkObservability:
+    installationPolicy: InstallAndEnable</codeblock>
+      <p>The Network custom resource (CR) copies this configuration during cluster creation:</p>
+      <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: Network
+metadata:
+  name: cluster
+spec:
+  networkObservability:
+    installationPolicy: InstallAndEnable</codeblock>
+      <p>The CNO installs the Network Observability Operator only once during cluster creation or upgrade. After installation, the CNO does not monitor or reinstall the Operator if you remove it.</p>
+      <p>The CNO supports only two installation policies: <codeph>InstallAndEnable</codeph> and <codeph>NoAction</codeph>. The CNO never removes network observability components.</p>
+      <note type="note">
+        <p>To prevent automatic installation during an upgrade from OpenShift Container Platform 4.22 to 5.0, set <codeph>installationPolicy</codeph> to <codeph>NoAction</codeph> in the Network CR before upgrading.</p>
+      </note>
+    </section>
+  </conbody>
+</concept>

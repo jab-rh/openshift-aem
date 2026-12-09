@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-configure-proxy_install-on-nutanix-ipi">
+  <title>Configuring the cluster-wide proxy during installation</title>
+  <shortdesc>Production environments can deny direct access to the internet and instead have an HTTP or HTTPS proxy available. You can configure a new OpenShift Container Platform
+cluster to use a proxy by configuring the proxy settings in the <codeph>install-config.yaml</codeph> file.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have an existing <codeph>install-config.yaml</codeph> file.</li>
+        <li>You have reviewed the sites that your cluster requires access to and determined whether any of them need to bypass the proxy. By default, the proxy handles all cluster egress traffic, including calls to hosting cloud provider APIs. You added sites to the <codeph>Proxy</codeph> object’s <codeph>spec.noProxy</codeph> field to bypass the proxy if necessary.
+<note type="note"><p>The <codeph>Proxy</codeph> object <codeph>status.noProxy</codeph> field includes the values of the <codeph>networking.machineNetwork[].cidr</codeph>, <codeph>networking.clusterNetwork[].cidr</codeph>, and <codeph>networking.serviceNetwork[]</codeph> fields from your installation configuration.</p><p>For installations on Amazon Web Services (AWS), Google Cloud, Microsoft Azure, and Red Hat OpenStack Platform (RHOSP), the <codeph>Proxy</codeph> object <codeph>status.noProxy</codeph> field also includes the instance metadata endpoint (<codeph>169.254.169.254</codeph>).</p></note></li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Edit your <codeph>install-config.yaml</codeph> file and add the proxy settings. For example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+baseDomain: my.domain.com
+proxy:
+  httpProxy: http://&lt;username&gt;:&lt;pswd&gt;@&lt;ip&gt;:&lt;port&gt;
+  httpsProxy: https://&lt;username&gt;:&lt;pswd&gt;@&lt;ip&gt;:&lt;port&gt;
+  noProxy: example.com
+additionalTrustBundle: |
+    -----BEGIN CERTIFICATE-----
+    &lt;MY_TRUSTED_CA_CERT&gt;
+    -----END CERTIFICATE-----
+additionalTrustBundlePolicy: &lt;policy_to_add_additionalTrustBundle&gt;
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>proxy.httpProxy</codeph>
+              </dt>
+              <dd>Specifies a proxy URL to use for creating HTTP connections outside the cluster. The URL scheme must be <codeph>http</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>proxy.httpsProxy</codeph>
+              </dt>
+              <dd>Specifies a proxy URL to use for creating HTTPS connections outside the cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>proxy.noProxy</codeph>
+              </dt>
+              <dd>Specifies a comma-separated list of destination domain names, IP addresses, or other network CIDRs to exclude from proxying. Preface a domain with <codeph>.</codeph> to match subdomains only. For example, <codeph>.y.com</codeph> matches <codeph>x.y.com</codeph>, but not <codeph>y.com</codeph>. Use <codeph>*</codeph> to bypass the proxy for all destinations.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>additionalTrustBundle</codeph>
+              </dt>
+              <dd>If you specify this value, the installation program generates a config map named <codeph>user-ca-bundle</codeph> in the <codeph>openshift-config</codeph> namespace to hold the additional CA certificates. If you specify <codeph>additionalTrustBundle</codeph> and at least one proxy setting, the <codeph>Proxy</codeph> object references the <codeph>user-ca-bundle</codeph> config map in the <codeph>trustedCA</codeph> field. The Cluster Network Operator then creates a <codeph>trusted-ca-bundle</codeph> config map that merges the contents specified for the <codeph>trustedCA</codeph> parameter with the RHCOS trust bundle. You must set the <codeph>additionalTrustBundle</codeph> field unless an authority from the RHCOS trust bundle signs the proxy’s identity certificate.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>additionalTrustBundlePolicy</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the policy that determines the configuration of the <codeph>Proxy</codeph> object to reference the <codeph>user-ca-bundle</codeph> config map in the <codeph>trustedCA</codeph> field. The allowed values are <codeph>Proxyonly</codeph> and <codeph>Always</codeph>. Use <codeph>Proxyonly</codeph> to reference the <codeph>user-ca-bundle</codeph> config map only when you configure an <codeph>http/https</codeph> proxy. Use <codeph>Always</codeph> to always reference the <codeph>user-ca-bundle</codeph> config map. The default value is <codeph>Proxyonly</codeph>. Optional parameter.</p>
+                <note type="note">
+                  <p>The installation program does not support the proxy <codeph>readinessEndpoints</codeph> field.</p>
+                </note>
+                <note type="note">
+                  <p>If the installation program times out, restart and then complete the deployment by using the <codeph>wait-for</codeph> command of the installation program. For example:</p>
+                  <codeblock outputclass="language-terminal">$ ./openshift-install wait-for install-complete --log-level debug</codeblock>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the file and reference it when installing OpenShift Container Platform.
+</cmd>
+        <info>
+          <p>The installation program creates a cluster-wide proxy named <codeph>cluster</codeph> that uses the proxy settings in the <codeph>install-config.yaml</codeph> file. If you do not give proxy settings, the installation program still creates a <codeph>cluster</codeph><codeph>Proxy</codeph> object, but it has a nil <codeph>spec</codeph>.</p>
+          <note type="note">
+            <p>Only the <codeph>Proxy</codeph> object named <codeph>cluster</codeph> is supported, and you cannot create additional proxies.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="making-disruptive-changes-br-ex-bridge.adoc_configure-bare-metal-post-installation">
+  <title>Making disruptive changes to a customized br-ex bridge</title>
+  <shortdesc>For certain situations, you might need to make disruptive changes to a <codeph>br-ex</codeph> bridge for planned maintenance or network configuration updates.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You created a manifest object that includes a <codeph>br-ex</codeph> bridge.</li>
+        <li>You deployed your cluster that has the configured <codeph>br-ex</codeph> bridge.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>A <codeph>br-ex</codeph> bridge is a gateway for all external network traffic from your workloads, so any change to the bridge might temporarily disconnect pods and virtual machines (VMs) from an external network.</p>
+      <p>The following procedure shows how to make disruptive changes to a <codeph>br-ex</codeph> bridge while minimizing the impact to running cluster workloads.</p>
+      <p>For all the nodes in your cluster to receive the <codeph>br-ex</codeph> bridge changes, you must reboot your cluster. Editing the existing <codeph>MachineConfig</codeph> object does not force a reboot operation. You must create an additional <codeph>MachineConfig</codeph> object to force a cluster reboot.</p>
+      <note type="important">
+        <p>Red Hat does not support changing IP addresses for nodes as a postinstallation task.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Make changes to the NMState configuration file you created during cluster installation to customize your br-ex bridge network interface.
+</cmd>
+        <info>
+          <note type="important">
+            <p>Before you save the <codeph>MachineConfig</codeph> object, check the changed parameter values. If you enter wrong values and save the file, you cannot recover the file to its original state and this impacts networking functionality for your cluster.</p>
+            <p>To ensure network stability and performance, you must explicitly declare the MTU in the manifest for every interface. Do not rely on automatic MTU configuration. The MTU configured on a bridge port or VLAN-tagged interface must not exceed the maximum frame size supported by the attached physical medium. A mismatch causes packet fragmentation or connectivity loss.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Use the <codeph>base64</codeph> command to re-encode the contents of the NMState configuration by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ base64 -w0 &lt;nmstate_configuration&gt;.yml</codeblock>
+          <p>Replace <codeph>&lt;nmstate_configuration&gt;</codeph> with the name of your NMState resource YAML file.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the <codeph>MachineConfig</codeph> manifest file that you created during cluster installation and re-define the customized <codeph>br-ex</codeph> bridge network interface.</cmd>
+      </step>
+      <step>
+        <cmd>Apply the updates from the <codeph>MachineConfig</codeph> object to your cluster by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;machine_config&gt;.yml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a bare <codeph>MachineConfig</codeph> object but do not make any configuration changes to the file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: master
+  name: 10-force-reboot-master
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+    storage:
+      files:
+      - contents:
+          source: data:text/plain;charset=utf-8;base64,
+        mode: 0644
+        overwrite: true
+        path: /etc/force-reboot
+---
+apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: worker
+  name: 10-force-reboot-worker
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+    storage:
+      files:
+      - contents:
+          source: data:text/plain;charset=utf-8;base64,
+        mode: 0644
+        overwrite: true
+        path: /etc/force-reboot
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Start a reboot operation by applying the bare <codeph>MachineConfig</codeph> object configuration to your cluster by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;bare_machine_config&gt;.yml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check that each node in your cluster has the <codeph>Ready</codeph> status to indicate that they have finished rebooting by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the bare <codeph>MachineConfig</codeph> object by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete machineconfig &lt;machine_config_name&gt;</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Use the <codeph>nmstatectl</codeph> tool to check the <codeph>br-ex</codeph> bridge interface configuration by running the following command. The tool checks a node that runs the <codeph>br-ex</codeph> bridge interface. The tool does not check the location where you deployed the <codeph>MachineConfig</codeph> objects.
+<codeblock outputclass="language-terminal">$ sudo nmstatectl show br-ex</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

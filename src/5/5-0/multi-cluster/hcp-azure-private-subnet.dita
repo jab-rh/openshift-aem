@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-azure-private-subnet">
+  <title>Preparing a subnet for a private hosted cluster on Azure</title>
+  <shortdesc>Azure Private Link requires a dedicated subnet for network address translator (NAT) IP address allocation. You can manually create the subnet, or it can be automatically created during cluster creation.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have an OpenShift Container Platform management cluster on Azure. For more information, see "Configuring an Azure management cluster for hosted control planes".</li>
+        <li>The Azure command-line interface (CLI) is installed and configured.</li>
+        <li>The OpenShift CLI (<codeph>oc</codeph>) is installed.</li>
+        <li>If you are using external DNS, the <codeph>jq</codeph> command-line JSON processor is installed.</li>
+        <li>You configured an OIDC issuer. For more information, see "Setting up an OIDC issuer".</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>By manually creating the subnet, you have control over classless inter-domain routing (CIDR) allocation and naming. The following steps apply to manually creating the subnet. If you want the subnet to be automatically created, skip this procedure.</p>
+      <note type="note">
+        <p>Azure Private Link, the NAT subnet, and the internal load balancer of the management cluster must all be in the same Azure region. Private Link is automatically created in the location where the hosted cluster is created. Azure rejects the creation of Private Link if the NAT subnet is in a different region.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Identify the Azure Virtual Network (VNet) of the management cluster.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Obtain the infrastructure resource group of the management cluster as shown in the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-bash">$ MGMT_INFRA_RG=$(oc get infrastructure cluster -o jsonpath='{.status.platformStatus.azure.resourceGroupName}')</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Find the VNet in the infrastructure resource group as shown in the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-bash">$ MGMT_VNET_NAME=$(az network vnet list --resource-group "${MGMT_INFRA_RG}" --query "[0].name" -o tsv)</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Set the environment variable for the VNet by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-bash">$ MGMT_VNET_RG="${MGMT_INFRA_RG}"</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the NAT subnet.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Check the existing address space and subnets to ensure that you do not choose an overlapping classless inter-domain routing (CIDR) range. Enter the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ az network vnet show \
+  --resource-group "${MGMT_VNET_RG}" \
+  --name "${MGMT_VNET_NAME}" \
+  --query '{addressSpace: addressSpace.addressPrefixes, subnets: subnets[].{name: name, prefix: addressPrefix}}' \
+  -o json</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the subnet as shown in the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ az network vnet subnet create \
+  --resource-group "${MGMT_VNET_RG}" \
+  --vnet-name "${MGMT_VNET_NAME}" \
+  --name "${NAT_SUBNET_NAME}" \
+  --address-prefixes 10.1.64.0/24 \
+  --disable-private-link-service-network-policies true</codeblock>
+              <ul>
+                <li>The NAT subnet must be in the VNet of the management cluster because Private Link is created alongside the internal load balancer of the management cluster.</li>
+                <li>The <codeph>10.1.64.0/24</codeph> address prefix is an example only. Replace it with a CIDR range that does not overlap with any other subnet in the VNet of the management cluster. If the VNet uses <codeph>10.0.0.0/16</codeph>, the NAT subnet must fall within that range, or you must expand the address space of the VNet.</li>
+                <li>The <codeph>--disable-private-link-service-network-policies</codeph> flag is required and must be set to <codeph>true</codeph>. Otherwise, Azure rejects the creation of Private Link on the subnet.</li>
+              </ul>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Obtain the NAT subnet resource ID for later use as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-bash">$ NAT_SUBNET_ID=$(az network vnet subnet show \
+  --resource-group "${MGMT_VNET_RG}" \
+  --vnet-name "${MGMT_VNET_NAME}" \
+  --name "${NAT_SUBNET_NAME}" \
+  --query id -o tsv)</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

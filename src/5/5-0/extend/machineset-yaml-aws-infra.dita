@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="machineset-yaml-aws">
+  <title>Sample YAML for a compute machine set custom resource on AWS</title>
+  <shortdesc>The sample YAML defines a compute machine set that runs in the <codeph>us-east-1a</codeph> Amazon Web Services (AWS) Local Zone and creates nodes that are labeled with
+<codeph>node-role.kubernetes.io/infra: ""</codeph>.</shortdesc>
+  <refbody>
+    <section>
+      <p>The sample YAML specifies a taint to prevent user workloads from being scheduled on
+<codeph>infra</codeph>
+nodes.</p>
+      <p>After adding the <codeph>NoSchedule</codeph> taint on the infrastructure node, existing DNS pods running on that node are marked as <codeph>misscheduled</codeph>. You must either delete or <xref format="html" href="https://access.redhat.com/solutions/6592171" scope="external">add toleration on <codeph>misscheduled</codeph> DNS pods</xref>.</p>
+      <p>In this sample, <codeph>&lt;infrastructure_id&gt;</codeph> is the infrastructure ID label that is based on the cluster ID that you set when you provisioned the cluster, and
+<codeph>&lt;infra&gt;</codeph>
+is the node label to add.</p>
+      <codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+metadata:
+  labels:
+    machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+  name: &lt;infrastructure_id&gt;-infra-&lt;zone&gt;
+  namespace: openshift-machine-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+      machine.openshift.io/cluster-api-machineset: &lt;infrastructure_id&gt;-infra-&lt;zone&gt;
+  template:
+    metadata:
+      labels:
+        machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+        machine.openshift.io/cluster-api-machine-role: infra
+        machine.openshift.io/cluster-api-machine-type: infra
+        machine.openshift.io/cluster-api-machineset: &lt;infrastructure_id&gt;-infra-&lt;zone&gt;
+    spec:
+      metadata:
+        labels:
+          node-role.kubernetes.io/infra: ""
+      providerSpec:
+        value:
+          ami:
+            id: ami-046fe691f52a953f9
+          apiVersion: machine.openshift.io/v1beta1
+          blockDevices:
+            - ebs:
+                iops: 0
+                volumeSize: 120
+                volumeType: gp2
+          credentialsSecret:
+            name: aws-cloud-credentials
+          deviceIndex: 0
+          iamInstanceProfile:
+            id: &lt;infrastructure_id&gt;-worker-profile
+          instanceType: m6i.large
+          kind: AWSMachineProviderConfig
+          placement:
+            availabilityZone: &lt;zone&gt;
+            region: &lt;region&gt;
+          securityGroups:
+            - filters:
+                - name: tag:Name
+                  values:
+                    - &lt;infrastructure_id&gt;-node
+            - filters:
+                - name: tag:Name
+                  values:
+                    - &lt;infrastructure_id&gt;-lb
+          subnet:
+            filters:
+              - name: tag:Name
+                values:
+                  - &lt;infrastructure_id&gt;-subnet-private-&lt;zone&gt;
+          tags:
+            - name: kubernetes.io/cluster/&lt;infrastructure_id&gt;
+              value: owned
+            - name: &lt;custom_tag_name&gt;
+              value: &lt;custom_tag_value&gt;
+          userDataSecret:
+            name: worker-user-data
+      taints:
+        - key: node-role.kubernetes.io/infra
+          effect: NoSchedule</codeblock>
+      <p>where:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>&lt;infrastructure_id&gt;</codeph>
+          </dt>
+          <dd>
+            <p>Specifies the infrastructure ID that is based on the cluster ID that you set when you provisioned the cluster. If you have the OpenShift CLI installed, you can obtain the infrastructure ID by running the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc get -o jsonpath='{.status.infrastructureName}{"\n"}' infrastructure cluster</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>&lt;infrastructure_id&gt;-infra-&lt;zone&gt;</codeph>
+          </dt>
+          <dd>Specifies the infrastructure ID, <codeph>infra</codeph> role node label, and zone.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>&lt;infra&gt;</codeph>
+          </dt>
+          <dd>Specifies the <codeph>infra</codeph> role node label.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>&lt;zone&gt;</codeph>
+          </dt>
+          <dd>Specifies the zone name, for example, <codeph>us-east-1a</codeph>.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>&lt;region&gt;</codeph>
+          </dt>
+          <dd>Specifies the region, for example, <codeph>us-east-1</codeph>.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>&lt;infrastructure_id&gt;-subnet-private-&lt;zone&gt;</codeph>
+          </dt>
+          <dd>Specifies the infrastructure ID and zone.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>&lt;custom_tag_name&gt;</codeph>
+          </dt>
+          <dd>
+            <p>Optional: Specifies custom tag data for your cluster. For example, you might add an admin contact email address by specifying a <codeph>name:value</codeph> pair of <codeph>Email:admin-email@example.com</codeph>.</p>
+            <note type="note">
+              <p>Custom tags can also be specified during installation in the <codeph>install-config.yaml</codeph> file. If the <codeph>install-config.yaml</codeph> file and the machine set include a tag with the same <codeph>name</codeph> data, the value for the tag from the machine set takes priority over the value for the tag in the <codeph>install-config.yaml</codeph> file.</p>
+            </note>
+          </dd>
+        </dlentry>
+      </dl>
+      <note type="note">
+        <p>The <codeph>spec.template.spec.providerSpec.value.ami.id</codeph> stanza specifies a valid Red Hat Enterprise Linux CoreOS (RHCOS) Amazon Machine Image (AMI) for your AWS zone for your OpenShift Container Platform nodes. If you want to use an AWS Marketplace image, you must complete the OpenShift Container Platform subscription from the <xref format="html" href="https://aws.amazon.com/marketplace/fulfillment?productId=59ead7de-2540-4653-a8b0-fa7926d5c845" scope="external">AWS Marketplace</xref> to obtain an AMI ID for your region.</p>
+        <codeblock outputclass="language-terminal">$ oc -n openshift-machine-api \
+    -o jsonpath='{.spec.template.spec.providerSpec.value.ami.id}{"\n"}' \
+    get machineset/&lt;infrastructure_id&gt;-&lt;role&gt;-&lt;zone&gt;</codeblock>
+      </note>
+      <p>Machine sets running on AWS support non-guaranteed Spot Instances. You can save on costs by using Spot Instances at a lower price compared to On-Demand Instances on AWS. For more information, see "Machine sets that deploy machines as Spot Instances".</p>
+    </section>
+  </refbody>
+</reference>

@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="sample-ztp-custom-resources_install-a-cluster-with-agent-based-installer-advanced">
+  <title>Sample GitOps ZTP custom resources</title>
+  <shortdesc>You can optionally use GitOps Zero Touch Provisioning (ZTP) custom resource (CR) objects to install an OpenShift Container Platform cluster with the Agent-based Installer.</shortdesc>
+  <conbody>
+    <p>You can customize the following GitOps ZTP custom resources to specify more details about your OpenShift Container Platform cluster. The following sample GitOps ZTP custom resources are for a single-node cluster.</p>
+    <p>
+      <b>Example <codeph>agent-cluster-install.yaml</codeph> file</b>
+    </p>
+    <codeblock outputclass="language-yaml">  apiVersion: extensions.hive.openshift.io/v1beta1
+  kind: AgentClusterInstall
+  metadata:
+    name: test-agent-cluster-install
+    namespace: cluster0
+  spec:
+    clusterDeploymentRef:
+      name: ostest
+    imageSetRef:
+      name: openshift-5.0
+    networking:
+      clusterNetwork:
+      - cidr: 10.128.0.0/14
+        hostPrefix: 23
+      serviceNetwork:
+      - 172.30.0.0/16
+    provisionRequirements:
+      controlPlaneAgents: 1
+      workerAgents: 0
+    sshPublicKey: &lt;ssh_public_key&gt;</codeblock>
+    <p>
+      <b>Example <codeph>cluster-deployment.yaml</codeph> file</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: hive.openshift.io/v1
+kind: ClusterDeployment
+metadata:
+  name: ostest
+  namespace: cluster0
+spec:
+  baseDomain: test.metalkube.org
+  clusterInstallRef:
+    group: extensions.hive.openshift.io
+    kind: AgentClusterInstall
+    name: test-agent-cluster-install
+    version: v1beta1
+  clusterName: ostest
+  controlPlaneConfig:
+    servingCertificates: {}
+  platform:
+    agentBareMetal: {}
+  pullSecretRef:
+    name: pull-secret</codeblock>
+    <p>To declaratively bind specific bare-metal hosts to a cluster, use the <codeph>bmac.agent-install.openshift.io/cluster-reference</codeph> annotation on <codeph>BareMetalHost</codeph> resources.</p>
+    <p>
+      <b>Example <codeph>cluster-image-set.yaml</codeph> file</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: hive.openshift.io/v1
+kind: ClusterImageSet
+metadata:
+  name: openshift-5.0
+spec:
+  releaseImage: registry.ci.openshift.org/ocp/release:5.0.0-0.nightly-2022-06-06-025509</codeblock>
+    <p>
+      <b>Example <codeph>infra-env.yaml</codeph> file</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: agent-install.openshift.io/v1beta1
+kind: InfraEnv
+metadata:
+  name: myinfraenv
+  namespace: cluster0
+spec:
+  clusterRef:
+    name: ostest
+    namespace: cluster0
+  cpuArchitecture: aarch64
+  pullSecretRef:
+    name: pull-secret
+  sshAuthorizedKey: &lt;ssh_public_key&gt;
+  nmStateConfigLabelSelector:
+    matchLabels:
+      cluster0-nmstate-label-name: cluster0-nmstate-label-value</codeblock>
+    <p>The <codeph>clusterRef</codeph> field and its child fields (<codeph>name</codeph> and <codeph>namespace</codeph>) are optional.
+To enable the late-binding workflow, remove the <codeph>clusterRef</codeph> field and its child fields from the <codeph>InfraEnv</codeph> CR.
+Hosts are then bound to clusters individually by using the <codeph>bmac.agent-install.openshift.io/cluster-reference</codeph> annotation on <codeph>BareMetalHost</codeph> resources.</p>
+    <p>
+      <b>Example <codeph>nmstateconfig.yaml</codeph> file</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: agent-install.openshift.io/v1beta1
+kind: NMStateConfig
+metadata:
+  name: master-0
+  namespace: openshift-machine-api
+  labels:
+    cluster0-nmstate-label-name: cluster0-nmstate-label-value
+spec:
+  config:
+    interfaces:
+      - name: eth0
+        type: ethernet
+        state: up
+        mac-address: 52:54:01:aa:aa:a1
+        ipv4:
+          enabled: true
+          address:
+            - ip: 192.168.122.2
+              prefix-length: 23
+          dhcp: false
+    dns-resolver:
+      config:
+        server:
+          - 192.168.122.1
+    routes:
+      config:
+        - destination: 0.0.0.0/0
+          next-hop-address: 192.168.122.1
+          next-hop-interface: eth0
+          table-id: 254
+  interfaces:
+    - name: "eth0"
+      macAddress: 52:54:01:aa:aa:a1</codeblock>
+    <p>
+      <b>Example <codeph>pull-secret.yaml</codeph> file</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Secret
+type: kubernetes.io/dockerconfigjson
+metadata:
+  name: pull-secret
+  namespace: cluster0
+stringData:
+  .dockerconfigjson: &lt;pull_secret&gt;</codeblock>
+  </conbody>
+</concept>

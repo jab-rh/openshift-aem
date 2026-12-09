@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-preparing-the-ztp-git-repository">
+  <title>Prepare the GitOps ZTP site configuration repository</title>
+  <shortdesc>Before you can use the GitOps Zero Touch Provisioning (ZTP) pipeline, you need to prepare the Git repository to host the site configuration data.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have configured the hub cluster GitOps applications for generating the required installation and policy custom resources (CRs).</li>
+        <li>You have deployed the managed clusters using GitOps ZTP.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a directory structure with separate paths for the <codeph>ClusterInstance</codeph> and <codeph>PolicyGenerator</codeph> or <codeph>PolicyGentemplate</codeph> CRs.
+</cmd>
+        <info>
+          <note type="note">
+            <p>Keep <codeph>ClusterInstance</codeph> and <codeph>PolicyGenerator</codeph> or <codeph>PolicyGentemplate</codeph> CRs in separate directories.
+Both the <codeph>ClusterInstance</codeph> and <codeph>PolicyGenerator</codeph> or <codeph>PolicyGentemplate</codeph> directories must contain a <codeph>kustomization.yaml</codeph> file that explicitly includes the files in that directory.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Export the <codeph>argocd</codeph> directory from the <codeph>ztp-site-generate</codeph> container image using the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ podman pull registry.redhat.io/openshift5/ztp-site-generate-rhel9:v5.0</codeblock>
+          <codeblock outputclass="language-terminal">$ mkdir -p ./out</codeblock>
+          <codeblock outputclass="language-terminal">$ podman run --log-driver=none --rm registry.redhat.io/openshift5/ztp-site-generate-rhel9:v5.0 extract /home/ztp --tar | tar x -C ./out</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check that the <codeph>out</codeph> directory contains the following subdirectories:
+</cmd>
+        <info>
+          <ul>
+            <li><codeph>out/extra-manifest</codeph> contains the source CR files that you use to create extra manifest <codeph>ConfigMap</codeph> resources through the <codeph>configMapGenerator</codeph> in the <codeph>kustomization.yaml</codeph> file. The <codeph>ClusterInstance</codeph> CR references these <codeph>ConfigMap</codeph> resources using the <codeph>extraManifestsRefs</codeph> field.</li>
+            <li><codeph>out/source-crs</codeph> contains the source CR files that <codeph>PolicyGenerator</codeph> uses to generate the Red Hat Advanced Cluster Management (RHACM) policies.</li>
+            <li><codeph>out/argocd/deployment</codeph> contains patches and YAML files to apply on the hub cluster for use in the next step of this procedure.</li>
+            <li><codeph>out/argocd/example/clusterinstance</codeph> contains the examples for <codeph>ClusterInstance</codeph> and <codeph>PolicyGenerator</codeph> or <codeph>PolicyGentemplate</codeph> files that represent the recommended configuration.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Copy the <codeph>out/source-crs</codeph> folder and contents to the <codeph>PolicyGenerator</codeph> or <codeph>PolicyGentemplate</codeph> directory.</cmd>
+      </step>
+      <step>
+        <cmd>The out/extra-manifests directory contains the reference manifests for a RAN DU cluster.
+Copy the <codeph>out/extra-manifests</codeph> directory into the <codeph>ClusterInstance</codeph> folder.
+This directory should contain CRs from the <codeph>ztp-site-generate</codeph> container only.
+Do not add user-provided CRs here.
+If you want to work with user-provided CRs you must create another directory for that content.
+For example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-text">example/
+  ├── acmpolicygenerator
+  │   ├── kustomization.yaml
+  │   └── source-crs/
+  ├── policygentemplates
+  │   ├── kustomization.yaml
+  │   └── source-crs/
+  └── clusterinstance
+        ├── extra-manifests
+        └── kustomization.yaml</codeblock>
+          <note type="note">
+            <p>Using <codeph>PolicyGenTemplate</codeph> CRs to manage and deploy policies to manage clusters will be deprecated in a future OpenShift Container Platform release.
+Equivalent and improved functionality is available by using Red Hat Advanced Cluster Management (RHACM) and <codeph>PolicyGenerator</codeph> CRs.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Commit the directory structure and the <codeph>kustomization.yaml</codeph> files and push to your Git repository.
+The initial push to Git should include the <codeph>kustomization.yaml</codeph> files.
+</cmd>
+        <info>
+          <p>You can use the directory structure under <codeph>out/argocd/example</codeph> as a reference for the structure and content of your Git repository.
+That structure includes <codeph>ClusterInstance</codeph> and <codeph>PolicyGenerator</codeph> or <codeph>PolicyGentemplate</codeph> reference CRs for single-node, three-node, and standard clusters.
+Remove references to cluster types that you are not using.</p>
+          <p>For all cluster types, you must:</p>
+          <ul>
+            <li>Add the <codeph>source-crs</codeph> subdirectory to the <codeph>acmpolicygenerator</codeph> or <codeph>policygentemplates</codeph> directory.</li>
+            <li>Add the <codeph>extra-manifests</codeph> directory to the <codeph>clusterinstance</codeph> directory.
+<p>The following example describes a set of CRs for a network of single-node clusters:</p><codeblock outputclass="language-text">example/
+  ├── acmpolicygenerator
+  │   ├── ran-common.yaml
+  │   ├── ran-group-du-sno-templated.yaml
+  │   ├── ran-group-du-sno-validator.yaml
+  │   ├── kustomization.yaml
+  │   ├── source-crs/
+  │   └── ns.yaml
+  └── clusterinstance
+        ├── example-sno.yaml
+        ├── extra-manifests/
+        ├── custom-manifests/
+        ├── KlusterletAddonConfigOverride.yaml
+        └── kustomization.yaml</codeblock><p>where:</p><div><dl><dlentry><dt><codeph>extra-manifests/</codeph></dt><dd>Contains reference manifests from the <codeph>ztp-container</codeph>.</dd></dlentry><dlentry><dt><codeph>custom-manifests/</codeph></dt><dd>Contains custom manifests.</dd></dlentry></dl></div></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="kms-disabling-encryption">
+  <title>Disable KMS encryption</title>
+  <shortdesc>You can disable KMS encryption and migrate to local encryption or disable encryption entirely to simplify operations or resolve connectivity issues.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have created an etcd backup.</li>
+      </ul>
+      <note type="warning">
+        <p>Re-encryption of all etcd data occurs when you change the encryption type.</p>
+      </note>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Edit the <codeph>APIServer</codeph> custom resource by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit apiserver cluster</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Change the encryption type and remove the <codeph>kms</codeph> section by using the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: APIServer
+metadata:
+  name: cluster
+spec:
+  encryption:
+    type: &lt;encryption&gt;</codeblock>
+          <p>Replace <codeph>&lt;encryption&gt;</codeph> with <codeph>aescbc</codeph>, <codeph>aesgcm</codeph>, or <codeph>identity</codeph>. The <codeph>aescbc</codeph> and <codeph>aesgcm</codeph> types use locally managed encryption keys. The <codeph>identity</codeph> type disables all encryption and stores data as plain text. You must remove the entire <codeph>kms</codeph> section because the API rejects it when the encryption type is not <codeph>KMS</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Save and exit.
+</cmd>
+        <info>
+          <p>OpenShift Container Platform migrates etcd data. The KMS plugin remains as a read-only provider until migration completes.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the migration progress by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get kubeapiserver cluster -o jsonpath='{.status.conditions[?(@.type=="Encrypted")]}' | jq .</codeblock>
+          <p>Wait for <codeph>reason</codeph> to show <codeph>EncryptionCompleted</codeph>. The <codeph>kube-apiserver</codeph> is typically the last to complete.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>kube-apiserver</codeph> pods have rolled out by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n openshift-kube-apiserver -l app=openshift-kube-apiserver</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>After migration completes, clean up the KMS provider resources by using the following steps:
+</cmd>
+        <info>
+          <div>
+            <ol>
+              <li>Delete the credential secret by entering the following command:
+<codeblock outputclass="language-terminal">$ oc delete secret vault-approle-secret -n openshift-config</codeblock></li>
+              <li>Optional: Delete the CA bundle config map by entering the following command:
+<codeblock outputclass="language-terminal">$ oc delete configmap vault-ca-bundle -n openshift-config</codeblock></li>
+              <li>After your backup retention period passes, decommission the KMS key.</li>
+            </ol>
+          </div>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify the encryption type by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get apiserver cluster -o jsonpath='{.spec.encryption.type}'</codeblock></li>
+        <li>Verify that a test secret uses the new encryption type:
+<div><ol><li>Create a test secret by entering the following command:
+<codeblock outputclass="language-terminal">$ oc create secret generic encryption-test --from-literal=key=value -n default</codeblock></li><li>Get an etcd pod name by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -n openshift-etcd -l app=etcd -o name | head -1</codeblock></li><li>Check the encryption prefix by entering the following command:
+<codeblock outputclass="language-terminal">$ oc exec -n openshift-etcd &lt;etcd_pod_name&gt; -- etcdctl get /kubernetes.io/secrets/default/encryption-test --print-value-only | hexdump -C | head -1</codeblock><p>The output begins with <codeph>k8s:enc:aescbc:v1:</codeph>, <codeph>k8s:enc:aesgcm:v1:</codeph>, or shows readable JSON for <codeph>identity</codeph>.</p></li><li>Delete the test secret by entering the following command:
+<codeblock outputclass="language-terminal">$ oc delete secret encryption-test -n default</codeblock></li></ol></div></li>
+      </ol>
+      <note type="note">
+        <p>Do not delete the KMS key until migration completes.</p>
+      </note>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-dr-oadp-restore">
+  <title>Restoring a hosted cluster into the same management cluster by using OADP</title>
+  <shortdesc>You can restore the hosted cluster by creating the <codeph>Restore</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You completed the steps in <xref format="html" href="https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.16/html/clusters/cluster_mce_overview#remove-a-cluster-by-using-the-console" scope="external">Removing a cluster by using the console</xref> to delete your hosted cluster.</li>
+        <li>You completed the steps in <xref format="html" href="https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.16/html/clusters/cluster_mce_overview#removing-a-cluster-from-management-in-special-cases" scope="external">Removing remaining resources after removing a cluster</xref>.</li>
+      </ul>
+      <p>To monitor and observe the backup process, see "Observing the backup and restore process".</p>
+    </prereq>
+    <context>
+      <ul>
+        <li>If you are using an <i>in-place</i> update, the <codeph>InfraEnv</codeph> resource does not need spare nodes. You need to re-provision the worker nodes from the new management cluster.</li>
+        <li>If you are using a <i>replace</i> update, you need some spare nodes for the <codeph>InfraEnv</codeph> resource to deploy the worker nodes.</li>
+      </ul>
+      <note type="important">
+        <p>After you back up your hosted cluster, you must delete it to start the restoring process. To start node provisioning, you must back up workloads in the data plane before deleting the hosted cluster.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Verify that no pods and persistent volume claims (PVCs) are present in the hosted control plane namespace by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pod pvc -n &lt;hosted_control_plane_namespace&gt;</codeblock>
+          <p>
+            <b>Expected output</b>
+          </p>
+          <codeblock outputclass="language-terminal">No resources found</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file that defines the <codeph>Restore</codeph> CR:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>restore-hosted-cluster.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Restore
+metadata:
+  name: &lt;restore_resource_name&gt;
+  namespace: openshift-adp
+spec:
+  backupName: &lt;backup_resource_name&gt;
+  restorePVs: true
+  existingResourcePolicy: update
+  excludedResources:
+  - nodes
+  - events
+  - events.events.k8s.io
+  - backups.velero.io
+  - restores.velero.io
+  - resticrepositories.velero.io</codeblock>
+          <ul>
+            <li><codeph>metadata.name</codeph> specifies the name of your <codeph>Restore</codeph> resource.</li>
+            <li><codeph>spec.backupName</codeph> specifies the name of your <codeph>Backup</codeph> resource.</li>
+            <li><codeph>spec.restorePVs: true</codeph> starts the recovery of persistent volumes (PVs) and its pods.</li>
+            <li><codeph>spec.existingResourcePolicy: update</codeph> ensures that the existing objects are overwritten with the backed up content.
+<note type="important"><p>You must create the <codeph>infraenv</codeph> resource in a separate namespace. Do not delete the <codeph>infraenv</codeph> resource during the restore process. The <codeph>infraenv</codeph> resource is mandatory for the new nodes to be reprovisioned.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>Restore</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f restore-hosted-cluster.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify if the value of the <codeph>status.phase</codeph> is <codeph>Completed</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get hostedcluster &lt;hosted_cluster_name&gt; -n &lt;hosted_cluster_namespace&gt; \
+  -o jsonpath='{.status.phase}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>After the restore process is complete, start the reconciliation of the <codeph>HostedCluster</codeph> and <codeph>NodePool</codeph> resources that you paused during backing up of the control plane workload:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Start the reconciliation of the <codeph>HostedCluster</codeph> resource by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;management_cluster_kubeconfig_file&gt; \
+  patch hostedcluster -n &lt;hosted_cluster_namespace&gt; &lt;hosted_cluster_name&gt; \
+  --type json \
+  -p '[{"op": "add", "path": "/spec/pausedUntil", "value": "false"}]'</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Start the reconciliation of the <codeph>NodePool</codeph> resource by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;management_cluster_kubeconfig_file&gt; \
+  patch nodepool -n &lt;hosted_cluster_namespace&gt; &lt;node_pool_name&gt; \
+  --type json \
+  -p '[{"op": "add", "path": "/spec/pausedUntil", "value": "false"}]'</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Start the reconciliation of the Agent provider resources that you paused during backing up of the control plane workload:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Start the reconciliation of the <codeph>AgentCluster</codeph> resource by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;management_cluster_kubeconfig_file&gt; \
+  annotate agentcluster -n &lt;hosted_control_plane_namespace&gt;  \
+  cluster.x-k8s.io/paused- --overwrite=true --all</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Start the reconciliation of the <codeph>AgentMachine</codeph> resource by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;management_cluster_kubeconfig_file&gt; \
+  annotate agentmachine -n &lt;hosted_control_plane_namespace&gt;  \
+  cluster.x-k8s.io/paused- --overwrite=true --all</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Remove the <codeph>hypershift.openshift.io/skip-delete-hosted-controlplane-namespace-</codeph> annotation in the <codeph>HostedCluster</codeph> resource to avoid manually deleting the hosted control plane namespace by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;management_cluster_kubeconfig_file&gt; \
+  annotate hostedcluster -n &lt;hosted_cluster_namespace&gt; &lt;hosted_cluster_name&gt; \
+  hypershift.openshift.io/skip-delete-hosted-controlplane-namespace- \
+  --overwrite=true --all</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

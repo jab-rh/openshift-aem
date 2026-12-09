@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="rdma-creating-host-device-rdma-roce">
+  <title>Creating a host device RDMA on RoCE</title>
+  <shortdesc>Create the workload pods for a host device Remote Direct Memory Access (RDMA) for the NVIDIA Network Operator and test the pod configuration.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Ensure that the Operator is running.</li>
+        <li>Delete the <codeph>NicClusterPolicy</codeph> custom resource (CR), if it exists.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Generate a new host device <codeph>NicClusterPolicy</codeph> (CR), as shown below:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">$ cat &lt;&lt;EOF &gt; network-hostdev-nic-cluster-policy.yaml
+apiVersion: mellanox.com/v1alpha1
+kind: NicClusterPolicy
+metadata:
+  name: nic-cluster-policy
+spec:
+  ofedDriver:
+    image: doca-driver
+    repository: nvcr.io/nvidia/mellanox
+    version: 24.10-0.7.0.0-0
+    startupProbe:
+      initialDelaySeconds: 10
+      periodSeconds: 20
+    livenessProbe:
+      initialDelaySeconds: 30
+      periodSeconds: 30
+    readinessProbe:
+      initialDelaySeconds: 10
+      periodSeconds: 30
+    env:
+    - name: UNLOAD_STORAGE_MODULES
+      value: "true"
+    - name: RESTORE_DRIVER_ON_POD_TERMINATION
+      value: "true"
+    - name: CREATE_IFNAMES_UDEV
+      value: "true"
+  sriovDevicePlugin:
+      image: sriov-network-device-plugin
+      repository: ghcr.io/k8snetworkplumbingwg
+      version: v3.7.0
+      config: |
+        {
+          "resourceList": [
+              {
+                  "resourcePrefix": "nvidia.com",
+                  "resourceName": "hostdev",
+                  "selectors": {
+                      "vendors": ["15b3"],
+                      "isRdma": true
+                  }
+              }
+          ]
+        }
+EOF</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>NicClusterPolicy</codeph> CR on the cluster by using the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f network-hostdev-nic-cluster-policy.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">nicclusterpolicy.mellanox.com/nic-cluster-policy created</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the host device <codeph>NicClusterPolicy</codeph> CR by using the following command in the DOCA/MOFED container:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n nvidia-network-operator</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                                          READY   STATUS    RESTARTS   AGE
+mofed-rhcos4.16-696886fcb4-ds-9sgvd                           2/2     Running   0          2m37s
+mofed-rhcos4.16-696886fcb4-ds-lkjd4                           2/2     Running   0          2m37s
+nvidia-network-operator-controller-manager-68d547dbbd-qsdkf   1/1     Running   0          141m
+sriov-device-plugin-6v2nz                                     1/1     Running   0          2m14s
+sriov-device-plugin-hc4t8                                     1/1     Running   0          2m14s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm that the resources appear in the cluster <codeph>oc describe node</codeph> section by using the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe node -l node-role.kubernetes.io/worker=| grep -E 'Capacity:|Allocatable:' -A7</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Capacity:
+  cpu:                 128
+  ephemeral-storage:   1561525616Ki
+  hugepages-1Gi:       0
+  hugepages-2Mi:       0
+  memory:              263596708Ki
+  nvidia.com/hostdev:  2
+  pods:                250
+Allocatable:
+  cpu:                 127500m
+  ephemeral-storage:   1438028263499
+  hugepages-1Gi:       0
+  hugepages-2Mi:       0
+  memory:              262445732Ki
+  nvidia.com/hostdev:  2
+  pods:                250
+--
+Capacity:
+  cpu:                 128
+  ephemeral-storage:   1561525616Ki
+  hugepages-1Gi:       0
+  hugepages-2Mi:       0
+  memory:              263596704Ki
+  nvidia.com/hostdev:  2
+  pods:                250
+Allocatable:
+  cpu:                 127500m
+  ephemeral-storage:   1438028263499
+  hugepages-1Gi:       0
+  hugepages-2Mi:       0
+  memory:              262445728Ki
+  nvidia.com/hostdev:  2
+  pods:                250</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>HostDeviceNetwork</codeph> CR file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">$ cat &lt;&lt;EOF &gt;  hostdev-network.yaml
+apiVersion: mellanox.com/v1alpha1
+kind: HostDeviceNetwork
+metadata:
+  name: hostdev-net
+spec:
+  networkNamespace: "default"
+  resourceName: "hostdev"
+  ipam: |
+    {
+      "type": "whereabouts",
+      "range": "192.168.3.225/28",
+      "exclude": [
+       "192.168.3.229/30",
+       "192.168.3.236/32"
+      ]
+    }
+EOF</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>HostDeviceNetwork</codeph> resource on the cluster by using the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f hostdev-network.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">hostdevicenetwork.mellanox.com/hostdev-net created</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm that the resources appear in the cluster <codeph>oc describe node</codeph> section by using the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe node -l node-role.kubernetes.io/worker=| grep -E 'Capacity:|Allocatable:' -A8</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Capacity:
+  cpu:                 128
+  ephemeral-storage:   1561525616Ki
+  hugepages-1Gi:       0
+  hugepages-2Mi:       0
+  memory:              263596708Ki
+  nvidia.com/gpu:      2
+  nvidia.com/hostdev:  2
+  pods:                250
+Allocatable:
+  cpu:                 127500m
+  ephemeral-storage:   1438028263499
+  hugepages-1Gi:       0
+  hugepages-2Mi:       0
+  memory:              262445732Ki
+  nvidia.com/gpu:      2
+  nvidia.com/hostdev:  2
+  pods:                250
+--
+Capacity:
+  cpu:                 128
+  ephemeral-storage:   1561525616Ki
+  hugepages-1Gi:       0
+  hugepages-2Mi:       0
+  memory:              263596680Ki
+  nvidia.com/gpu:      2
+  nvidia.com/hostdev:  2
+  pods:                250
+Allocatable:
+  cpu:                 127500m
+  ephemeral-storage:   1438028263499
+  hugepages-1Gi:       0
+  hugepages-2Mi:       0
+  memory:              262445704Ki
+  nvidia.com/gpu:      2
+  nvidia.com/hostdev:  2
+  pods:                250</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

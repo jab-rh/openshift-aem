@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="deployments-custom-strategy">
+  <title>Custom strategy</title>
+  <shortdesc>To define your own rollout behavior in OpenShift Container Platform, you can use a custom deployment strategy. Provide a container image, command, and environment variables that control how the new deployment becomes active.</shortdesc>
+  <conbody>
+    <p>
+      <b>Example custom strategy definition</b>
+    </p>
+    <codeblock outputclass="language-yaml">kind: DeploymentConfig
+apiVersion: apps.openshift.io/v1
+metadata:
+  name: example-dc
+# ...
+spec:
+# ...
+  strategy:
+    type: Custom
+    customParams:
+      image: organization/strategy
+      command: [ "command", "arg1" ]
+      environment:
+        - name: ENV_1
+          value: VALUE_1</codeblock>
+    <p>In the above example, the <codeph>organization/strategy</codeph> container image provides the deployment behavior. The optional <codeph>command</codeph> array overrides any <codeph>CMD</codeph> directive specified in the image’s <codeph>Dockerfile</codeph>. The optional environment variables provided are added to the execution environment of the strategy process.</p>
+    <p>Additionally, OpenShift Container Platform provides the following environment variables to the deployment process:</p>
+    <table>
+      <tgroup cols="2">
+        <colspec colname="col_1" colwidth="33.3333*"/>
+        <colspec colname="col_2" colwidth="66.6667*"/>
+        <thead>
+          <row>
+            <entry>Environment variable</entry>
+            <entry>Description</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>
+              <p>
+                <codeph>OPENSHIFT_DEPLOYMENT_NAME</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>The name of the new deployment, a replication controller.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>OPENSHIFT_DEPLOYMENT_NAMESPACE</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>The name space of the new deployment.</p>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+    <p>The replica count of the new deployment will initially be zero. The responsibility of the strategy is to make the new deployment active using the
+logic that best serves the needs of the user.</p>
+    <p>Alternatively, use the <codeph>customParams</codeph> object to inject the custom deployment logic into the existing deployment strategies. Provide a custom shell script logic and call the <codeph>openshift-deploy</codeph> binary. Users do not have to supply their custom deployer container image; in this case, the default OpenShift Container Platform deployer image is used instead:</p>
+    <codeblock outputclass="language-yaml">kind: DeploymentConfig
+apiVersion: apps.openshift.io/v1
+metadata:
+  name: example-dc
+# ...
+spec:
+# ...
+  strategy:
+    type: Rolling
+    customParams:
+      command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        openshift-deploy --until=50%
+        echo Halfway there
+        openshift-deploy
+        echo Complete</codeblock>
+    <p>This results in following deployment:</p>
+    <codeblock outputclass="language-terminal">Started deployment #2
+--&gt; Scaling up custom-deployment-2 from 0 to 2, scaling down custom-deployment-1 from 2 to 0 (keep 2 pods available, don't exceed 3 pods)
+    Scaling custom-deployment-2 up to 1
+--&gt; Reached 50% (currently 50%)
+Halfway there
+--&gt; Scaling up custom-deployment-2 from 1 to 2, scaling down custom-deployment-1 from 2 to 0 (keep 2 pods available, don't exceed 3 pods)
+    Scaling custom-deployment-1 down to 1
+    Scaling custom-deployment-2 up to 2
+    Scaling custom-deployment-1 down to 0
+--&gt; Success
+Complete</codeblock>
+    <p>If the custom deployment strategy process requires access to the OpenShift Container Platform API or the Kubernetes API the container that executes the strategy can use the service account token available inside the container for authentication.</p>
+  </conbody>
+</concept>

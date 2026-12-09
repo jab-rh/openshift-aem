@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-ts-rhcos">
+  <title>Resolving RHCOS image mirroring failures</title>
+  <shortdesc>For hosted control planes on OpenShift Virtualization in a disconnected environment, if <codeph>oc-mirror</codeph> fails to automatically mirror the Red Hat Enterprise Linux CoreOS (RHCOS) image to the internal registry, you can manually mirror the RHCOS image to the internal registry.</shortdesc>
+  <taskbody>
+    <context>
+      <p>When you create your first hosted cluster, the Kubevirt virtual machine does not boot, because the boot image is not available in the internal registry.</p>
+      <p>To resolve this issue, manually mirror the RHCOS image to the internal registry.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Get the internal registry name by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get imagecontentsourcepolicy -o json \
+  | jq -r '.items[].spec.repositoryDigestMirrors[0].mirrors[0]'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get a payload image by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get clusterversion version -ojsonpath='{.status.desired.image}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Extract the <codeph>0000_50_installer_coreos-bootimages.yaml</codeph> file that contains boot images from your payload image on the hosted cluster. Replace <codeph>&lt;payload_image&gt;</codeph> with the name of your payload image. Run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc image extract \
+  --file /release-manifests/0000_50_installer_coreos-bootimages.yaml \
+  &lt;payload_image&gt; --confirm</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the RHCOS image by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat 0000_50_installer_coreos-bootimages.yaml | yq -r .data.stream \
+  | jq -r '.architectures.x86_64.images.kubevirt."digest-ref"'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Mirror the RHCOS image to your internal registry by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc image mirror &lt;rhcos_image&gt; &lt;internal_registry&gt;</codeblock>
+          <ul>
+            <li>Replace <codeph>&lt;rhcos_image&gt;</codeph> with your RHCOS image; for example, <codeph>quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:d9643ead36b1c026be664c9c65c11433c6cdf71bfd93ba229141d134a4a6dd94</codeph>.</li>
+            <li>Replace <codeph>&lt;internal_registry&gt;</codeph> with the name of your internal registry; for example, <codeph>virthost.ostest.test.metalkube.org:5000/localimages/ocp-v4.0-art-dev</codeph>.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file named <codeph>rhcos-boot-kubevirt.yaml</codeph> that defines the <codeph>ImageDigestMirrorSet</codeph> object. See the following example configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: ImageDigestMirrorSet
+metadata:
+  name: rhcos-boot-kubevirt
+spec:
+  repositoryDigestMirrors:
+    - mirrors:
+        - virthost.ostest.test.metalkube.org:5000/localimages/ocp-v4.0-art-dev
+      source: quay.io/openshift-release-dev/ocp-v4.0-art-dev</codeblock>
+          <ul>
+            <li><codeph>spec.repositoryDigestMirrors.mirrors</codeph> specifies the name of your internal registry.</li>
+            <li><codeph>spec.repositoryDigestMirrors.source</codeph> specifies your RHCOS image without its digest.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>rhcos-boot-kubevirt.yaml</codeph> file to create the <codeph>ImageDigestMirrorSet</codeph> object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f rhcos-boot-kubevirt.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

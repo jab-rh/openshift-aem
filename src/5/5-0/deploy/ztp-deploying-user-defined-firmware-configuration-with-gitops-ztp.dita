@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-deploying-user-defined-firmware-configuration-with-gitops-ztp">
+  <title>Deploying user-defined firmware to cluster hosts with GitOps ZTP</title>
+  <shortdesc>You can deploy user-defined firmware settings to cluster hosts by creating custom node templates that include <codeph>HostFirmwareSettings</codeph> CRs, and referencing them in the <codeph>ClusterInstance</codeph> CR.
+You can configure hardware profiles to apply to hosts in the following scenarios:</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have installed Red Hat Advanced Cluster Management (RHACM) version 2.12 or later and logged in to the hub cluster as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have installed the SiteConfig Operator in the hub cluster.</li>
+        <li>You created a Git repository where you manage your custom site configuration data.
+The repository must be accessible from the hub cluster and be defined as a source repository for the Argo CD application.</li>
+      </ul>
+    </prereq>
+    <context>
+      <ul>
+        <li>All hosts in the cluster</li>
+        <li>Individual hosts in the cluster</li>
+      </ul>
+      <note type="important">
+        <p>You can configure host hardware profiles to be applied in a hierarchy.
+Node-level profiles override cluster-wide settings.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>HostFirmwareSettings</codeph> CR that contains the firmware settings you want to apply.
+For example, create the following YAML file:
+</cmd>
+        <info>
+          <p>
+            <b>host-firmware-settings.yaml</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: metal3.io/v1alpha1
+kind: HostFirmwareSettings
+metadata:
+  name: "site1-sno-du"
+  namespace: "site1-sno-du"
+spec:
+  settings:
+    BootMode: "Uefi"
+    LogicalProc: "Enabled"
+    ProcVirtualization: "Enabled"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the <codeph>HostFirmwareSettings</codeph> CR file relative to the <codeph>kustomization.yaml</codeph> file that you use to provision the cluster.
+For example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">site-configs/
+  └── site1-sno-du/
+        ├── clusterinstance-site1-sno-du.yaml
+        ├── kustomization.yaml
+        └── host-firmware-settings.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>ConfigMap</codeph> to store the <codeph>HostFirmwareSettings</codeph> CR.
+You can use a <codeph>kustomization.yaml</codeph> file with <codeph>configMapGenerator</codeph> to create the <codeph>ConfigMap</codeph>.
+For example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - clusterinstance-site1-sno-du.yaml
+configMapGenerator:
+  - name: host-firmware-settings-cm
+    namespace: site1-sno-du
+    files:
+      - host-firmware-settings.yaml
+generatorOptions:
+  disableNameSuffixHash: true</codeblock>
+          <ul>
+            <li><codeph>namespace</codeph> must match the <codeph>ClusterInstance</codeph> namespace.</li>
+            <li><codeph>host-firmware-settings.yaml</codeph> is the name of the <codeph>HostFirmwareSettings</codeph> CR.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>To apply a hardware profile to all hosts in the cluster, reference the <codeph>ConfigMap</codeph> in the <codeph>spec.templateRefs</codeph> field of your <codeph>ClusterInstance</codeph> CR.
+For example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: siteconfig.open-cluster-management.io/v1alpha1
+kind: ClusterInstance
+metadata:
+  name: "site1-sno-du"
+  namespace: "site1-sno-du"
+spec:
+  clusterName: "site1-sno-du"
+  # ...
+  templateRefs:
+    - name: host-firmware-settings-cm
+      namespace: site1-sno-du
+  nodes:
+    - hostName: "node1.example.com"
+      # ...</codeblock>
+          <ul>
+            <li><codeph>templateRefs</codeph> applies the firmware profile to all hosts in the cluster.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: To apply a hardware profile to a specific host in the cluster, reference the <codeph>ConfigMap</codeph> in the <codeph>spec.nodes[].templateRefs</codeph> field.
+For example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: siteconfig.open-cluster-management.io/v1alpha1
+kind: ClusterInstance
+metadata:
+  name: "site1-sno-du"
+  namespace: "site1-sno-du"
+spec:
+  clusterName: "site1-sno-du"
+  # ...
+  nodes:
+    - hostName: "node1.example.com"
+      # ...
+      templateRefs:
+        - name: host-firmware-node1-cm
+          namespace: site1-sno-du
+    - hostName: "node2.example.com"
+      # ...</codeblock>
+          <ul>
+            <li><codeph>nodes[].templateRefs</codeph> applies the firmware profile only to the <codeph>node1.example.com</codeph> host.
+<note type="note"><p>Node-level <codeph>templateRefs</codeph> settings override cluster-level <codeph>templateRefs</codeph> settings.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Commit the <codeph>ClusterInstance</codeph> CR, <codeph>ConfigMap</codeph>, and associated <codeph>kustomization.yaml</codeph> changes in your Git repository and push the changes.
+</cmd>
+        <info>
+          <p>The Argo CD pipeline detects the changes and begins the managed cluster deployment.</p>
+          <note type="note">
+            <p>Cluster deployment proceeds even if an invalid firmware setting is detected.
+To apply a correction using GitOps ZTP, re-deploy the cluster with the corrected hardware profile.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Check that the firmware settings have been applied in the managed cluster host.
+For example, run the following command:
+<codeblock outputclass="language-terminal">$ oc get hfs -n &lt;managed_cluster_namespace&gt; &lt;managed_cluster_name&gt; -o jsonpath='{.status.conditions[?(@.type=="Valid")].status}'</codeblock></li>
+        <li><codeph>&lt;managed_cluster_namespace&gt;</codeph> is the namespace of the managed cluster and <codeph>&lt;managed_cluster_name&gt;</codeph> is the name of the managed cluster.
+<p>The following example output shows valid firmware settings:</p><codeblock outputclass="language-terminal">True</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oc-mirror-migration-process">
+  <title>Migrating to oc-mirror plugin v2</title>
+  <shortdesc>To migrate from oc-mirror plugin v1 to v2, you must manually update the <codeph>ImageSetConfiguration</codeph> file, modify mirroring commands, and clean up v1 artifacts.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Modify the API version and remove deprecated fields in your <codeph>ImageSetConfiguration</codeph>.
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>ImageSetConfiguration</codeph> file with oc-mirror plugin v1 configuration</b>
+          </p>
+          <codeblock outputclass="language-yaml">kind: ImageSetConfiguration
+apiVersion: mirror.openshift.io/v1alpha2
+mirror:
+  platform:
+    channels:
+      - name: stable-4.17
+    graph: true
+  helm:
+    repositories:
+      - name: sbo
+        url: https://redhat-developer.github.io/service-binding-operator-helm-chart/
+  additionalImages:
+    - name: registry.redhat.io/ubi8/ubi:latest
+    - name: quay.io/openshifttest/hello-openshift@sha256:example_hash
+  operators:
+    - catalog: oci:///test/redhat-operator-index
+      packages:
+        - name: aws-load-balancer-operator
+storageConfig:  # REMOVE this field in v2
+  local:
+    path: /var/lib/oc-mirror</codeblock>
+          <p>
+            <b>Example <codeph>ImageSetConfiguration</codeph> file with oc-mirror plugin v2 configuration</b>
+          </p>
+          <codeblock outputclass="language-yaml">kind: ImageSetConfiguration
+apiVersion: mirror.openshift.io/v2alpha1
+mirror:
+  platform:
+    channels:
+      - name: stable-4.17
+    graph: true
+  helm:
+    repositories:
+      - name: sbo
+        url: https://redhat-developer.github.io/service-binding-operator-helm-chart/
+  additionalImages:
+    - name: registry.redhat.io/ubi8/ubi:latest
+    - name: quay.io/openshifttest/hello-openshift@sha256:example_hash
+  operators:
+    - catalog: oci:///test/redhat-operator-index
+      packages:
+        - name: aws-load-balancer-operator</codeblock>
+          <note type="note">
+            <p>When migrating from oc-mirror plugin v1 to v2, you must use explicit registry hostnames for all images listed under <codeph>additionalImages</codeph>. Otherwise, images are mirrored to incorrect target paths.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the <codeph>cluster-resources</codeph> directory inside the working directory for IDMS, ITMS, <codeph>CatalogSource</codeph>, and <codeph>ClusterCatalog</codeph> resources by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ls &lt;v2_workspace&gt;/working-dir/cluster-resources/</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Once the migration is complete, verify that mirrored images and catalogs are available:
+</cmd>
+        <info>
+          <ul>
+            <li>Ensure that no errors or warnings occurred during mirroring.</li>
+            <li>Ensure that no error file was generated (<codeph>working-dir/logs/mirroring_errors_YYYYMMdd_HHmmss.txt</codeph>).</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that mirrored images and catalogs are available using the following the commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get catalogsource -n openshift-marketplace</codeblock>
+          <codeblock outputclass="language-terminal">$ oc get imagedigestmirrorset,imagetagmirrorset</codeblock>
+          <p>For more information, refer to "Mirroring images for a disconnected installation using oc-mirror plugin v2".</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Remove images mirrored using oc-mirror plugin v1:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Mirror the images using oc-mirror plugin v1.</cmd>
+          </substep>
+          <substep>
+            <cmd>Update the API version in the <codeph>ImageSetConfiguration</codeph> file from <codeph>v1alpha2</codeph> (v1) to <codeph>v2alpha1</codeph> (v2), then run the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc-mirror -c isc.yaml file://some-dir --v2</codeblock>
+              <note type="note">
+                <p><codeph>storageConfig</codeph> is not a valid field in the <codeph>ImageSetConfiguration</codeph> and <codeph>DeleteImageSetConfiguration</codeph> files. Remove this field when updating to oc-mirror plugin v2.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Generate a delete manifest and delete v1 images by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc-mirror delete --config=delete-isc.yaml --generate --delete-v1-images --workspace file://some-dir docker://registry.example:5000  --v2</codeblock>
+              <note type="important">
+                <p>oc-mirror plugin v2 does not automatically prune the destination registry, unlike oc-mirror plugin v1. To clean up images that are no longer needed, use the delete functionality in v2 with the <codeph>--delete-v1-images</codeph> command flag.</p>
+                <p>Once all images mirrored with oc-mirror plugin v1 are removed, you no longer need to use this flag. If you need to delete images mirrored with oc-mirror plugin v2, do not set <codeph>--delete-v1-images</codeph>.</p>
+              </note>
+              <p>For more information about deleting images, see "Deletion of images from your disconnected environment".</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete images based on the generated manifest by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc-mirror delete --delete-yaml-file some-dir/working-dir/delete/delete-images.yaml docker://registry.example:5000 --v2</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

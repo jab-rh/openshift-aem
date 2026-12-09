@@ -1,0 +1,299 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-replacing-failed-control-plane-node">
+  <title>Replacing a failed control plane node by using the ClusterInstance CR</title>
+  <shortdesc>You can replace a failed control plane node on a OpenShift Container Platform cluster by removing the failed node from the <codeph>ClusterInstance</codeph> custom resource (CR) and then adding a replacement node.
+Complete the replacement before a second control plane failure can lose quorum.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have deployed the managed cluster by using a <codeph>ClusterInstance</codeph> CR.</li>
+        <li>At least two of the three control plane nodes are in the <codeph>Ready</codeph> state so that <codeph>etcd</codeph> still has a quorum.</li>
+        <li>You have a replacement bare-metal host with baseboard management controller (BMC) credentials.
+If you reuse the same hardware, you can keep the existing BMC secret.</li>
+        <li>Control plane nodes do not host OpenShift Data Foundation object storage daemons (OSDs) or monitors.</li>
+        <li>You have the <codeph>kubeconfig</codeph> file for the hub cluster and the <codeph>kubeconfig</codeph> file for the managed cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="warning">
+        <p>If you reuse the same hostname for the replacement node, you must remove the failed node before you add the replacement.
+If you use a different hostname, the failed node can be removed before or after the replacement is added.
+Replace only one control plane node at a time.
+Replacing two control plane nodes in parallel can lose <codeph>etcd</codeph> quorum and make the cluster unrecoverable.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Identify the failed control plane node on the managed cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;managed_cluster_kubeconfig&gt; get nodes</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;managed_cluster_kubeconfig&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the <codeph>kubeconfig</codeph> file for the managed cluster.</p>
+                <p>
+                  <b>Example output</b>
+                </p>
+                <codeblock outputclass="language-terminal">NAME                           STATUS     ROLES                  AGE   VERSION
+control-plane-0.example.com    Ready      control-plane,master   10d   v1.33.0
+control-plane-1.example.com    Ready      control-plane,master   10d   v1.33.0
+control-plane-2.example.com    NotReady   control-plane,master   10d   v1.33.0
+compute-1.example.com          Ready      worker                 10d   v1.33.0</codeblock>
+                <p>The failed node reports <codeph>NotReady</codeph> or is missing from the list.
+Note the <codeph>hostName</codeph> value that matches that node in the <codeph>ClusterInstance</codeph> CR.</p>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>In the <codeph>ClusterInstance</codeph> CR, add the <codeph>bmac.agent-install.openshift.io/remove-agent-and-node-on-delete</codeph> annotation to the failed node and apply the updated CR to the hub cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: siteconfig.open-cluster-management.io/v1alpha1
+kind: ClusterInstance
+metadata:
+  name: "example-cluster"
+  namespace: "example-cluster"
+spec:
+  # ...
+  nodes:
+    - hostName: "control-plane-2.example.com"
+      role: "master"
+      extraAnnotations:
+        BareMetalHost:
+          bmac.agent-install.openshift.io/remove-agent-and-node-on-delete: "true"
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>BareMetalHost</codeph> resource on the hub cluster has the annotation by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;hub_cluster_kubeconfig&gt; get bmh -n &lt;cluster_namespace&gt; &lt;bmh_name&gt; \
+  -o jsonpath='{.metadata.annotations.bmac\.agent-install\.openshift.io/remove-agent-and-node-on-delete}{"\n"}'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">true</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;cluster_namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace of the <codeph>ClusterInstance</codeph> CR.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;bmh_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the <codeph>BareMetalHost</codeph> resource, which matches the node <codeph>hostName</codeph> value.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the <codeph>pruneManifests</codeph> field for the failed node so that the <codeph>BareMetalHost</codeph> resource is deleted.
+Keep the deletion annotation and apply the updated CR to the hub cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: siteconfig.open-cluster-management.io/v1alpha1
+kind: ClusterInstance
+metadata:
+  name: "example-cluster"
+  namespace: "example-cluster"
+spec:
+  # ...
+  nodes:
+    - hostName: "control-plane-2.example.com"
+      role: "master"
+      extraAnnotations:
+        BareMetalHost:
+          bmac.agent-install.openshift.io/remove-agent-and-node-on-delete: "true"
+      pruneManifests:
+        - apiVersion: metal3.io/v1alpha1
+          kind: BareMetalHost
+# ...</codeblock>
+          <p>The status of the <codeph>BareMetalHost</codeph> resource changes to <codeph>deprovisioning</codeph>.
+If the BMC is unreachable, deprovisioning can take significantly longer than a graceful removal.
+Wait until the <codeph>BareMetalHost</codeph> resource is fully deleted.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>BareMetalHost</codeph> resource is deleted from the hub cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;hub_cluster_kubeconfig&gt; get bmh -n &lt;cluster_namespace&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;hub_cluster_kubeconfig&gt;</codeph>
+              </dt>
+              <dd>Specifies the <codeph>kubeconfig</codeph> file for the hub cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;cluster_namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace of the <codeph>ClusterInstance</codeph> CR.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>Agent</codeph> resource for the failed node is deleted from the hub cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;hub_cluster_kubeconfig&gt; get agent -n &lt;cluster_namespace&gt; \
+  -o jsonpath='{range .items[*]}{.spec.hostname}{"\n"}{end}' | grep &lt;failed_hostname&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;failed_hostname&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the <codeph>hostName</codeph> value of the failed node, for example <codeph>control-plane-2.example.com</codeph>.</p>
+                <p>If the command returns no output, the <codeph>Agent</codeph> resource for the failed node has been deleted.
+If other <codeph>Agent</codeph> resources remain in the namespace for other nodes, that is expected.</p>
+                <note type="important">
+                  <p>Wait for the <codeph>Agent</codeph> resource for the failed node to be deleted before adding the replacement node.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the failed node is no longer listed on the managed cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;managed_cluster_kubeconfig&gt; get nodes</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the replacement node in <codeph>spec.nodes</codeph>.
+Remove the <codeph>pruneManifests</codeph> field and the deletion annotation.
+Then complete one of the following actions:
+</cmd>
+        <info>
+          <ul>
+            <li>To reuse the same hardware, keep the existing node entry and the same <codeph>hostName</codeph> value.
+Leave the BMC address, boot MAC address, and node network configuration unchanged.</li>
+            <li>To install replacement hardware, update at least the BMC address, BMC secret name, boot MAC address, and node network configuration.
+If the replacement uses a different <codeph>hostName</codeph> value, delete the failed node entry and add a new entry.
+<p>The following example reuses the <codeph>control-plane-2.example.com</codeph> hostname on replacement hardware:</p><codeblock outputclass="language-yaml">apiVersion: siteconfig.open-cluster-management.io/v1alpha1
+kind: ClusterInstance
+metadata:
+  name: "example-cluster"
+  namespace: "example-cluster"
+spec:
+  # ...
+  nodes:
+    - hostName: "control-plane-2.example.com"
+      role: "master"
+      bmcAddress: "redfish-virtualmedia+https://192.0.2.22/redfish/v1/Systems/System.Embedded.1"
+      bmcCredentialsName:
+        name: "control-plane-2-bmc-secret"
+      bootMACAddress: "AA:BB:CC:DD:EE:22"
+      bootMode: "UEFI"
+      nodeNetwork:
+        interfaces:
+          - name: eno1
+            macAddress: "AA:BB:CC:DD:EE:22"
+        config:
+          interfaces:
+            - name: eno1
+              type: ethernet
+              state: up
+              macAddress: "AA:BB:CC:DD:EE:22"
+              ipv4:
+                enabled: true
+                address:
+                  - ip: 192.0.2.12
+                    prefix-length: 24
+              ipv6:
+                enabled: false
+# ...</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the BMC secret for the replacement node in the same namespace as the <codeph>ClusterInstance</codeph> CR.
+The <codeph>BareMetalHost</codeph> finalizer deletes the referenced <codeph>bmcSecret</codeph> when the old <codeph>BareMetalHost</codeph> resource is removed, so this step is required for both same-hardware and new-hardware replacements.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Secret
+metadata:
+  name: "control-plane-2-bmc-secret"
+  namespace: example-cluster
+stringData:
+  username: "username"
+  password: "password"
+type: Opaque</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the updated <codeph>ClusterInstance</codeph> CR and any new secret to the hub cluster.
+The SiteConfig Operator creates a new <codeph>BareMetalHost</codeph> resource.
+The Assisted Installer provisions the host and joins it to the cluster.</cmd>
+      </step>
+      <step>
+        <cmd>Monitor provisioning on the hub cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;hub_cluster_kubeconfig&gt; get bmh -n &lt;cluster_namespace&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;hub_cluster_kubeconfig&gt;</codeph>
+              </dt>
+              <dd>Specifies the <codeph>kubeconfig</codeph> file for the hub cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;cluster_namespace&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the namespace of the <codeph>ClusterInstance</codeph> CR.</p>
+                <p>
+                  <b>Example output</b>
+                </p>
+                <codeblock outputclass="language-terminal">NAME                           STATE          CONSUMER   ONLINE   ERROR   AGE
+control-plane-0.example.com    provisioned               true             10d
+control-plane-1.example.com    provisioned               true             10d
+control-plane-2.example.com    provisioning              true             5m</codeblock>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the replacement node is <codeph>Ready</codeph> on the managed cluster by running the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;managed_cluster_kubeconfig&gt; get nodes -l node-role.kubernetes.io/control-plane</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;managed_cluster_kubeconfig&gt;</codeph></dt><dd>Specifies the <codeph>kubeconfig</codeph> file for the managed cluster.</dd></dlentry></dl></li>
+        <li>Identify an <codeph>etcd</codeph> pod on a control plane node by running the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;managed_cluster_kubeconfig&gt; get pods -n openshift-etcd</codeblock></li>
+        <li>Verify that <codeph>etcd</codeph> has three healthy members by running the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;managed_cluster_kubeconfig&gt; rsh -n openshift-etcd &lt;etcd_pod&gt; \
+  etcdctl member list -w table</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;etcd_pod&gt;</codeph></dt><dd>Specifies the name of an <codeph>etcd</codeph> pod on a control plane node.</dd></dlentry></dl></li>
+        <li>Verify that every <codeph>etcd</codeph> endpoint is healthy by running the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;managed_cluster_kubeconfig&gt; rsh -n openshift-etcd &lt;etcd_pod&gt; \
+  etcdctl endpoint health --cluster</codeblock></li>
+        <li>Verify that the <codeph>etcd</codeph> and <codeph>kube-apiserver</codeph> Operators have finished reconciling by running the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;managed_cluster_kubeconfig&gt; get clusteroperators etcd kube-apiserver</codeblock><p>Wait until both Operators report <codeph>True</codeph> in the <codeph>AVAILABLE</codeph> column and <codeph>False</codeph> in the <codeph>PROGRESSING</codeph> column.</p></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,500 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-enabling-bgp-evpn-primary-cudn">
+  <title>Enabling BGP EVPN on a primary ClusterUserDefinedNetwork CR</title>
+  <shortdesc>To connect primary <codeph>ClusterUserDefinedNetwork</codeph> (CUDN) custom resource (CR) traffic to an external BGP EVPN fabric in OpenShift Container Platform, you create <codeph>FRRConfiguration</codeph>, <codeph>VTEP</codeph>, <codeph>RouteAdvertisements</codeph>, and <codeph>ClusterUserDefinedNetwork</codeph> resources.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have enabled route advertisements in the Cluster Network Operator configuration. For more information, see "Enabling route advertisements".</li>
+        <li>You have set <codeph>gatewayConfig.routingViaHost</codeph> to <codeph>true</codeph> and <codeph>gatewayConfig.ipForwarding</codeph> to <codeph>Global</codeph> in the Cluster Network Operator configuration. BGP EVPN for primary CUDNs is only supported with this gateway configuration. For more information, see "Configuring a gateway".</li>
+        <li>You have logged in to the OpenShift Container Platform cluster as an administrator.</li>
+        <li>You have the autonomous system numbers (ASNs), BGP neighbor addresses, expected virtual network identifiers (VNIs), and route targets if you set them explicitly. If you omit route targets, the implementation derives default values from your ASN and VNI.
+<ul><li>VNIs must be unique and unused across multiple IP-VRF or MAC-VRF instances.</li></ul></li>
+      </ul>
+      <ul>
+        <li>For Unmanaged <codeph>VTEP</codeph>:
+<ul><li>The Kubernetes NMState Operator is available if you choose the NNCP option for Unmanaged VTEP addresses.</li></ul></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Use these resources to establish BGP EVPN toward peers on your provider network and to advertise labeled CUDNs that use EVPN transport.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an <codeph>FRRConfiguration</codeph> object that establishes BGP peering toward your provider network. The manifest must define at least one BGP router in the default VRF that will act as the EVPN underlay. Multiple routers can be defined for redundancy. OVN-Kubernetes reads neighbors from that router to enable EVPN toward the fabric.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Use the following example as a template when creating the <codeph>FRRConfiguration</codeph> object. Use a descriptive label so <codeph>RouteAdvertisements</codeph> can select this configuration in a subsequent step.
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: &lt;frrconfiguration_evpn_name&gt;
+  namespace: openshift-frr-k8s
+  labels:
+    &lt;frr_label_key&gt;: &lt;frr_label_value&gt;
+spec:
+  nodeSelector: {}
+  bgp:
+    routers:
+      - asn: &lt;cluster_asn&gt;
+        neighbors:
+          - address: &lt;peer_address&gt;
+            asn: &lt;peer_asn&gt;</codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;frrconfiguration_evpn_name&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the name of the <codeph>FRRConfiguration</codeph> object.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>&lt;frr_label_key&gt;</codeph> and <codeph>&lt;frr_label_value&gt;</codeph></dt>
+                    <dd>Specifies a label key and value on the <codeph>FRRConfiguration</codeph> object that must match <codeph>frrConfigurationSelector.matchLabels</codeph> in the <codeph>RouteAdvertisements</codeph> object.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.nodeSelector</codeph>
+                    </dt>
+                    <dd>Specifies a <codeph>nodeSelector</codeph> so the configuration applies to the nodes where you want FRR to establish BGP toward the fabric.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;cluster_asn&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the autonomous system number (ASN) of the OpenShift Container Platform cluster.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;peer_address&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the address of the BGP neighbor on the provider fabric.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;peer_asn&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the ASN of the BGP neighbor on the provider fabric.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>FRRConfiguration</codeph> object by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f &lt;frrconfiguration_evpn_name&gt;.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a VXLAN tunnel endpoint, or <codeph>VTEP</codeph>, object in <codeph>Unmanaged</codeph> mode. The <codeph>VTEP</codeph> custom resource defines VTEP IPs.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Use the following example as a template when creating the <codeph>VTEP</codeph> object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: k8s.ovn.org/v1
+kind: VTEP
+metadata:
+  name: &lt;evpn_vtep_name&gt;
+spec:
+  mode: Unmanaged
+  cidrs:
+    - &lt;vtep_cidr&gt;</codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;evpn_vtep_name&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the name of the <codeph>VTEP</codeph> object.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>Unmanaged</codeph>
+                    </dt>
+                    <dd>Must be set to <codeph>Unmanaged</codeph> mode. <codeph>Managed</codeph> mode is unsupported for this release.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;vtep_cidr&gt;</codeph>
+                    </dt>
+                    <dd>Specifies an IPv4 prefix that includes the VTEP primary address on each participating node. On every such node, configure one IPv4 address from this range as the primary address on an interface. OVN-Kubernetes discovers that address and uses it as the VTEP IP for that node. For how the address is used and how to configure the interface, see the following note.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+              <note type="note">
+                <p>In <codeph>Unmanaged</codeph> mode, OVN-Kubernetes does not allocate a VTEP address. Consider the following when configuring the VTEP IP:</p>
+                <ul>
+                  <li>Each node needs one IPv4 address from <codeph>&lt;vtep_cidr&gt;</codeph> configured as the primary address of an interface on that node.</li>
+                  <li>OVN-Kubernetes discovers the IPv4 address configured on the interface and uses it as the VTEP IP for that node. OVN-Kubernetes then advertises the VTEP IP on the BGP EVPN underlay so that it is reachable from other nodes.</li>
+                  <li>Avoid using an interface associated with a physical link carrier when using redundant BGP peering. Instead, use a dummy interface where the IP is configured as the primary address.</li>
+                </ul>
+                <p>See the following optional step to configure a dummy interface and assign a primary IPv4 address from <codeph>&lt;vtep_cidr&gt;</codeph> by using the Kubernetes NMState Operator.</p>
+              </note>
+              <ol>
+                <li>Optional. Configure a dummy interface with a <codeph>NodeNetworkConfigurationPolicy</codeph> (NNCP) object from the Kubernetes NMState Operator. Assign a primary IPv4 address on it that falls within the VTEP CIDR. Use the following manifest as a template.
+<codeblock outputclass="language-yaml">apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: &lt;nncp_evpn_vtep_name&gt;
+spec:
+  nodeSelector: {}
+  desiredState:
+    interfaces:
+      - name: &lt;evpn_vtep_dummy_name&gt;
+        type: dummy
+        state: up
+        ipv4:
+          enabled: true
+          address:
+            - ip: &lt;vtep_ipv4&gt;
+              prefix-length: 32
+          dhcp: false
+        ipv6:
+          enabled: false</codeblock><p>where:</p><div><dl><dlentry><dt><codeph>&lt;nncp_evpn_vtep_name&gt;</codeph></dt><dd>Specifies the name of the <codeph>NodeNetworkConfigurationPolicy</codeph> object.</dd></dlentry><dlentry><dt><codeph>spec.nodeSelector</codeph></dt><dd>Specifies a <codeph>nodeSelector</codeph> so the policy applies to the node or nodes you expect to host EVPN workloads.</dd></dlentry><dlentry><dt><codeph>&lt;evpn_vtep_dummy_name&gt;</codeph></dt><dd>Specifies the name for the dummy device on the node.</dd></dlentry><dlentry><dt><codeph>&lt;vtep_ipv4&gt;</codeph></dt><dd>Specifies an IPv4 address from <codeph>&lt;vtep_cidr&gt;</codeph> for this node. Use a different address on each node.</dd></dlentry></dl></div><p>For information about applying and verifying the <codeph>NodeNetworkConfigurationPolicy</codeph> object, see "Managing the NodeNetworkConfigurationPolicy manifest file".</p></li>
+              </ol>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>VTEP</codeph> object by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f &lt;evpn_vtep_name&gt;.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the <codeph>VTEP</codeph> CR is created and accepted by entering the following command. A healthy VTEP has a valid VTEP IP and reports <codeph>Accepted: True</codeph> and <codeph>Reason: Allocated</codeph>.
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get vtep</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                ACCEPTED   REASON
+&lt;evpn_vtep_name&gt;    True       Allocated</codeblock>
+              <p>If <codeph>Accepted</codeph> is <codeph>False</codeph>, check node annotations.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a <codeph>RouteAdvertisements</codeph> object.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Use the following example as a template when creating the <codeph>RouteAdvertisements</codeph> object. Ensure that the <codeph>RouteAdvertisements</codeph> object selects a labeled <codeph>FRRConfiguration</codeph> object and labeled primary <codeph>ClusterUserDefinedNetwork</codeph> objects so that the pod network is advertised for EVPN.
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: k8s.ovn.org/v1
+kind: RouteAdvertisements
+metadata:
+  name: &lt;routeadvertisements_evpn_name&gt;
+spec:
+  targetVRF: auto
+  advertisements:
+    - PodNetwork
+  nodeSelector: {}
+  frrConfigurationSelector:
+    matchLabels:
+      &lt;frr_label_key&gt;: &lt;frr_label_value&gt;
+  networkSelectors:
+    - networkSelectionType: ClusterUserDefinedNetworks
+      clusterUserDefinedNetworkSelector:
+        networkSelector:
+          matchLabels:
+            &lt;cudn_label_key&gt;: &lt;cudn_label_value&gt;</codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.targetVRF</codeph>
+                    </dt>
+                    <dd>Specifies the target VRF. Each CUDN is advertised in its own IP-VRF by design.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.advertisements</codeph>
+                    </dt>
+                    <dd>Specifies the advertisements to configure. Only pod IP advertisements are supported. Egress IP advertisements are not supported for EVPN.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.nodeSelector</codeph>
+                    </dt>
+                    <dd>Specifies the nodes from which advertisements are propagated. Pod IP advertisements are supported only from all nodes. This limitation is not specific to EVPN and applies to <codeph>RouteAdvertisements</codeph> objects.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;routeadvertisements_evpn_name&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the name of the <codeph>RouteAdvertisements</codeph> object.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>&lt;frr_label_key&gt;</codeph> and <codeph>&lt;frr_label_value&gt;</codeph></dt>
+                    <dd>Specifies a label key and value on the <codeph>FRRConfiguration</codeph> object that must match <codeph>frrConfigurationSelector.matchLabels</codeph> in the <codeph>RouteAdvertisements</codeph> object. The selected <codeph>FRRConfiguration</codeph> must define at least a default VRF BGP router; OVN-Kubernetes uses neighbors from that router to enable EVPN for those peers.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>&lt;cudn_label_key&gt;</codeph> and <codeph>&lt;cudn_label_value&gt;</codeph></dt>
+                    <dd>Specifies a label key and value on the <codeph>ClusterUserDefinedNetwork</codeph> object that must match <codeph>networkSelectors.clusterUserDefinedNetworkSelector.networkSelector.matchLabels</codeph> in the <codeph>RouteAdvertisements</codeph> object. For example, the key <codeph>evpn</codeph> with the value <codeph>enabled</codeph> selects every CUDN labeled <codeph>evpn: enabled</codeph>.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+              <p>For IP-VRF primary CUDNs, if the <codeph>FRRConfiguration</codeph> defines a VRF-specific BGP router whose name matches the CUDN name, the IP-VRF EVPN router is derived from that router. If that router does not exist, the IP-VRF EVPN router is derived from the underlay (default VRF) router.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>RouteAdvertisements</codeph> object by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f &lt;routeadvertisements_evpn_name&gt;.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the <codeph>RouteAdvertisements</codeph> CR is created and accepted by entering the following command. A healthy <codeph>RouteAdvertisements</codeph> CR reports <codeph>Accepted: True</codeph> and <codeph>Reason: Accepted</codeph>.
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get routeadvertisements -o \
+    custom-columns='NAME:.metadata.name,ACCEPTED:.status.conditions[?(@.type=="Accepted")].status,REASON:.status.conditions[?(@.type=="Accepted")].reason'</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                               ACCEPTED   REASON
+&lt;routeadvertisements_evpn_name&gt;    True       Accepted</codeblock>
+              <p>If <codeph>Accepted</codeph> is <codeph>False</codeph>, check that the <codeph>networkSelectors</codeph> field matches an existing <codeph>ClusterUserDefinedNetwork</codeph> resource, that the <codeph>frrConfigurationSelector</codeph> object matches an existing <codeph>FRRConfiguration</codeph> resource, and that the <codeph>FRRConfiguration</codeph> contains at least a default VRF router with neighbors.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a Layer 2 or Layer 3 primary <codeph>ClusterUserDefinedNetwork</codeph> object.
+</cmd>
+        <info>
+          <note type="important">
+            <p>You cannot retroactively enable EVPN on an existing <codeph>ClusterUserDefinedNetwork</codeph> object whose specification is immutable. You must create a new <codeph>ClusterUserDefinedNetwork</codeph> object for EVPN workloads instead.</p>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Create a Layer 2 primary CUDN object across the EVPN network as a MAC-VRF. Use the following example as a template:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: &lt;l2_cudn_name&gt;
+  labels:
+    &lt;cudn_label_key&gt;: &lt;cudn_label_value&gt;
+spec:
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: &lt;namespace_label_value&gt;
+  network:
+    topology: Layer2
+    layer2:
+      role: Primary
+      subnets:
+        - &lt;cudn_subnet&gt;
+    transport: EVPN
+    evpn:
+      vtep: &lt;evpn_vtep_name&gt;
+      macVRF:
+        vni: &lt;mac_vrf_vni&gt;
+        routeTarget: &lt;mac_vrf_rt&gt;</codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;l2_cudn_name&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the name of the Layer 2 <codeph>ClusterUserDefinedNetwork</codeph> object.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>&lt;cudn_label_key&gt;</codeph> and <codeph>&lt;cudn_label_value&gt;</codeph></dt>
+                    <dd>Specifies a label key and value on the CUDN that must match <codeph>networkSelectors</codeph> in the <codeph>RouteAdvertisements</codeph> object.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;namespace_label_value&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the value of the label so that the CUDN applies to the namespace or namespaces that you expect to host EVPN workloads.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;cudn_subnet&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the subnet for the CUDN, for example, <codeph>10.0.10.0/24</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;evpn_vtep_name&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the <codeph>metadata.name</codeph> of the <codeph>VTEP</codeph> object that this CUDN uses for EVPN transport. It must match the name you set when you created the <codeph>VTEP</codeph> object.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;mac_vrf_vni&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the VNI for the MAC VRF, for example, <codeph>100</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;mac_vrf_rt&gt;</codeph>
+                    </dt>
+                    <dd>Optional. Specifies the route target for the MAC VRF, for example, <codeph>65000:100</codeph>.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Optional. Add an IP-VRF on top of the MAC-VRF. This enables Layer 3 routing for the same network, allowing pods to reach external routed destinations via the IP-VRF while maintaining Layer 2 reachability via the MAC VRF. Use the following example as a template:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml"># ...
+    evpn:
+      vtep: &lt;evpn_vtep_name&gt;
+      macVRF:
+        vni: &lt;mac_vrf_vni&gt;
+        routeTarget: &lt;mac_vrf_rt&gt;
+      ipVRF:
+        vni: &lt;ip_vrf_vni&gt;
+        routeTarget: &lt;ip_vrf_rt&gt;
+# ...</codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;ip_vrf_vni&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the VNI for the IP VRF, for example, <codeph>101</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;ip_vrf_rt&gt;</codeph>
+                    </dt>
+                    <dd>Optional. Specifies the route target for the IP VRF, for example, <codeph>65000:200</codeph>.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a Layer 3 primary CUDN object that uses routing via the IP-VRF. In the following Layer 3 topology, each node maintains its own local Layer 2 domain (per-node subnets), and inter-node communication is handled via EVPN Type 5 routes to advertise these IP prefixes across the fabric. Use the following example as a template:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: &lt;l3_cudn_name&gt;
+  labels:
+    &lt;cudn_label_key&gt;: &lt;cudn_label_value&gt;
+spec:
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: &lt;namespace_label_value&gt;
+  network:
+    topology: Layer3
+    layer3:
+      role: Primary
+      subnets:
+        - cidr: &lt;cudn_subnet&gt;
+          hostSubnet: 24
+    transport: EVPN
+    evpn:
+      vtep: &lt;evpn_vtep_name&gt;
+      ipVRF:
+        vni: &lt;ip_vrf_vni&gt;
+        routeTarget: &lt;ip_vrf_rt&gt;</codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;l3_cudn_name&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the name of the Layer 3 <codeph>ClusterUserDefinedNetwork</codeph> object.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>&lt;cudn_label_key&gt;</codeph> and <codeph>&lt;cudn_label_value&gt;</codeph></dt>
+                    <dd>Specifies a label key and value on the CUDN that must match <codeph>networkSelectors</codeph> in the <codeph>RouteAdvertisements</codeph> object.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;namespace_label_value&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the value of the label so that the CUDN applies to the namespace or namespaces that you expect to host EVPN workloads.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;cudn_subnet&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the subnet for the CUDN, for example, <codeph>10.0.20.0/16</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;evpn_vtep_name&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the name of the <codeph>VTEP</codeph> object that this CUDN uses for EVPN transport. It must match the name you set when you created the <codeph>VTEP</codeph> object.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;ip_vrf_vni&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the VNI for the IP VRF, for example, <codeph>200</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;ip_vrf_rt&gt;</codeph>
+                    </dt>
+                    <dd>Optional. Specifies the route target for the IP VRF, for example, <codeph>65000:101</codeph>.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the Layer 2 or Layer 3 <codeph>ClusterUserDefinedNetwork</codeph> object by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f &lt;clusteruserdefinednetwork_name&gt;.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the <codeph>ClusterUserDefinedNetwork</codeph> CR is created and accepted by entering the following command. A healthy <codeph>ClusterUserDefinedNetwork</codeph> CR reports <codeph>Accepted: True</codeph> and <codeph>Reason: EVPNTransportAccepted</codeph>.
+</cmd>
+            <info>
+              <p>Check the <codeph>ClusterUserDefinedNetwork</codeph> status by entering the following command:</p>
+              <codeblock outputclass="language-terminal">$ oc get clusteruserdefinednetwork &lt;clusteruserdefinednetwork_name&gt; -o \
+    custom-columns='NAME:.metadata.name,ACCEPTED:.status.conditions[?(@.type=="clusteruserdefinednetwork")].status,REASON:.status.conditions[?(@.type=="clusteruserdefinednetwork")].reason'</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                                ACCEPTED   REASON
+&lt;clusteruserdefinednetwork_name&gt;    True       EVPNTransportAccepted</codeblock>
+              <p>If <codeph>Accepted</codeph> is <codeph>False</codeph>, check that the referenced <codeph>VTEP</codeph> CR exists and is itself accepted.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Ensure that pods in a selected namespace can reach peers on the same CUDN and, where your design allows, endpoints on the external EVPN fabric.</li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

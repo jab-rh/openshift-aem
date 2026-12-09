@@ -1,0 +1,299 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-image-based-upgrade-prep-oadp">
+  <title>Creating OADP resources for the image-based upgrade with GitOps ZTP</title>
+  <shortdesc>Prepare your OADP resources to restore your application after an upgrade.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have provisioned one or more managed clusters with GitOps ZTP.</li>
+        <li>You have logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have generated a seed image from a compatible seed cluster.</li>
+        <li>You have created a separate partition on the target cluster for the container images that is shared between stateroots. For more information, see "Configuring a shared container partition between ostree stateroots when using GitOps ZTP".</li>
+        <li>You have deployed a version of Lifecycle Agent that is compatible with the version used with the seed image.</li>
+        <li>You have installed the OADP Operator, the <codeph>DataProtectionApplication</codeph> CR, and its secret on the target cluster.</li>
+        <li>You have created an S3-compatible storage solution and a ready-to-use bucket with proper credentials configured. For more information, see "Installing and configuring the OADP Operator with GitOps ZTP".</li>
+        <li>The <codeph>openshift-adp</codeph> namespace for the OADP <codeph>ConfigMap</codeph> object must exist on all managed clusters and the hub for the OADP <codeph>ConfigMap</codeph> to be generated and copied to the clusters.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Ensure that your Git repository that you use with the ArgoCD policies application contains the following directory structure:
+</cmd>
+        <info>
+          <div>
+            <codeblock outputclass="language-terminal">├── source-crs/
+│   ├── ibu/
+│   │    ├── ImageBasedUpgrade.yaml
+│   │    ├── PlatformBackupRestore.yaml
+│   │    ├── PlatformBackupRestoreLvms.yaml
+│   │    ├── PlatformBackupRestoreWithIBGU.yaml
+├── ...
+├── kustomization.yaml</codeblock>
+            <p>The <codeph>source-crs/ibu/PlatformBackupRestoreWithIBGU.yaml</codeph> file is provided in the ZTP container image.</p>
+            <p><codeph>PlatformBackupRestoreWithIBGU.yaml</codeph>:</p>
+            <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  name: acm-klusterlet
+  annotations:
+    lca.openshift.io/apply-label: "apps/v1/deployments/open-cluster-management-agent/klusterlet,v1/secrets/open-cluster-management-agent/bootstrap-hub-kubeconfig,rbac.authorization.k8s.io/v1/clusterroles/klusterlet,v1/serviceaccounts/open-cluster-management-agent/klusterlet,scheduling.k8s.io/v1/priorityclasses/klusterlet-critical,rbac.authorization.k8s.io/v1/clusterroles/open-cluster-management:klusterlet-work:ibu-role,rbac.authorization.k8s.io/v1/clusterroles/open-cluster-management:klusterlet-admin-aggregate-clusterrole,rbac.authorization.k8s.io/v1/clusterrolebindings/klusterlet,operator.open-cluster-management.io/v1/klusterlets/klusterlet,apiextensions.k8s.io/v1/customresourcedefinitions/klusterlets.operator.open-cluster-management.io,v1/secrets/open-cluster-management-agent/open-cluster-management-image-pull-credentials"
+  labels:
+    velero.io/storage-location: default
+  namespace: openshift-adp
+spec:
+  includedNamespaces:
+  - open-cluster-management-agent
+  includedClusterScopedResources:
+  - klusterlets.operator.open-cluster-management.io
+  - clusterroles.rbac.authorization.k8s.io
+  - clusterrolebindings.rbac.authorization.k8s.io
+  - priorityclasses.scheduling.k8s.io
+  includedNamespaceScopedResources:
+  - deployments
+  - serviceaccounts
+  - secrets
+  excludedNamespaceScopedResources: []
+---
+apiVersion: velero.io/v1
+kind: Restore
+metadata:
+  name: acm-klusterlet
+  namespace: openshift-adp
+  labels:
+    velero.io/storage-location: default
+  annotations:
+    lca.openshift.io/apply-wave: "1"
+spec:
+  backupName:
+    acm-klusterlet</codeblock>
+            <note type="note">
+              <p>If your <codeph>multiclusterHub</codeph> CR does not have <codeph>.spec.imagePullSecret</codeph> defined and the secret does not exist on the <codeph>open-cluster-management-agent</codeph> namespace in your hub cluster, remove <codeph>v1/secrets/open-cluster-management-agent/open-cluster-management-image-pull-credentials</codeph> from the <codeph>metadata.annotations.lca.openshift.io/apply-label</codeph> value in the <codeph>acm-klusterlet</codeph><codeph>Backup</codeph> CR.</p>
+            </note>
+            <note type="note">
+              <p>If you perform the image-based upgrade directly on managed clusters, use the <codeph>PlatformBackupRestore.yaml</codeph> file.</p>
+            </note>
+            <p>If you use LVM Storage to create persistent volumes, you can use the <codeph>source-crs/ibu/PlatformBackupRestoreLvms.yaml</codeph> provided in the ZTP container image to back up your LVM Storage resources.</p>
+            <p><codeph>PlatformBackupRestoreLvms.yaml</codeph>:</p>
+            <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  labels:
+    velero.io/storage-location: default
+  name: lvmcluster
+  namespace: openshift-adp
+spec:
+  includedNamespaces:
+    - openshift-storage
+  includedNamespaceScopedResources:
+    - lvmclusters
+    - lvmvolumegroups
+    - lvmvolumegroupnodestatuses
+---
+apiVersion: velero.io/v1
+kind: Restore
+metadata:
+  name: lvmcluster
+  namespace: openshift-adp
+  labels:
+    velero.io/storage-location: default
+  annotations:
+    lca.openshift.io/apply-wave: "2"
+spec:
+  backupName:
+    lvmcluster</codeblock>
+            <ul>
+              <li>The <codeph>lca.openshift.io/apply-wave</codeph> value must be lower than the values specified in the application <codeph>Restore</codeph> CRs.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>If you need to restore applications after the upgrade, create the OADP <codeph>Backup</codeph> and <codeph>Restore</codeph> CRs for your application in the <codeph>openshift-adp</codeph> namespace:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create the OADP CRs for cluster-scoped application artifacts in the <codeph>openshift-adp</codeph> namespace:
+</cmd>
+            <info>
+              <div>
+                <p>Example OADP CRs for cluster-scoped application artifacts for LSO and LVM Storage:</p>
+                <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  annotations:
+    lca.openshift.io/apply-label: "apiextensions.k8s.io/v1/customresourcedefinitions/test.example.com,security.openshift.io/v1/securitycontextconstraints/test,rbac.authorization.k8s.io/v1/clusterroles/test-role,rbac.authorization.k8s.io/v1/clusterrolebindings/system:openshift:scc:test"
+  name: backup-app-cluster-resources
+  labels:
+    velero.io/storage-location: default
+  namespace: openshift-adp
+spec:
+  includedClusterScopedResources:
+  - customresourcedefinitions
+  - securitycontextconstraints
+  - clusterrolebindings
+  - clusterroles
+  excludedClusterScopedResources:
+  - Namespace
+---
+apiVersion: velero.io/v1
+kind: Restore
+metadata:
+  name: test-app-cluster-resources
+  namespace: openshift-adp
+  labels:
+    velero.io/storage-location: default
+  annotations:
+    lca.openshift.io/apply-wave: "3"
+spec:
+  backupName:
+    backup-app-cluster-resources</codeblock>
+                <p>+
+*  Replace the example resource names in the <codeph>lca.openshift.io/apply-label</codeph> field with your actual resources.
+* The value in the <codeph>lca.openshift.io/apply-wave</codeph> field must be higher than the value in the platform <codeph>Restore</codeph> CRs and lower than the value in the application namespace-scoped <codeph>Restore</codeph> CR.</p>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the OADP CRs for your namespace-scoped application artifacts in the <codeph>source-crs/custom-crs</codeph> directory:
+</cmd>
+            <info>
+              <div>
+                <p>Example OADP CRs namespace-scoped application artifacts when LSO is used:</p>
+                <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  labels:
+    velero.io/storage-location: default
+  name: backup-app
+  namespace: openshift-adp
+spec:
+  includedNamespaces:
+  - test
+  includedNamespaceScopedResources:
+  - secrets
+  - persistentvolumeclaims
+  - deployments
+  - statefulsets
+  - configmaps
+  - cronjobs
+  - services
+  - job
+  - poddisruptionbudgets
+  - &lt;application_custom_resources&gt;
+  excludedClusterScopedResources:
+  - persistentVolumes
+---
+apiVersion: velero.io/v1
+kind: Restore
+metadata:
+  name: test-app
+  namespace: openshift-adp
+  labels:
+    velero.io/storage-location: default
+  annotations:
+    lca.openshift.io/apply-wave: "4"
+spec:
+  backupName:
+    backup-app</codeblock>
+                <ul>
+                  <li>Define custom resources for your application in the <codeph>includedNamespaceScopedResources</codeph> field.</li>
+                </ul>
+                <p>Example OADP CRs namespace-scoped application artifacts when LVM Storage is used:</p>
+                <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  labels:
+    velero.io/storage-location: default
+  name: backup-app
+  namespace: openshift-adp
+spec:
+  includedNamespaces:
+  - test
+  includedNamespaceScopedResources:
+  - secrets
+  - persistentvolumeclaims
+  - deployments
+  - statefulsets
+  - configmaps
+  - cronjobs
+  - services
+  - job
+  - poddisruptionbudgets
+  - &lt;application_custom_resources&gt;
+  includedClusterScopedResources:
+  - persistentVolumes
+  - logicalvolumes.topolvm.io
+  - volumesnapshotcontents
+---
+apiVersion: velero.io/v1
+kind: Restore
+metadata:
+  name: test-app
+  namespace: openshift-adp
+  labels:
+    velero.io/storage-location: default
+  annotations:
+    lca.openshift.io/apply-wave: "4"
+spec:
+  backupName:
+    backup-app
+  restorePVs: true
+  restoreStatus:
+    includedResources:
+    - logicalvolumes</codeblock>
+                <p>where:</p>
+                <ul>
+                  <li><codeph>&lt;application_custom_resources&gt;</codeph>: Define custom resources for your application.</li>
+                  <li><codeph>persistentVolumes</codeph>: Required field.</li>
+                  <li><codeph>logicalvolumes.topolvm.io</codeph>: Required field.</li>
+                  <li><codeph>volumesnapshotcontents</codeph>: Optional if you use LVM Storage volume snapshots.</li>
+                  <li><codeph>restoreStatus.includedResources</codeph>: Required field for restoring logical volumes.</li>
+                </ul>
+                <note type="important">
+                  <p>The same version of the applications must function on both the current and the target release of OpenShift Container Platform.</p>
+                </note>
+              </div>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a <codeph>kustomization.yaml</codeph> with the following content:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+configMapGenerator:
+- files:
+  - source-crs/ibu/PlatformBackupRestoreWithIBGU.yaml
+  #- source-crs/custom-crs/ApplicationClusterScopedBackupRestore.yaml
+  #- source-crs/custom-crs/ApplicationApplicationBackupRestoreLso.yaml
+  name: oadp-cm
+  namespace: openshift-adp
+generatorOptions:
+  disableNameSuffixHash: true</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>configMapGenerator</codeph>
+              </dt>
+              <dd>Creates the <codeph>oadp-cm</codeph><codeph>ConfigMap</codeph> object on the hub cluster with <codeph>Backup</codeph> and <codeph>Restore</codeph> CRs.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>namespace: openshift-adp</codeph>
+              </dt>
+              <dd>The namespace must exist on all managed clusters and the hub for the OADP <codeph>ConfigMap</codeph> to be generated and copied to the clusters.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Push the changes to your Git repository.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

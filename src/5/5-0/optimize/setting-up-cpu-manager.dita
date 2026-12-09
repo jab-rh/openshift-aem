@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="setting_up_cpu_manager">
+  <title>Set up CPU Manager</title>
+  <shortdesc>To configure CPU manager, create a <codeph>KubeletConfig</codeph> custom resource (CR) and apply it to the required set of nodes.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Label a node by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># oc label node perf-node.example.com cpumanager=true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To enable CPU Manager for all compute nodes, edit the CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># oc edit machineconfigpool worker</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the <codeph>custom-kubelet: cpumanager-enabled</codeph> label to <codeph>metadata.labels</codeph> section.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">metadata:
+  creationTimestamp: 2020-xx-xxx
+  generation: 3
+  labels:
+    custom-kubelet: cpumanager-enabled</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>KubeletConfig</codeph>, <codeph>cpumanager-kubeletconfig.yaml</codeph>, custom resource (CR). Refer to the label created in the previous step to have the correct nodes updated with the new kubelet config. See the <codeph>machineConfigPoolSelector</codeph> section:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: KubeletConfig
+metadata:
+  name: cpumanager-enabled
+spec:
+  machineConfigPoolSelector:
+    matchLabels:
+      custom-kubelet: cpumanager-enabled
+  kubeletConfig:
+     cpuManagerPolicy: static
+     cpuManagerReconcilePeriod: 5s</codeblock>
+          <div>
+            <ul>
+              <li><codeph>cpuManagerPolicy</codeph> specifies a policy:
+<ul><li><codeph>none</codeph>. This policy explicitly enables the existing default CPU affinity scheme, providing no affinity beyond what the scheduler does automatically. This is the default policy.</li><li><codeph>static</codeph>. This policy allows containers in guaranteed pods with integer CPU requests. It also limits access to exclusive CPUs on the node. If <codeph>static</codeph>, you must use a lowercase <codeph>s</codeph>.</li></ul></li>
+              <li><codeph>cpuManagerReconcilePeriod</codeph> is optional. Specify the CPU Manager reconcile frequency. The default is <codeph>5s</codeph>.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the dynamic kubelet config by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># oc create -f cpumanager-kubeletconfig.yaml</codeblock>
+          <p>This adds the CPU Manager feature to the kubelet config and, if needed, the Machine Config Operator (MCO) reboots the node. To enable CPU Manager, a reboot is not needed.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check for the merged kubelet config by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># oc get machineconfig 99-worker-XXXXXX-XXXXX-XXXX-XXXXX-kubelet -o json | grep ownerReference -A7</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-json">       "ownerReferences": [
+            {
+                "apiVersion": "machineconfiguration.openshift.io/v1",
+                "kind": "KubeletConfig",
+                "name": "cpumanager-enabled",
+                "uid": "7ed5616d-6b72-11e9-aae1-021e1ce18878"
+            }
+        ]</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the compute node for the updated <codeph>kubelet.conf</codeph> file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># oc debug node/perf-node.example.com
+sh-4.2# cat /host/etc/kubernetes/kubelet.conf | grep cpuManager</codeblock>
+          <p>The following is example output:</p>
+          <codeblock outputclass="language-terminal">cpuManagerPolicy: static
+cpuManagerReconcilePeriod: 5s</codeblock>
+          <div>
+            <ul>
+              <li><codeph>cpuManagerPolicy</codeph> is defined when you create the <codeph>KubeletConfig</codeph> CR.</li>
+              <li><codeph>cpuManagerReconcilePeriod</codeph> is defined when you create the <codeph>KubeletConfig</codeph> CR.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a project by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project &lt;project_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a pod that requests a core or multiple cores. Both limits and requests must have their CPU value set to a whole integer. That is the number of cores that will be dedicated to this pod:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># cat cpumanager-pod.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  generateName: cpumanager-
+spec:
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: cpumanager
+    image: gcr.io/google_containers/pause:3.2
+    resources:
+      requests:
+        cpu: 1
+        memory: "1G"
+      limits:
+        cpu: 1
+        memory: "1G"
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+  nodeSelector:
+    cpumanager: "true"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the pod:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># oc create -f cpumanager-pod.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the pod is scheduled to the node that you labeled by running the following command:
+<codeblock outputclass="language-terminal"># oc describe pod cpumanager</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Name:               cpumanager-6cqz7
+Namespace:          default
+Priority:           0
+PriorityClassName:  &lt;none&gt;
+Node:  perf-node.example.com/xxx.xx.xx.xxx
+...
+ Limits:
+      cpu:     1
+      memory:  1G
+    Requests:
+      cpu:        1
+      memory:     1G
+...
+QoS Class:       Guaranteed
+Node-Selectors:  cpumanager=true</codeblock></li>
+        <li>Verify that a CPU has been exclusively assigned to the pod by running the following command:
+<codeblock outputclass="language-terminal"># oc describe node --selector='cpumanager=true' | grep -i cpumanager- -B2</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAMESPACE    NAME                CPU Requests  CPU Limits  Memory Requests  Memory Limits  Age
+cpuman       cpumanager-mlrrz    1 (28%)       1 (28%)     1G (13%)         1G (13%)       27m</codeblock></li>
+        <li>Verify that the <codeph>cgroups</codeph> are set up correctly. Get the process ID (PID) of the <codeph>pause</codeph> process by running the following commands:
+<codeblock outputclass="language-terminal"># oc debug node/perf-node.example.com</codeblock><codeblock outputclass="language-terminal">sh-4.2# systemctl status | grep -B5 pause</codeblock><note type="note"><p>If the output returns multiple pause process entries, you must identify the correct pause process.</p></note><p><b>Example output</b></p><codeblock outputclass="language-terminal"># ├─init.scope
+│ └─1 /usr/lib/systemd/systemd --switched-root --system --deserialize 17
+└─kubepods.slice
+  ├─kubepods-pod69c01f8e_6b74_11e9_ac0f_0a2b62178a22.slice
+  │ ├─crio-b5437308f1a574c542bdf08563b865c0345c8f8c0b0a655612c.scope
+  │ └─32706 /pause</codeblock></li>
+        <li>Verify that pods of quality of service (QoS) tier <codeph>Guaranteed</codeph> are placed within the <codeph>kubepods.slice</codeph> subdirectory by running the following commands:
+<codeblock outputclass="language-terminal"># cd /sys/fs/cgroup/kubepods.slice/kubepods-pod69c01f8e_6b74_11e9_ac0f_0a2b62178a22.slice/crio-b5437308f1ad1a7db0574c542bdf08563b865c0345c86e9585f8c0b0a655612c.scope</codeblock><codeblock outputclass="language-terminal"># for i in `ls cpuset.cpus cgroup.procs` ; do echo -n "$i "; cat $i ; done</codeblock><note type="note"><p>Pods of other QoS tiers end up in child <codeph>cgroups</codeph> of the parent <codeph>kubepods</codeph>.</p></note><p><b>Example output</b></p><codeblock outputclass="language-terminal">cpuset.cpus 1
+tasks 32706</codeblock></li>
+        <li>Check the allowed CPU list for the task by running the following command:
+<codeblock outputclass="language-terminal"># grep ^Cpus_allowed_list /proc/32706/status</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal"> Cpus_allowed_list:    1</codeblock></li>
+        <li>Verify that another pod on the system cannot run on the core allocated for the <codeph>Guaranteed</codeph> pod. For example, to verify the pod in the <codeph>besteffort</codeph> QoS tier, run the following commands:
+<codeblock outputclass="language-terminal"># cat /sys/fs/cgroup/kubepods.slice/kubepods-besteffort.slice/kubepods-besteffort-podc494a073_6b77_11e9_98c0_06bba5c387ea.slice/crio-c56982f57b75a2420947f0afc6cafe7534c5734efc34157525fa9abbf99e3849.scope/cpuset.cpus</codeblock><codeblock outputclass="language-terminal"># oc describe node perf-node.example.com</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">...
+Capacity:
+ attachable-volumes-aws-ebs:  39
+ cpu:                         2
+ ephemeral-storage:           124768236Ki
+ hugepages-1Gi:               0
+ hugepages-2Mi:               0
+ memory:                      8162900Ki
+ pods:                        250
+Allocatable:
+ attachable-volumes-aws-ebs:  39
+ cpu:                         1500m
+ ephemeral-storage:           124768236Ki
+ hugepages-1Gi:               0
+ hugepages-2Mi:               0
+ memory:                      7548500Ki
+ pods:                        250
+-------                               ----                           ------------  ----------  ---------------  -------------  ---
+  default                                 cpumanager-6cqz7               1 (66%)       1 (66%)     1G (12%)         1G (12%)       29m
+
+Allocated resources:
+  (Total limits may be over 100 percent, i.e., overcommitted.)
+  Resource                    Requests          Limits
+  --------                    --------          ------
+  cpu                         1440m (96%)       1 (66%)</codeblock><p>This VM has two CPU cores. The <codeph>system-reserved</codeph> setting reserves 500 millicores, meaning that half of one core is subtracted from the total capacity of the node to arrive at the <codeph>Node Allocatable</codeph> amount. You can see that <codeph>Allocatable CPU</codeph> is 1500 millicores. This means you can run one of the CPU Manager pods since each will take one whole core. A whole core is equivalent to 1000 millicores. If you try to schedule a second pod, the system will accept the pod, but it will never be scheduled:</p><codeblock outputclass="language-terminal">NAME                    READY   STATUS    RESTARTS   AGE
+cpumanager-6cqz7        1/1     Running   0          33m
+cpumanager-7qc2t        0/1     Pending   0          11s</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-ovn-kubernetes-readiness-probes">
+  <title>Monitoring OVN-Kubernetes health by using readiness probes</title>
+  <shortdesc>To monitor OVN-Kubernetes component health in OpenShift Container Platform, you can review readiness probe configuration and status for <codeph>ovnkube-control-plane</codeph> and <codeph>ovnkube-node</codeph> pods.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have access to the cluster with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have installed <codeph>jq</codeph>.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Review the details of the <codeph>ovnkube-node</codeph> readiness probe by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n openshift-ovn-kubernetes -l app=ovnkube-node \
+-o json | jq '.items[0].spec.containers[] | .name,.readinessProbe'</codeblock>
+          <p>The readiness probe for the northbound and southbound database containers in the <codeph>ovnkube-node</codeph> pod checks for the health of the databases and the <codeph>ovnkube-controller</codeph> container.</p>
+          <p>The <codeph>ovnkube-controller</codeph> container in the <codeph>ovnkube-node</codeph> pod has a readiness probe to verify the presence of the OVN-Kubernetes CNI configuration file, the absence of which would indicate that the pod is not running or is not ready to accept requests to configure pods.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Show all events including the probe failures, for the namespace by using the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get events -n openshift-ovn-kubernetes</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Show the events for just a specific pod:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe pod ovnkube-node-9lqfk -n openshift-ovn-kubernetes</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Show the messages and statuses from the cluster network operator:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get co/network -o json | jq '.status.conditions[]'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Show the <codeph>ready</codeph> status of each container in <codeph>ovnkube-node</codeph> pods by running the following script:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ for p in $(oc get pods --selector app=ovnkube-node -n openshift-ovn-kubernetes \
+-o jsonpath='{range.items[*]}{" "}{.metadata.name}'); do echo === $p ===;  \
+oc get pods -n openshift-ovn-kubernetes $p -o json | jq '.status.containerStatuses[] | .name, .ready'; \
+done</codeblock>
+          <note type="note">
+            <p>The expectation is all container statuses are reporting as <codeph>true</codeph>. Failure of a readiness probe sets the status to <codeph>false</codeph>.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

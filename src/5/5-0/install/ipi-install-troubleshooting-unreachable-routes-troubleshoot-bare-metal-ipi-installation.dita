@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ipi-install-troubleshooting-unreachable-routes_troubleshoot-bare-metal-ipi-installation">
+  <title>Addressing the routes not reaching endpoints error</title>
+  <shortdesc>To restore external network connectivity to your applications, troubleshoot OpenShift Container Platform routes that do not reach their service endpoints.</shortdesc>
+  <taskbody>
+    <context>
+      <p>During the installation process, it is possible to encounter a Virtual Router Redundancy Protocol (VRRP) conflict.</p>
+      <p>This conflict occurs when a currently active OpenShift Container Platform node from an older deployment uses your current OpenShift Container Platform cluster name without actually being part of the new deployment.</p>
+      <p>For example, a cluster was deployed using the cluster name <codeph>openshift</codeph>, deploying three control plane nodes and three worker nodes. Later, a separate install uses the same cluster name <codeph>openshift</codeph>, but this redeployment only installed three control plane nodes, leaving the three worker nodes from a previous deployment in an <codeph>ON</codeph> state. This might cause a Virtual Router Identifier (VRID) conflict and a VRRP conflict.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Get the route by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get route oauth-openshift</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the service endpoint by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get svc oauth-openshift</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME              TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)   AGE
+oauth-openshift   ClusterIP   172.30.19.162   &lt;none&gt;        443/TCP   59m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Attempt to reach the service from a control plane node by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">[core@master0 ~]$ curl -k https://172.30.19.162</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">{
+  "kind": "Status",
+  "apiVersion": "v1",
+  "metadata": {
+  },
+  "status": "Failure",
+  "message": "forbidden: User \"system:anonymous\" cannot get path \"/\"",
+  "reason": "Forbidden",
+  "details": {
+  },
+  "code": 403
+}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Identify the <codeph>authentication-operator</codeph> errors from the <codeph>provisioner</codeph> node by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc logs deployment/authentication-operator -n openshift-authentication-operator</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Event(v1.ObjectReference{Kind:"Deployment", Namespace:"openshift-authentication-operator", Name:"authentication-operator", UID:"225c5bd5-b368-439b-9155-5fd3c0459d98", APIVersion:"apps/v1", ResourceVersion:"", FieldPath:""}): type: 'Normal' reason: 'OperatorStatusChanged' Status for clusteroperator/authentication changed: Degraded message changed from "IngressStateEndpointsDegraded: All 2 endpoints for oauth-server are reporting"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Ensure that the cluster name for every deployment is unique, ensuring no conflict.</cmd>
+      </step>
+      <step>
+        <cmd>Turn off all the rogue nodes which are not part of the cluster deployment that are using the same cluster name. Otherwise, the authentication pod of the  OpenShift Container Platform cluster might never start successfully.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

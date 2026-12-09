@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-kopia-algorithms-benchmarking">
+  <title>Benchmark Kopia hashing, encryption, and splitter algorithms</title>
+  <shortdesc>Run Kopia commands to benchmark the hashing, encryption, and splitter algorithms.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OADP Operator.</li>
+        <li>You have an application with persistent volumes running in a separate namespace.</li>
+        <li>You have run a backup of the application with Container Storage Interface (CSI) snapshots.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Based on the benchmarking results, you can select the most suitable algorithm for your workload. You run the Kopia benchmarking commands from a pod on the cluster. The benchmarking results can vary depending on CPU speed, available RAM, disk speed, current I/O load, and so on.</p>
+      <note type="note">
+        <p>The configuration of the Kopia algorithms for splitting, hashing, and encryption in the Data Protection Application (DPA) apply only during the initial Kopia repository creation, and cannot be changed later.</p>
+        <p>To use different Kopia algorithms, ensure that the object storage does not contain any previous Kopia repositories of backups. Configure a new object storage in the Backup Storage Location (BSL) or specify a unique prefix for the object storage in the BSL configuration.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Configure the <codeph>must-gather</codeph> pod as shown in the following example. Make sure you are using the <codeph>oadp-mustgather</codeph> image for OADP version 1.3 and later.
+</cmd>
+        <info>
+          <p>
+            <b>Example pod configuration</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: oadp-mustgather-pod
+  labels:
+    purpose: user-interaction
+spec:
+  containers:
+  - name: oadp-mustgather-container
+    image: registry.redhat.io/oadp/oadp-mustgather-rhel9:v1.3
+    command: ["sleep"]
+    args: ["infinity"]</codeblock>
+          <p>The Kopia client is available in the <codeph>oadp-mustgather</codeph> image.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the pod by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;pod_config_file_name&gt;</codeblock>
+          <p>Replace <codeph>&lt;pod_config_file_name&gt;</codeph> with the name of the YAML file for the pod configuration.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the Security Context Constraints (SCC) on the pod is <codeph>anyuid</codeph>, so that Kopia can connect to the repository.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe pod/oadp-mustgather-pod | grep scc</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">openshift.io/scc: anyuid</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Connect to the pod via SSH by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-adp rsh pod/oadp-mustgather-pod</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Connect to the Kopia repository by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">sh-5.1# kopia repository connect s3 \
+  --bucket=&lt;bucket_name&gt; \
+  --prefix=velero/kopia/&lt;application_namespace&gt; \
+  --password=static-passw0rd \
+  --access-key="&lt;access_key&gt;" \
+  --secret-access-key="&lt;secret_access_key&gt;" \
+  --endpoint=&lt;bucket_endpoint&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;bucket_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the object storage provider bucket name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;application_namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace for the application.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>static-passw0rd</codeph>
+              </dt>
+              <dd>This is the Kopia password to connect to the repository.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;access_key&gt;</codeph>
+              </dt>
+              <dd>Specifies the object storage provider access key.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;secret_access_key&gt;</codeph>
+              </dt>
+              <dd>Specifies the object storage provider secret access key.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;bucket_endpoint&gt;</codeph>
+              </dt>
+              <dd>Specifies the bucket endpoint. You do not need to specify the bucket endpoint, if you are using AWS S3 as the storage provider.</dd>
+            </dlentry>
+          </dl>
+          <p>This is an example command. The command can vary based on the object storage provider.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>To benchmark the hashing algorithm, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">sh-5.1# kopia benchmark hashing</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Benchmarking hash 'BLAKE2B-256' (100 x 1048576 bytes, parallelism 1)
+Benchmarking hash 'BLAKE2B-256-128' (100 x 1048576 bytes, parallelism 1)
+
+
+Fastest option for this machine is: --block-hash=BLAKE3-256</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To benchmark the encryption algorithm, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">sh-5.1# kopia benchmark encryption</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Benchmarking encryption 'AES256-GCM-HMAC-SHA256'
+Benchmarking encryption 'CHACHA20-POLY1305-HMAC-SHA256'
+
+Fastest option for this machine is: --encryption=AES256-GCM-HMAC-SHA256</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To benchmark the splitter algorithm, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">sh-5.1# kopia benchmark splitter</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">splitting 16 blocks of 32MiB each, parallelism 1
+DYNAMIC                     747.6 MB/s count:107 min:9467 10th:2277562 25th:2971794 50th:4747177 75th:7603998 90th:8388608 max:8388608
+DYNAMIC-128K-BUZHASH        718.5 MB/s count:3183 min:3076 10th:80896 25th:104312 50th:157621 75th:249115 90th:262144 max:262144
+DYNAMIC-128K-RABINKARP      164.4 MB/s count:3160 min:9667 10th:80098 25th:106626 50th:162269 75th:250655 90th:262144 max:262144</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="network-observability-tcp-flag-syn-flood">
+  <title>Detect SYN flooding using the FlowMetric API and TCP flags</title>
+  <shortdesc>Deploy a custom <codeph>AlertingRule</codeph> and <codeph>FlowMetric</codeph> configuration to monitor TCP flags, enabling real-time detection and alerting for SYN flooding attacks on the cluster.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>In the web console, navigate to <b>Ecosystem</b> → <b>Installed Operators</b>.</cmd>
+      </step>
+      <step>
+        <cmd>In the <b>Provided APIs</b> heading for the <b>NetObserv Operator</b>, select <b>FlowMetric</b>.</cmd>
+      </step>
+      <step>
+        <cmd>In the <b>Project</b>  dropdown list, select the project of the Network Observability Operator instance.</cmd>
+      </step>
+      <step>
+        <cmd>Click <b>Create FlowMetric</b>.</cmd>
+      </step>
+      <step>
+        <cmd>Create <codeph>FlowMetric</codeph> resources to add the following configurations:
+</cmd>
+        <info>
+          <p>
+            <b>Configuration counting flows per destination host and resource, with TCP flags</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: flows.netobserv.io/v1alpha1
+kind: FlowMetric
+metadata:
+  name: flows-with-flags-per-destination
+spec:
+  metricName: flows_with_flags_per_destination_total
+  type: Counter
+  labels: [SrcSubnetLabel,DstSubnetLabel,DstK8S_Name,DstK8S_Type,DstK8S_HostName,DstK8S_Namespace,Flags]</codeblock>
+          <p>
+            <b>Configuration counting flows per source host and resource, with TCP flags</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: flows.netobserv.io/v1alpha1
+kind: FlowMetric
+metadata:
+  name: flows-with-flags-per-source
+spec:
+  metricName: flows_with_flags_per_source_total
+  type: Counter
+  labels: [DstSubnetLabel,SrcSubnetLabel,SrcK8S_Name,SrcK8S_Type,SrcK8S_HostName,SrcK8S_Namespace,Flags]</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Deploy the following <codeph>AlertingRule</codeph> resource to alert for SYN flooding:
+</cmd>
+        <info>
+          <p>
+            <b><codeph>AlertingRule</codeph> for SYN flooding</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: monitoring.openshift.io/v1
+kind: AlertingRule
+metadata:
+  name: netobserv-syn-alerts
+  namespace: openshift-monitoring
+# ...
+  spec:
+  groups:
+  - name: NetObservSYNAlerts
+    rules:
+    - alert: NetObserv-SYNFlood-in
+      annotations:
+        message: |-
+          {{ $labels.job }}: incoming SYN-flood attack suspected to Host={{ $labels.DstK8S_HostName}}, Namespace={{ $labels.DstK8S_Namespace }}, Resource={{ $labels.DstK8S_Name }}. This is characterized by a high volume of SYN-only flows with different source IPs and/or ports.
+        summary: "Incoming SYN-flood"
+      expr: sum(rate(netobserv_flows_with_flags_per_destination_total{Flags="2"}[1m])) by (job, DstK8S_HostName, DstK8S_Namespace, DstK8S_Name) &gt; 300
+      for: 15s
+      labels:
+        severity: warning
+        app: netobserv
+    - alert: NetObserv-SYNFlood-out
+      annotations:
+        message: |-
+          {{ $labels.job }}: outgoing SYN-flood attack suspected from Host={{ $labels.SrcK8S_HostName}}, Namespace={{ $labels.SrcK8S_Namespace }}, Resource={{ $labels.SrcK8S_Name }}. This is characterized by a high volume of SYN-only flows with different source IPs and/or ports.
+        summary: "Outgoing SYN-flood"
+      expr: sum(rate(netobserv_flows_with_flags_per_source_total{Flags="2"}[1m])) by (job, SrcK8S_HostName, SrcK8S_Namespace, SrcK8S_Name) &gt; 300
+      for: 15s
+      labels:
+        severity: warning
+        app: netobserv
+# ...</codeblock>
+          <p>In this example, the threshold for the alert is <codeph>300</codeph>; however, you can adapt this value empirically. A threshold that is too low might produce false-positives, and if it’s too high it might miss actual attacks.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>In the web console, click <b>Manage Columns</b> in the <b>Network Traffic</b> table view and click <b>TCP flags</b>.</li>
+        <li>In the <b>Network Traffic</b> table view, filter on <b>TCP protocol SYN TCPFlag</b>. A large number of flows with the same <b>byteSize</b> indicates a SYN flood.</li>
+        <li>Go to <b>Observe</b> → <b>Alerting</b> and select the <b>Alerting Rules</b> tab.</li>
+        <li>Filter on <b>netobserv-synflood-in alert</b>. The alert should fire when SYN flooding occurs.</li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

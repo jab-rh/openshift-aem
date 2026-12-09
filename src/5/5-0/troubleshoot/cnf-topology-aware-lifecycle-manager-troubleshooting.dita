@@ -1,0 +1,455 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="talo-troubleshooting">
+  <title>Troubleshooting the Topology Aware Lifecycle Manager</title>
+  <shortdesc>The Topology Aware Lifecycle Manager (TALM) is an OpenShift Container Platform Operator that remediates RHACM policies. When issues occur, use the <codeph>oc adm must-gather</codeph> command to gather details and logs and to take steps in debugging the issues.</shortdesc>
+  <taskbody>
+    <context>
+      <p>For more information about related topics, see the following documentation:</p>
+      <ul>
+        <li>
+          <xref format="html" href="https://access.redhat.com/articles/6218901" scope="external">Red Hat Advanced Cluster Management for Kubernetes 2.4 Support Matrix</xref>
+        </li>
+        <li>
+          <xref format="html" href="https://access.redhat.com/documentation/en-us/red_hat_advanced_cluster_management_for_kubernetes/2.0/html/troubleshooting/troubleshooting" scope="external">Red Hat Advanced Cluster Management Troubleshooting</xref>
+        </li>
+        <li>The "Troubleshooting Operator issues" section</li>
+      </ul>
+      <p id="talo-general-troubleshooting">
+        <b>General troubleshooting</b>
+      </p>
+      <p>You can determine the cause of the problem by reviewing the following questions:</p>
+      <ul>
+        <li>Is the configuration that you are applying supported?
+<ul><li>Are the RHACM and the OpenShift Container Platform versions compatible?</li><li>Are the TALM and RHACM versions compatible?</li></ul></li>
+        <li>Which of the following components is causing the problem?
+<ul><li><xref href="cnf-topology-aware-lifecycle-manager-troubleshooting.dita#talo-troubleshooting/talo-troubleshooting-modify-cgu">Cannot modify the ClusterUpgradeGroup CR</xref></li><li><xref href="cnf-topology-aware-lifecycle-manager-troubleshooting.dita#talo-troubleshooting/talo-troubleshooting-managed-policies">Managed policies</xref></li><li><xref href="cnf-topology-aware-lifecycle-manager-troubleshooting.dita#talo-troubleshooting/talo-troubleshooting-clusters">Clusters</xref></li><li><xref href="cnf-topology-aware-lifecycle-manager-troubleshooting.dita#talo-troubleshooting/talo-troubleshooting-remediation-strategy">Remediation Strategy</xref></li><li><xref href="cnf-topology-aware-lifecycle-manager-troubleshooting.dita#talo-troubleshooting/talo-troubleshooting-remediation-talo">Topology Aware Lifecycle Manager</xref></li></ul></li>
+      </ul>
+      <p id="talo-troubleshooting-modify-cgu">
+        <b>Cannot modify the ClusterUpgradeGroup CR</b>
+      </p>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>You cannot edit the <codeph>ClusterUpgradeGroup</codeph> CR after enabling the update.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <p>Restart the procedure by performing the following steps:</p>
+            <ol>
+              <li>Remove the old <codeph>ClusterGroupUpgrade</codeph> CR by running the following command:
+<codeblock outputclass="language-terminal">$ oc delete cgu -n &lt;ClusterGroupUpgradeCR_namespace&gt; &lt;ClusterGroupUpgradeCR_name&gt;</codeblock></li>
+              <li>Check and fix the existing issues with the managed clusters and policies.
+<ol><li>Ensure that all the clusters are managed clusters and available.</li><li>Ensure that all the policies exist and have the <codeph>spec.remediationAction</codeph> field set to <codeph>inform</codeph>.</li></ol></li>
+              <li>Create a new <codeph>ClusterGroupUpgrade</codeph> CR with the correct configurations.
+<codeblock outputclass="language-terminal">$ oc apply -f &lt;ClusterGroupUpgradeCR_YAML&gt;</codeblock></li>
+            </ol>
+          </dd>
+        </dlentry>
+      </dl>
+      <p id="talo-troubleshooting-managed-policies">
+        <b>Managed policies</b>
+      </p>
+      <p>
+        <b>Checking managed policies on the system</b>
+      </p>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>You want to check if you have the correct managed policies on the system.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <p>Run the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc get cgu lab-upgrade -ojsonpath='{.spec.managedPolicies}'</codeblock>
+            <p>Example output:</p>
+            <codeblock outputclass="language-json">["group-du-sno-validator-du-validator-policy", "policy2-common-nto-sub-policy", "policy3-common-ptp-sub-policy"]</codeblock>
+          </dd>
+        </dlentry>
+      </dl>
+      <p>
+        <b>Checking remediationAction mode</b>
+      </p>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>You want to check if the <codeph>remediationAction</codeph> field is set to <codeph>inform</codeph> in the <codeph>spec</codeph> of the managed policies.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <p>Run the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc get policies --all-namespaces</codeblock>
+            <p>Example output:</p>
+            <codeblock outputclass="language-terminal">NAMESPACE   NAME                                                 REMEDIATION ACTION   COMPLIANCE STATE   AGE
+default     policy1-common-cluster-version-policy                inform               NonCompliant       5d21h
+default     policy2-common-nto-sub-policy                        inform               Compliant          5d21h
+default     policy3-common-ptp-sub-policy                        inform               NonCompliant       5d21h
+default     policy4-common-sriov-sub-policy                      inform               NonCompliant       5d21h</codeblock>
+          </dd>
+        </dlentry>
+      </dl>
+      <p>
+        <b>Checking policy compliance state</b>
+      </p>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>You want to check the compliance state of policies.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <p>Run the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc get policies --all-namespaces</codeblock>
+            <p>Example output:</p>
+            <codeblock outputclass="language-terminal">NAMESPACE   NAME                                                 REMEDIATION ACTION   COMPLIANCE STATE   AGE
+default     policy1-common-cluster-version-policy                inform               NonCompliant       5d21h
+default     policy2-common-nto-sub-policy                        inform               Compliant          5d21h
+default     policy3-common-ptp-sub-policy                        inform               NonCompliant       5d21h
+default     policy4-common-sriov-sub-policy                      inform               NonCompliant       5d21h</codeblock>
+          </dd>
+        </dlentry>
+      </dl>
+      <p id="talo-troubleshooting-clusters">
+        <b>Clusters</b>
+      </p>
+      <p>
+        <b>Checking if managed clusters are present</b>
+      </p>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>You want to check if the clusters in the <codeph>ClusterGroupUpgrade</codeph> CR are managed clusters.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <p>Run the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc get managedclusters</codeblock>
+            <p>Example output:</p>
+            <codeblock outputclass="language-terminal">NAME            HUB ACCEPTED   MANAGED CLUSTER URLS                    JOINED   AVAILABLE   AGE
+local-cluster   true           https://api.hub.example.com:6443        True     Unknown     13d
+spoke1          true           https://api.spoke1.example.com:6443     True     True        13d
+spoke3          true           https://api.spoke3.example.com:6443     True     True        27h</codeblock>
+            <ol>
+              <li>Alternatively, check the TALM manager logs:
+<ol><li>Get the name of the TALM manager by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pod -n openshift-operators</codeblock><p>Example output:</p><codeblock outputclass="language-terminal">NAME                                                         READY   STATUS    RESTARTS   AGE
+cluster-group-upgrades-controller-manager-75bcc7484d-8k8xp   2/2     Running   0          45m</codeblock></li><li>Check the TALM manager logs by running the following command:
+<codeblock outputclass="language-terminal">$ oc logs -n openshift-operators \
+cluster-group-upgrades-controller-manager-75bcc7484d-8k8xp -c manager</codeblock><p>Example output:</p><codeblock outputclass="language-terminal">ERROR	controller-runtime.manager.controller.clustergroupupgrade	Reconciler error	{"reconciler group": "ran.openshift.io", "reconciler kind": "ClusterGroupUpgrade", "name": "lab-upgrade", "namespace": "default", "error": "Cluster spoke5555 is not a ManagedCluster"}
+sigs.k8s.io/controller-runtime/pkg/internal/controller.(*Controller).processNextWorkItem</codeblock></li></ol></li>
+            </ol>
+          </dd>
+        </dlentry>
+      </dl>
+      <p>The error message shows that the cluster is not a managed cluster.</p>
+      <p>
+        <b>Checking if managed clusters are available</b>
+      </p>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>You want to check if the managed clusters specified in the <codeph>ClusterGroupUpgrade</codeph> CR are available.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <p>Run the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc get managedclusters</codeblock>
+            <p>Example output:</p>
+            <codeblock outputclass="language-terminal">NAME            HUB ACCEPTED   MANAGED CLUSTER URLS                    JOINED   AVAILABLE   AGE
+local-cluster   true           https://api.hub.testlab.com:6443        True     Unknown     13d
+spoke1          true           https://api.spoke1.testlab.com:6443     True     True        13d
+spoke3          true           https://api.spoke3.testlab.com:6443     True     True        27h</codeblock>
+          </dd>
+        </dlentry>
+      </dl>
+      <p>The value of the <codeph>AVAILABLE</codeph> field is <codeph>True</codeph> for the managed clusters.</p>
+      <p>
+        <b>Checking clusterLabelSelector</b>
+      </p>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>You want to check if the <codeph>clusterLabelSelector</codeph> field specified in the <codeph>ClusterGroupUpgrade</codeph> CR matches at least one of the managed clusters.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <p>Run the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc get managedcluster --selector=upgrade=true</codeblock>
+          </dd>
+        </dlentry>
+      </dl>
+      <p>The label for the clusters you want to update is <codeph>upgrade:true</codeph>.</p>
+      <p>Example output:</p>
+      <codeblock outputclass="language-terminal">NAME            HUB ACCEPTED   MANAGED CLUSTER URLS                     JOINED    AVAILABLE   AGE
+spoke1          true           https://api.spoke1.testlab.com:6443      True     True        13d
+spoke3          true           https://api.spoke3.testlab.com:6443      True     True        27h</codeblock>
+      <p>
+        <b>Checking if canary clusters are present</b>
+      </p>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>
+            <p>You want to check if the canary clusters are present in the list of clusters.</p>
+            <p>Example <codeph>ClusterGroupUpgrade</codeph> CR:</p>
+          </dd>
+        </dlentry>
+      </dl>
+      <codeblock outputclass="language-yaml">spec:
+    remediationStrategy:
+        canaries:
+        - spoke3
+        maxConcurrency: 2
+        timeout: 240
+    clusterLabelSelectors:
+      - matchLabels:
+          upgrade: true</codeblock>
+      <dl>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <p>Run the following commands:</p>
+            <codeblock outputclass="language-terminal">$ oc get cgu lab-upgrade -ojsonpath='{.spec.clusters}'</codeblock>
+            <p>Example output:</p>
+            <codeblock outputclass="language-json">["spoke1", "spoke3"]</codeblock>
+            <ol>
+              <li>Check if the canary clusters are present in the list of clusters that match <codeph>clusterLabelSelector</codeph> labels by running the following command:
+<codeblock outputclass="language-terminal">$ oc get managedcluster --selector=upgrade=true</codeblock><p>Example output:</p><codeblock outputclass="language-terminal">NAME            HUB ACCEPTED   MANAGED CLUSTER URLS   JOINED    AVAILABLE   AGE
+spoke1          true           https://api.spoke1.testlab.com:6443   True     True        13d
+spoke3          true           https://api.spoke3.testlab.com:6443   True     True        27h</codeblock></li>
+            </ol>
+          </dd>
+        </dlentry>
+      </dl>
+      <note type="note">
+        <p>A cluster can be present in <codeph>spec.clusters</codeph> and also be matched by the <codeph>spec.clusterLabelSelector</codeph> label.</p>
+      </note>
+      <p>
+        <b>Checking the pre-caching status on spoke clusters</b>
+      </p>
+      <ol>
+        <li>Check the status of pre-caching by running the following command on the spoke cluster:
+<codeblock outputclass="language-terminal">$ oc get jobs,pods -n openshift-talo-pre-cache</codeblock></li>
+      </ol>
+      <p id="talo-troubleshooting-remediation-strategy">
+        <b>Remediation Strategy</b>
+      </p>
+      <p>
+        <b>Checking if remediationStrategy is present in the ClusterGroupUpgrade CR</b>
+      </p>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>You want to check if the <codeph>remediationStrategy</codeph> is present in the <codeph>ClusterGroupUpgrade</codeph> CR.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <p>Run the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc get cgu lab-upgrade -ojsonpath='{.spec.remediationStrategy}'</codeblock>
+            <p>Example output:</p>
+            <codeblock outputclass="language-json">{"maxConcurrency":2, "timeout":240}</codeblock>
+          </dd>
+        </dlentry>
+      </dl>
+      <p>
+        <b>Checking if maxConcurrency is specified in the ClusterGroupUpgrade CR</b>
+      </p>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>You want to check if the <codeph>maxConcurrency</codeph> is specified in the <codeph>ClusterGroupUpgrade</codeph> CR.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <p>Run the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc get cgu lab-upgrade -ojsonpath='{.spec.remediationStrategy.maxConcurrency}'</codeblock>
+            <p>Example output:</p>
+            <codeblock outputclass="language-terminal">2</codeblock>
+          </dd>
+        </dlentry>
+      </dl>
+      <p id="talo-troubleshooting-remediation-talo">
+        <b>Topology Aware Lifecycle Manager</b>
+      </p>
+      <p>
+        <b>Checking condition message and status in the ClusterGroupUpgrade CR</b>
+      </p>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>You want to check the value of the <codeph>status.conditions</codeph> field in the <codeph>ClusterGroupUpgrade</codeph> CR.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <p>Run the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc get cgu lab-upgrade -ojsonpath='{.status.conditions}'</codeblock>
+            <p>Example output:</p>
+            <codeblock outputclass="language-json">{"lastTransitionTime":"2022-02-17T22:25:28Z", "message":"Missing managed policies:[policyList]", "reason":"NotAllManagedPoliciesExist", "status":"False", "type":"Validated"}</codeblock>
+          </dd>
+        </dlentry>
+      </dl>
+      <p>
+        <b>Checking if status.remediationPlan was computed</b>
+      </p>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>You want to check if <codeph>status.remediationPlan</codeph> is computed.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <p>Run the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc get cgu lab-upgrade -ojsonpath='{.status.remediationPlan}'</codeblock>
+            <p>Example output:</p>
+            <codeblock outputclass="language-json">[["spoke2", "spoke3"]]</codeblock>
+          </dd>
+        </dlentry>
+      </dl>
+      <p>
+        <b>Errors in the TALM manager container</b>
+      </p>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>You want to check the logs of the manager container of TALM.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <p>Run the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc logs -n openshift-operators \
+cluster-group-upgrades-controller-manager-75bcc7484d-8k8xp -c manager</codeblock>
+            <p>Example output:</p>
+            <codeblock outputclass="language-terminal">ERROR	controller-runtime.manager.controller.clustergroupupgrade	Reconciler error	{"reconciler group": "ran.openshift.io", "reconciler kind": "ClusterGroupUpgrade", "name": "lab-upgrade", "namespace": "default", "error": "Cluster spoke5555 is not a ManagedCluster"}
+sigs.k8s.io/controller-runtime/pkg/internal/controller.(*Controller).processNextWorkItem</codeblock>
+          </dd>
+        </dlentry>
+      </dl>
+      <p>Displays the error.</p>
+      <p>
+        <b>Clusters are not compliant to some policies after a <codeph>ClusterGroupUpgrade</codeph> CR has completed</b>
+      </p>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>
+            <p>The policy compliance status that TALM uses to decide if remediation is needed has not yet fully updated for all clusters.
+This may be because:</p>
+            <ul>
+              <li>The CGU was run too soon after a policy was created or updated.</li>
+              <li>The remediation of a policy affects the compliance of subsequent policies in the <codeph>ClusterGroupUpgrade</codeph> CR.</li>
+            </ul>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>Create and apply a new <codeph>ClusterGroupUpdate</codeph> CR with the same specification.</dd>
+        </dlentry>
+      </dl>
+      <p id="talo-troubleshooting-auto-create-policies">
+        <b>Auto-created <codeph>ClusterGroupUpgrade</codeph> CR in the GitOps ZTP workflow has no managed policies</b>
+      </p>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>If there are no policies for the managed cluster when the cluster becomes <codeph>Ready</codeph>, a <codeph>ClusterGroupUpgrade</codeph> CR with no policies is auto-created.
+Upon completion of the <codeph>ClusterGroupUpgrade</codeph> CR, the managed cluster is labeled as <codeph>ztp-done</codeph>.
+If the <codeph>PolicyGenerator</codeph> or <codeph>PolicyGenTemplate</codeph> CRs were not pushed to the Git repository within the required time after <codeph>ClusterInstance</codeph> resources were pushed, this might result in no policies being available for the target cluster when the cluster became <codeph>Ready</codeph>.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>Verify that the policies you want to apply are available on the hub cluster, then create a <codeph>ClusterGroupUpgrade</codeph> CR with the required policies.</dd>
+        </dlentry>
+      </dl>
+      <p>You can either manually create the <codeph>ClusterGroupUpgrade</codeph> CR or trigger auto-creation again. To trigger auto-creation of the <codeph>ClusterGroupUpgrade</codeph> CR, remove the <codeph>ztp-done</codeph> label from the cluster and delete the empty <codeph>ClusterGroupUpgrade</codeph> CR that was previously created in the <codeph>zip-install</codeph> namespace.</p>
+      <p id="talo-troubleshooting-pre-cache-failed">
+        <b>Pre-caching has failed</b>
+      </p>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>
+            <p>Pre-caching might fail for one of the following reasons:</p>
+            <ul>
+              <li>There is not enough free space on the node.</li>
+              <li>For a disconnected environment, the pre-cache image has not been properly mirrored.</li>
+              <li>There was an issue when creating the pod.</li>
+            </ul>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <ol>
+              <li>To check if pre-caching has failed due to insufficient space, check the log of the pre-caching pod in the node.
+<ol><li>Find the name of the pod using the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -n openshift-talo-pre-cache</codeblock></li><li>Check the logs to see if the error is related to insufficient space using the following command:
+<codeblock outputclass="language-terminal">$ oc logs -n openshift-talo-pre-cache &lt;pod name&gt;</codeblock></li></ol></li>
+              <li>If there is no log, check the pod status using the following command:
+<codeblock outputclass="language-terminal">$ oc describe pod -n openshift-talo-pre-cache &lt;pod name&gt;</codeblock></li>
+              <li>If the pod does not exist, check the job status to see why it could not create a pod using the following command:
+<codeblock outputclass="language-terminal">$ oc describe job -n openshift-talo-pre-cache pre-cache</codeblock></li>
+            </ol>
+          </dd>
+        </dlentry>
+      </dl>
+      <p id="talo-troubleshooting-pre-placement-tolerations">
+        <b>Matching policies and <codeph>ManagedCluster</codeph> CRs before the managed cluster is available</b>
+      </p>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>You want RHACM to match policies and managed clusters before the managed clusters become available.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <p>To ensure that TALM correctly applies the RHACM policies specified in the <codeph>spec.managedPolicies</codeph> field of the <codeph>ClusterGroupUpgrade</codeph> (CGU) CR, TALM needs to match these policies to the managed cluster before the managed cluster is available.
+The RHACM <codeph>PolicyGenerator</codeph> uses the generated <codeph>Placement</codeph> CR to do this automatically.
+By default, this <codeph>Placement</codeph> CR includes the necessary tolerations to ensure proper TALM behavior.</p>
+            <p>The expected <codeph>spec.tolerations</codeph> settings in the <codeph>Placement</codeph> CR are as follows:</p>
+            <codeblock outputclass="language-yaml">#…​
+  tolerations:
+    - key: cluster.open-cluster-management.io/unavailable
+     operator: Exists
+    - key: cluster.open-cluster-management.io/unreachable
+     operator: Exists
+#…​</codeblock>
+            <p>If you use a custom <codeph>Placement</codeph> CR instead of the one generated by the RHACM <codeph>PolicyGenerator</codeph>, include these tolerations in that <codeph>Placement</codeph> CR.</p>
+            <p>For more information on placements in RHACM, see <xref format="html" href="https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.13/html-single/clusters/index#placement-overview" scope="external">Placement overview</xref>.</p>
+            <p>For more information on tolerations in RHACM, see <xref format="html" href="https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/latest/html-single/clusters/index#taints-tolerations-managed" scope="external">Placing managed clusters by using taints and tolerations</xref>.</p>
+          </dd>
+        </dlentry>
+      </dl>
+      <p>To ensure that the <codeph>ClusterGroupUpgrade</codeph> configuration is functional, you can do the following:</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>ClusterGroupUpgrade</codeph> CR with the <codeph>spec.enable</codeph> field set to <codeph>false</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Wait for the status to be updated and go through the troubleshooting questions.</cmd>
+      </step>
+      <step>
+        <cmd>If everything looks as expected, set the <codeph>spec.enable</codeph> field to <codeph>true</codeph> in the <codeph>ClusterGroupUpgrade</codeph> CR.
+</cmd>
+        <info>
+          <note type="warning">
+            <p>After you set the <codeph>spec.enable</codeph> field to <codeph>true</codeph> in the <codeph>ClusterUpgradeGroup</codeph> CR, the update procedure starts and you can no longer edit the CR’s <codeph>spec</codeph> fields.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

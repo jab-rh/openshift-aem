@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="private-clusters-setting-api-private-aws">
+  <title>Restrict the API server to private for an Amazon Web Services cluster</title>
+  <shortdesc>If the security posture of your organization does not allow clusters to use an open API endpoint, you can restrict the API server to use only internal load balancers.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed an OpenShift Container Platform cluster on AWS.</li>
+        <li>You have access to the AWS console as a user with administrator privileges.</li>
+        <li>You have access to the OpenShift CLI (<codeph>oc</codeph>) as a user with administrator privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>To implement this API server restriction, use the Amazon Web Services (AWS) console and OpenShift CLI (<codeph>oc</codeph>) to delete the external load balancer components.</p>
+      <note type="important">
+        <p>The OpenShift CLI (<codeph>oc</codeph>) steps that remove the external load balancers require the Machine API.
+For clusters that cannot use the Machine API, you must manually remove the external load balancers.</p>
+        <p>Clusters with the infrastructure platform type <codeph>none</codeph> cannot use the Machine API.
+To view the platform type for your cluster, run the following command:</p>
+        <codeblock outputclass="language-terminal">$ oc get infrastructure cluster -o jsonpath='{.status.platform}'</codeblock>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Log in to the AWS console as a user with administrator privileges.</cmd>
+      </step>
+      <step>
+        <cmd>Delete the external load balancer.
+</cmd>
+        <info>
+          <note type="note">
+            <p>The API DNS entry in the private zone already points to the internal load balancer, which uses an identical configuration, so you do not need to modify the internal load balancer.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the <codeph>api.&lt;cluster_name&gt;.&lt;domain_name&gt;</codeph> DNS entry in the public zone.
+</cmd>
+        <info>
+          <p>where <codeph>&lt;cluster_name&gt;</codeph> is the name of the cluster and <codeph>&lt;domain_name&gt;</codeph> is the base domain for the cluster.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>To remove the external load balancers, log in to the OpenShift CLI (<codeph>oc</codeph>) as a user with administrator privileges.
+</cmd>
+        <info>
+          <ul>
+            <li>If your cluster uses a control plane machine set, remove the external load balancers by editing the <codeph>ControlPlaneMachineSet</codeph> custom resource (CR).
+<div><ol><li>Edit the <codeph>ControlPlaneMachineSet</codeph> CR by running the following command:
+<codeblock outputclass="language-terminal">$ oc edit controlplanemachineset.machine.openshift.io cluster \
+  -n openshift-machine-api</codeblock></li><li>Remove the external load balancers by deleting the corresponding lines in the control plane machine set custom resource (CR).
+<p>In the <codeph>spec.template.spec.providerSpec.value.loadBalancers</codeph> section of the CR, the <codeph>name</codeph> value for the external load balancer ends in <codeph>-ext</codeph>.
+Delete the line with the external load balancer <codeph>name</codeph> value and the line with the external load balancer <codeph>type</codeph> value that accompanies it.</p><codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1
+kind: ControlPlaneMachineSet
+metadata:
+  name: cluster
+  namespace: openshift-machine-api
+spec:
+# ...
+  template:
+# ...
+      spec:
+        providerSpec:
+          value:
+            loadBalancers:
+            - name: &lt;cluster_id&gt;-ext
+              type: network
+            - name: &lt;cluster_id&gt;-int
+              type: network
+# ...</codeblock></li><li>Save your changes and exit the object specification.
+<p>When you save an update to the control plane machine set, the Control Plane Machine Set Operator updates the control plane machines according to your configured update strategy.
+For more information, see "Updating the control plane configuration".</p></li></ol></div></li>
+            <li>If your cluster does not use a control plane machine set, you must delete the external load balancers from each control plane machine.
+<ol><li>List the cluster machines by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machine -n openshift-machine-api</codeblock><p><b>Example output</b></p><codeblock outputclass="language-text">NAME                                        STATE     TYPE        REGION      ZONE         AGE
+&lt;cluster_id&gt;-master-0                       running   m4.xlarge   us-east-1   us-east-1a   17m
+&lt;cluster_id&gt;-master-1                       running   m4.xlarge   us-east-1   us-east-1b   17m
+&lt;cluster_id&gt;-master-2                       running   m4.xlarge   us-east-1   us-east-1a   17m
+&lt;cluster_id&gt;-worker-us-east-1a-&lt;zone_tag&gt;   running   m4.xlarge   us-east-1   us-east-1a   15m
+&lt;cluster_id&gt;-worker-us-east-1a-&lt;zone_tag&gt;   running   m4.xlarge   us-east-1   us-east-1a   15m
+&lt;cluster_id&gt;-worker-us-east-1b-&lt;zone_tag&gt;   running   m4.xlarge   us-east-1   us-east-1b   15m</codeblock><p>The control plane machines contain the <codeph>master</codeph> string in their names.</p></li><li>Remove the external load balancer from each control plane machine:
+<ol><li>Edit a control plane machine object to by running the following command:
+<codeblock outputclass="language-terminal">$ oc edit machines -n openshift-machine-api &lt;control_plane_machine_name&gt;</codeblock><p>where <codeph>&lt;control_plane_machine_name&gt;</codeph> is the name of the control plane machine object to modify.</p></li><li>Remove the lines that describe the external load balancer.
+<p>In the <codeph>spec.providerSpec.value.loadBalancers</codeph> section of the CR, the <codeph>name</codeph> value for the external load balancer ends in <codeph>-ext</codeph>.
+Delete the line with the external load balancer <codeph>name</codeph> value and the the line with the external load balancer <codeph>type</codeph> value that accompanies it.</p><codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: Machine
+metadata:
+  name: &lt;control_plane_machine_name&gt;
+  namespace: openshift-machine-api
+spec:
+  providerSpec:
+    value:
+      loadBalancers:
+      - name: &lt;cluster_id&gt;-ext
+        type: network
+      - name: &lt;cluster_id&gt;-int
+        type: network
+# ...</codeblock></li><li>Save your changes and exit the object specification.</li><li>Repeat this process for each control plane machine.</li></ol></li></ol></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

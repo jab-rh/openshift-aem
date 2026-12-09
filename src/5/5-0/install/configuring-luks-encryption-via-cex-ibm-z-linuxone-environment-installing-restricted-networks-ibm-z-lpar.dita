@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-luks-encryption-via-cex-ibm-z-linuxone-environment_installing-restricted-networks-ibm-z-lpar">
+  <title>LUKS encryption via CEX in an IBM Z or IBM LinuxONE environment</title>
+  <shortdesc>Enabling hardware-based Linux Unified Key Setup (LUKS) encryption via IBM® Crypto Express (CEX) in an IBM Z® or IBM® LinuxONE environment requires additional steps.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the <codeph>butane</codeph> utility.</li>
+        <li>You have reviewed the instructions for how to create machine configs with Butane.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Choose the appropriate method to create Butane configuration files for the control plane and compute nodes:
+</cmd>
+        <info>
+          <ul>
+            <li>For installations on DASD-type disks, create a file named <codeph>main-storage.bu</codeph> by using the following Butane configuration for a control plane node with disk encryption, for example:
+<codeblock outputclass="language-yaml">variant: openshift
+version: 5.0.0
+metadata:
+  name: main-storage
+  labels:
+    machineconfiguration.openshift.io/role: master
+boot_device:
+  layout: s390x-eckd
+  luks:
+    device: /dev/dasda
+    cex:
+      enabled: true
+openshift:
+  fips: true
+  kernel_arguments:
+    - rd.luks.key=/etc/luks/cex.key</codeblock><p>where:</p><dl><dlentry><dt><codeph>openshift.fips</codeph></dt><dd>Specifies whether to enable or disable FIPS mode. By default, FIPS mode is not enabled. If FIPS mode is enabled, the Red Hat Enterprise Linux CoreOS (RHCOS) machines that OpenShift Container Platform runs on bypass the default Kubernetes cryptography suite and use the cryptography modules that are provided with RHCOS instead.</dd></dlentry><dlentry><dt><codeph>openshift.kernel_arguments</codeph></dt><dd>Specifies the location of the key that is required to decrypt the device. You cannot change this value.</dd></dlentry></dl></li>
+            <li>For installations on FCP-type disks, create a file named <codeph>main-storage.bu</codeph> by using the following Butane configuration for a control plane node with disk encryption, for example:
+<codeblock outputclass="language-yaml">variant: openshift
+version: 5.0.0
+metadata:
+  name: main-storage
+  labels:
+    machineconfiguration.openshift.io/role: master
+storage:
+  filesystems:
+    - device: /dev/mapper/root
+      format: xfs
+      label: root
+      wipe_filesystem: true
+  luks:
+    - device: /dev/disk/by-label/root
+      label: luks-root
+      name: root
+      wipe_volume: true
+      cex:
+        enabled: true
+openshift:
+  fips: true
+  kernel_arguments:
+    - rd.luks.key=/etc/luks/cex.key</codeblock><p>where:</p><dl><dlentry><dt><codeph>openshift.fips</codeph></dt><dd>Specifies whether to enable or disable FIPS mode. By default, FIPS mode is not enabled. If FIPS mode is enabled, the Red Hat Enterprise Linux CoreOS (RHCOS) machines that OpenShift Container Platform runs on bypass the default Kubernetes cryptography suite and use the cryptography modules that are provided with RHCOS instead.</dd></dlentry><dlentry><dt><codeph>openshift.kernel_arguments</codeph></dt><dd>Specifies the location of the key that is required to decrypt the device. You cannot change this value.</dd></dlentry></dl></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a parameter file that includes <codeph>ignition.platform.id=metal</codeph> and <codeph>ignition.firstboot</codeph>.
+</cmd>
+        <info>
+          <p>
+            <b>Example kernel parameter file for the control plane machine</b>
+          </p>
+          <codeblock outputclass="language-terminal">cio_ignore=all,!condev rd.neednet=1 \
+console=ttysclp0 \
+coreos.inst.install_dev=/dev/disk/by-id/scsi-&lt;serial_number&gt; \
+ignition.firstboot ignition.platform.id=metal \
+coreos.inst.ignition_url=http://&lt;http_server&gt;/master.ign \
+coreos.live.rootfs_url=http://&lt;http_server&gt;/rhcos-&lt;version&gt;-live-rootfs.&lt;architecture&gt;.img \
+ip=&lt;ip_address&gt;::&lt;gateway&gt;:&lt;netmask&gt;:&lt;hostname&gt;::none nameserver=&lt;dns&gt; \
+rd.znet=qeth,0.0.bdd0,0.0.bdd1,0.0.bdd2,layer2=1 \
+rd.zfcp=0.0.5677,0x600606680g7f0056,0x034F000000000000</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>coreos.inst.install_dev</codeph>
+              </dt>
+              <dd>Specifies a unique fully qualified path depending on disk type. This can be DASD-type or FCP-type disks.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>coreos.inst.ignition_url</codeph>
+              </dt>
+              <dd>Specifies the location of the Ignition configuration file. Use <codeph>master.ign</codeph> or <codeph>worker.ign</codeph>. You can only use the HTTP and HTTPS protocols.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>coreos.live.rootfs_url</codeph>
+              </dt>
+              <dd>Specifies the location of the <codeph>rootfs</codeph> artifact for the <codeph>kernel</codeph> and <codeph>initramfs</codeph> that you want to boot. You can only use the HTTP and HTTPS protocols.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>rd.zfcp</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the FCP device. For installations on DASD-type disks, replace with <codeph>rd.dasd=0.0.xxxx</codeph> to specify the DASD device.</p>
+                <note type="note">
+                  <p>Write all options in the parameter file as a single line and make sure you have no newline characters.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

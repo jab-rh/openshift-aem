@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-custom-ovn-subnets">
+  <title>Configuring internal OVN IPv4 subnets for hosted clusters</title>
+  <shortdesc>In hosted clusters, you can configure internal OVN subnets to avoid routing conflicts, customize network architecture, or enable virtual private cloud (VPC) peering.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Your hosted cluster version must be OpenShift Container Platform 4.20 or later.</li>
+        <li>For the network type, your hosted cluster must use <codeph>networkType: OVNKubernetes</codeph>.</li>
+        <li>Custom subnets must not overlap with the following subnets:
+<ul><li>Machine CIDRs</li><li>Service CIDRs</li><li>Cluster network CIDRs</li><li>Any other networks in your infrastructure</li></ul></li>
+      </ul>
+    </prereq>
+    <context>
+      <dl>
+        <dlentry>
+          <dt>Avoid CIDR conflicts</dt>
+          <dd>Connect VPCs that host Red Hat OpenShift Service on AWS clusters with other VPCs that use the default OVN internal subnets of 100.88.0.0/16 and 100.64.0.0/16. To avoid a conflict on a <codeph>kubevirt</codeph> hosted cluster, the HyperShift Operator sets the OVN join subnet to <codeph>100.66.0.0/16</codeph> instead of <codeph>100.64.0.0/16</codeph> or <codeph>100.65.0.0/16</codeph>. The default classless inter-domain routing (CIDR) for the OVN gateway router is <codeph>100.64.0.0/16</codeph>. The default CIDR for the user-defined network (UDN) join subnet is <codeph>100.65.0.0/16</codeph>.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Customize network architecture</dt>
+          <dd>Configure internal OVN subnets to align with your corporate network policies.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Enable VPC peering</dt>
+          <dd>Deploy hosted clusters in environments where default subnets conflict with peered networks.</dd>
+        </dlentry>
+      </dl>
+      <p>To configure OVN-internal subnets, you expose two OVN-Kubernetes internal subnet configuration options:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>internalJoinSubnet</codeph>
+          </dt>
+          <dd>Internal subnet used by OVN-Kubernetes for the join network (default: <codeph>100.64.0.0/16</codeph>)</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>internalTransitSwitchSubnet</codeph>
+          </dt>
+          <dd>Internal subnet used for the distributed transit switch in OVN Interconnect architecture (default: <codeph>100.88.0.0/16</codeph>)</dd>
+        </dlentry>
+      </dl>
+      <p>You can configure internal OVN subnets in an existing hosted cluster or configure the subnets while you create a hosted cluster.</p>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>To configure internal OVN subnets while you create a hosted cluster, in the configuration file for the hosted cluster, include the following section:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: hypershift.openshift.io/v1beta1
+kind: HostedCluster
+metadata:
+  name: &lt;hosted_cluster_name&gt;
+  namespace: &lt;hosted_control_plane_namespace&gt;
+spec:
+  networking:
+    networkType: OVNKubernetes
+    machineCIDR: 10.0.0.0/16
+    serviceCIDR: 172.30.0.0/16
+    clusterNetwork:
+    - cidr: 10.128.0.0/14
+  operatorConfiguration:
+    clusterNetworkOperator:
+      ovnKubernetesConfig:
+        ipv4:
+          internalJoinSubnet: "100.99.0.0/16"
+          internalTransitSwitchSubnet: "100.69.0.0/16"</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>metadata</codeph>
+                </dt>
+                <dd>Specifies the name of the hosted cluster and the name of the hosted control plane namespace.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.operatorConfiguration.clusterNetworkOperator.ovnKubernetesConfig.ipv4</codeph>
+                </dt>
+                <dd>Specifies the subnets to use. Both subnet fields in this section must be in a valid IPv4 CIDR notation, such as <codeph>192.168.1.0/24</codeph>. The prefix range is <codeph>/0</codeph> to <codeph>/30</codeph>, inclusive. The first octet cannot be 0, and the string length must be 9-18 characters. The subnet fields cannot use the same value. The subnet must be large enough to accommodate one IP address per node in the cluster. When you plan subnet size, consider future cluster growth. If you omit these fields, the default value for the <codeph>internalJoinSubnet</codeph> field is <codeph>100.64.0.0/16</codeph>, and the default value for the <codeph>internalTransitSwitchSubnet</codeph> field is <codeph>100.88.0.0/16</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>For full details about creating a hosted cluster, see "Creating a hosted cluster by using the CLI".</p>
+        </info>
+      </step>
+      <step>
+        <cmd>To configure internal OVN subnets in an existing hosted cluster, enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch hostedcluster &lt;hosted_cluster_name&gt; \
+  -n &lt;hosted_control_plane_namespace&gt; \
+  --type=merge \
+  -p '{
+    "spec": {
+      "operatorConfiguration": {
+        "clusterNetworkOperator": {
+          "ovnKubernetesConfig": {
+            "ipv4": {
+              "internalJoinSubnet": "100.99.0.0/16",
+              "internalTransitSwitchSubnet": "100.69.0.0/16"
+            }
+          }
+        }
+      }
+    }
+  }'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.operatorConfiguration.clusterNetworkOperator.ovnKubernetesConfig.ipv4</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the subnets to use. Both subnet fields in this section must be in a valid IPv4 CIDR notation, such as <codeph>192.168.1.0/24</codeph>. The prefix range is <codeph>/0</codeph> to <codeph>/30</codeph>, inclusive. The first octet cannot be 0, and the string length must be 9-18 characters. The subnet fields cannot use the same value. The subnet must be large enough to accommodate one IP address per node in the cluster. When you plan subnet size, consider future cluster growth. If you omit these fields, the default value for the <codeph>internalJoinSubnet</codeph> field is <codeph>100.64.0.0/16</codeph>, and the default value for the <codeph>internalTransitSwitchSubnet</codeph> field is <codeph>100.88.0.0/16</codeph>.</p>
+                <note type="important">
+                  <p>When you make this change to an existing hosted cluster, the <codeph>ovnkube-node</codeph> DaemonSet is rolled out and the OVN components on compute nodes are restarted. During this process, you might experience brief network disruptions.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps-unordered>
+    <result>
+      <ol>
+        <li>Verify that the hosted configuration is correct by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get hostedcluster &lt;hosted_cluster_name&gt; -n &lt;hosted_control_plane_namespace&gt; \
+  -o jsonpath='{.spec.operatorConfiguration.clusterNetworkOperator.ovnKubernetesConfig}' | jq .</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">{
+  "ipv4": {
+    "internalJoinSubnet": "100.99.0.0/16",
+    "internalTransitSwitchSubnet": "100.69.0.0/16"
+  }
+}</codeblock></li>
+        <li>Check the Network Operator configuration in the hosted cluster:
+<ol><li>Extract the hosted cluster kubeconfig file by entering the following command:
+<codeblock outputclass="language-terminal">$ oc extract secret/&lt;hosted_cluster_name&gt;-admin-kubeconfig \
+  -n &lt;hosted_control_plane_namespace&gt; --to=- &gt; &lt;hosted_cluster_kubeconfig_file&gt;</codeblock></li><li>Verify the Network Operator configuration by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get network.operator.openshift.io cluster \
+  --kubeconfig=&lt;hosted_cluster_kubeconfig_file&gt; \
+  -o jsonpath='{.spec.defaultNetwork.ovnKubernetesConfig.ipv4}' | jq .</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">{
+  "internalJoinSubnet": "100.99.0.0/16",
+  "internalTransitSwitchSubnet": "100.69.0.0/16"
+}</codeblock></li></ol></li>
+        <li>Create 2 test pods by completing the following steps:
+<ol><li>In node 1, create pod 1, as shown in the following example:
+<codeblock outputclass="language-yaml">kind: Pod
+apiVersion: v1
+  metadata:
+    name: "&lt;pod_1&gt;"
+    namespace: "&lt;hosted_control_plane_namespace&gt;"
+    labels:
+      name: &lt;pod_name&gt;
+  spec:
+    securityContext:
+      runAsNonRoot: true
+      seccompProfile:
+        type: RuntimeDefault
+    containers:
+    - image: "&lt;image_url&gt;"
+      name: &lt;pod_name&gt;
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+    nodeName: "${NODE1}"</codeblock></li><li>In node 2, create pod 2, as shown in the following example:
+<codeblock outputclass="language-yaml">kind: Pod
+apiVersion: v1
+  metadata:
+    name: "&lt;pod_2&gt;"
+    namespace: "&lt;hosted_control_plane_namespace&gt;"
+    labels:
+      name: &lt;pod_name&gt;
+  spec:
+    securityContext:
+      runAsNonRoot: true
+      seccompProfile:
+        type: RuntimeDefault
+    containers:
+    - image: "&lt;image_url&gt;"
+      name: &lt;pod_name&gt;
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+    nodeName: "${NODE2}"</codeblock></li></ol></li>
+        <li>Create a test service that backs up both pods, as shown in the following example:
+<codeblock outputclass="language-yaml">kind: Service
+apiVersion: v1
+  metadata:
+    name: "&lt;test_service_name"
+    namespace: "&lt;hosted_control_plane_namespace&gt;"
+    labels:
+      name: test-service
+  spec:
+    internalTrafficPolicy: "Cluster"
+    externalTrafficPolicy: ""
+    ipFamilyPolicy: "SingleStack"
+    ports:
+    - name: http
+      port: &lt;service_test_port_number&gt;
+      protocol: "TCP"
+      targetPort: 8080
+    selector:
+      name: "&lt;pod_name&gt;"
+    type: "ClusterIP"</codeblock></li>
+        <li>Verify that the OVN pods are running:
+<ol><li>Enter the following command:
+<codeblock outputclass="language-terminal">$ oc rollout status daemonset/ovnkube-node \
+  -n openshift-ovn-kubernetes \
+  --kubeconfig=&lt;hosted_cluster_kubeconfig_file&gt; \
+  --timeout=5m</codeblock></li><li>Enter the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -n openshift-ovn-kubernetes --kubeconfig=&lt;hosted_cluster_kubeconfig_file&gt;</codeblock><p>All <codeph>ovnkube-node</codeph> pods should be in <codeph>Running</codeph> state with all containers ready.</p></li></ol></li>
+        <li>Make sure that the changes synchronized to the Network Operator by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get network.operator.openshift.io/cluster \
+  -ojsonpath='{.spec.defaultNetwork.ovnKubernetesConfig.ipv4}' \
+  --kubeconfig=&lt;clusters-hostedclustername&gt; | jq .</codeblock></li>
+        <li>Get the IP address of pod 2 and transfer it from pod 1:
+<ol><li>Enter the following command:
+<codeblock outputclass="language-terminal">$ pod2_ip=oc get pod -n e2e-test-networking-ovnkubernetes-xxt8s &lt;pod_2&gt; -o=jsonpath={.status.podIPs[0].ip}</codeblock></li><li>Enter the following command:
+<codeblock outputclass="language-terminal">$ oc exec &lt;pod_1&gt; -- /bin/sh -x -c curl --connect-timeout 5 -s &lt;pod2_ip&gt;:8080</codeblock></li></ol></li>
+        <li>Get the service IP address and verify that the pod can be visited externally from a service:
+<ol><li>Enter the following command:
+<codeblock outputclass="language-terminal">$ SERVICE_IP=oc get service test-service-o=jsonpath={.spec.clusterIPs[0]}</codeblock></li><li>Enter the following command:
+<codeblock outputclass="language-terminal">$ oc exec &lt;pod_1&gt; -- /bin/sh -x -c curl --connect-timeout 5 -s $SERVICE_IP:&lt;service_test_port_number&gt;</codeblock></li></ol></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

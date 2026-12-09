@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-host-dual-network-interfaces-in-the-install-config-yaml-file_install-a-bare-metal-ipi-cluster">
+  <title>Configuring host network interfaces for dual-port NIC</title>
+  <shortdesc>Before installation, you can set the <codeph>networkConfig</codeph> configuration setting in the <codeph>install-config.yaml</codeph> file to configure host network interfaces by using NMState to support dual-port network interface controller (NIC).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Configure a <codeph>PTR</codeph> DNS record with a valid hostname for each node with a static IP address.</li>
+        <li>Install the NMState CLI (<codeph>nmstate</codeph>).</li>
+      </ul>
+      <note type="note">
+        <p>Errors in the YAML syntax might result in a failure to apply the network configuration. Additionally, maintaining the validated YAML syntax is useful when applying changes by using Kubernetes NMState after deployment or when expanding the cluster.</p>
+      </note>
+    </prereq>
+    <context>
+      <p>{VirtProductName} only supports the following bond modes:</p>
+      <ul>
+        <li>mode=1 active-backup</li>
+        <li>mode=2 balance-xor</li>
+        <li>mode=4 802.3ad</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Add the NMState configuration to the <codeph>networkConfig</codeph> field to hosts within the <codeph>install-config.yaml</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">    hosts:
+      - name: worker-0
+        role: worker
+        bmc:
+          address: redfish+http://&lt;out_of_band_ip&gt;/redfish/v1/Systems/
+          username: &lt;user&gt;
+          password: &lt;password&gt;
+          disableCertificateVerification: false
+        bootMACAddress: &lt;NIC1_mac_address&gt;
+        bootMode: UEFI
+        networkConfig:
+          interfaces:
+           - name: eno1
+             type: ethernet
+             state: up
+             mac-address: 0c:42:a1:55:f3:06
+             ipv4:
+               enabled: true
+               dhcp: false
+             ethernet:
+               sr-iov:
+                 total-vfs: 2
+             ipv6:
+               enabled: false
+               dhcp: false
+           - name: sriov:eno1:0
+             type: ethernet
+             state: up
+             ipv4:
+               enabled: false
+             ipv6:
+               enabled: false
+           - name: sriov:eno1:1
+             type: ethernet
+             state: down
+           - name: eno2
+             type: ethernet
+             state: up
+             mac-address: 0c:42:a1:55:f3:07
+             ipv4:
+               enabled: true
+             ethernet:
+               sr-iov:
+                 total-vfs: 2
+             ipv6:
+               enabled: false
+           - name: sriov:eno2:0
+             type: ethernet
+             state: up
+             ipv4:
+               enabled: false
+             ipv6:
+               enabled: false
+           - name: sriov:eno2:1
+             type: ethernet
+             state: down
+           - name: bond0
+             type: bond
+             state: up
+             min-tx-rate: 100
+             max-tx-rate: 200
+             link-aggregation:
+               mode: active-backup
+               options:
+                 primary: sriov:eno1:0
+               port:
+                 - sriov:eno1:0
+                 - sriov:eno2:0
+             ipv4:
+               address:
+                 - ip: 10.19.16.57
+                   prefix-length: 23
+               dhcp: false
+               enabled: true
+             ipv6:
+               enabled: false
+          dns-resolver:
+            config:
+              server:
+                - 10.11.5.160
+                - 10.2.70.215
+          routes:
+            config:
+              - destination: 0.0.0.0/0
+                next-hop-address: 10.19.17.254
+                next-hop-interface: bond0
+                table-id: 254</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>hosts.networkconfig</codeph>
+              </dt>
+              <dd>Specifies the value for the <codeph>hosts.networkconfig</codeph> parameter. The <codeph>networkConfig</codeph> field has information about the network configuration of the host, with subfields including <codeph>interfaces</codeph>, <codeph>dns-resolver</codeph>, and <codeph>routes</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hosts.networkconfig.interfaces</codeph>
+              </dt>
+              <dd>Specifies an array of network interfaces defined for the host.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hosts.networkconfig.interfaces.name</codeph>
+              </dt>
+              <dd>Specifies the name of the interface.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hosts.networkconfig.interfaces.type</codeph>
+              </dt>
+              <dd>Specifies the type of interface. This example creates a ethernet interface.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hosts.networkconfig.interfaces.ipv4.dhcp</codeph>
+              </dt>
+              <dd>Specifies the value for the <codeph>dhcp</codeph> parameter. Set this to <codeph>false</codeph> to disable DHCP for the physical function (PF) if it is not strictly required.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hosts.networkconfig.interfaces.ethernet.sr-iov.total-vfs</codeph>
+              </dt>
+              <dd>Specifies the value for the <codeph>sr-iov.total-vfs</codeph> parameter. Set to the number of SR-IOV virtual functions (VFs) to instantiate.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hosts.networkconfig.interfaces.state</codeph>
+              </dt>
+              <dd>Specifies the value for the <codeph>state</codeph> parameter. Set this to <codeph>up</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hosts.networkconfig.interfaces.ipv4.enabled</codeph>
+              </dt>
+              <dd>Specifies the value for the <codeph>ipv4.enabled</codeph> parameter. Set this to <codeph>false</codeph> to disable IPv4 addressing for the VF attached to the bond.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hosts.networkconfig.interfaces.min-tx-rate</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the value for the <codeph>min-tx-rate</codeph> parameter. Sets a minimum transmission rate, in Mbps, for the VF. This sample value sets a rate of 100 Mbps.</p>
+                <ul>
+                  <li>This value must be less than or equal to the maximum transmission rate.</li>
+                  <li>Intel NICs do not support the <codeph>min-tx-rate</codeph> parameter. For more information, see <xref format="html" href="https://bugzilla.redhat.com/show_bug.cgi?id=1772847" scope="external"><b>BZ#1772847</b></xref>.</li>
+                </ul>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hosts.networkconfig.interfaces.max-tx-rate</codeph>
+              </dt>
+              <dd>Specifies the value for the <codeph>max-tx-rate</codeph> parameter. Sets a maximum transmission rate, in Mbps, for the VF. This sample value sets a rate of 200 Mbps.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hosts.networkconfig.interfaces.link-aggregation.mode</codeph>
+              </dt>
+              <dd>Specifies the needed bond mode.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hosts.networkconfig.interfaces.link-aggregation.options.primary</codeph>
+              </dt>
+              <dd>Specifies the preferred port of the bonding interface. The bond uses the primary device as the first device of the bonding interfaces. The bond does not abandon the primary device interface unless it fails. This setting is particularly useful when one NIC in the bonding interface is faster and, therefore, able to handle a bigger load. This setting is only valid when the bonding interface is in active-backup mode (mode 1).</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hosts.networkconfig.interfaces.ipv4.address.ip</codeph>
+              </dt>
+              <dd>Specifies the static IP address for the bond interface. This is the node IP address.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hosts.networkconfig.routes.config.next-hop-interface</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the value for the <codeph>routes.config.next-hop-interface</codeph> parameter. Sets <codeph>bond0</codeph> as the gateway for the default route.</p>
+                <note type="important">
+                  <p>After deploying the cluster, you cannot change the <codeph>networkConfig</codeph> configuration setting of the <codeph>install-config.yaml</codeph> file to make changes to the host network interface. Use the Kubernetes NMState Operator to make changes to the host network interface after deployment.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

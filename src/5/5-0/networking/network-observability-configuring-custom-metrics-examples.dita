@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="network-observability-configuring-custom-metrics-examples">
+  <title>Custom metrics configuration examples</title>
+  <shortdesc>To monitor specific network behaviors not covered by default metrics, such as external traffic volume or latency spikes, use the <codeph>FlowMetric</codeph> custom resource (CR). These examples provide the configuration needed to generate targeted Prometheus metrics from network flows.</shortdesc>
+  <refbody>
+    <section id="tracking-ingress-bytes-from-cluster-external-sources">
+      <title>Tracking ingress bytes from cluster external sources</title>
+      <p>To measure the volume of data entering the cluster from external networks, use the following <codeph>FlowMetric</codeph> configuration. This metric helps identify potential bandwidth issues or unexpected external data transfer costs.</p>
+      <codeblock outputclass="language-yaml">apiVersion: flows.netobserv.io/v1alpha1
+kind: FlowMetric
+metadata:
+  name: flowmetric-cluster-external-ingress-traffic
+  namespace: netobserv
+spec:
+  metricName: cluster_external_ingress_bytes_total
+  type: Counter
+  valueField: Bytes
+  direction: Ingress
+  labels: [DstK8S_HostName,DstK8S_Namespace,DstK8S_OwnerName,DstK8S_OwnerType]
+  filters:
+  - field: SrcSubnetLabel
+    matchType: Absence</codeblock>
+      <p>where:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>metadata.namespace</codeph>
+          </dt>
+          <dd>Specifies the namespace where the <codeph>FlowMetric</codeph> resources are created. This must match the namespace defined in the <codeph>FlowCollector</codeph> resource <codeph>spec.namespace</codeph> field, which is <codeph>netobserv</codeph> by default.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.metricName</codeph>
+          </dt>
+          <dd>Specifies the name of the Prometheus metric, which in the OpenShift Container Platform web console appears with the prefix <codeph>netobserv-&lt;metricName&gt;</codeph>.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.type</codeph>
+          </dt>
+          <dd>Specifies the type of metric. The <codeph>Counter</codeph> type is useful for counting bytes or packets.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.direction</codeph>
+          </dt>
+          <dd>Specifies the direction of traffic to capture. If not specified, both ingress and egress are captured, which can lead to duplicated counts.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.labels</codeph>
+          </dt>
+          <dd>Specifies the labels that define what the metrics look like, the relationship between the different entities, and the metrics cardinality. For example, <codeph>SrcK8S_Name</codeph> is a high cardinality metric.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.filters</codeph>
+          </dt>
+          <dd>Specifies the criteria to refine results based on the listed criteria. In this example, selecting only the cluster external traffic is done by matching only flows where <codeph>SrcSubnetLabel</codeph> is absent. This assumes the subnet labels feature is enabled (via <codeph>spec.processor.subnetLabels</codeph>), which is done by default</dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="monitoring-rtt-latency-for-cluster-external-ingress-traffic">
+      <title>Monitoring RTT latency for cluster external ingress traffic</title>
+      <p>To analyze the performance of external connections and identify high-latency paths, use the following <codeph>FlowMetric</codeph> configuration. This metric converts nanoseconds to seconds to align with standard Prometheus latency dashboards.</p>
+      <codeblock outputclass="language-yaml">apiVersion: flows.netobserv.io/v1alpha1
+kind: FlowMetric
+metadata:
+  name: flowmetric-cluster-external-ingress-rtt
+  namespace: netobserv
+spec:
+  metricName: cluster_external_ingress_rtt_seconds
+  type: Histogram
+  valueField: TimeFlowRttNs
+  direction: Ingress
+  labels: [DstK8S_HostName,DstK8S_Namespace,DstK8S_OwnerName,DstK8S_OwnerType]
+  filters:
+  - field: SrcSubnetLabel
+    matchType: Absence
+  - field: TimeFlowRttNs
+    matchType: Presence
+  divider: "1000000000"
+  buckets: [".001", ".005", ".01", ".02", ".03", ".04", ".05", ".075", ".1", ".25", "1"]</codeblock>
+      <p>where:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>metadata.namespace</codeph>
+          </dt>
+          <dd>Specifies the namespace where the <codeph>FlowMetric</codeph> resources are created. This must match the namespace defined in the <codeph>FlowCollector</codeph> resource <codeph>spec.namespace</codeph> field, which is <codeph>netobserv</codeph> by default.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.type</codeph>
+          </dt>
+          <dd>Specifies the type of metric. The <codeph>Histogram</codeph> type is useful for a latency value, such as <codeph>TimeFlowRttNs</codeph>.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.divider</codeph>
+          </dt>
+          <dd>Specifies the value used to divide the metric. Because the Round-trip time (RTT) is provided as nanoseconds in flows, use a divider of 1,000,000,000 to convert the value into seconds, which is standard in Prometheus guidelines.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>spec.buckets</codeph>
+          </dt>
+          <dd>Specifies custom buckets for RTT precision. The optimal precision ranges between 5ms and 250ms.</dd>
+        </dlentry>
+      </dl>
+    </section>
+  </refbody>
+</reference>

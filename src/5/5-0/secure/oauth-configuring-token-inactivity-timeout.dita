@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oauth-token-inactivity-timeout">
+  <title>Configure token inactivity timeout for the internal OAuth server</title>
+  <shortdesc>Configure the internal OAuth server to automatically expire tokens after a set period of inactivity, improving security by invalidating idle sessions.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have configured an identity provider (IDP).</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>By default, no token inactivity timeout is set.</p>
+      <note type="note">
+        <p>If the token inactivity timeout is also configured in your OAuth client, that value overrides the timeout that is set in the internal OAuth server configuration.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Update the <codeph>OAuth</codeph> configuration to set a token inactivity timeout.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Edit the <codeph>OAuth</codeph> object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc edit oauth cluster</codeblock>
+              <p>Add the <codeph>spec.tokenConfig.accessTokenInactivityTimeout</codeph> field and set your timeout value:</p>
+              <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: OAuth
+metadata:
+...
+spec:
+  tokenConfig:
+    accessTokenInactivityTimeout: 400s</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.tokenConfig.accessTokenInactivityTimeout</codeph>
+                  </dt>
+                  <dd>Specifies the token inactivity timeout with appropriate units, for example <codeph>400s</codeph> for 400 seconds, or <codeph>30m</codeph> for 30 minutes. The minimum allowed timeout value is <codeph>300s</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Save the file to apply the changes.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Check that the OAuth server pods have restarted:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get clusteroperators authentication</codeblock>
+          <p>Do not continue to the next step until <codeph>PROGRESSING</codeph> is listed as <codeph>False</codeph>, as shown in the following output:</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME             VERSION   AVAILABLE   PROGRESSING   DEGRADED   SINCE
+authentication   5.0.0    True        False         False      145m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check that a new revision of the Kubernetes API server pods has rolled out. This will take several minutes.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get clusteroperators kube-apiserver</codeblock>
+          <p>Do not continue to the next step until <codeph>PROGRESSING</codeph> is listed as <codeph>False</codeph>, as shown in the following output:</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME             VERSION   AVAILABLE   PROGRESSING   DEGRADED   SINCE
+kube-apiserver   5.0.0     True        False         False      145m</codeblock>
+          <p>If <codeph>PROGRESSING</codeph> is showing <codeph>True</codeph>, wait a few minutes and try again.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Log in to the cluster with an identity from your IDP.</li>
+        <li>Execute a command and verify that it was successful.</li>
+        <li>Wait longer than the configured timeout without using the identity. In this procedure’s example, wait longer than 400 seconds.</li>
+        <li>Try to execute a command from the same identity’s session.
+<p>This command should fail because the token should have expired due to inactivity longer than the configured timeout.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">error: You must be logged in to the server (Unauthorized)</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

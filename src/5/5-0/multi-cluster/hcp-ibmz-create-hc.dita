@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-ibmz-create-hc">
+  <title>Creating a hosted cluster on bare metal for IBM Z</title>
+  <shortdesc>On bare-metal infrastructure, after you enable the Assisted Installer as an add-on to multicluster engine Operator and create a hosted cluster with the Agent platform, the HyperShift Operator installs the Agent Cluster API provider in the hosted control plane namespace.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Each hosted cluster must have a cluster-wide unique name. A hosted cluster name cannot be the same as any existing managed cluster. Otherwise, the multicluster engine Operator cannot manage the hosted cluster.</li>
+        <li>Do not use the word <codeph>clusters</codeph> as a hosted cluster name.</li>
+        <li>You cannot create a hosted cluster in the namespace of a multicluster engine Operator managed cluster.</li>
+        <li>For best security and management practices, create a hosted cluster separate from other hosted clusters.</li>
+        <li>Verify that you have a default storage class configured for your cluster. Otherwise, you might see pending persistent volume claims (PVCs).</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The Agent Cluster API provider connects a management cluster that hosts the control plane and a hosted cluster that consists of only the compute nodes.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a namespace by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create ns &lt;hosted_cluster_namespace&gt;</codeblock>
+          <p>Replace <codeph>&lt;hosted_cluster_namespace&gt;</codeph> with an identifier for your hosted cluster namespace. The HyperShift Operator creates the namespace. During the hosted cluster creation process on bare-metal infrastructure, a generated Cluster API provider role requires that the namespace already exists.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the configuration file for your hosted cluster by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ hcp create cluster agent \
+  --name=&lt;hosted_cluster_name&gt; \
+  --pull-secret=&lt;path_to_pull_secret&gt; \
+  --agent-namespace=&lt;hosted_control_plane_namespace&gt; \
+  --base-domain=&lt;base_domain&gt; \
+  --api-server-address=api.&lt;hosted_cluster_name&gt;.&lt;base_domain&gt; \
+  --etcd-storage-class=&lt;etcd_storage_class&gt; \
+  --ssh-key=&lt;path_to_ssh_key&gt; \
+  --namespace=&lt;hosted_cluster_namespace&gt; \
+  --control-plane-availability-policy=HighlyAvailable \
+  --release-image=quay.io/openshift-release-dev/ocp-release:&lt;ocp_release_image&gt;-multi \
+  --node-pool-replicas=&lt;node_pool_replica_count&gt; \
+  --disable-cluster-capabilities=&lt;capability&gt; \
+  --enable-cluster-capabilities=&lt;capability&gt; \
+  --render \
+  --render-sensitive  &gt; hosted-cluster-config.yaml</codeblock>
+          <p>where:</p>
+          <ul>
+            <li><codeph>--name</codeph> specifies the name of your hosted cluster, such as <codeph>example</codeph>.</li>
+            <li><codeph>--pull-secret</codeph> specifies the path to your pull secret, such as <codeph>/user/name/pullsecret</codeph>.</li>
+            <li><codeph>--agent-namespace</codeph> specifies your hosted control plane namespace, such as <codeph>clusters-example</codeph>. Ensure that agents are available in this namespace by using the <codeph>oc get agent -n &lt;hosted_control_plane_namespace&gt;</codeph> command.</li>
+            <li><codeph>--base-domain</codeph> specifies your base domain, such as <codeph>krnl.es</codeph>.</li>
+            <li><codeph>--api-server-address</codeph> specifies the IP address that gets used for the Kubernetes API communication in the hosted cluster. If you do not set the <codeph>--api-server-address</codeph> flag, you must log in to connect to the management cluster.</li>
+            <li><codeph>--etcd-storage-class</codeph> specifies the etcd storage class name, such as <codeph>lvm-storageclass</codeph>.</li>
+            <li><codeph>--ssh-key</codeph> specifies the path to your SSH public key. The default file path is <codeph>~/.ssh/id_rsa.pub</codeph>.</li>
+            <li><codeph>--namespace</codeph> specifies your hosted cluster namespace.</li>
+            <li><codeph>--control-plane-availability-policy</codeph> specifies the availability policy for the hosted control plane components. Supported options are <codeph>SingleReplica</codeph> and <codeph>HighlyAvailable</codeph>. The default value is <codeph>HighlyAvailable</codeph>.</li>
+            <li><codeph>--release-image</codeph> specifies the supported OpenShift Container Platform version that you want to use, such as <codeph>5.0.0-multi</codeph>. If you are using a disconnected environment, replace <codeph>&lt;ocp_release_image&gt;</codeph> with the digest image. To extract the OpenShift Container Platform release image digest, see "Extracting the release image digest".</li>
+            <li><codeph>--node-pool-replicas</codeph> specifies the node pool replica count, such as <codeph>3</codeph>. You must specify the replica count as <codeph>0</codeph> or greater to create the same number of replicas. Otherwise, you do not create node pools.</li>
+            <li><codeph>--disable-cluster-capabilities</codeph> specifies that you want to disable optional capabilities in the hosted cluster. This flag is optional. For more information, see "Capabilities for hosted clusters".</li>
+            <li><codeph>--enable-cluster-capabilities</codeph> specifies that you want to enable optional capabilities in the hosted cluster. This flag is optional. For more information, see "Capabilities for hosted clusters".</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the changes to the hosted cluster configuration file by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f hosted_cluster_config.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check for the creation of the hosted cluster, node pools, and pods by entering the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get hostedcluster \
+  &lt;hosted_cluster_name&gt; -n \
+  &lt;hosted_cluster_namespace&gt; -o \
+  jsonpath='{.status.conditions[?(@.status=="False")]}' | jq .</codeblock>
+          <codeblock outputclass="language-terminal">$ oc get hostedcluster \
+  &lt;nodepool_name&gt; -n \
+  &lt;hosted_cluster_namespace&gt; -o \
+  jsonpath='{.status.conditions[?(@.status=="False")]}' | jq .</codeblock>
+          <codeblock outputclass="language-terminal">$ oc get pods -n &lt;hosted_control_plane_namespace&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm that the hosted cluster is ready. The status of <codeph>Available: True</codeph> indicates the readiness of the control plane.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

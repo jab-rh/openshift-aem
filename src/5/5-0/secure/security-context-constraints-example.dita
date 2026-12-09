@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="security-context-constraints-example">
+  <title>Example security context constraints</title>
+  <shortdesc>The following examples show how to define and use security context constraints (SCCs) in your cluster.</shortdesc>
+  <conbody>
+    <p>
+      <b>Annotated <codeph>privileged</codeph> SCC</b>
+    </p>
+    <codeblock outputclass="language-yaml">allowHostDirVolumePlugin: true
+allowHostIPC: true
+allowHostNetwork: true
+allowHostPID: true
+allowHostPorts: true
+allowPrivilegedContainer: true
+allowedCapabilities:
+- '*'
+apiVersion: security.openshift.io/v1
+defaultAddCapabilities: []
+fsGroup:
+  type: RunAsAny
+groups:
+- system:cluster-admins
+- system:nodes
+kind: SecurityContextConstraints
+metadata:
+  annotations:
+    kubernetes.io/description: 'privileged allows access to all privileged and host
+      features and the ability to run as any user, any group, any fsGroup, and with
+      any SELinux context.  WARNING: this is the most relaxed SCC and should be used
+      only for cluster administration. Grant with caution.'
+  creationTimestamp: null
+  name: privileged
+priority: null
+readOnlyRootFilesystem: false
+requiredDropCapabilities: null
+runAsUser:
+  type: RunAsAny
+seLinuxContext:
+  type: RunAsAny
+seccompProfiles:
+- '*'
+supplementalGroups:
+  type: RunAsAny
+users:
+- system:serviceaccount:default:registry
+- system:serviceaccount:default:router
+- system:serviceaccount:openshift-infra:build-controller
+volumes:
+- '*'</codeblock>
+    <dl>
+      <dlentry>
+        <dt>where</dt>
+        <dt>
+          <codeph>allowedCapabilities</codeph>
+        </dt>
+        <dd>A list of capabilities that a pod can request. An empty list means
+that none of capabilities can be requested while the special symbol <codeph><b>*</b></codeph>
+allows any capabilities.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>defaultAddCapabilities</codeph>
+        </dt>
+        <dd>A list of additional capabilities that are added to any pod.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>fsGroup</codeph>
+        </dt>
+        <dd>The <codeph>FSGroup</codeph> strategy, which dictates the allowable values for the security context.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>groups</codeph>
+        </dt>
+        <dd>The groups that can access this SCC.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>requiredDropCapabilities</codeph>
+        </dt>
+        <dd>A list of capabilities to drop from a pod. Or, specify <codeph>ALL</codeph> to drop all capabilities.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>runAsUser</codeph>
+        </dt>
+        <dd>The <codeph>runAsUser</codeph> strategy type, which dictates the allowable values for the security context.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>seLinuxContext</codeph>
+        </dt>
+        <dd>The <codeph>seLinuxContext</codeph> strategy type, which dictates the allowable values for the security context.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>supplementalGroups</codeph>
+        </dt>
+        <dd>The <codeph>supplementalGroups</codeph> strategy, which dictates the allowable supplemental groups for the security context.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>users</codeph>
+        </dt>
+        <dd>The users who can access this SCC.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>volumes</codeph>
+        </dt>
+        <dd>The allowable volume types for the security context. In the example, <codeph>*</codeph> allows the use of all volume types.</dd>
+      </dlentry>
+    </dl>
+    <p>The <codeph>users</codeph> and <codeph>groups</codeph> fields on the SCC control which users can access the SCC.
+By default, cluster administrators, nodes, and the build controller are granted access to the privileged SCC. All authenticated users are granted access to the <codeph>restricted-v2</codeph> SCC.</p>
+    <note type="note">
+      <p>When verifying access to an SCC, be aware of the following command behaviors:</p>
+      <ul>
+        <li>The <codeph>oc adm policy who-can use scc &lt;scc_name&gt;</codeph> and <codeph>oc auth can-i use scc/&lt;scc_name&gt;</codeph> commands evaluate only RBAC policies (<codeph>RoleBinding</codeph> or <codeph>ClusterRoleBinding</codeph> resources). Their output does not include users or groups configured directly in the SCC <codeph>users</codeph> and <codeph>groups</codeph> fields.</li>
+        <li>The <codeph>oc describe scc &lt;scc_name&gt;</codeph> command displays only the users and groups configured directly within the SCC object. Its output does not include access granted through RBAC policies.</li>
+      </ul>
+    </note>
+    <p>
+      <b>Without explicit <codeph>runAsUser</codeph> setting</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: security-context-demo
+spec:
+  securityContext:
+  containers:
+  - name: sec-ctx-demo
+    image: gcr.io/google-samples/node-hello:1.0</codeblock>
+    <p>When a container or pod does not request a user ID under which it should be run,the effective UID depends on the SCC that emits this pod. Because the <codeph>restricted-v2</codeph> SCC is granted to all authenticated users by default, it will be available to all users and service accounts and used in most cases. The <codeph>restricted-v2</codeph> SCC uses <codeph>MustRunAsRange</codeph> strategy for constraining and defaulting the possible values of the <codeph>securityContext.runAsUser</codeph> field. The admission plugin will look for the <codeph>openshift.io/sa.scc.uid-range</codeph> annotation on the current project to populate
+range fields, as it does not provide this range. In the end, a container will have <codeph>runAsUser</codeph> equal to the first value of the range that is
+hard to predict because every project has different ranges.</p>
+    <p>
+      <b>With explicit <codeph>runAsUser</codeph> setting</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: security-context-demo
+spec:
+  securityContext:
+    runAsUser: 1000
+  containers:
+    - name: sec-ctx-demo
+      image: gcr.io/google-samples/node-hello:1.0</codeblock>
+    <p>A container or pod that requests a specific user ID will be accepted by
+OpenShift Container Platform only when a service account or a user is granted access to a SCC that allows such a user ID. The SCC can allow arbitrary IDs, an ID that falls into a range, or the exact user ID specific to the request.</p>
+    <p>This configuration is valid for SELinux, fsGroup, and Supplemental Groups.</p>
+  </conbody>
+</concept>

@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-performing-end-to-end-tests-running-oslat">
+  <title>Run oslat</title>
+  <shortdesc>To evaluate how your cluster handles CPU-heavy data processing, run the <codeph>oslat</codeph> test. This diagnostic tool simulates a CPU-intensive DPDK application to measure system interruptions and performance disruptions.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have reviewed the prerequisites for running latency tests.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>When executing <codeph>podman</codeph> commands as a non-root or non-privileged user, mounting paths can fail with <codeph>permission denied</codeph> errors. Depending on your local operating system and SELinux configuration, you might also experience issues running these commands from your home directory. To make the <codeph>podman</codeph> commands work, run the commands from a folder that is not your home/&lt;username&gt; directory, and append <codeph>:Z</codeph> to the volumes creation. For example, <codeph>-v $(pwd)/:/kubeconfig:Z</codeph>. This allows <codeph>podman</codeph> to do the proper SELinux relabeling.</p>
+      </note>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>To perform the <codeph>oslat</codeph> test, run the following command, substituting variable values as appropriate:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ podman run -v $(pwd)/:/kubeconfig:Z -e KUBECONFIG=/kubeconfig/kubeconfig \
+-e LATENCY_TEST_CPUS=10 -e LATENCY_TEST_RUNTIME=600 -e MAXIMUM_LATENCY=20 \
+registry.redhat.io/openshift4/cnf-tests-rhel9:v5.0 \
+/usr/bin/test-run.sh --ginkgo.focus="oslat" --ginkgo.v --ginkgo.timeout="24h"</codeblock>
+          <p><codeph>LATENCY_TEST_CPUS</codeph> specifies the number of CPUs to test with the <codeph>oslat</codeph> command.</p>
+          <p>If you do not set <codeph>LATENCY_TEST_MEMORY</codeph>, the test allocates 32Mi of memory per <codeph>LATENCY_TEST_CPUS</codeph>, with a minimum of <codeph>1Gi</codeph>. To override that value, set <codeph>LATENCY_TEST_MEMORY</codeph> to a valid Kubernetes quantity, for example <codeph>2Gi</codeph>.</p>
+          <p>The command runs the <codeph>oslat</codeph> tool for 10 minutes (600 seconds). The test runs successfully when the maximum observed latency is lower than <codeph>MAXIMUM_LATENCY</codeph> (20 μs).</p>
+          <p>If the results exceed the latency threshold, the test fails.</p>
+          <note type="important">
+            <p>During testing shorter time periods, as shown, can be used to run the tests. However, for final verification and valid results, the test should run for at least 12 hours (43200 seconds).</p>
+          </note>
+          <p>The following shows a sample output:</p>
+          <codeblock outputclass="language-terminal">running /usr/bin/cnftests -ginkgo.v -ginkgo.focus=oslat
+I0908 12:51:55.999393      27 request.go:601] Waited for 1.044848101s due to client-side throttling, not priority and fairness, request: GET:https://compute-1.example.com:6443/apis/machineconfiguration.openshift.io/v1?timeout=32s
+Running Suite: CNF Features e2e integration tests
+=================================================
+Random Seed: 1662641514
+Will run 1 of 3 specs
+
+[...]
+
+• Failure [77.833 seconds]
+[performance] Latency Test
+/remote-source/app/vendor/github.com/openshift/cluster-node-tuning-operator/test/e2e/performanceprofile/functests/4_latency/latency.go:62
+  with the oslat image
+  /remote-source/app/vendor/github.com/openshift/cluster-node-tuning-operator/test/e2e/performanceprofile/functests/4_latency/latency.go:128
+    should succeed [It]
+    /remote-source/app/vendor/github.com/openshift/cluster-node-tuning-operator/test/e2e/performanceprofile/functests/4_latency/latency.go:153
+
+    The current latency 304 is bigger than the expected one 1 :
+
+[...]
+
+Summarizing 1 Failure:
+
+[Fail] [performance] Latency Test with the oslat image [It] should succeed
+/remote-source/app/vendor/github.com/openshift/cluster-node-tuning-operator/test/e2e/performanceprofile/functests/4_latency/latency.go:177
+
+Ran 1 of 194 Specs in 161.091 seconds
+FAIL! -- 0 Passed | 1 Failed | 0 Pending | 2 Skipped
+--- FAIL: TestTest (161.42s)
+FAIL</codeblock>
+          <p>In this example, the measured latency is outside the maximum allowed value as indicated by the line "The current latency 304 is bigger than the expected one".</p>
+        </info>
+      </step>
+    </steps-unordered>
+  </taskbody>
+</task>

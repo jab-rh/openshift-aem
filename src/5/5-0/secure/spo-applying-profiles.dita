@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="spo-applying-profiles">
+  <title>Apply seccomp profiles to a pod</title>
+  <shortdesc>To enforce a recorded or custom seccomp profile on a workload, create a pod that references the profile in its security context.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Create a pod object that defines a <codeph>securityContext</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: test-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: Localhost
+      localhostProfile: operator/profile1.json
+  containers:
+    - name: test-container
+      image: quay.io/security-profiles-operator/test-nginx-unprivileged:1.21
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the profile path of the <codeph>seccompProfile.localhostProfile</codeph> attribute by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get seccompprofile profile1 --output wide</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME       STATUS     AGE   SECCOMPPROFILE.LOCALHOSTPROFILE
+profile1   Installed  14s   operator/profile1.json</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the path to the localhost profile by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get sp profile1 --output=jsonpath='{.status.localhostProfile}'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">operator/profile1.json</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>localhostProfile</codeph> output to the patch file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">spec:
+  template:
+    spec:
+      securityContext:
+        seccompProfile:
+          type: Localhost
+          localhostProfile: operator/profile1.json</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the profile to any other workload, such as a <codeph>Deployment</codeph> object, by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n my-namespace patch deployment myapp --patch-file patch.yaml --type=merge</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">deployment.apps/myapp patched</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Confirm the profile was applied correctly by running the following command:
+<codeblock outputclass="language-terminal">$ oc -n my-namespace get deployment myapp --output=jsonpath='{.spec.template.spec.securityContext}' | jq .</codeblock><p><b>Example output</b></p><codeblock outputclass="language-json">{
+  "seccompProfile": {
+    "localhostProfile": "operator/profile1.json",
+    "type": "localhost"
+  }
+}</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

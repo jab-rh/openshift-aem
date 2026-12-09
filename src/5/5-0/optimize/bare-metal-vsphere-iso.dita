@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="bare-metal-vsphere-iso">
+  <title>Create compute machines from an ISO image</title>
+  <shortdesc>Install Red Hat Enterprise Linux CoreOS (RHCOS) on physical machines or virtual machines (VMs) by using an ISO image and the worker Ignition configuration from your OpenShift Container Platform cluster on vSphere. The machines join as workers without vSphere integration.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have prepared the machines, network, and storage for adding compute machines without vSphere integration.</li>
+        <li>You have added any new machine subnets to the target cluster’s infrastructure configuration.</li>
+        <li>You have a Hypertext Transfer Protocol (HTTP) server that the new machines can access to download the Ignition configuration.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>) and <codeph>jq</codeph> on your workstation.</li>
+        <li>You are logged in to the target cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>From your workstation, obtain the ISO download URL from the target cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-machine-config-operator get configmap/coreos-bootimages -o jsonpath='{.data.stream}' | jq -r '.architectures["&lt;architecture&gt;"].artifacts.metal.formats.iso.disk.location'</codeblock>
+          <p>Replace <codeph>&lt;architecture&gt;</codeph> with the processor architecture of the new machines, for example, <codeph>x86_64</codeph>. The architecture must be supported by the target cluster.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Download the ISO image from the returned URL.</cmd>
+      </step>
+      <step>
+        <cmd>Extract the worker Ignition configuration from the target cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc extract -n openshift-machine-api secret/worker-user-data-managed --keys=userData --to=- &gt; worker.ign</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Upload the <codeph>worker.ign</codeph> file to your HTTP server. Record its URL.</cmd>
+      </step>
+      <step>
+        <cmd>Boot the new machine from the ISO image:
+</cmd>
+        <info>
+          <ul>
+            <li>For a physical machine, use local installation media or remote ISO redirection.</li>
+            <li>For a VM, attach the ISO image to the VM’s virtual optical drive and configure the VM to boot from it.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>From the live installation console, configure networking if Dynamic Host Configuration Protocol (DHCP) does not provide the required settings. You can use <codeph>nmcli</codeph> or <codeph>nmtui</codeph> to configure a static address or other network settings.</cmd>
+      </step>
+      <step>
+        <cmd>From the live installation console, verify that the machine can retrieve its Ignition configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl --fail http://&lt;http_server&gt;/worker.ign</codeblock>
+          <p>Replace <codeph>&lt;http_server&gt;</codeph> with the address of your HTTP server. Include the path to <codeph>worker.ign</codeph> if you placed it in a subdirectory. The command must return the Ignition configuration.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Identify the destination disk by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ lsblk</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Install RHCOS on that disk by running the following command:
+</cmd>
+        <info>
+          <p>If you configured networking in the live environment, add <codeph>--copy-network</codeph> to the command to copy the connection profiles in <codeph>/etc/NetworkManager/system-connections</codeph> to the installed system. This option does not copy the system hostname. Use the documented hostname configuration for your network.</p>
+          <codeblock outputclass="language-terminal">$ sudo coreos-installer install &lt;installation_disk&gt; \
+    --ignition-url=http://&lt;http_server&gt;/worker.ign \
+    --insecure-ignition \
+    --platform=metal</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;installation_disk&gt;</codeph>
+              </dt>
+              <dd>Specifies the disk on which to install RHCOS, for example, <codeph>/dev/sda</codeph> on a physical machine or <codeph>/dev/vda</codeph> on a VM. Installation overwrites the contents of this disk.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;http_server&gt;</codeph>
+              </dt>
+              <dd>Specifies the HTTP server and any directory path used in the Ignition URL.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>After installation completes, remove or detach the ISO media, or change the boot order so that the machine boots from the installed disk. Reboot the machine by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo reboot</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the console as the machine boots from disk. It attempts to join the target cluster and generates certificate signing requests (CSRs).</cmd>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>From your workstation, verify that the new machine has generated CSRs in the target cluster by running the following command:
+<codeblock outputclass="language-terminal">$ oc get csr</codeblock><p>Continue by reviewing and approving the CSRs for the machines that you added.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

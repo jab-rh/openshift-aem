@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-mirror-repository">
+  <title>Mirror the OpenShift Container Platform image repository</title>
+  <shortdesc>Mirror the OpenShift Container Platform image repository to your registry to use during cluster installation or upgrade. Complete the following steps on the mirror host.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Your mirror host has access to the internet.</li>
+        <li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">You configured a mirror registry to use in your restricted network and
+can access the certificate and credentials that you configured.</li>
+        <li product="openshift-rosa openshift-dedicated">You configured a mirror registry to use.</li>
+        <li product="openshift-enterprise openshift-dedicated openshift-rosa openshift-rosa-hcp microshift">You downloaded the <xref format="html" href="https://console.redhat.com/openshift/install/pull-secret" scope="external">pull secret from Red Hat OpenShift Cluster Manager</xref> and modified it to include authentication to your mirror repository.</li>
+        <li product="openshift-origin">You have created a pull secret for your mirror repository.</li>
+        <li>If you use self-signed certificates, you have specified a Subject Alternative Name in the certificates.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="important">
+        <p>The <codeph>oc adm release mirror</codeph> command is deprecated as of OpenShift Container Platform 4.22 and will be removed in a future release.</p>
+        <p>As an alternative, use the oc-mirror plugin v2.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Review the
+<ph product="openshift-enterprise openshift-dedicated openshift-rosa openshift-rosa-hcp microshift"><xref format="html" href="https://access.redhat.com/downloads/content/290/" scope="external">Download OpenShift Container Platform</xref> page to determine the version of OpenShift Container Platform that you want to install and determine the corresponding tag on the <xref format="html" href="https://quay.io/repository/openshift-release-dev/ocp-release?tab=tags" scope="external">Repository Tags</xref> page.</ph><ph product="openshift-origin"><xref format="html" href="https://github.com/okd-project/okd/releases/" scope="external">OpenShift Container Platform releases page</xref> to determine the version and tag of OpenShift Container Platform that you want to install.</ph></cmd>
+      </step>
+      <step>
+        <cmd>Set the following required environment variables:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Export the release version:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ OCP_RELEASE=&lt;release_version&gt;</codeblock>
+              <p>For <codeph>&lt;release_version&gt;</codeph>, specify the tag that corresponds to the version of OpenShift Container Platform to install, such as <codeph>4.21.1</codeph>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Export the local registry name and host port:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ LOCAL_REGISTRY='&lt;local_registry_host_name&gt;:&lt;local_registry_host_port&gt;'</codeblock>
+              <p>For <codeph>&lt;local_registry_host_name&gt;</codeph>, specify the registry domain name for your mirror repository, and for <codeph>&lt;local_registry_host_port&gt;</codeph>, specify the port that it serves content on.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Export the local repository name:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ LOCAL_REPOSITORY='&lt;local_repository_name&gt;'</codeblock>
+              <p>For <codeph>&lt;local_repository_name&gt;</codeph>, specify the name of the repository to create in your registry, such as <codeph>ocp4/openshift4</codeph>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Export the name of the repository to mirror:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal" product="openshift-enterprise openshift-dedicated openshift-rosa openshift-rosa-hcp microshift">$ PRODUCT_REPO='openshift-release-dev'</codeblock>
+              <p>
+                <ph product="openshift-enterprise openshift-dedicated openshift-rosa openshift-rosa-hcp microshift">For a production release, you must specify <codeph>openshift-release-dev</codeph>.</ph>
+              </p>
+              <codeblock outputclass="language-terminal" product="openshift-origin">$ PRODUCT_REPO='okd'</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Export the path to your registry pull secret:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ LOCAL_SECRET_JSON='&lt;path_to_pull_secret&gt;'</codeblock>
+              <p>For <codeph>&lt;path_to_pull_secret&gt;</codeph>, specify the absolute path to and file name of the pull secret for your mirror registry that you created.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Export the release mirror:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal" product="openshift-enterprise openshift-dedicated openshift-rosa openshift-rosa-hcp microshift">$ RELEASE_NAME="ocp-release"</codeblock>
+              <p>
+                <ph product="openshift-enterprise openshift-dedicated openshift-rosa openshift-rosa-hcp microshift">For a production release, you must specify <codeph>ocp-release</codeph>.</ph>
+              </p>
+              <codeblock outputclass="language-terminal" product="openshift-origin">$ RELEASE_NAME="scos-release"</codeblock>
+            </info>
+          </substep>
+          <substep product="openshift-enterprise openshift-dedicated openshift-rosa openshift-rosa-hcp microshift">
+            <cmd>Export the type of architecture for your cluster:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal" product="openshift-enterprise openshift-dedicated openshift-rosa openshift-rosa-hcp microshift">$ ARCHITECTURE=&lt;cluster_architecture&gt;</codeblock>
+              <p>
+                <ph product="openshift-enterprise openshift-dedicated openshift-rosa openshift-rosa-hcp microshift">Specify the architecture of the cluster, such as <codeph>x86_64</codeph>, <codeph>aarch64</codeph>, <codeph>s390x</codeph>, or <codeph>ppc64le</codeph>.</ph>
+              </p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Export the path to the directory to host the mirrored images:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ REMOVABLE_MEDIA_PATH=&lt;path&gt;</codeblock>
+              <p>Specify the full path, including the initial forward slash (/) character.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">
+        <cmd>Mirror the version images to the mirror registry:
+</cmd>
+        <info>
+          <ul>
+            <li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">If your mirror host does not have internet access, take the following actions:
+<ol><li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">Connect the removable media to a system that is connected to the internet.</li><li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">Review the images and configuration manifests to mirror:
+<codeblock outputclass="language-terminal" product="openshift-origin">$ oc adm release mirror -a ${LOCAL_SECRET_JSON}  \
+     --from=quay.io/${PRODUCT_REPO}/${RELEASE_NAME}:${OCP_RELEASE} \
+     --to=${LOCAL_REGISTRY}/${LOCAL_REPOSITORY} \
+     --to-release-image=${LOCAL_REGISTRY}/${LOCAL_REPOSITORY}:${OCP_RELEASE} --dry-run</codeblock><codeblock outputclass="language-terminal" product="openshift-enterprise openshift-rosa-hcp microshift">$ oc adm release mirror -a ${LOCAL_SECRET_JSON}  \
+     --from=quay.io/${PRODUCT_REPO}/${RELEASE_NAME}:${OCP_RELEASE}-${ARCHITECTURE} \
+     --to=${LOCAL_REGISTRY}/${LOCAL_REPOSITORY} \
+     --to-release-image=${LOCAL_REGISTRY}/${LOCAL_REPOSITORY}:${OCP_RELEASE}-${ARCHITECTURE} --dry-run</codeblock></li><li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">Record the entire <codeph>imageContentSources</codeph> section from the output of the previous
+command. The information about your mirrors is unique to your mirrored repository, and you must add the <codeph>imageContentSources</codeph> section to the <codeph>install-config.yaml</codeph> file during installation.</li><li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">Mirror the images to a directory on the removable media:
+<codeblock outputclass="language-terminal" product="openshift-origin">$ oc adm release mirror -a ${LOCAL_SECRET_JSON} --to-dir=${REMOVABLE_MEDIA_PATH}/mirror quay.io/${PRODUCT_REPO}/${RELEASE_NAME}:${OCP_RELEASE}</codeblock><codeblock outputclass="language-terminal" product="openshift-enterprise openshift-rosa-hcp microshift">$ oc adm release mirror -a ${LOCAL_SECRET_JSON} --to-dir=${REMOVABLE_MEDIA_PATH}/mirror quay.io/${PRODUCT_REPO}/${RELEASE_NAME}:${OCP_RELEASE}-${ARCHITECTURE}</codeblock></li><li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">Take the media to the restricted network environment and upload the images to the local container registry.
+<codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">$ oc image mirror -a ${LOCAL_SECRET_JSON} --from-dir=${REMOVABLE_MEDIA_PATH}/mirror "file://openshift/release:${OCP_RELEASE}*" ${LOCAL_REGISTRY}/${LOCAL_REPOSITORY}</codeblock><p><ph product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">For the <codeph>REMOVABLE_MEDIA_PATH</codeph> variable, you must use the same path that you specified when you mirrored the images.</ph></p><note product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift" type="important"><p>Running the <codeph>oc image mirror</codeph> command might result in the following error: <codeph>error: unable to retrieve source image</codeph>. This error occurs when image indexes include references to images that no longer exist on the image registry. Image indexes might retain older references to allow users running those images an upgrade path to newer points on the upgrade graph. As a temporary workaround, you can use the <codeph>--skip-missing</codeph> option to bypass the error and continue downloading the image index. For more information, see <xref format="html" href="https://access.redhat.com/solutions/6975305" scope="external">Service Mesh Operator mirroring failed</xref>.</p></note></li></ol></li>
+            <li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">If the local container registry is connected to the mirror host, take the following actions:
+<ol><li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">Directly push the release images to the local registry by using following command:
+<codeblock outputclass="language-terminal" product="openshift-origin">$ oc adm release mirror -a ${LOCAL_SECRET_JSON}  \
+     --from=quay.io/${PRODUCT_REPO}/${RELEASE_NAME}:${OCP_RELEASE} \
+     --to=${LOCAL_REGISTRY}/${LOCAL_REPOSITORY} \
+     --to-release-image=${LOCAL_REGISTRY}/${LOCAL_REPOSITORY}:${OCP_RELEASE}</codeblock><codeblock outputclass="language-terminal" product="openshift-enterprise openshift-rosa-hcp microshift">$ oc adm release mirror -a ${LOCAL_SECRET_JSON}  \
+     --from=quay.io/${PRODUCT_REPO}/${RELEASE_NAME}:${OCP_RELEASE}-${ARCHITECTURE} \
+     --to=${LOCAL_REGISTRY}/${LOCAL_REPOSITORY} \
+     --to-release-image=${LOCAL_REGISTRY}/${LOCAL_REPOSITORY}:${OCP_RELEASE}-${ARCHITECTURE}</codeblock><p><ph product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">This command pulls the release information as a digest, and its output includes the <codeph>imageContentSources</codeph> data that you require when you install your cluster.</ph></p></li><li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">Record the entire <codeph>imageContentSources</codeph> section from the output of the previous
+command. The information about your mirrors is unique to your mirrored repository, and you must add the <codeph>imageContentSources</codeph> section to the <codeph>install-config.yaml</codeph> file during installation.
+<note product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift" type="note"><p>The image name gets patched to Quay.io during the mirroring process, and the Podman images will show Quay.io in the registry on the bootstrap virtual machine.</p></note></li></ol></li>
+          </ul>
+        </info>
+      </step>
+      <step product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">
+        <cmd>To create the installation program that is based on the content that you
+mirrored, extract it and pin it to the release:
+</cmd>
+        <info>
+          <ul>
+            <li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">If your mirror host does not have internet access, run the following command:
+<codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">$ oc adm release extract -a ${LOCAL_SECRET_JSON} --icsp-file=&lt;file&gt; --command=openshift-install "${LOCAL_REGISTRY}/${LOCAL_REPOSITORY}:${OCP_RELEASE}-${ARCHITECTURE}" \
+--insecure=true</codeblock><p><ph product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">Optional: If you do not want to configure trust for the target registry, add the <codeph>--insecure=true</codeph> flag.</ph></p></li>
+            <li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">If the local container registry is connected to the mirror host, run the following command:
+<codeblock outputclass="language-terminal" product="openshift-origin">$ oc adm release extract -a ${LOCAL_SECRET_JSON} --command=openshift-install "${LOCAL_REGISTRY}/${LOCAL_REPOSITORY}:${OCP_RELEASE}"</codeblock><codeblock outputclass="language-terminal" product="openshift-enterprise openshift-rosa-hcp microshift">$ oc adm release extract -a ${LOCAL_SECRET_JSON} --command=openshift-install "${LOCAL_REGISTRY}/${LOCAL_REPOSITORY}:${OCP_RELEASE}-${ARCHITECTURE}"</codeblock><note product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift" type="important"><p>To ensure that you use the correct images for the version of OpenShift Container Platform that you selected, you must extract the installation program from the mirrored content.</p><p>You must perform this step on a machine with an active internet connection.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">
+        <cmd>For clusters using installer-provisioned infrastructure, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">$ openshift-install</codeblock>
+        </info>
+      </step>
+      <step product="openshift-rosa openshift-dedicated">
+        <cmd>Mirror the version images to the mirror registry:
+</cmd>
+        <substeps>
+          <substep product="openshift-rosa openshift-dedicated">
+            <cmd>Directly push the release images to the local registry by using following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal" product="openshift-rosa openshift-dedicated">$ oc adm release mirror -a ${LOCAL_SECRET_JSON}  \
+     --from=quay.io/${PRODUCT_REPO}/${RELEASE_NAME}:${OCP_RELEASE}-${ARCHITECTURE} \
+     --to=${LOCAL_REGISTRY}/${LOCAL_REPOSITORY} \
+     --to-release-image=${LOCAL_REGISTRY}/${LOCAL_REPOSITORY}:${OCP_RELEASE}-${ARCHITECTURE}</codeblock>
+              <p>
+                <ph product="openshift-rosa openshift-dedicated">This command pulls the release information as a digest, and its output includes the <codeph>imageContentSources</codeph> data that you require when you install your cluster.</ph>
+              </p>
+            </info>
+          </substep>
+          <substep product="openshift-rosa openshift-dedicated">
+            <cmd>Record the entire <codeph>imageContentSources</codeph> section from the output of the previous command. The information about your mirrors is unique to your mirrored repository, and you must add the <codeph>imageContentSources</codeph> section to the <codeph>install-config.yaml</codeph> file during installation.
+</cmd>
+            <info>
+              <note product="openshift-rosa openshift-dedicated" type="note">
+                <p>The image name gets patched to Quay.io during the mirroring process, and the Podman images show <codeph>quay.io</codeph> in the registry on the bootstrap virtual machine.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step product="openshift-rosa openshift-dedicated">
+        <cmd>To create the installation program that is based on the content that you mirrored, extract it and pin it to the release by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal" product="openshift-rosa openshift-dedicated">$ oc adm release extract -a ${LOCAL_SECRET_JSON} --command=openshift-install "${LOCAL_REGISTRY}/${LOCAL_REPOSITORY}:${OCP_RELEASE}-${ARCHITECTURE}"</codeblock>
+          <note product="openshift-rosa openshift-dedicated" type="important">
+            <p>To ensure that you use the correct images for the version of OpenShift Container Platform that you selected, you must extract the installation program from the mirrored content.</p>
+            <p>You must perform this step on a machine with an active internet connection.</p>
+          </note>
+        </info>
+      </step>
+      <step product="openshift-rosa openshift-dedicated">
+        <cmd>For clusters using installer-provisioned infrastructure, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal" product="openshift-rosa openshift-dedicated">$ openshift-install</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

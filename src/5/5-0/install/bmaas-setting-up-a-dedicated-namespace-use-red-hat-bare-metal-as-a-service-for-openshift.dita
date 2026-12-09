@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="bmaas-setting-up-a-dedicated-namespace_use-red-hat-bare-metal-as-a-service-for-openshift">
+  <title>Setting up a dedicated namespace</title>
+  <shortdesc>To prevent accidental interference between Red Hat Bare-Metal-as-a-Service for OpenShift workloads and the OpenShift Container Platform infrastructure, set up a dedicated namespace. Repeat this procedure for every project where you intend to use Red Hat Bare-Metal-as-a-Service for OpenShift.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have <xref format="html" href="https://docs.redhat.com/en/documentation/openshift_container_platform/5.0/html-single/authentication_and_authorization/index#configuring-identity-providers" scope="external">configured an identify provider</xref>.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Configure a <codeph>bmadmin</codeph> user in the identity provider and create a secret in OpenShift:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create the <codeph>bmadmin</codeph> user in the identity provider. For example, if using the <codeph>htpasswd</codeph> identity provider, run the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ htpasswd -c -B -b ./users_htpasswd &lt;username&gt; &lt;password&gt;</codeblock>
+              <dl>
+                <dlentry>
+                  <dt>&lt;username&gt;</dt>
+                  <dd>The user name for the identity provider. Replace <codeph>&lt;username&gt;</codeph> with your preferred user name. This example uses <codeph>bmadmin</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>&lt;password&gt;</dt>
+                  <dd>The password for the user. Replace <codeph>&lt;password&gt;</codeph> with a secure password.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a secret in the <codeph>openshift-config</codeph> namespace to store the identity provider configuration by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create secret generic &lt;identity_provider_arguments&gt; -n openshift-config</codeblock>
+              <p>For example, when using the <codeph>htpasswd</codeph> identity provider, run the following command:</p>
+              <codeblock outputclass="language-terminal">$ oc create secret generic htpass-secret --from-file=htpasswd=users_htpasswd -n openshift-config</codeblock>
+              <dl>
+                <dlentry>
+                  <dt>&lt;identity_provider_arguments&gt;</dt>
+                  <dd>The arguments specific to the identity provider secret. Replace <codeph>&lt;identity_provider_arguments&gt;</codeph> with the appropriate arguments for your identity provider.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Configure OAuth to use the identity provider:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Edit the OAuth resource by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc edit oauth cluster</codeblock>
+              <p>The editor opens and displays the Oauth resource.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add the identity provider configuration to the <codeph>spec.identityProviders</codeph> list:
+</cmd>
+            <info>
+              <table>
+                <title>Identity provider configuration examples</title>
+                <tgroup cols="2">
+                  <colspec colname="col_1" colwidth="50*"/>
+                  <colspec colname="col_2" colwidth="50*"/>
+                  <thead>
+                    <row>
+                      <entry>Type</entry>
+                      <entry>Example</entry>
+                    </row>
+                  </thead>
+                  <tbody>
+                    <row>
+                      <entry>
+                        <p>htpasswd</p>
+                      </entry>
+                      <entry>
+                        <codeblock outputclass="language-yaml"># ...
+- name: my_bmaas_provider
+  mappingMethod: claim
+  type: htpasswd
+  htpasswd:
+    fileData:
+      name: &lt;secret&gt;
+# ...</codeblock>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>LDAP</p>
+                      </entry>
+                      <entry>
+                        <codeblock outputclass="language-yaml"># ...
+- name: my_bmaas_provider
+  mappingMethod: claim
+  type: ldap
+  ldap:
+    attributes:
+      id:
+      - dn
+      email:
+      - mail
+      name:
+      - cn
+      preferredUsername:
+      - uid
+# ...</codeblock>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>GitHub</p>
+                      </entry>
+                      <entry>
+                        <codeblock outputclass="language-yaml"># ...
+- name: my_bmaas_provider
+  mappingMethod: claim
+  type: GitHub
+    github:
+      ca:
+        name: ca-config-map
+      clientID: {...}
+      clientSecret:
+        name: github-secret
+      hostname: ...
+      organizations:
+      - myorganization1
+      - myorganization2
+      teams:
+      - myorganization1/team-a
+      - myorganization2/team-b
+# ...</codeblock>
+                      </entry>
+                    </row>
+                  </tbody>
+                </tgroup>
+              </table>
+              <p>For more information about identify providers, see <xref format="html" href="https://docs.redhat.com/en/documentation/openshift_container_platform/5.0/html-single/authentication_and_authorization/index" scope="external">Authentication and authorization</xref>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Save and exit the editor.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a <codeph>bmadmin</codeph> user by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create user &lt;username&gt;</codeblock>
+          <dl>
+            <dlentry>
+              <dt>&lt;username&gt;</dt>
+              <dd>The user name. Replace <codeph>&lt;username&gt;</codeph> with your username. The following examples use <codeph>bmadmin</codeph> as the username.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a dedicated <codeph>bmaas</codeph> namespace for Red Hat Bare-Metal-as-a-Service for OpenShift hosts by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project &lt;namespace&gt;</codeblock>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;namespace&gt;</codeph>
+              </dt>
+              <dd>Replace &lt;namespace&gt; with the namespace name that you want to use. This example uses <codeph>bmaas</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Assign the <codeph>edit</codeph> role to the <codeph>bmadmin</codeph> user in the <codeph>bmaas</codeph> namespace by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm policy add-role-to-user edit &lt;username&gt; -n bmaas</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Clone the <codeph>baremetal-operator</codeph> repository to obtain the role-based access control (RBAC) role definitions by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ git clone -b release-5.0 https://github.com/openshift/baremetal-operator.git</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>For each role you want to add, apply the appropriate RBAC role YAML file from the repository by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f baremetal-operator/config/base/rbac/&lt;role_filename&gt;.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Assign the custom RBAC roles to the <codeph>bmadmin</codeph> user in the <codeph>bmaas</codeph> namespace by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm policy add-role-to-user &lt;role_name&gt; bmadmin -n bmaas</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Login as the <codeph>bmadmin</codeph> user by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc login &lt;api_server_url&gt;:6443</codeblock>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;api_server_url&gt;</codeph>
+              </dt>
+              <dd>The URL to the Kubernetes API.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

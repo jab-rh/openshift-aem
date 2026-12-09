@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="lws-config">
+  <title>Deploy a leader worker set</title>
+  <shortdesc>You can use the Leader Worker Set Operator to deploy a leader worker set to assist with managing distributed workloads across nodes.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the Leader Worker Set Operator.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a new project by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project my-namespace</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file named <codeph>leader-worker-set.yaml</codeph></cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: leaderworkerset.x-k8s.io/v1
+kind: LeaderWorkerSet
+metadata:
+  generation: 1
+  name: my-lws
+  namespace: my-namespace
+spec:
+  leaderWorkerTemplate:
+    leaderTemplate:
+      metadata: {}
+      spec:
+        containers:
+        - image: nginxinc/nginx-unprivileged:1.27
+          name: leader
+          resources: {}
+    restartPolicy: RecreateGroupOnPodRestart
+    size: 3
+    workerTemplate:
+      metadata: {}
+      spec:
+        containers:
+        - image: nginxinc/nginx-unprivileged:1.27
+          name: worker
+          ports:
+          - containerPort: 8080
+            protocol: TCP
+          resources: {}
+  networkConfig:
+    subdomainPolicy: Shared
+  replicas: 2
+  rolloutStrategy:
+    rollingUpdateConfiguration:
+      maxSurge: 1
+      maxUnavailable: 1
+    type: RollingUpdate
+  startupPolicy: LeaderCreated</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies the name of the leader worker set resource.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.namespace</codeph>
+              </dt>
+              <dd>Specifies the namespace for the leader worker set to run in.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.leaderWorkerTemplate.leaderTemplate</codeph>
+              </dt>
+              <dd>Specifies the pod template for the leader pods.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.leaderWorkerTemplate.restartPolicy</codeph>
+              </dt>
+              <dd>Specifies the restart policy for when pod failures occur. Allowed values are <codeph>RecreateGroupOnPodRestart</codeph> to restart the whole group or <codeph>None</codeph> to not restart the group.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.leaderWorkerTemplate.size</codeph>
+              </dt>
+              <dd>Specifies the number of pods to create for each group, including the leader pod. For example, a value of <codeph>3</codeph> creates 1 leader pod and 2 worker pods. The default value is <codeph>1</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.leaderWorkerTemplate.workerTemplate</codeph>
+              </dt>
+              <dd>Specifies the pod template for the worker pods.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.networkConfig.subdomainPolicy</codeph>
+              </dt>
+              <dd>Specifies the policy to use when creating the headless service. Allowed values are <codeph>UniquePerReplica</codeph> or <codeph>Shared</codeph>. The default value is <codeph>Shared</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.replicas</codeph>
+              </dt>
+              <dd>Specifies the number of replicas, or leader-worker groups. The default value is <codeph>1</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.rolloutStrategy.rollingUpdateConfiguration.maxSurge</codeph>
+              </dt>
+              <dd>Specifies the maximum number of replicas that can be scheduled above the <codeph>replicas</codeph> value during rolling updates. The value can be specified as an integer or a percentage.</dd>
+            </dlentry>
+          </dl>
+          <p>For more information on all available fields to configure, see <xref format="html" href="https://lws.sigs.k8s.io/docs/reference/leaderworkerset.v1/" scope="external">LeaderWorkerSet API</xref> upstream documentation.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the leader worker set configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f leader-worker-set.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that pods were created by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -n my-namespace</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME         READY   STATUS    RESTARTS   AGE
+my-lws-0     1/1     Running   0          4s
+my-lws-0-1   1/1     Running   0          3s
+my-lws-0-2   1/1     Running   0          3s
+my-lws-1     1/1     Running   0          7s
+my-lws-1-1   1/1     Running   0          6s
+my-lws-1-2   1/1     Running   0          6s</codeblock><ul><li><codeph>my-lws-0</codeph> is the leader pod for the first group.</li><li><codeph>my-lws-1</codeph> is the leader pod for the second group.</li></ul></li>
+        <li>Review the stateful sets by running the following command:
+<codeblock outputclass="language-terminal">$ oc get statefulsets</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME       READY   AGE
+my-lws     4/4     111s
+my-lws-0   2/2     57s
+my-lws-1   2/2     60s</codeblock><ul><li><codeph>my-lws</codeph> is the leader stateful set for all leader-worker groups.</li><li><codeph>my-lws-0</codeph> is the worker stateful set for the first group.</li><li><codeph>my-lws-1</codeph> is the worker stateful set for the second group.</li></ul></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

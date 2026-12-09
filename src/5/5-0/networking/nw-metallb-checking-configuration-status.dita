@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-metallb-checking-configuration-status">
+  <title>Check MetalLB configuration status</title>
+  <shortdesc>You can verify that the MetalLB controller and speakers have successfully applied the current configuration by viewing the <codeph>ConfigurationState</codeph> custom resource (CR). MetalLB creates a <codeph>ConfigurationState</codeph> resource for the controller and one for each speaker node.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have an OpenShift Container Platform cluster with the MetalLB Operator installed.</li>
+        <li>You have deployed a MetalLB instance.</li>
+        <li>You have configured MetalLB resources such as <codeph>IPAddressPool</codeph>, <codeph>BGPPeer</codeph>, <codeph>BFDProfile</codeph>, <codeph>Community</codeph>, or <codeph>FRRConfiguration</codeph>.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>These resources report whether the configuration is valid and surface error details when validation fails, such as incompatible custom resources.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>List the <codeph>ConfigurationState</codeph> resources by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get configurationstates -n metallb-system</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                         RESULT   ERRORSUMMARY   AGE
+controller                   Valid                   75m
+speaker-mysno-sno.demo.lab   Valid                   28m</codeblock>
+          <p>The <codeph>controller</codeph> resource shows the status for the MetalLB controller. Each <codeph>speaker-&lt;node-name&gt;</codeph> resource shows the status for the speaker on that node.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the controller has a valid configuration by inspecting the <codeph>ConfigurationState</codeph> details. Run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get configurationstates controller -n metallb-system -o yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: ConfigurationState
+metadata:
+  creationTimestamp: "2026-04-21T09:46:47Z"
+  generation: 1
+  labels:
+    metallb.io/component-type: controller
+  name: controller
+  namespace: metallb-system
+  resourceVersion: "28268"
+  uid: 23f5c492-4d5c-4893-84ea-77904c006404
+status:
+  conditions:
+  - lastTransitionTime: "2026-04-21T09:54:00Z"
+    message: ""
+    reason: Reconciled
+    status: "True"
+    type: poolReconcilerValid
+  result: Valid</codeblock>
+          <p>Confirm that the output has the following values:</p>
+          <ul>
+            <li><codeph>result: Valid</codeph> indicates that all configured resources are compatible and active. If this value is <codeph>Invalid</codeph>, check the <codeph>errorSummary</codeph> field for aggregated error messages that identify which part of the configuration has failed.</li>
+            <li><codeph>message: Describes any configuration problem that occurs.  Here, `""</codeph> confirms that no errors were reported.</li>
+            <li><codeph>reason: Reconciled</codeph> with <codeph>status: "True"</codeph> confirms that the reconciler has successfully processed the configuration. If the <codeph>reason</codeph> is <codeph>ReconciliationFailed</codeph> and <codeph>status</codeph> is <codeph>"False"</codeph>, the <codeph>message</codeph> field contains details about the failure.
+<note type="note"><p>The controller does not validate peer-level settings. Errors such as a missing <codeph>BFDProfile</codeph>, undefined <codeph>Community</codeph>, or missing authentication secret are reported only by the speakers. A <codeph>Valid</codeph> controller with one or more <codeph>Invalid</codeph> speakers is expected in these cases. Always check both controller and speaker <codeph>ConfigurationState</codeph> resources.</p></note><p>If the configuration is invalid, the output is similar to the following example:</p><codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: ConfigurationState
+metadata:
+  creationTimestamp: "2026-04-21T09:51:17Z"
+  generation: 1
+  labels:
+    metallb.io/component-type: speaker
+    metallb.io/node-name: mysno-sno.demo.lab
+  name: speaker-mysno-sno.demo.lab
+  namespace: metallb-system
+  resourceVersion: "31161"
+  uid: 339781bf-ec9a-4ba9-aaba-0a9ac8ebce78
+status:
+  conditions:
+  - lastTransitionTime: "2026-04-21T10:09:34Z"
+    message: 'configuration error: peer peer1 referencing non existing bfd profile
+      my-bfd-profile'
+    reason: ConfigurationError
+    status: "False"
+    type: configReconcilerValid
+  errorSummary: 'configuration error: peer peer1 referencing non existing bfd profile
+    my-bfd-profile'
+  result: Invalid</codeblock><p>Confirm that the output has the following values to identify the problem:</p></li>
+            <li><codeph>result: Invalid</codeph> indicates that one or more configured resources are incompatible. The <codeph>errorSummary</codeph> field provides an aggregated description of the problem.</li>
+            <li><codeph>reason: ConfigurationError</codeph> with <codeph>status: "False"</codeph> indicates that the reconciler failed to process the configuration. The <codeph>message</codeph> field describes the specific error.</li>
+            <li>In this example, the <codeph>BGPPeer</codeph> resource <codeph>peer1</codeph> references a <codeph>BFDProfile</codeph> named <codeph>my-bfd-profile</codeph> that does not exist. To resolve this error, either create the missing <codeph>BFDProfile</codeph> resource or update the <codeph>BGPPeer</codeph> to reference an existing <codeph>BFDProfile</codeph>.
+<note type="note"><p>The <codeph>ConfigurationState</codeph> resource does not report errors that arise when the configuration applied by the speaker to the <codeph>frr-k8s</codeph> daemon conflicts with other external configurations within that daemon.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>After correcting the configuration, verify that the status shows a valid configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get configurationstates -n metallb-system -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.result}{"\n"}{end}'</codeblock>
+          <p>A return value of <codeph>Valid</codeph> for all entries confirms that the MetalLB controller and speakers are operating with a valid configuration.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

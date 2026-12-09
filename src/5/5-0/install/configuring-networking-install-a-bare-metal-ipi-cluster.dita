@@ -1,0 +1,250 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-networking_install-a-bare-metal-ipi-cluster">
+  <title>Configuring networking</title>
+  <shortdesc>Before installation, you must configure networking settings for the provisioner node. Installer-provisioned clusters deploy with a bare-metal bridge and network resources, and an optional provisioning bridge and network resources.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed the <codeph>nmstate</codeph> package with the <codeph>sudo dnf install -y &lt;package_name&gt;</codeph> command. The package includes the <codeph>nmstatectl</codeph> CLI.</li>
+      </ul>
+    </prereq>
+    <context>
+      <fig>
+        <title>Configure networking</title>
+        <image href="../images/210_OpenShift_Baremetal_IPI_Deployment_updates_0122_1.png" placement="break">
+          <alt>Configure networking</alt>
+        </image>
+      </fig>
+      <note type="note">
+        <p>You can also configure networking settings from the OpenShift Container Platform web console.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Configure the bare-metal network:
+</cmd>
+        <info>
+          <note type="note">
+            <p>When configuring the bare-metal network and the secure shell (SSH) connection disconnects, NMState has a rollback mechanism that automatically reverts any configurations. You can also use the <codeph>nmstatectl gc</codeph> tool to generate configuration files for specified network state files.</p>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>For a network using DHCP, run the following command to delete the <codeph>/etc/sysconfig/network-scripts/ifcfg-eth0</codeph> legacy style:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">$ nmcli con delete "System &lt;baremetal_nic_name&gt;"</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;baremetal_nic_name&gt;</codeph>
+                  </dt>
+                  <dd>Replace <codeph>&lt;baremetal_nic_name&gt;</codeph> with the name of your network interface controller (NIC).</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>For a network that uses Dynamic Host Configuration Protocol (DHCP), create an NMState YAML file and specify the bare-metal bridge interface and any physical interfaces in the file:
+</cmd>
+            <info>
+              <p>
+                <b>Example bare-metal bridge interface configuration that uses DHCP</b>
+              </p>
+              <codeblock outputclass="language-yaml"># ...
+interfaces:
+  - name:  &lt;physical_interface_name&gt;
+    type: ethernet
+    state: up
+    ipv4:
+      enabled: false
+    ipv6:
+      enabled: false
+  - name: baremetal
+    type: linux-bridge
+    state: up
+    ipv4:
+      enabled: true
+      dhcp: true
+    bridge:
+      options:
+        stp:
+          enabled: false
+      port:
+        - name:  &lt;physical_interface_name&gt;
+# ...</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>For a network using static IP addressing and no DHCP network, create an NMState YAML file and specify the bare-metal bridge interface details in the file:
+</cmd>
+            <info>
+              <p>
+                <b>Example bare-metal bridge interface configuration that uses static IP addressing and no DHCP network</b>
+              </p>
+              <codeblock outputclass="language-yaml"># ...
+dns-resolver:
+  config:
+    server:
+      - &lt;dns_ip_address&gt;
+routes:
+  config:
+    - destination: 0.0.0.0/0
+      next-hop-interface: baremetal
+      next-hop-address: &lt;gateway_ip&gt;
+interfaces:
+  - name: &lt;physical_interface_name&gt;
+    type: ethernet
+    state: up
+    ipv4:
+      enabled: false
+    ipv6:
+      enabled: false
+  - name: baremetal
+    type: linux-bridge
+    state: up
+    ipv4:
+      enabled: true
+      dhcp: false
+      address:
+        - ip: &lt;static_ip_address&gt;
+          prefix-length: 24
+    bridge:
+      options:
+        stp:
+          enabled: false
+      port:
+        - name: &lt;physical_interface_name&gt;
+# ...</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;dns-resolver&gt;</codeph>
+                  </dt>
+                  <dd>Defines the DNS server for your bare-metal system.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;server&gt;</codeph>
+                  </dt>
+                  <dd>Replace <codeph>&lt;dns_ip_address&gt;</codeph> with the IP address for the DNS server.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;type&gt;</codeph>
+                  </dt>
+                  <dd>Defines the bridge interface and its static IP configuration.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;gateway&gt;</codeph>
+                  </dt>
+                  <dd>Replace <codeph>&lt;gateway_ip&gt;</codeph> with the IP address of the gateway.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;name&gt;</codeph>
+                  </dt>
+                  <dd>Details the physical interface that you set as the bridge port.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Apply the network configuration from the YAML file to the network interfaces for the host by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ nmstatectl apply &lt;path_to_network_yaml&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Back up the network configuration YAML file by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ nmstatectl show &gt; backup-nmstate.yml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: If you are deploying your cluster in a provisioning network, create or edit an NMState YAML file and specify the details in the file.
+</cmd>
+        <info>
+          <note type="note">
+            <p>The IPv6 address can be any address that does not route through the bare-metal network.</p>
+            <p>Ensure that you enabled Unified Extensible Firmware Interface (UEFI) and set UEFI PXE settings for the IPv6 protocol when using IPv6 addressing.</p>
+          </note>
+          <p>
+            <b>Example NMState YAML file for a provisioning network</b>
+          </p>
+          <codeblock outputclass="language-yaml"># ...
+interfaces:
+  - name: eth1
+    type: ethernet
+    state: up
+    ipv4:
+      enabled: false
+    ipv6:
+      enabled: false
+  - name: provisioning
+    type: linux-bridge
+    state: up
+    ipv4:
+      enabled: true
+      dhcp: false
+      address:
+        - ip: 172.22.0.254
+          prefix-length: 24
+    ipv6:
+      enabled: true
+      dhcp: false
+      address:
+        - ip: fd00:1101::1
+          prefix-length: 64
+    bridge:
+      options:
+        stp:
+          enabled: false
+      port:
+        - name: eth1
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Establish an SSH connection into the <codeph>provisioner</codeph> node by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># ssh kni@provisioner.&lt;cluster_name&gt;.&lt;domain&gt;</codeblock>
+          <p>where</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;cluster_name&gt;.&lt;domain&gt;</codeph>
+              </dt>
+              <dd>Replace <codeph>&lt;cluster_name&gt;</codeph> with the name of your cluster and <codeph>&lt;domain&gt;</codeph> with the fully qualified domain name (FQDN) of your cluster.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the connection bridges have been properly created by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo nmcli con show</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                UUID                                  TYPE      DEVICE
+baremetal           832f645a-9337-4afc-b48e-4a55c5779eab  bridge    baremetal
+provisioning        e7756e01-d026-4a38-b460-129afaac0ec2  bridge    provisioning
+Wired connection 1  49ff4c9c-db76-3139-8c18-c49fa7deb39a  ethernet  eth0
+Wired connection 2  c1fb12b1-88a6-3c07-93b9-187c99204c43  ethernet  eth1
+lo                  aa030e0f-21ca-498f-b6ce-bac7d4d793f0  loopback  lo</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

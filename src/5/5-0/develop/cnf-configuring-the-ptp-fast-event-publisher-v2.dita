@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-configuring-the-ptp-fast-event-publisher-v2">
+  <title>Configuring the PTP fast event notifications publisher</title>
+  <shortdesc>To start using PTP fast event notifications for a network interface in your cluster, you must enable the fast event publisher in the PTP Operator <codeph>PtpOperatorConfig</codeph> custom resource (CR) and configure <codeph>ptpClockThreshold</codeph> values in a <codeph>PtpConfig</codeph> CR that you create.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift Container Platform CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have installed the PTP Operator.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Modify the default PTP Operator config to enable PTP fast events.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Save the following YAML in the <codeph>ptp-operatorconfig.yaml</codeph> file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: ptp.openshift.io/v1
+kind: PtpOperatorConfig
+metadata:
+  name: default
+  namespace: openshift-ptp
+spec:
+  daemonNodeSelector:
+    node-role.kubernetes.io/worker: ""
+  ptpEventConfig:
+    enableEventPublisher: true</codeblock>
+              <ul>
+                <li><codeph>enableEventPublisher</codeph>: Enable PTP fast event notifications by setting <codeph>enableEventPublisher</codeph> to <codeph>true</codeph>.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Update the <codeph>PtpOperatorConfig</codeph> CR:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f ptp-operatorconfig.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a <codeph>PtpConfig</codeph> custom resource (CR) for the PTP enabled interface, and set the required values for <codeph>ptpClockThreshold</codeph> and <codeph>ptp4lOpts</codeph>.
+The following YAML illustrates the required values that you must set in the <codeph>PtpConfig</codeph> CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">spec:
+  profile:
+  - name: "profile1"
+    interface: "enp5s0f0"
+    ptp4lOpts: "-2 -s --summary_interval -4"
+    phc2sysOpts: "-a -r -m -n 24 -N 8 -R 16"
+    ptp4lConf: ""
+    ptpClockThreshold:
+      holdOverTimeout: 5
+      maxOffsetThreshold: 100
+      minOffsetThreshold: -100</codeblock>
+          <div>
+            <ul>
+              <li><codeph>ptp4lOpts</codeph>: Append <codeph>--summary_interval -4</codeph> to use PTP fast events.</li>
+              <li><codeph>phc2sysOpts</codeph>: Required <codeph>phc2sysOpts</codeph> values. <codeph>-m</codeph> prints messages to <codeph>stdout</codeph>. The <codeph>linuxptp-daemon</codeph><codeph>DaemonSet</codeph> parses the logs and generates Prometheus metrics.</li>
+              <li><codeph>ptp4lConf</codeph>: Specify a string that contains the configuration to replace the default <codeph>/etc/ptp4l.conf</codeph> file. To use the default configuration, leave the field empty.</li>
+              <li><codeph>ptpClockThreshold</codeph>: Optional. If the <codeph>ptpClockThreshold</codeph> stanza is not present, default values are used for the <codeph>ptpClockThreshold</codeph> fields. The stanza shows default <codeph>ptpClockThreshold</codeph> values. The <codeph>ptpClockThreshold</codeph> values configure how long after the PTP master clock is disconnected before PTP events are triggered. <codeph>holdOverTimeout</codeph> is the time value in seconds before the PTP clock event state changes to <codeph>FREERUN</codeph> when the PTP master clock is disconnected. The <codeph>maxOffsetThreshold</codeph> and <codeph>minOffsetThreshold</codeph> settings configure offset values in nanoseconds that compare against the values for <codeph>CLOCK_REALTIME</codeph> (<codeph>phc2sys</codeph>) or master offset (<codeph>ptp4l</codeph>). When the <codeph>ptp4l</codeph> or <codeph>phc2sys</codeph> offset value is outside this range, the PTP clock state is set to <codeph>FREERUN</codeph>. When the offset value is within this range, the PTP clock state is set to <codeph>LOCKED</codeph>.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

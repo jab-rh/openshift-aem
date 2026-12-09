@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="zero-trust-manager-automatic-management">
+  <title>Use SPIRE federation with Automatic Certificate Management Environment protocol</title>
+  <shortdesc>Using SPIRE federation with Automatic Certificate Management Environment (ACME) protocol provides automatic certificate provisioning from Let’s Encrypt. ACME also enables automatic certificate renewal before expiration, eliminating manual certificate management overhead.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the Zero Trust Workload Identity Manager on all clusters that will participate in the federation.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have <codeph>cluster-admin</codeph> privileges on all participating clusters.</li>
+        <li>Your federation endpoints must be publicly accessible for Let’s Encrypt HTTP-01 challenge validation.</li>
+        <li>You have network connectivity between all federated clusters.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Configure the <codeph>SpireServer</codeph> custom resource on each cluster to enable federation with ACME certificate management.
+</cmd>
+        <info>
+          <p>Create or update your <codeph>SpireServer</codeph> resource with the federation configuration:</p>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: SpireServer
+metadata:
+  name: cluster
+spec:
+  trustDomain: cluster1.example.com
+  federation:
+    bundleEndpoint:
+      profile: https_web
+      refreshHint: 300
+      httpsWeb:
+        acme:
+          directoryUrl: https://acme-v02.api.letsencrypt.org/directory
+          domainName: federation.apps.cluster1.example.com
+          email: admin@example.com
+          tosAccepted: "true"
+    managedRoute: "true"</codeblock>
+          <ul>
+            <li>The <codeph>spec.trustDomain</codeph> field sets a unique trust domain for each cluster (for example, <codeph>cluster1.example.com</codeph>, <codeph>cluster2.example.com</codeph>).</li>
+            <li>The <codeph>spec.federation.bundleEndpoint.profile</codeph> field uses the <codeph>https_web</codeph> profile for ACME-based certificate management.</li>
+            <li>The <codeph>spec.federation.bundleEndpoint.httpsWeb.acme.directoryUrl</codeph> field contains the Let’s Encrypt production directory URL. For testing, use: <codeph><xref format="html" href="https://acme-staging-v02.api.letsencrypt.org/directory" scope="external">https://acme-staging-v02.api.letsencrypt.org/directory</xref></codeph>.</li>
+            <li>The <codeph>spec.federation.bundleEndpoint.httpsWeb.acme.domainName</codeph> field is the domain name where your federation endpoint is accessible. This automatically sets to <codeph>federation.&lt;cluster-apps-domain&gt;</codeph> if <codeph>managedRoute</codeph> is set to "true".</li>
+            <li>The <codeph>spec.federation.bundleEndpoint.httpsWeb.acme.email</codeph> field is your email address for ACME account registration and certificate expiration notifications.</li>
+            <li>The <codeph>spec.federation.bundleEndpoint.httpsWeb.acme.tosAccepted</codeph> field accepts the Let’s Encrypt Terms of Service.</li>
+            <li>The <codeph>spec.federation.managedRoute</codeph> field enables an automatic route creation by the operator for the federation bundle endpoint.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the configuration to each cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f spireserver.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the status of the SPIRE Server by entering the following command. Wait for the <codeph>Ready</codeph> status to be returned before proceeding to the next step.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get spireserver cluster -w</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME      STATUS   AGE
+cluster   Ready    5m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the federation route has been created by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get route -n zero-trust-workload-identity-manager | grep federation</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                      HOST/PORT                                          PATH   SERVICES        PORT   TERMINATION
+spire-server-federation   federation.apps.cluster1.example.com                     spire-server     8443    passthrough</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>On each cluster, fetch the trust bundle from the federation endpoint by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl https://federation.apps.cluster1.example.com &gt; cluster1-bundle.json</codeblock>
+          <p>The response contains the trust bundle in JSON Web Key Set (JWKS) format:</p>
+          <p>
+            <b>Example trust bundle</b>
+          </p>
+          <codeblock outputclass="language-json">{
+  "keys": [
+    {
+      "use": "x509-svid",
+      "kty": "RSA",
+      "n": "...",
+      "e": "AQAB",
+      "x5c": ["..."]
+    }
+  ],
+  "spiffe_sequence": 1,
+  "refresh_hint": 300
+}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create <codeph>ClusterFederatedTrustDomain</codeph> resources to establish federation relationships.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>On Cluster 1, create resources to federate with Cluster 2 and Cluster 3:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterFederatedTrustDomain
+metadata:
+  name: cluster2-federation
+spec:
+  trustDomain: cluster2.example.com
+  bundleEndpointURL: https://federation.apps.cluster2.example.com
+  bundleEndpointProfile:
+    type: https_web
+  className: zero-trust-workload-identity-manager-spire
+  trustDomainBundle: |
+    {
+      "keys": [...],
+      "spiffe_sequence": 1
+    }
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterFederatedTrustDomain
+metadata:
+  name: cluster3-federation
+spec:
+  trustDomain: cluster3.example.com
+  bundleEndpointURL: https://federation.apps.cluster3.example.com
+  bundleEndpointProfile:
+    type: https_web
+   className: zero-trust-workload-identity-manager-spire
+  trustDomainBundle: |
+    {
+      "keys": [...],
+      "spiffe_sequence": 1
+    }</codeblock>
+              <ul>
+                <li>The <codeph>spec.trustDomainBundle</codeph> field contains the complete trust bundle JSON that you fetched using <codeph>curl</codeph> in step 5.</li>
+                <li>The <codeph>spec.className</codeph> field contains the name of a class to watch CRs for. Spire-controller-manager watches the resource only if <codeph>spec.className</codeph> is set to <codeph>zero-trust-workload-identity-manager-spire</codeph>.</li>
+              </ul>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>ClusterFederatedTrustDomain</codeph> resources by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f cluster-federated-trust-domains.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Repeat steps 6 and 7 on each cluster to establish bidirectional federation. Each cluster needs <codeph>ClusterFederatedTrustDomain</codeph> resources for every other cluster it federates with.</cmd>
+      </step>
+      <step>
+        <cmd>Update the <codeph>SpireServer</codeph> resource on each cluster to add the <codeph>federatesWith</codeph> configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: SpireServer
+metadata:
+  name: cluster
+spec:
+  # ... existing configuration ...
+  federation:
+    bundleEndpoint:
+      # ... existing bundleEndpoint configuration ...
+    federatesWith:
+      - trustDomain: cluster2.example.com
+        bundleEndpointUrl: https://federation.apps.cluster2.example.com
+        bundleEndpointProfile: https_web
+      - trustDomain: cluster3.example.com
+        bundleEndpointUrl: https://federation.apps.cluster3.example.com
+        bundleEndpointProfile: https_web
+    managedRoute: "true"</codeblock>
+          <ul>
+            <li>The <codeph>spec.federation.federatesWith</codeph> field lists all remote trust domains this cluster should federate with.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the updated configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f spireserver.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the <codeph>ClusterFederatedTrustDomain</codeph> resources have been created by running the following command:
+<codeblock outputclass="language-terminal">$ oc get clusterfederatedtrustdomains</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                  TRUST DOMAIN          ENDPOINT URL                                   AGE
+cluster2-federation   cluster2.example.com  https://federation.apps.cluster2.example.com   5m
+cluster3-federation   cluster3.example.com  https://federation.apps.cluster3.example.com   5m</codeblock></li>
+        <li>Check the status of a <codeph>ClusterFederatedTrustDomain</codeph> to ensure bundle synchronization is working by running the following command:
+<codeblock outputclass="language-terminal">$ oc describe clusterfederatedtrustdomain cluster2-federation</codeblock><p>Look for <codeph>Successful</codeph> status conditions indicating that the trust bundle has been synchronized.</p></li>
+        <li>Verify that the federation endpoint is accessible and serving the trust bundle by running the following command:
+<codeblock outputclass="language-terminal">$ curl https://federation.apps.cluster1.example.com</codeblock><p>You should receive a JSON response containing the trust bundle.</p></li>
+        <li>Check the SPIRE Server logs to confirm federation is active by running the following command:
+<codeblock outputclass="language-terminal">$ oc logs -n zero-trust-workload-identity-manager deployment/spire-server -c spire-server --tail=50</codeblock><p>Look for log messages indicating successful bundle synchronization with federated trust domains.</p></li>
+        <li>Verify that all SPIRE components are running by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -n zero-trust-workload-identity-manager</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                    READY   STATUS    RESTARTS   AGE
+spire-agent-abcde       1/1     Running   0          10m
+spire-server-0          2/2     Running   0          10m</codeblock></li>
+        <li>Optional: Test cross-cluster workload authentication by deploying workloads with SPIFFE identities on different clusters and verifying they can authenticate to each other using the federated trust.</li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

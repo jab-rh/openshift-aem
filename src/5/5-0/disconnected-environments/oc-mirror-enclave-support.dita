@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oc-mirror-enclave-support">
+  <title>Mirroring to an enclave</title>
+  <shortdesc>When you mirror to an enclave, you must first transfer the necessary images from one or more enclaves into the enterprise central registry.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The central registry is situated within a secure network, specifically a disconnected environment, and is not directly linked to the public internet. But the user must execute <codeph>oc mirror</codeph> in an environment with access to the public internet.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Before running oc-mirror plugin v2 in the disconnected environment, create a <codeph>registries.conf</codeph> file. The TOML format of the file is described in this specification:
+</cmd>
+        <info>
+          <note type="note">
+            <p>It is recommended to store the file under <codeph>$HOME/.config/containers/registries.conf</codeph> or <codeph>/etc/containers/registries.conf</codeph>.</p>
+          </note>
+          <p>
+            <b>Example <codeph>registries.conf</codeph></b>
+          </p>
+          <codeblock outputclass="language-toml">[[registry]]
+location="registry.redhat.io"
+[[registry.mirror]]
+location="&lt;enterprise-registry.in&gt;"
+
+[[registry]]
+location="quay.io"
+[[registry.mirror]]
+location="&lt;enterprise-registry.in&gt;"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Generate a mirror archive.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>To collect all the OpenShift Container Platform content into an archive on the disk under <codeph>&lt;file_path&gt;/enterprise-content</codeph>, run the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc mirror --v2 -c isc.yaml file://&lt;file_path&gt;/enterprise-content</codeblock>
+              <p>
+                <b>Example of isc.yaml</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: mirror.openshift.io/v2alpha1
+kind: ImageSetConfiguration
+mirror:
+  platform:
+    architectures:
+      - "amd64"
+    channels:
+      - name: stable-4.15
+        minVersion: 4.15.0
+        maxVersion: 4.15.3</codeblock>
+              <p>After the archive is generated, it is transferred to the disconnected environment. The transport mechanism is not part of oc-mirror plugin v2. The enterprise network administrators determine the transfer strategy.</p>
+              <p>In some cases, the transfer is done manually, in that the disk is physically unplugged from one location, and plugged to another computer in the disconnected environment. In other cases, the Secure File Transfer Protocol (SFTP) or other protocols are used.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>After the transfer of the archive is done, you can execute oc-mirror plugin v2 again in order to mirror the relevant archive contents to the registry (<codeph>entrerpise_registry.in</codeph> in the example) as demonstrated in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc mirror --v2 -c isc.yaml --from file://&lt;disconnected_environment_file_path&gt;/enterprise-content docker://&lt;enterprise_registry.in&gt;/</codeblock>
+          <p>Where:</p>
+          <ul>
+            <li><codeph>--from</codeph> points to the folder containing the archive. It starts with the <codeph>file://</codeph>.</li>
+            <li><codeph>docker://</codeph> is the destination of the mirroring is the final argument. Because it is a docker registry.</li>
+            <li><codeph>-c</codeph> (<codeph>--config</codeph>) is a mandatory argument. It enables oc-mirror plugin v2 to eventually mirror only sub-parts of the archive to the registry. One archive might contain several OpenShift Container Platform releases, but the disconnected environment or an enclave might mirror only a few.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Prepare the <codeph>imageSetConfig</codeph> YAML file, which describes the content to mirror to the enclave:
+</cmd>
+        <info>
+          <p>
+            <b>Example isc-enclave.yaml</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: mirror.openshift.io/v2alpha1
+kind: ImageSetConfiguration
+mirror:
+  platform:
+    architectures:
+      - "amd64"
+    channels:
+      - name: stable-4.15
+        minVersion: 4.15.2
+        maxVersion: 4.15.2</codeblock>
+          <p>You must run oc-mirror plugin v2 on a machine with access to the disconnected registry. In the previous example, the disconnected environment, <codeph>enterprise-registry.in</codeph>, is accessible.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the graph URL
+</cmd>
+        <info>
+          <p>If you are using <codeph>graph:true</codeph>, oc-mirror plugin v2 attempts to reach the <codeph>cincinnati</codeph> API endpoint. Because this environment is disconnected, be sure to export the environment variable <codeph>UPDATE_URL_OVERRIDE</codeph> to refer to the URL for the OpenShift Update Service (OSUS):</p>
+          <codeblock outputclass="language-terminal">$ export UPDATE_URL_OVERRIDE=https://&lt;osus.enterprise.in&gt;/graph</codeblock>
+          <p>For more information on setting up OSUS on an OpenShift cluster, see "Updating a cluster in a disconnected environment using the OpenShift Update Service".</p>
+          <note type="note">
+            <p>When updating between OpenShift Container Platform Extended Update Support (EUS) versions, you must also include images for an intermediate minor version between the current and target versions.
+The oc-mirror plugin v2 might not always detect this requirement automatically, so check the <xref format="html" href="https://access.redhat.com/labs/ocpupgradegraph/update_path" scope="external">Red Hat OpenShift Container Platform Update Graph page</xref> to confirm any required intermediate versions.</p>
+            <p>Use the Update Graph page to find the intermediate minor versions suggested by the application, and include any of these versions in the <codeph>ImageSetConfiguration</codeph> file when using the oc-mirror plugin v2.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Generate a mirror archive from the enterprise registry for the enclave.
+</cmd>
+        <info>
+          <p>To prepare an archive for the <codeph>enclave1</codeph>, the user executes oc-mirror plugin v2 in the enterprise disconnected environment by using the <codeph>imageSetConfiguration</codeph> specific for that enclave. This ensures that only images needed by that enclave are mirrored:</p>
+          <codeblock outputclass="language-terminal">$ oc mirror --v2 -c isc-enclave.yaml
+file:///disk-enc1/</codeblock>
+          <p>This action collects all the OpenShift Container Platform content into an archive and generates an archive on disk.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>After the archive is generated, it will be transferred to the <codeph>enclave1</codeph> network. The transport mechanism is not the responsibility of oc-mirror plugin v2.</cmd>
+      </step>
+      <step>
+        <cmd>Mirror contents to the enclave registry
+</cmd>
+        <info>
+          <p>After the transfer of the archive is done, the user can execute oc-mirror plugin v2 again in order to mirror the relevant archive contents to the registry.</p>
+          <codeblock outputclass="language-terminal">$ oc mirror --v2 -c isc-enclave.yaml --from file://local-disk docker://registry.enc1.in</codeblock>
+          <p>The administrators of the OpenShift Container Platform cluster in <codeph>enclave1</codeph> are now ready to install or upgrade that cluster.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

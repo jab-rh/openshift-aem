@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="customize-certificates-api-add-named">
+  <title>Add an API server named certificate for the first time</title>
+  <shortdesc>The default API server certificate is issued by an internal OpenShift Container Platform cluster Certificate Authority (CA).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You must have a certificate for the FQDN and its corresponding private key. Each should be in a separate PEM format file.</li>
+        <li>The private key must be unencrypted.</li>
+        <li>The certificate must include the <codeph>subjectAltName</codeph> extension showing the FQDN.</li>
+        <li>The certificate file can contain one or more certificates in a chain. The certificate for the API server FQDN must be the first certificate in the file, followed by intermediate certificates, and ending with the root CA certificate.</li>
+      </ul>
+      <note type="warning">
+        <p>Do not provide a named certificate for the internal load balancer (host name <codeph>api-int.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeph>). Doing so will leave your cluster in a degraded state.</p>
+      </note>
+    </prereq>
+    <context>
+      <p>You can add alternative certificates that the API server will return based on the fully qualified domain name (FQDN) requested by the client, for example when a reverse proxy or load balancer is used.</p>
+      <note type="note">
+        <p>Adding a custom API server named certificate for the first time triggers the <codeph>kube-apiserver-operator</codeph> to roll out a new revision of the API server pods. Node reboots are not required.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Log in to the CLI as the <codeph>kubeadmin</codeph> user:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc login -u kubeadmin -p &lt;password&gt; https://&lt;fqdn&gt;:6443</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;password&gt;</codeph>
+                </dt>
+                <dd>Specifies your cluster administrative password.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;fqdn&gt;</codeph>
+                </dt>
+                <dd>Specifies the fully qualified domain name of the internal cluster API endpoint.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a secret that contains the certificate chain and private key in the <codeph>openshift-config</codeph> namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create secret tls &lt;secret_name&gt; \
+     --cert=&lt;path_to_certificate_file&gt; \
+     --key=&lt;path_to_private_key_file&gt; \
+     -n openshift-config</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;secret_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name of the new secret resource that will contain the cryptographic key pair.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;path_to_certificate_file&gt;</codeph>
+                </dt>
+                <dd>Specifies the absolute local path to your custom certificate chain file.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;path_to_private_key_file&gt;</codeph>
+                </dt>
+                <dd>Specifies the absolute local path to the unencrypted private key file associated with the certificate.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the API server to reference the created secret resource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch apiserver cluster --type=merge -p '
+{
+  "spec": {
+    "servingCerts": {
+      "namedCertificates": [
+        {
+          "names": ["&lt;fqdn&gt;"],
+          "servingCertificate": {
+            "name": "&lt;secret_name&gt;"
+          }
+        }
+      ]
+    }
+  }
+}'</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;fqdn&gt;</codeph>
+                </dt>
+                <dd>Specifies the fully qualified domain name for which the API server serves this custom certificate. Do not include a port number.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;secret_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name of the secret you created in the previous step.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that a new revision of the Kubernetes API server rolls out by checking the operator status:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get clusteroperators kube-apiserver</codeblock>
+          <note type="note">
+            <p>The <codeph>PROGRESSING</codeph> status column will change to <codeph>True</codeph> while the API server operator deploys the new pod revision configured with your custom certificate. Do not interrupt the process or apply additional configuration updates while the rollout is underway. Continue only after the status returns to <codeph>False</codeph> and <codeph>AVAILABLE</codeph> reads <codeph>True</codeph>.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

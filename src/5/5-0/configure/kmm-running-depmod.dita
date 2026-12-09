@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="kmm-running-depmod">
+  <title>Running depmod</title>
+  <shortdesc>Run the <codeph>depmod</codeph> utlity at the end of the build process to generate <codeph>modules.dep</codeph> and <codeph>.map</codeph> files. This is especially useful if your kmod image contains several kernel modules and if one of the modules depends on another module.</shortdesc>
+  <taskbody>
+    <context>
+      <p>If you are building your image on OpenShift Container Platform, consider using the Driver Toolkit (DTK). For further information, see <xref format="html" href="https://cloud.redhat.com/blog/how-to-use-entitled-image-builds-to-build-drivercontainers-with-ubi-on-openshift" scope="external">How to use entitled image builds to build DriverContainers with UBI on OpenShift</xref>.</p>
+      <note type="note">
+        <p>You must have a Red Hat subscription to download the <codeph>kernel-devel</codeph> package.</p>
+      </note>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>Generate <codeph>modules.dep</codeph> and <codeph>.map</codeph> files for a specific kernel version by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ depmod -b /opt ${KERNEL_FULL_VERSION}+`.</codeblock>
+          <p>The following example Dockerfile shows how to run <codeph>depmod</codeph> at the end of the build:</p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kmm-ci-dockerfile
+data:
+  dockerfile: |
+    ARG DTK_AUTO
+    FROM ${DTK_AUTO} as builder
+    ARG KERNEL_FULL_VERSION
+    WORKDIR /usr/src
+    RUN ["git", "clone", "https://github.com/rh-ecosystem-edge/kernel-module-management.git"]
+    WORKDIR /usr/src/kernel-module-management/ci/kmm-kmod
+    RUN KERNEL_SRC_DIR=/lib/modules/${KERNEL_FULL_VERSION}/build make all
+    FROM registry.redhat.io/ubi9/ubi-minimal
+    ARG KERNEL_FULL_VERSION
+    RUN microdnf install kmod
+    COPY --from=builder /usr/src/kernel-module-management/ci/kmm-kmod/kmm_ci_a.ko /opt/lib/modules/${KERNEL_FULL_VERSION}/
+    COPY --from=builder /usr/src/kernel-module-management/ci/kmm-kmod/kmm_ci_b.ko /opt/lib/modules/${KERNEL_FULL_VERSION}/
+    RUN depmod -b /opt ${KERNEL_FULL_VERSION}</codeblock>
+        </info>
+      </step>
+    </steps-unordered>
+  </taskbody>
+</task>

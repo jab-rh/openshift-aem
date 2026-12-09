@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-update-cluster-labels-and-annotations">
+  <title>Update cluster labels and annotations</title>
+  <shortdesc>To change how policies target a cluster, you can update labels and annotations on a cluster and its nodes by modifying <codeph>clusterInstanceParameters</codeph> in the <codeph>ProvisioningRequest</codeph> custom resource (CR). The O-Cloud Manager propagates the changes to the <codeph>ManagedCluster</codeph> and <codeph>BareMetalHost</codeph> CRs.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The cluster is fully provisioned with <codeph>provisioningPhase: fulfilled</codeph> on the <codeph>ProvisioningRequest</codeph> CR.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>For example, you can add operational metadata to indicate maintenance windows.</p>
+      <note type="note">
+        <p><codeph>ManagedCluster</codeph> and node labels and annotations are the only <codeph>clusterInstanceParameters</codeph> fields that can be edited after cluster installation. All other fields are immutable and are rejected by the O-Cloud Manager.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Edit the <codeph>ProvisioningRequest</codeph> CR to update cluster-level or node-level labels and annotations by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit provisioningrequests.clcm.openshift.io &lt;uuid&gt;</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;uuid&gt;</codeph>
+                </dt>
+                <dd>Specifies the UUID of the <codeph>ProvisioningRequest</codeph> CR for the target cluster.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>To add or update cluster-level labels and annotations, modify the <codeph>extraLabels</codeph> and <codeph>extraAnnotations</codeph> fields, for example:</p>
+          <codeblock outputclass="language-yaml"># ...
+spec:
+  templateParameters:
+    clusterInstanceParameters:
+      extraAnnotations:
+        ManagedCluster:
+          environment: production
+      extraLabels:
+        ManagedCluster:
+          region: us-east
+# ...</codeblock>
+          <p>To add or update node-level labels and annotations, modify the node entries within the appropriate node group, for example:</p>
+          <codeblock outputclass="language-yaml"># ...
+spec:
+  templateParameters:
+    clusterInstanceParameters:
+      nodeGroups:
+      - name: master
+        nodes:
+        - hostName: worker-1.cluster.example.com
+          extraAnnotations:
+            BareMetalHost:
+              maintenance-window: "saturday-0200"
+          extraLabels:
+            BareMetalHost:
+              rack: rack-a
+      # ...</codeblock>
+          <ul>
+            <li>Cluster-level changes are propagated to the <codeph>ManagedCluster</codeph> CR on the hub cluster.</li>
+            <li>Node-level changes are propagated to the corresponding <codeph>BareMetalHost</codeph> CRs.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the updated <codeph>ProvisioningRequest</codeph> CR to the hub cluster, or commit it to the GitOps repository for ArgoCD synchronization.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the update was applied successfully by running the following command:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt;</codeblock></li>
+        <li><codeph>&lt;uuid&gt;</codeph>:: Specifies the UUID of the <codeph>ProvisioningRequest</codeph> CR for the target cluster.
+<p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                   DISPLAYNAME   AGE   PROVISIONPHASE   PROVISIONDETAILS
+123e4567-e89b-12d3-a456-426614174000                 90m   fulfilled        Provisioning request has completed successfully</codeblock><p>The <codeph>provisioningPhase</codeph> returns to <codeph>fulfilled</codeph> after the label and annotation changes are applied to the spoke cluster.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

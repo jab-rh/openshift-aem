@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="deployments-ab-testing-lb">
+  <title>Load balancing for A/B testing</title>
+  <shortdesc>To split production traffic between application versions for A/B testing in OpenShift Container Platform, you can configure a route with weighted services. Use the <codeph>oc set route-backends</codeph> command or edit the route to assign weights so the router sends a proportional share of requests to each version.</shortdesc>
+  <taskbody>
+    <context>
+      <p>You set up a route with multiple services. Each service handles a version of the application.</p>
+      <p>Each service is assigned a <codeph>weight</codeph> and the portion of requests to each service is the <codeph>service_weight</codeph> divided by the <codeph>sum_of_weights</codeph>. The <codeph>weight</codeph> for each service is distributed to the service’s endpoints so that the sum of the endpoint <codeph>weights</codeph> is the service <codeph>weight</codeph>.</p>
+      <p>The route can have up to four services. The <codeph>weight</codeph> for the service can be between <codeph>0</codeph> and <codeph>256</codeph>. When the <codeph>weight</codeph> is <codeph>0</codeph>, the service does not participate in load balancing but continues to serve existing persistent connections. When the service <codeph>weight</codeph> is not <codeph>0</codeph>, each endpoint has a minimum <codeph>weight</codeph> of <codeph>1</codeph>. Because of this, a service with a lot of endpoints can end up with higher <codeph>weight</codeph> than intended. In this case, reduce the number of pods to get the expected load balance <codeph>weight</codeph>.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the two applications and give them different names. Each creates a <codeph>Deployment</codeph> object. The applications are versions of the same program; one is usually the current production version and the other the proposed new version.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create the first application. The following example creates an application called <codeph>ab-example-a</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc new-app openshift/deployment-example --name=ab-example-a</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the second application:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc new-app openshift/deployment-example:v2 --name=ab-example-b</codeblock>
+              <p>Both applications are deployed and services are created.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Make the application available externally via a route. At this point, you can expose either. It can be convenient to expose the current production version first and later modify the route to add the new version.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc expose svc/ab-example-a</codeblock>
+          <p>Browse to the application at <codeph>ab-example-a.&lt;project&gt;.&lt;router_domain&gt;</codeph> to verify that you see the expected version.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>When you deploy the route, the router balances the traffic according to the <codeph>weights</codeph> specified for the services. At this point, there is a single service with default <codeph>weight=1</codeph> so all requests go to it. Adding the other service as an <codeph>alternateBackends</codeph> and adjusting the <codeph>weights</codeph> brings the A/B setup to life. This can be done by the <codeph>oc set route-backends</codeph> command or by editing the route.
+</cmd>
+        <info>
+          <note type="note">
+            <p>When using <codeph>alternateBackends</codeph>, also use the <codeph>roundrobin</codeph> load balancing strategy to ensure requests are distributed as expected to the services based on weight. <codeph>roundrobin</codeph> can be set for a route by using a route annotation. See the <i>Additional resources</i> section for more information about route annotations.</p>
+          </note>
+          <p>Setting the <codeph>oc set route-backend</codeph> to <codeph>0</codeph> means the service does not participate in load balancing, but continues to serve existing persistent connections.</p>
+          <note type="note">
+            <p>Changes to the route just change the portion of traffic to the various services. You might have to scale the deployment to adjust the number of pods to handle the anticipated loads.</p>
+          </note>
+          <p>To edit the route, run:</p>
+          <codeblock outputclass="language-terminal">$ oc edit route &lt;route_name&gt;</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: route-alternate-service
+  annotations:
+    haproxy.router.openshift.io/balance: roundrobin
+# ...
+spec:
+  host: ab-example.my-project.my-domain
+  to:
+    kind: Service
+    name: ab-example-a
+    weight: 10
+  alternateBackends:
+  - kind: Service
+    name: ab-example-b
+    weight: 15
+# ...</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

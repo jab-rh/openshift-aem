@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-backup-pvc">
+  <title>Configure a  backup PVC for a Data Mover backup</title>
+  <shortdesc>Configure backup persistent volume claim (PVC) settings in the <codeph>DataProtectionApplication</codeph> (DPA) to optimize Data Mover backup performance for different storage classes. The feature gives you read-only access modes for faster data movement.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OADP Operator.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You create a <codeph>readonly</codeph> backup PVC by using the <codeph>nodeAgent.backupPVC</codeph> section of the <codeph>DataProtectionApplication</codeph> (DPA) and setting the <codeph>readOnly</codeph> access mode to <codeph>true</codeph>.</p>
+      <p>You can use the following fields in the <codeph>nodeAgent.backupPVC</codeph> section of the DPA to configure the backup PVC:</p>
+      <ul>
+        <li><codeph>storageClass</codeph>: The name of the storage class to use for the backup PVC.</li>
+        <li><codeph>readOnly</codeph>: Indicates if the backup PVC should be mounted as read-only. Setting this field to <codeph>true</codeph> also requires you to set the <codeph>spcNoRelabeling</codeph> field to <codeph>true</codeph>.</li>
+        <li><codeph>spcNoRelabeling</codeph>: Disables automatic relabeling of the volume if set to <codeph>true</codeph>. You can set this field to <codeph>true</codeph> only when <codeph>readOnly</codeph> is <codeph>true</codeph>. When the <codeph>readOnly</codeph> flag is <codeph>true</codeph>, SELinux relabeling of the volume is not possible. This causes the Data Mover backup to fail. Therefore, when you are using the <codeph>readOnly</codeph> access mode for the CephFS storage class, you must disable relabeling.</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Configure the <codeph>nodeAgent.backupPVC</codeph> section in the DPA as shown in the following example:
+</cmd>
+        <info>
+          <p>
+            <b>Example Data Protection Application</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+metadata:
+  name: ts-dpa
+  namespace: openshift-adp
+spec:
+  backupLocations:
+  - velero:
+      credential:
+        key: cloud
+        name: cloud-credentials-gcp
+      default: true
+      objectStorage:
+        bucket: oadp...2jw
+        prefix: velero
+      provider: gcp
+  configuration:
+    nodeAgent:
+      enable: true
+      uploaderType: kopia
+      backupPVC:
+        storage-class-1:
+          readOnly: true
+          spcNoRelabeling: true
+          storageClass: gp3-csi
+        storage-class-2:
+          readOnly: false
+          spcNoRelabeling: false
+          storageClass: gp3-csi
+    velero:
+      defaultPlugins:
+      - gcp
+      - openshift
+      - csi</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>backupPVC</codeph>
+              </dt>
+              <dd>Specifies the <codeph>backupPVC</codeph> section. In this example, the <codeph>backupPVC</codeph> section has configurations for two storage classes, <codeph>storage-class-1</codeph> and <codeph>storage-class-2</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>readOnly</codeph>
+              </dt>
+              <dd>Specifies that the <codeph>backupPVC</codeph> for <codeph>storage-class-1</codeph> is configured as <codeph>readOnly</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spcNoRelabeling</codeph>
+              </dt>
+              <dd>Specifies that the <codeph>spcNoRelabeling</codeph> field is set to <codeph>true</codeph> because the <codeph>backupPVC</codeph> for <codeph>storage-class-1</codeph> is <codeph>readOnly</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Backup</codeph> custom resource by using the following configuration:
+</cmd>
+        <info>
+          <p>
+            <b>Example Backup</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  name: test-backup
+  namespace: openshift-adp
+spec:
+  includedNamespaces:
+  - &lt;application_namespace&gt;
+  snapshotMoveData: true</codeblock>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>snapshotMoveData</codeph>
+              </dt>
+              <dd>Set to <codeph>true</codeph> for a Data Mover backup.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the backup PVCs are created as read-only (<codeph>ROX</codeph>) by running the following command:
+<p><b>Example command</b></p><codeblock outputclass="language-terminal">$ oc get pvc -n openshift-adp -w</codeblock><codeblock outputclass="language-terminal">test-backup1-l..d   Bound   pvc-1298.....22f8   2Gi        ROX            standard-csi   &lt;unset&gt;                 37s
+test-backup1-l..d   Bound   pvc-1298....022f8   2Gi        ROX            standard-csi   &lt;unset&gt;                 37s</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-ssec-encrypted-backups">
+  <title>Create an OADP SSE-C encryption key for additional data security</title>
+  <shortdesc>Configure server-side encryption with customer-provided keys (SSE-C) to add an additional layer of encryption for backup data stored in Amazon Web Services (AWS) S3. This protects backup data if AWS credentials become exposed.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>To make OADP mount a secret that contains your SSE-C key to the Velero pod at <codeph>/credentials</codeph>, use the following default secret name for AWS: <codeph>cloud-credentials</codeph>, and leave at least one of the following labels empty:
+<ul><li><codeph>dpa.spec.backupLocations[].velero.credential</codeph></li><li><codeph>dpa.spec.snapshotLocations[].velero.credential</codeph><p>This is a workaround for a known issue: <xref format="html" href="https://issues.redhat.com/browse/OADP-3971" scope="external">https://issues.redhat.com/browse/OADP-3971</xref>.</p></li></ul></li>
+      </ul>
+      <note type="note">
+        <p>The following procedure contains an example of a <codeph>spec:backupLocations</codeph> block that does not specify credentials. This example would trigger an OADP secret mounting.</p>
+      </note>
+      <ul>
+        <li>If you need the backup location to have credentials with a different name than <codeph>cloud-credentials</codeph>, you must add a snapshot location, such as the one in the following example, that does not contain a credential name. Because the following example does not contain a credential name, the snapshot location will use <codeph>cloud-credentials</codeph> as its secret for taking snapshots.
+<codeblock outputclass="language-yaml"> snapshotLocations:
+  - velero:
+      config:
+        profile: default
+        region: &lt;region&gt;
+      provider: aws
+# ...</codeblock></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Amazon Web Services (AWS) S3 applies server-side encryption with AWS S3 managed keys (SSE-S3) as the base level of encryption for every bucket in Amazon S3.</p>
+      <p>OpenShift API for Data Protection (OADP) encrypts data by using SSL/TLS, HTTPS, and the <codeph>velero-repo-credentials</codeph> secret when transferring the data from a cluster to storage. To protect backup data in case of lost or stolen AWS credentials, apply an additional layer of encryption.</p>
+      <p>The velero-plugin-for-aws plugin provides several additional encryption methods. You should review its configuration options and consider implementing additional encryption.</p>
+      <p>You can store your own encryption keys by using server-side encryption with customer-provided keys (SSE-C). This feature provides additional security if your AWS credentials become exposed.</p>
+      <note type="warning">
+        <p>Be sure to store cryptographic keys in a secure and safe manner. Encrypted data and backups cannot be recovered if you do not have the encryption key.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an SSE-C encryption key:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Generate a random number and save it as a file named <codeph>sse.key</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ dd if=/dev/urandom bs=1 count=32 &gt; sse.key</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create an OpenShift Container Platform secret:
+</cmd>
+        <info>
+          <ul>
+            <li>If you are initially installing and configuring OADP, create the AWS credential and encryption key secret at the same time by running the following command:
+<codeblock outputclass="language-terminal">$ oc create secret generic cloud-credentials --namespace openshift-adp --from-file cloud=&lt;path&gt;/openshift_aws_credentials,customer-key=&lt;path&gt;/sse.key</codeblock></li>
+            <li>If you are updating an existing installation, edit the values of the <codeph>cloud-credential</codeph><codeph>secret</codeph> block of the <codeph>DataProtectionApplication</codeph> CR manifest, as in the following example:
+<codeblock outputclass="language-yaml">apiVersion: v1
+data:
+  cloud: W2Rfa2V5X2lkPSJBS0lBVkJRWUIyRkQ0TlFHRFFPQiIKYXdzX3NlY3JldF9hY2Nlc3Nfa2V5P&lt;snip&gt;rUE1mNWVSbTN5K2FpeWhUTUQyQk1WZHBOIgo=
+  customer-key: v+&lt;snip&gt;TFIiq6aaXPbj8dhos=
+kind: Secret
+# ...</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit the value of the <codeph>customerKeyEncryptionFile</codeph> attribute in the <codeph>backupLocations</codeph> block of the <codeph>DataProtectionApplication</codeph> CR manifest, as in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">spec:
+  backupLocations:
+    - velero:
+        config:
+          customerKeyEncryptionFile: /credentials/customer-key
+          profile: default
+# ...</codeblock>
+          <note type="warning">
+            <p>You must restart the Velero pod to remount the secret credentials properly on an existing installation.</p>
+          </note>
+          <p>The installation is complete, and you can back up and restore OpenShift Container Platform resources. The data saved in AWS S3 storage is encrypted with the new key, and you cannot download it from the AWS S3 console or API without the additional encryption key.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>To verify that you cannot download the encrypted files without the inclusion of an additional key, create a test file, upload it, and then try to download it.</p>
+      <ol>
+        <li>Create a test file by running the following command:
+<codeblock outputclass="language-terminal">$ echo "encrypt me please" &gt; test.txt</codeblock></li>
+        <li>Upload the test file by running the following command:
+<codeblock outputclass="language-terminal">$ aws s3api put-object \
+  --bucket &lt;bucket&gt; \
+  --key test.txt \
+  --body test.txt \
+  --sse-customer-key fileb://sse.key \
+  --sse-customer-algorithm AES256</codeblock></li>
+        <li>Try to download the file. In either the Amazon web console or the terminal, run the following command:
+<codeblock outputclass="language-terminal">$ s3cmd get s3://&lt;bucket&gt;/test.txt test.txt</codeblock><p>The download fails because the file is encrypted with an additional key.</p></li>
+        <li>Download the file with the additional encryption key by running the following command:
+<codeblock outputclass="language-terminal">$ aws s3api get-object \
+    --bucket &lt;bucket&gt; \
+    --key test.txt \
+    --sse-customer-key fileb://sse.key \
+    --sse-customer-algorithm AES256 \
+    downloaded.txt</codeblock></li>
+        <li>Read the file contents by running the following command:
+<codeblock outputclass="language-terminal">$ cat downloaded.txt</codeblock><codeblock outputclass="language-terminal">encrypt me please</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="compliance-operator-checkresult-custom-metadata-configure-customrules">
+  <title>Adding custom labels and annotations to a CustomRule object</title>
+  <shortdesc>For platform checks implemented as a <codeph>CustomRule</codeph> object and evaluated by the Common Expression Language (CEL) scanner, define labels and annotations on the <codeph>CustomRule</codeph> metadata. The Compliance Operator copies non-reserved entries onto each generated <codeph>ComplianceCheckResult</codeph>.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed Compliance Operator 1.9.0 or later.</li>
+        <li>You use a <codeph>TailoredProfile</codeph> (or equivalent workflow) that enables your <codeph>CustomRule</codeph> for a CEL profile scan.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>CustomRule</codeph> object that includes your metadata in <codeph>metadata.labels</codeph> and <codeph>metadata.annotations</codeph>. The following example defines a platform CEL check; replace names, expressions, and metadata with values appropriate for your environment:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: compliance.openshift.io/v1alpha1
+kind: CustomRule
+metadata:
+  name: check-pod-security-standard
+  namespace: openshift-compliance
+  labels:
+    break_severity: critical
+    weakness_score: "9.5"
+  annotations:
+    internal-id: SEC-5500
+    audit-contact: platform-security-team
+spec:
+  id: check-pod-security-standard
+  title: "Ensure Pod Security Standards are enforced"
+  severity: high
+  checkType: Platform
+  scannerType: CEL
+  expression: |
+    namespaces.items.all(ns,
+      has(ns.metadata.labels) &amp;&amp;
+      "pod-security.kubernetes.io/enforce" in ns.metadata.labels
+    )
+  failureReason: "One or more namespaces do not enforce Pod Security Standards"
+  inputs:
+    - name: namespaces
+      kubernetesInputSpec:
+        apiVersion: v1
+        resource: namespaces</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the manifest by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f custom-rule.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Reference the <codeph>CustomRule</codeph> object from a <codeph>TailoredProfile</codeph>, for example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: compliance.openshift.io/v1alpha1
+kind: TailoredProfile
+metadata:
+  name: custom-cel-profile
+  namespace: openshift-compliance
+spec:
+  title: "Custom CEL profile"
+  description: "Profile with custom CEL rules"
+  enableRules:
+    - name: check-pod-security-standard
+      rationale: "Enforce pod security standards"
+      kind: CustomRule</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Bind the tailored profile with a <codeph>ScanSettingBinding</codeph> and run the scan using your normal workflow.</cmd>
+      </step>
+      <step>
+        <cmd>After the scan completes, query results by a custom label by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get compliancecheckresults \
+  -l break_severity=critical \
+  -n openshift-compliance</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Identify the <codeph>ComplianceCheckResult</codeph> name for your <codeph>CustomRule</codeph> object in the scan output, for example by listing results in the namespace and filtering by labels or name.</cmd>
+      </step>
+      <step>
+        <cmd>Read a propagated annotation from that object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get compliancecheckresult &lt;result_name&gt; \
+  -o jsonpath='{.metadata.annotations.internal-id}' \
+  -n openshift-compliance</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="images-create-guide-general">
+  <title>General container image guidelines</title>
+  <shortdesc>Follow fundamental guidelines for creating container images to ensure they are secure, efficient, and reproducible for deployment in OpenShift Container Platform.</shortdesc>
+  <conbody>
+    <section id="reusing-images">
+      <title>Reuse images</title>
+      <p>Wherever possible, base your image on an appropriate upstream image using the <codeph>FROM</codeph> statement. This ensures your image can easily pick up security fixes from an upstream image when it is updated, rather than you having to update your dependencies directly.</p>
+      <p>In addition, use tags in the <codeph>FROM</codeph> instruction, for example, <codeph>rhel:rhel7</codeph>, to make it clear to users exactly which version of an image your image is based on. Using a tag other than <codeph>latest</codeph> ensures your image is not subjected to breaking changes that might go into the <codeph>latest</codeph> version of an upstream image.</p>
+    </section>
+    <section id="maintaining-compatibility-within-tags">
+      <title>Maintain compatibility within tags</title>
+      <p>When tagging your own images, try to maintain backwards compatibility within a tag. For example, if you provide an image named <codeph>image</codeph> and it currently includes version <codeph>1.0</codeph>, you might provide a tag of <codeph>image:v1</codeph>. When you update the image, as long as it continues to be compatible with the original image, you can continue to tag the new image <codeph>image:v1</codeph>, and downstream consumers of this tag are able to get updates without being broken.</p>
+      <p>If you later release an incompatible update, then switch to a new tag, for example <codeph>image:v2</codeph>. This allows downstream consumers to move up to the new version at will, but not be inadvertently broken by the new incompatible image. Any downstream consumer using <codeph>image:latest</codeph> takes on the risk of any incompatible changes being introduced.</p>
+    </section>
+    <section id="avoiding-multiple-processes">
+      <title>Avoid multiple processes</title>
+      <p>Do not start multiple services, such as a database and <codeph>SSHD</codeph>, inside one container. This is not necessary because containers are lightweight and can be easily linked together for orchestrating multiple processes. OpenShift Container Platform allows you to easily colocate and co-manage related images by grouping them into a single pod.</p>
+      <p>This colocation ensures the containers share a network namespace and storage for communication. Updates are also less disruptive as each image can be updated less frequently and independently. Signal handling flows are also clearer with a single process as you do not have to manage routing signals to spawned processes.</p>
+    </section>
+    <section id="using-exec-in-wrapper-scripts">
+      <title>Use <codeph>exec</codeph> in wrapper scripts</title>
+      <p>Many images use wrapper scripts to do some setup before starting a process for the software being run. If your image uses such a script, that script uses <codeph>exec</codeph> so that the script’s process is replaced by your software. If you do not use <codeph>exec</codeph>, then signals sent by your container runtime go to your wrapper script instead of your software’s process. This is not what you want.</p>
+      <p>If you have a wrapper script that starts a process for some server. You start your container, for example, using <codeph>podman run -i</codeph>, which runs the wrapper script, which in turn starts your process. If you want to close your container with <codeph>CTRL+C</codeph>. If your wrapper script used <codeph>exec</codeph> to start the server process, <codeph>podman</codeph> sends SIGINT to the server process, and everything works as you expect. If you did not use <codeph>exec</codeph> in your wrapper script, <codeph>podman</codeph> sends SIGINT to the process for the wrapper script and your process keeps running like nothing happened.</p>
+      <p>Also note that your process runs as <codeph>PID 1</codeph> when running in a container. This means that if your main process terminates, the entire container is stopped, canceling any child processes you launched from your <codeph>PID 1</codeph> process.</p>
+    </section>
+    <section id="cleaning-temporary-files">
+      <title>Clean temporary files</title>
+      <p>Remove all temporary files you create during the build process. This also includes any files added with the <codeph>ADD</codeph> command.  For example, run the <codeph>yum clean</codeph> command after performing <codeph>yum install</codeph> operations.</p>
+      <p>You can prevent the <codeph>yum</codeph> cache from ending up in an image layer by creating your <codeph>RUN</codeph> statement as follows:</p>
+      <codeblock outputclass="language-terminal">RUN yum -y install mypackage &amp;&amp; yum -y install myotherpackage &amp;&amp; yum clean all -y</codeblock>
+      <p>Note that if you instead write:</p>
+      <codeblock outputclass="language-terminal">RUN yum -y install mypackage
+RUN yum -y install myotherpackage &amp;&amp; yum clean all -y</codeblock>
+      <p>Then the first <codeph>yum</codeph> invocation leaves extra files in that layer, and these files cannot be removed when the <codeph>yum clean</codeph> operation is run later. The extra files are not visible in the final image, but they are present in the underlying layers.</p>
+      <p>The current container build process does not allow a command run in a later layer to shrink the space used by the image when something was removed in an earlier layer. However, this may change in the future. This means that if you perform an <codeph>rm</codeph> command in a later layer, although the files are hidden it does not reduce the overall size of the image to be downloaded. Therefore, as with the <codeph>yum clean</codeph> example, it is best to remove files in the same command that created them, where possible, so they do not end up written to a layer.</p>
+      <p>In addition, performing multiple commands in a single <codeph>RUN</codeph> statement reduces the number of layers in your image, which improves download and extraction time.</p>
+    </section>
+    <section id="placing-instructions-in-the-proper-order">
+      <title>Place instructions in the proper order</title>
+      <p>The container builder reads the <codeph>Dockerfile</codeph> and runs the instructions from top to bottom. Every instruction that is successfully executed creates a layer which can be reused the next time this or another image is built. It is very important to place instructions that rarely change at the top of your <codeph>Dockerfile</codeph>. Doing so ensures the next builds of the same image are very fast because the cache is not invalidated by upper layer changes.</p>
+      <p>For example, if you are working on a <codeph>Dockerfile</codeph> that contains an <codeph>ADD</codeph> command to install a file you are iterating on, and a <codeph>RUN</codeph> command to <codeph>yum install</codeph> a package, it is best to put the <codeph>ADD</codeph> command last:</p>
+      <codeblock outputclass="language-terminal">FROM foo
+RUN yum -y install mypackage &amp;&amp; yum clean all -y
+ADD myfile /test/myfile</codeblock>
+      <p>This way each time you edit <codeph>myfile</codeph> and rerun <codeph>podman build</codeph> or <codeph>docker build</codeph>, the system reuses the cached layer for the <codeph>yum</codeph> command and only generates the new layer for the <codeph>ADD</codeph> operation.</p>
+      <p>If instead you wrote the <codeph>Dockerfile</codeph> as:</p>
+      <codeblock outputclass="language-terminal">FROM foo
+ADD myfile /test/myfile
+RUN yum -y install mypackage &amp;&amp; yum clean all -y</codeblock>
+      <p>Then each time you changed <codeph>myfile</codeph> and reran <codeph>podman build</codeph> or <codeph>docker build</codeph>, the <codeph>ADD</codeph> operation would invalidate the <codeph>RUN</codeph> layer cache, so the <codeph>yum</codeph> operation must be rerun as well.</p>
+    </section>
+    <section id="marking-important-ports">
+      <title>Mark important ports</title>
+      <p>The EXPOSE instruction makes a port in the container available to the host system and other containers. While it is possible to specify that a port should be exposed with a <codeph>podman run</codeph> invocation, using the EXPOSE instruction in a <codeph>Dockerfile</codeph> makes it easier for both humans and software to use your image by explicitly declaring the ports your software needs to run:</p>
+      <ul>
+        <li>Exposed ports show up under <codeph>podman ps</codeph> associated with containers created from your image.</li>
+        <li>Exposed ports are present in the metadata for your image returned by <codeph>podman inspect</codeph>.</li>
+        <li>Exposed ports are linked when you link one container to another.</li>
+      </ul>
+    </section>
+    <section id="setting-environment-variables">
+      <title>Set environment variables</title>
+      <p>It is good practice to set environment variables with the <codeph>ENV</codeph> instruction. One example is to set the version of your project. This makes it easy for people to find the version without looking at the <codeph>Dockerfile</codeph>. Another example is advertising a path on the system that could be used by another process, such as <codeph>JAVA_HOME</codeph>.</p>
+    </section>
+    <section id="avoiding-default-passwords">
+      <title>Avoid default passwords</title>
+      <p>Avoid setting default passwords. Many people extend the image and forget to remove or change the default password. This can lead to security issues if a user in production is assigned a well-known password. Passwords are configurable using an environment variable instead.</p>
+      <p>If you do choose to set a default password, ensure that an appropriate warning message is displayed when the container is started. The message should inform the user of the value of the default password and explain how to change it, such as what environment variable to set.</p>
+    </section>
+    <section id="avoiding-sshd">
+      <title>Avoid sshd</title>
+      <p>It is best to avoid running <codeph>sshd</codeph> in your image. You can use the <codeph>podman exec</codeph> or <codeph>docker exec</codeph> command to access containers that are running on the local host. Alternatively, you can use the <codeph>oc exec</codeph> command or the <codeph>oc rsh</codeph> command to access containers that are running on the OpenShift Container Platform cluster. Installing and running <codeph>sshd</codeph> in your image opens up additional vectors for attack and requirements for security patching.</p>
+    </section>
+    <section id="using-volumes-persistent-data">
+      <title>Use volumes for persistent data</title>
+      <p>Images use a <i>volume</i> for persistent data. This way OpenShift Container Platform mounts the network storage to the node running the container, and if the container moves to a new node the storage is reattached to that node. By using the volume for all persistent storage needs, the content is preserved even if the container is restarted or moved. If your image writes data to arbitrary locations within the container, that content could not be preserved.</p>
+      <p>All data that needs to be preserved even after the container is destroyed must be written to a volume. Container engines support a <codeph>readonly</codeph> flag for containers, which can be used to strictly enforce good practices about not writing data to ephemeral storage in a container. Designing your image around that capability now makes it easier to take advantage of it later.</p>
+      <p>Explicitly defining volumes in your <codeph>Dockerfile</codeph> makes it easy for consumers of the image to understand what volumes they must define when running your image.</p>
+      <p>See the "Kubernetes documentation" for more information on how volumes are used in OpenShift Container Platform.</p>
+      <note type="note">
+        <p>Even with persistent volumes, each instance of your image has its own volume, and the filesystem is not shared between instances. This means the volume cannot be used to share state in a cluster.</p>
+      </note>
+    </section>
+  </conbody>
+  <related-links>
+    <link format="html" href="https://docs.docker.com/reference/builder/#volume" scope="external">
+      <linktext>volume</linktext>
+    </link>
+    <link format="html" href="https://kubernetes.io/docs/concepts/storage/volumes" scope="external">
+      <linktext>Kubernetes documentation</linktext>
+    </link>
+  </related-links>
+</concept>

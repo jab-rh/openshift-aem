@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="aws-outposts-machine-set_install-on-aws-outposts">
+  <title>Creating a compute machine set that deploys edge compute machines on an Outpost</title>
+  <shortdesc>To deploy edge compute machines on Amazon Web Services (AWS) Outposts, you must create a compute machine set with a configuration compatible with the Outpost environment.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have an AWS Outposts site.</li>
+        <li>You have installed an OpenShift Container Platform cluster into a custom VPC on AWS.</li>
+        <li>You have access to the cluster using an account with <codeph>cluster-admin</codeph> permissions.</li>
+        <li>You have installed the OpenShift CLI (oc).</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>List the compute machine sets in your cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machinesets.machine.openshift.io -n openshift-machine-api</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">NAME                            DESIRED   CURRENT   READY   AVAILABLE   AGE
+&lt;original_machine_set_name_1&gt;   1         1         1       1           55m
+&lt;original_machine_set_name_2&gt;   1         1         1       1           55m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Record the names of the existing compute machine sets.</cmd>
+      </step>
+      <step>
+        <cmd>Create a YAML file that contains the values for a new compute machine set custom resource (CR) by using one of the following methods:
+</cmd>
+        <info>
+          <ul>
+            <li>Copy an existing compute machine set configuration into a new file by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machinesets.machine.openshift.io &lt;original_machine_set_name_1&gt; \
+  -n openshift-machine-api -o yaml &gt; &lt;new_machine_set_name_1&gt;.yaml</codeblock><p>You can edit this YAML file with your preferred text editor.</p></li>
+            <li>Create an empty YAML file named <codeph>&lt;new_machine_set_name_1&gt;.yaml</codeph> with your preferred text editor and include the required values for your new compute machine set.
+<p>If you are not sure which value to set for a specific field, you can view values of an existing compute machine set CR by running the following command:</p><codeblock outputclass="language-terminal">$ oc get machinesets.machine.openshift.io &lt;original_machine_set_name_1&gt; \
+  -n openshift-machine-api -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+metadata:
+  labels:
+    machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+  name: &lt;infrastructure_id&gt;-&lt;role&gt;-&lt;availability_zone&gt;
+  namespace: openshift-machine-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+      machine.openshift.io/cluster-api-machineset: &lt;infrastructure_id&gt;-&lt;role&gt;-&lt;availability_zone&gt;
+  template:
+    metadata:
+      labels:
+        machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+        machine.openshift.io/cluster-api-machine-role: &lt;role&gt;
+        machine.openshift.io/cluster-api-machine-type: &lt;role&gt;
+        machine.openshift.io/cluster-api-machineset: &lt;infrastructure_id&gt;-&lt;role&gt;-&lt;availability_zone&gt;
+    spec:
+      providerSpec:
+# ...</codeblock><p>where:</p><dl><dlentry><dt><codeph>machine.openshift.io/cluster-api-cluster</codeph></dt><dd>Specifies the cluster infrastructure ID.</dd></dlentry><dlentry><dt><codeph>metadata.name</codeph></dt><dd>Specifies a default node label. For AWS Outposts, you use the <codeph>outposts</codeph> role.</dd></dlentry><dlentry><dt><codeph>spec.providerSpec</codeph></dt><dd>Specifies the <codeph>providerSpec</codeph> section, which is omitted here but includes values that must be configured for your Outpost.</dd></dlentry></dl></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the new compute machine set to create edge compute machines in the Outpost by editing the <codeph>&lt;new_machine_set_name_1&gt;.yaml</codeph> file:
+</cmd>
+        <info>
+          <p>
+            <b>Example compute machine set for AWS Outposts</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+metadata:
+  labels:
+    machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+  name: &lt;infrastructure_id&gt;-outposts-&lt;availability_zone&gt;
+  namespace: openshift-machine-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+      machine.openshift.io/cluster-api-machineset: &lt;infrastructure_id&gt;-outposts-&lt;availability_zone&gt;
+  template:
+    metadata:
+      labels:
+        machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+        machine.openshift.io/cluster-api-machine-role: outposts
+        machine.openshift.io/cluster-api-machine-type: outposts
+        machine.openshift.io/cluster-api-machineset: &lt;infrastructure_id&gt;-outposts-&lt;availability_zone&gt;
+    spec:
+      metadata:
+        labels:
+          node-role.kubernetes.io/outposts: ""
+          location: outposts
+      providerSpec:
+        value:
+          ami:
+            id: &lt;ami_id&gt;
+          apiVersion: machine.openshift.io/v1beta1
+          blockDevices:
+            - ebs:
+                volumeSize: 120
+                volumeType: gp2
+          credentialsSecret:
+            name: aws-cloud-credentials
+          deviceIndex: 0
+          iamInstanceProfile:
+            id: &lt;infrastructure_id&gt;-worker-profile
+          instanceType: m5.xlarge
+          kind: AWSMachineProviderConfig
+          placement:
+            availabilityZone: &lt;availability_zone&gt;
+            region: &lt;region&gt;
+          securityGroups:
+            - filters:
+              - name: tag:Name
+                values:
+                  - &lt;infrastructure_id&gt;-worker-sg
+          subnet:
+            id: &lt;subnet_id&gt;
+          tags:
+            - name: kubernetes.io/cluster/&lt;infrastructure_id&gt;
+              value: owned
+          userDataSecret:
+            name: worker-user-data
+      taints:
+        - key: node-role.kubernetes.io/outposts
+          effect: NoSchedule</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>machine.openshift.io/cluster-api-cluster</codeph>
+              </dt>
+              <dd>Specifies the cluster infrastructure ID.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies the name of the compute machine set. The name is composed of the cluster infrastructure ID, the <codeph>outposts</codeph> role name, and the Outpost availability zone.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.providerSpec.value.ami.id</codeph>
+              </dt>
+              <dd>Specifies the Amazon Machine Image (AMI) ID.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.providerSpec.value.blockDevices.ebs.volumeType</codeph>
+              </dt>
+              <dd>Specifies the EBS volume type. AWS Outposts requires gp2 volumes.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.providerSpec.value.instanceType</codeph>
+              </dt>
+              <dd>Specifies the AWS instance type. You must use an instance type that is configured in your Outpost.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.providerSpec.value.placement.region</codeph>
+              </dt>
+              <dd>Specifies the AWS region in which the Outpost availability zone exists.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.providerSpec.value.subnet.id</codeph>
+              </dt>
+              <dd>Specifies the dedicated subnet for your Outpost.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.template.spec.taints</codeph>
+              </dt>
+              <dd>Specifies a taint to prevent workloads from being scheduled on nodes that have the <codeph>node-role.kubernetes.io/outposts</codeph> label. To schedule user workloads in the Outpost, you must specify a corresponding toleration in the <codeph>Deployment</codeph> resource for your application.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Save your changes.</cmd>
+      </step>
+      <step>
+        <cmd>Create a compute machine set CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;new_machine_set_name_1&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>To verify that the compute machine set is created, list the compute machine sets in your cluster by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machinesets.machine.openshift.io -n openshift-machine-api</codeblock><p><b>Example output</b></p><codeblock outputclass="language-text">NAME                            DESIRED   CURRENT   READY   AVAILABLE   AGE
+&lt;new_machine_set_name_1&gt;        1         1         1       1           4m12s
+&lt;original_machine_set_name_1&gt;   1         1         1       1           55m
+&lt;original_machine_set_name_2&gt;   1         1         1       1           55m</codeblock></li>
+        <li>To list the machines that are managed by the new compute machine set, run the following command:
+<codeblock outputclass="language-terminal">$ oc get -n openshift-machine-api machines.machine.openshift.io \
+  -l machine.openshift.io/cluster-api-machineset=&lt;new_machine_set_name_1&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-text">NAME                             PHASE          TYPE        REGION      ZONE         AGE
+&lt;machine_from_new_1&gt;             Provisioned    m5.xlarge   us-east-1   us-east-1a   25s
+&lt;machine_from_new_2&gt;             Provisioning   m5.xlarge   us-east-1   us-east-1a   25s</codeblock></li>
+        <li>To verify that a machine created by the new compute machine set has the correct configuration, examine the relevant fields in the CR for one of the new machines by running the following command:
+<codeblock outputclass="language-terminal">$ oc describe machine &lt;machine_from_new_1&gt; -n openshift-machine-api</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

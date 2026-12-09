@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nw-networkpolicy-optimize-ovn">
+  <title>Optimizations for network policy with OVN-Kubernetes network plugin</title>
+  <shortdesc>Learn how to optimize OVN-Kubernetes network policies to reduce flow count and ensure external IP traffic is allowed when needed.</shortdesc>
+  <conbody>
+    <p>When designing your network policy, refer to the following guidelines:</p>
+    <ul>
+      <li>For network policies with the same <codeph>spec.podSelector</codeph> spec, it is more efficient to use one network policy with multiple <codeph>ingress</codeph> or <codeph>egress</codeph> rules, than multiple network policies with subsets of <codeph>ingress</codeph> or <codeph>egress</codeph> rules.</li>
+      <li>Every <codeph>ingress</codeph> or <codeph>egress</codeph> rule based on the <codeph>podSelector</codeph> or <codeph>namespaceSelector</codeph> spec generates the number of OVS flows proportional to <codeph>number of pods selected by network policy + number of pods selected by ingress or egress rule</codeph>. Therefore, it is preferable to use the <codeph>podSelector</codeph> or <codeph>namespaceSelector</codeph> spec that can select as many pods as you need in one rule, instead of creating individual rules for every pod.
+<p>For example, the following policy contains two rules:</p><codeblock outputclass="language-yaml">apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: test-network-policy
+spec:
+  podSelector: {}
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          role: frontend
+  - from:
+    - podSelector:
+        matchLabels:
+          role: backend</codeblock><p>The following policy expresses those same two rules as one:</p><codeblock outputclass="language-yaml">apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: test-network-policy
+spec:
+  podSelector: {}
+  ingress:
+  - from:
+    - podSelector:
+        matchExpressions:
+        - {key: role, operator: In, values: [frontend, backend]}</codeblock><p>The same guideline applies to the <codeph>spec.podSelector</codeph> spec. If you have the same <codeph>ingress</codeph> or <codeph>egress</codeph> rules for different network policies, it might be more efficient to create one network policy with a common <codeph>spec.podSelector</codeph> spec. For example, the following two policies have different rules:</p><codeblock outputclass="language-yaml">apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: policy1
+spec:
+  podSelector:
+    matchLabels:
+      role: db
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          role: frontend
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: policy2
+spec:
+  podSelector:
+    matchLabels:
+      role: client
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          role: frontend</codeblock><p>The following network policy expresses those same two rules as one:</p><codeblock outputclass="language-yaml">apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: policy3
+spec:
+  podSelector:
+    matchExpressions:
+    - {key: role, operator: In, values: [db, client]}
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          role: frontend</codeblock><p>You can apply this optimization when only multiple selectors are expressed as one. In cases where selectors are based on different labels, it may not be possible to apply this optimization. In those cases, consider applying some new labels for network policy optimization specifically.</p></li>
+    </ul>
+    <section id="nw-networkpolicy-external-ip-ovn">
+      <title>NetworkPolicy CR and external IPs in OVN-Kubernetes</title>
+      <p>In OVN-Kubernetes, the <codeph>NetworkPolicy</codeph> custom resource (CR) enforces strict isolation rules. If a service is exposed using an external IP, a network policy can block access from other namespaces unless explicitly configured to allow traffic.</p>
+      <p>To allow access to external IPs across namespaces, create a <codeph>NetworkPolicy</codeph> CR that explicitly permits ingress from the required namespaces and ensures traffic is allowed to the designated service ports. Without allowing traffic to the required ports, access might still be restricted.</p>
+      <p>
+        <b>Example output</b>
+      </p>
+      <codeblock outputclass="language-yaml">  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata:
+    annotations:
+    name: &lt;policy_name&gt;
+    namespace: openshift-ingress
+  spec:
+    ingress:
+    - ports:
+      - port: 80
+        protocol: TCP
+    - ports:
+      - port: 443
+        protocol: TCP
+    - from:
+      - namespaceSelector:
+          matchLabels:
+          kubernetes.io/metadata.name: &lt;my_namespace&gt;
+    podSelector: {}
+    policyTypes:
+    - Ingress</codeblock>
+      <p>where:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>&lt;policy_name&gt;</codeph>
+          </dt>
+          <dd>Specifies your name for the policy.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>&lt;my_namespace&gt;</codeph>
+          </dt>
+          <dd>Specifies the name of the namespace where the policy is deployed.</dd>
+        </dlentry>
+      </dl>
+      <p>For more details, see "About network policy".</p>
+    </section>
+  </conbody>
+</concept>

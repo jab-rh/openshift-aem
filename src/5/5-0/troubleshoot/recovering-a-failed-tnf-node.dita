@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="recovering-a-failed-tnf-node">
+  <title>Recovering a failed TNF node</title>
+  <shortdesc>Recovery is automatic when the failed node is powered on and rejoins the network.
+Degraded operation is a temporary state.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Restore the failed node as soon as possible to regain fault tolerance, fencing protection, and the ability to perform upgrades and maintenance. If the original node cannot be recovered, replace it.</p>
+      <note type="important">
+        <p>A two-node OpenShift cluster with fencing (TNF) running on a single node indefinitely is at risk of experiencing the following issues:</p>
+        <ul>
+          <li>Complete cluster loss if the surviving node fails</li>
+          <li>Inability to apply security updates or upgrades</li>
+          <li>Certificate expiration if the cluster remains degraded beyond certificate validity periods</li>
+        </ul>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Power on the failed node and verify network connectivity on all three network planes before the node can fully rejoin the cluster.
+</cmd>
+        <info>
+          <ul>
+            <li>BMC or management network: Ensure that the peer node must reach the BMC address of the failed node. Without BMC connectivity, fencing cannot protect the cluster if a subsequent failure occurs.</li>
+            <li>Cluster network: Ensure that there is bilateral connectivity between nodes for Corosync membership  (ports 5405 to 5407), Pacemaker management (port 2224), and etcd replication (ports 2379, 2380).</li>
+            <li>Kubernetes API: Ensure that the recovering node can reach the API server (port 6443).</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for Pacemaker to re-establish communication. Corosync detects the returning node and Pacemaker marks it as <codeph>ONLINE</codeph>. Pacemaker then starts managed resources, including kubelet and etcd, on the returning node.</cmd>
+      </step>
+      <step>
+        <cmd>Wait for etcd to re-join the cluster. The returning member first rejoins as a learner (non-voting), receives a data snapshot, and replicates the log from the surviving member. After it has caught up, it is promoted to a voting member, and the cluster returns to two-member quorum.
+</cmd>
+        <info>
+          <note type="note">
+            <p>This process typically takes about 15 to 25 minutes.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the node transitions to <codeph>Ready</codeph> status by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that cluster Operators have cleared their degraded conditions by running the following command:
+<codeblock outputclass="language-terminal">$ oc get co</codeblock></li>
+        <li>After recovery, confirm the following conditions:
+<ul><li>Both nodes show <codeph>Ready</codeph> status by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nodes</codeblock><p>The output is similar to the following example:</p><codeblock outputclass="language-terminal">oc get nodes
+NAME                                                   STATUS   ROLES                         AGE    VERSION
+e920t-01.cluster1.metal-platform.eng.rdu2.redhat.com   Ready    control-plane,master,worker   5d1h   v1.36.3
+e920t-02.cluster1.metal-platform.eng.rdu2.redhat.com   Ready    control-plane,master,worker   5d1h   v1.36.3</codeblock></li><li>Verify that the etcd Operator no longer reports <codeph>Degraded=True</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ oc get co etcd</codeblock><p>The output is similar to the following example:</p><codeblock outputclass="language-terminal">NAME   VERSION       AVAILABLE   PROGRESSING   DEGRADED   SINCE   MESSAGE
+etcd   4.22.0-rc.3   True        False         False      5d1h</codeblock></li><li>Verify that both fencing devices are operational.</li><li>Queued MachineConfig changes, upgrades, and certificate rotations can proceed.</li></ul></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-aws-deploy-hc_deploying-hosted-control-planes-on-aws">
+  <title>Creating a hosted cluster on AWS by using the CLI</title>
+  <shortdesc>To create a hosted cluster on Amazon Web Services (AWS), you can use the hosted control plane command-line interface (<codeph>hcp</codeph>).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have set up the hosted control plane CLI, <codeph>hcp</codeph>.</li>
+        <li>You have enabled the <codeph>local-cluster</codeph> managed cluster as the management cluster.</li>
+        <li>You created an AWS Identity and Access Management (IAM) role and AWS Security Token Service (STS) credentials.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>To create a hosted cluster on AWS, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ hcp create cluster aws \
+    --name &lt;hosted_cluster_name&gt; \
+    --infra-id &lt;infra_id&gt; \
+    --base-domain &lt;basedomain&gt; \
+    --sts-creds &lt;path_to_sts_credential_file&gt; \
+    --pull-secret &lt;path_to_pull_secret&gt; \
+    --region &lt;region&gt; \
+    --generate-ssh \
+    --node-pool-replicas &lt;node_pool_replica_count&gt; \
+    --namespace &lt;hosted_cluster_namespace&gt; \
+    --role-arn &lt;role_name&gt; \
+    --release-image=quay.io/openshift-release-dev/ocp-release:&lt;ocp_release_image&gt; \
+    --disable-cluster-capabilities=&lt;capability&gt; \
+    --enable-cluster-capabilities=&lt;capability&gt; \
+    --render-into &lt;file_name&gt;.yaml \
+    --render-sensitive</codeblock>
+          <ul>
+            <li><codeph>--name</codeph> specifies the name of your hosted cluster.</li>
+            <li><codeph>--infra-id</codeph> specifies your infrastructure name. You must provide the same value for <codeph>&lt;hosted_cluster_name&gt;</codeph> and <codeph>&lt;infra_id&gt;</codeph>. Otherwise, the cluster might not appear correctly in the multicluster engine for Kubernetes Operator console.</li>
+            <li><codeph>--base-domain</codeph> specifies your base domain, for example, <codeph>example.com</codeph>.</li>
+            <li><codeph>--sts-creds</codeph> specifies the path to your AWS STS credentials file, for example, <codeph>/home/user/sts-creds/sts-creds.json</codeph>.</li>
+            <li><codeph>--pull-secret</codeph> specifies the path to your pull secret, for example, <codeph>/user/name/pullsecret</codeph>.</li>
+            <li><codeph>--region</codeph> specifies the AWS region name, for example, <codeph>us-east-1</codeph>.</li>
+            <li><codeph>--node-pool-replicas</codeph> specifies the node pool replica count, for example, <codeph>3</codeph>.</li>
+            <li><codeph>--namespace</codeph> specifies that you want to create the <codeph>HostedCluster</codeph> and <codeph>NodePool</codeph> custom resource in a specific namespace. Otherwise, by default, all <codeph>HostedCluster</codeph> and <codeph>NodePool</codeph> custom resources are created in the <codeph>clusters</codeph> namespace.</li>
+            <li><codeph>--role-arn</codeph> specifies the Amazon Resource Name (ARN), for example, <codeph>arn:aws:iam::820196288204:role/myrole</codeph>.</li>
+            <li><codeph>--release-image</codeph> specifies the supported OpenShift Container Platform version that you want to use, for example, <codeph>5.0.0-multi</codeph>.</li>
+            <li><codeph>--disable-cluster-capabilities</codeph> specifies that you want to disable optional capabilities in the hosted cluster. This flag is optional. For more information, see "Capabilities for hosted clusters".</li>
+            <li><codeph>--enable-cluster-capabilities</codeph> specifies that you want to enable an optional capability for the hosted cluster. This flag is optional. For more information, see "Capabilities for hosted clusters".</li>
+            <li><codeph>--render-into</codeph> specifies whether the EC2 instance runs on shared or single tenant hardware. The <codeph>--render-into</codeph> flag renders Kubernetes resources into the YAML file that you specify in this field. Continue to the next step to edit the YAML file.</li>
+            <li><codeph>--render-sensitive</codeph> specifies that you want sensitive secrets to be rendered into the file that is specified by the <codeph>--render-into</codeph> flag. If you include the <codeph>--render-into</codeph> flag in the <codeph>hcp create cluster</codeph> command, you must also include the <codeph>--render-sensitive</codeph> flag, or cluster creation fails.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>If you included the <codeph>--render-into</codeph> flag in the <codeph>hcp create cluster</codeph> command, edit the specified YAML file. Edit the <codeph>NodePool</codeph> specification in the YAML file to indicate whether the EC2 instance should run on shared or single-tenant hardware, similar to the following example:
+</cmd>
+        <info>
+          <p>
+            <b>Example YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: hypershift.openshift.io/v1beta1
+kind: NodePool
+metadata:
+  name: &lt;nodepool_name&gt;
+spec:
+  platform:
+    aws:
+      placement:
+        tenancy: "default"</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.name</codeph>
+                </dt>
+                <dd>Specifies the name of the <codeph>NodePool</codeph> resource.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.platform.aws.placement.tenancy</codeph>
+                </dt>
+                <dd>Specifies a valid value for tenancy: <codeph>"default"</codeph>, <codeph>"dedicated"</codeph>, or <codeph>"host"</codeph>. Use <codeph>"default"</codeph> when node pool instances run on shared hardware. Use <codeph>"dedicated"</codeph> when each node pool instance runs on single-tenant hardware. Use <codeph>"host"</codeph> when node pool instances run on your pre-allocated dedicated hosts.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>If you use external load balancers, configure the ingress endpoint by editing the <codeph>HostedCluster</codeph> resource as shown in the following example. If you do not configure the endpoint, the default behavior is to randomize the node port that the service exposes the ingress on. To configure how the ingress controller publishes the default ingress route, set the <codeph>endpointPublishingStrategy</codeph> parameter and its underlying functions:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">#...
+spec:
+  operatorConfiguration:
+    ingressOperator:
+      endpointPublishingStrategy:
+        type: LoadBalancerService
+        loadBalancer:
+          scope: Internal
+#...</codeblock>
+          <p>The <codeph>spec.operatorConfiguration.ingressOperator.endPointPublishingStrategy.type</codeph> parameter specifies the endpoint for the load balancer. For AWS, use the <codeph>LoadBalancerService</codeph> type.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;file_name&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify the status of your hosted cluster to check that the value of <codeph>AVAILABLE</codeph> is <codeph>True</codeph>. Run the following command:
+<codeblock outputclass="language-terminal">$ oc get hostedclusters -n &lt;hosted_cluster_namespace&gt;</codeblock></li>
+        <li>Get a list of your node pools by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nodepools --namespace &lt;hosted_cluster_namespace&gt;</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

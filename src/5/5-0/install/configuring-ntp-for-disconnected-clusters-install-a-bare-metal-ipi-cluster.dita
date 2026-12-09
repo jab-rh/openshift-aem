@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-ntp-for-disconnected-clusters_install-a-bare-metal-ipi-cluster">
+  <title>Configuring NTP for disconnected clusters</title>
+  <shortdesc>You can configure NTP servers on control plane nodes and set compute nodes as NTP clients to ensure time synchronization in disconnected clusters that lack access to external NTP servers.</shortdesc>
+  <taskbody>
+    <context>
+      <p>OpenShift Container Platform installs the <codeph>chrony</codeph> Network Time Protocol (NTP) service on the cluster nodes.</p>
+      <fig>
+        <title>Configuring NTP for disconnected clusters</title>
+        <image href="../images/152_OpenShift_Config_NTP_0421.png" placement="break">
+          <alt>Configuring NTP for disconnected clusters</alt>
+        </image>
+      </fig>
+      <p>OpenShift Container Platform nodes must agree on a date and time to run properly. When compute nodes retrieve the date and time from the NTP servers on the control plane nodes, it enables the installation and operation of clusters that are not connected to a routable network and thereby do not have access to a higher stratum NTP server.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Install Butane on your installation host by using the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo dnf -y install butane</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a Butane config, <codeph>99-master-chrony-conf-override.bu</codeph>, including the contents of the <codeph>chrony.conf</codeph> file for the control plane nodes.
+</cmd>
+        <info>
+          <note type="note">
+            <p>See "Creating machine configs with Butane" for information about Butane.</p>
+          </note>
+          <codeblock outputclass="language-yaml">variant: openshift
+version: 5.0.0
+metadata:
+  name: 99-master-chrony-conf-override
+  labels:
+    machineconfiguration.openshift.io/role: master
+storage:
+  files:
+    - path: /etc/chrony.conf
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          # Use public servers from the pool.ntp.org project.
+          # Please consider joining the pool (https://www.pool.ntp.org/join.html).
+
+          # The Machine Config Operator manages this file
+          server openshift-master-0.&lt;cluster-name&gt;.&lt;domain&gt; iburst
+          server openshift-master-1.&lt;cluster-name&gt;.&lt;domain&gt; iburst
+          server openshift-master-2.&lt;cluster-name&gt;.&lt;domain&gt; iburst
+
+          stratumweight 0
+          driftfile /var/lib/chrony/drift
+          rtcsync
+          makestep 10 3
+          bindcmdaddress 127.0.0.1
+          bindcmdaddress ::1
+          keyfile /etc/chrony.keys
+          commandkey 1
+          generatecommandkey
+          noclientlog
+          logchange 0.5
+          logdir /var/log/chrony
+
+          # Configure the control plane nodes to serve as local NTP servers
+          # for all compute nodes, even if they are not in sync with an
+          # upstream NTP server.
+
+          # Allow NTP client access from the local network.
+          allow all
+          # Serve time even if not synchronized to a time source.
+          local stratum 3 orphan</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;cluster-name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;domain&gt;</codeph>
+              </dt>
+              <dd>Specifies the fully qualified domain name.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Use Butane to generate a <codeph>MachineConfig</codeph> object file, <codeph>99-master-chrony-conf-override.yaml</codeph>, containing the configuration to be delivered to the control plane nodes:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ butane 99-master-chrony-conf-override.bu -o 99-master-chrony-conf-override.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a Butane config, <codeph>99-worker-chrony-conf-override.bu</codeph>, including the contents of the <codeph>chrony.conf</codeph> file for the compute nodes that references the NTP servers on the control plane nodes.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">variant: openshift
+version: 5.0.0
+metadata:
+  name: 99-worker-chrony-conf-override
+  labels:
+    machineconfiguration.openshift.io/role: worker
+storage:
+  files:
+    - path: /etc/chrony.conf
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          # The Machine Config Operator manages this file.
+          server openshift-master-0.&lt;cluster-name&gt;.&lt;domain&gt; iburst
+          server openshift-master-1.&lt;cluster-name&gt;.&lt;domain&gt; iburst
+          server openshift-master-2.&lt;cluster-name&gt;.&lt;domain&gt; iburst
+
+          stratumweight 0
+          driftfile /var/lib/chrony/drift
+          rtcsync
+          makestep 10 3
+          bindcmdaddress 127.0.0.1
+          bindcmdaddress ::1
+          keyfile /etc/chrony.keys
+          commandkey 1
+          generatecommandkey
+          noclientlog
+          logchange 0.5
+          logdir /var/log/chrony</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;cluster-name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;domain&gt;</codeph>
+              </dt>
+              <dd>Specifies the fully qualified domain name.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Use Butane to generate a <codeph>MachineConfig</codeph> object file, <codeph>99-worker-chrony-conf-override.yaml</codeph>, containing the configuration to be delivered to the worker nodes:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ butane 99-worker-chrony-conf-override.bu -o 99-worker-chrony-conf-override.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nbde-generating-a-new-tang-server-key">
+  <title>Generate a new Tang server key</title>
+  <shortdesc>Generate a new Tang server key to rotate the key material advertised by the server. Keep the old key available for decryption until all clients have completed rekeying.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>A root shell on the Linux machine running the Tang server.</li>
+        <li>To facilitate verification of the Tang server key rotation, encrypt a small test file with the old key:
+<codeblock outputclass="language-terminal"># echo plaintext | clevis encrypt tang '{"url":"http://localhost:7500”}' -y &gt;/tmp/encrypted.oldkey</codeblock></li>
+        <li>Verify that the encryption succeeded and the file can be decrypted to produce the same string <codeph>plaintext</codeph>:
+<codeblock outputclass="language-terminal"># clevis decrypt &lt;/tmp/encrypted.oldkey</codeblock></li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Locate and access the directory that stores the Tang server key. This is usually the <codeph>/var/db/tang</codeph> directory. Check the currently advertised key thumbprint:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># tang-show-keys 7500</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">36AHjNH3NZDSnlONLz1-V4ie6t8</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enter the Tang server key directory:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># cd /var/db/tang/</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>List the current Tang server keys:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># ls -A1</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">36AHjNH3NZDSnlONLz1-V4ie6t8.jwk
+gJZiNPMLRBnyo_ZKfK4_5SrnHYo.jwk</codeblock>
+          <p>During normal Tang server operations, there are two <codeph>.jwk</codeph> files in this directory: one for signing and verification, and another for key derivation.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Disable advertisement of the old keys:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># for key in *.jwk; do \
+  mv -- "$key" ".$key"; \
+done</codeblock>
+          <p>New clients setting up Network-Bound Disk Encryption (NBDE) or requesting keys will no longer see the old keys. Existing clients can still access and use the old keys until they are deleted. The Tang server reads but does not advertise keys stored in UNIX hidden files, which start with the <codeph>.</codeph> character.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Generate a new key:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># /usr/libexec/tangd-keygen /var/db/tang</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>List the current Tang server keys to verify the old keys are no longer advertised, as they are now hidden files, and new keys are present:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># ls -A1</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">.36AHjNH3NZDSnlONLz1-V4ie6t8.jwk
+.gJZiNPMLRBnyo_ZKfK4_5SrnHYo.jwk
+Bp8XjITceWSN_7XFfW7WfJDTomE.jwk
+WOjQYkyK7DxY_T5pMncMO5w0f6E.jwk</codeblock>
+          <p>Tang automatically advertises the new keys.</p>
+          <note type="note">
+            <p>More recent Tang server installations include a helper <codeph>/usr/libexec/tangd-rotate-keys</codeph> directory that takes care of disabling advertisement and generating the new keys simultaneously.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>If you are running multiple Tang servers behind a load balancer that share the same key material, ensure the changes made here are properly synchronized across the entire set of servers before proceeding.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the Tang server is advertising the new key, and not advertising the old key:
+<codeblock outputclass="language-terminal"># tang-show-keys 7500</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">WOjQYkyK7DxY_T5pMncMO5w0f6E</codeblock></li>
+        <li>Verify that the old key, while not advertised, is still available to decryption requests:
+<codeblock outputclass="language-terminal"># clevis decrypt &lt;/tmp/encrypted.oldkey</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

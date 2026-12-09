@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-dpf-creating-dpfoperatorconfig">
+  <title>Create the DPFOperatorConfig custom resource</title>
+  <shortdesc>Create a <codeph>DPFOperatorConfig</codeph> custom resource to configure the DPF Operator components, including the provisioning controller, static cluster manager, and SR-IOV device plugin controller.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the DPF Operator.</li>
+        <li>You have set the DPF Operator environment variables. For details, see "DPF Operator installation environment variables".</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a file named <codeph>dpfoperatorconfig.yaml</codeph> with the following content:
+</cmd>
+        <info>
+          <note type="note">
+            <p>MTU Configuration: Set <codeph>NODES_MTU</codeph> to <codeph>1500</codeph> for standard MTU environments or <codeph>9000</codeph> for jumbo frame environments. This value must be consistent across:</p>
+            <ul>
+              <li>Assisted Installer host configuration</li>
+              <li>DPFOperatorConfig networking section (this step)</li>
+              <li>DPUServiceNAD configuration</li>
+            </ul>
+            <p>Choose based on your network infrastructure capabilities.</p>
+          </note>
+          <codeblock outputclass="language-yaml">apiVersion: operator.dpu.nvidia.com/v1alpha1
+kind: DPFOperatorConfig
+metadata:
+  name: dpfoperatorconfig
+  namespace: dpf-operator-system
+spec:
+  kamajiClusterManager:
+    disable: true
+  multus:
+    disable: true
+  cniInstaller:
+    disable: true
+  networking:
+    controlPlaneMTU: $NODES_MTU      # management/OOB MTU (= NODES_MTU: 1500 standard, 9000 jumbo)
+    highSpeedMTU: $NODES_MTU         # high-speed fabric MTU (= NODES_MTU; must match controlPlaneMTU)
+    dpuNodeOOBBridgeName: br-ex      # OOB bridge for DPU provisioning; br-ex on OpenShift
+  overrides:
+    dpuCNIBinPath: /var/lib/cni/bin/
+    dpuCNIPath: /run/multus/cni/net.d/
+    dpuOpenvSwitchSystemSharedLib64Path: /lib64
+    flannelSkipCNIConfigInstallation: false
+    kubernetesAPIServerPort: $TARGETCLUSTER_API_SERVER_PORT
+    kubernetesAPIServerVIP: $HOST_CLUSTER_API
+    dpuLinkerCachePath: /etc/ld.so.cache
+    dpuOptLibraryPath: /usr/opt
+  provisioningController:
+    enableDynamicBFCFGTemplates: true
+    hostAgentDNSPolicy: Default
+    dmsTimeout: 900
+  nodeSRIOVDevicePluginController:
+    devicePlugin:
+      defaultResourcePrefix: openshift.io
+    disable: false
+    replicas: 1
+  staticClusterManager:
+    disable: false
+  dpuServiceController:
+    disableHostNetworkReadyNoExecuteTaints: false
+  flannel:
+    podCIDR: $FLANNEL_POD_CIDR</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the resource file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ envsubst &lt; dpfoperatorconfig.yaml | oc apply -f -</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the provisioning controller manager deployment has rolled out:
+<codeblock outputclass="language-terminal">$ oc rollout status deployment --namespace dpf-operator-system dpf-provisioning-controller-manager</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">deployment "dpf-provisioning-controller-manager" successfully rolled out</codeblock></li>
+        <li>Verify that the DPU service controller manager deployment has rolled out:
+<codeblock outputclass="language-terminal">$ oc rollout status deployment --namespace dpf-operator-system dpuservice-controller-manager</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">deployment "dpuservice-controller-manager" successfully rolled out</codeblock></li>
+        <li>Verify that all Operator deployments in the <codeph>dpf-operator-system</codeph> namespace have rolled out:
+<note type="note"><p>You might need to run this command more than once, because the deployments become available at different times as the Operator reconciles its resources.</p></note><codeblock outputclass="language-terminal">$ oc rollout status deployment --namespace dpf-operator-system</codeblock></li>
+        <li>Optional: List the pods in the <codeph>dpf-operator-system</codeph> namespace to review their status:
+<codeblock outputclass="language-terminal">$ oc get pods -n dpf-operator-system</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                                    READY   STATUS    RESTARTS   AGE
+argocd-application-controller-0                          1/1     Running   0          64m
+argocd-dex-server-9dd99cc6c-pkl6j                       1/1     Running   0          64m
+argocd-redis-6749d85f98-mw9rc                           1/1     Running   0          64m
+argocd-repo-server-5fd79d655c-9rl26                     1/1     Running   0          64m
+argocd-server-5cc4f69c45-hzgm9                          1/1     Running   0          64m
+bfb-registry                                            1/1     Running   0          98s
+dpf-nodesriovdeviceplugin-controller-7c7bb889f6-xk6nm   1/1     Running   0          107s
+dpf-operator-controller-manager-6969c6d8bc-4njxd        1/1     Running   0          4m54s
+dpf-provisioning-controller-manager-54b6bdc57f-69lr7    1/1     Running   0          109s
+dpf-provisioning-controller-manager-54b6bdc57f-fg9f6    1/1     Running   0          109s
+dpuservice-controller-manager-5d9c4f6f67-wsdzt          1/1     Running   0          108s
+maintenance-operator-68c794b549-pp2dp                   1/1     Running   0          74m
+static-cm-controller-manager-745c8fd7d5-n8d2z           1/1     Running   0          110s</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

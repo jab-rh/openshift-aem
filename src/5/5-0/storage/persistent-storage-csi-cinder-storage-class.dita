@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="persistent-storage-csi-cinder">
+  <title>Making OpenStack Cinder CSI the default storage class</title>
+  <shortdesc>To use the OpenStack Cinder Container Storage Interface (CSI) driver for dynamic provisioning instead of the in-tree driver, change the default storage class from <codeph>standard</codeph> to <codeph>standard-csi</codeph> by updating storage class annotations.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The OpenStack Cinder CSI driver uses the <codeph>cinder.csi.openstack.org</codeph> parameter key to support dynamic provisioning.</p>
+      <p>To enable OpenStack Cinder CSI provisioning in OpenShift Container Platform, it is recommended that you overwrite the default in-tree storage class with <codeph>standard-csi</codeph>. Alternatively, you can create the persistent volume claim (PVC) and specify the storage class as "standard-csi".</p>
+      <p>In OpenShift Container Platform, the default storage class references the in-tree Cinder driver. However, with CSI automatic migration enabled, volumes created using the default storage class actually use the CSI driver.</p>
+      <p>Use the following steps to apply the <codeph>standard-csi</codeph> storage class by overwriting the default in-tree storage class.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>List the storage class by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get storageclass</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                   PROVISIONER                RECLAIMPOLICY   VOLUMEBINDINGMODE      ALLOWVOLUMEEXPANSION   AGE
+standard(default)      cinder.csi.openstack.org   Delete          WaitForFirstConsumer   true                   46h
+standard-csi           kubernetes.io/cinder       Delete          WaitForFirstConsumer   true                   46h</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Change the value of the annotation <codeph>storageclass.kubernetes.io/is-default-class</codeph> to <codeph>false</codeph> for the default storage class, as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch storageclass standard -p '{"metadata": {"annotations": {"storageclass.kubernetes.io/is-default-class": "false"}}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Make another storage class the default by adding or modifying the annotation as <codeph>storageclass.kubernetes.io/is-default-class=true</codeph>.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch storageclass standard-csi -p '{"metadata": {"annotations": {"storageclass.kubernetes.io/is-default-class": "true"}}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the PVC is now referencing the CSI storage class by default:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get storageclass</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                   PROVISIONER                RECLAIMPOLICY   VOLUMEBINDINGMODE      ALLOWVOLUMEEXPANSION   AGE
+standard               kubernetes.io/cinder       Delete          WaitForFirstConsumer   true                   46h
+standard-csi(default)  cinder.csi.openstack.org   Delete          WaitForFirstConsumer   true                   46h</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: You can define a new PVC without having to specify the storage class:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cinder-claim
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi</codeblock>
+          <p>A PVC that does not specify a specific storage class is automatically provisioned by using the default storage class.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: After the new file has been configured, create it in your cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f cinder-claim.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

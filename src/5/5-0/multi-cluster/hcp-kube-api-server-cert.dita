@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-kube-api-server-cert">
+  <title>Configure the Kubernetes API server for a hosted cluster</title>
+  <shortdesc>You can customize the Kubernetes API server for your hosted cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have a running hosted cluster.</li>
+        <li>You have access to modify the <codeph>HostedCluster</codeph> resource.</li>
+        <li>You have a custom DNS domain to use for the Kubernetes API server.
+<ul><li>The custom DNS domain must be properly configured and resolvable.</li><li>The DNS domain must have valid TLS certificates configured.</li><li>Network access to the domain must be properly configured in your environment.</li><li>The custom DNS domain must be unique across your hosted clusters.</li></ul></li>
+        <li>You have a configured custom certificate. For more information, see "Configuring a custom API server certificate in a hosted cluster".</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>In your provider platform, configure the DNS record so that the <codeph>kubeAPIServerDNSName</codeph> URL points to the IP address that the Kubernetes API server is being exposed to. The DNS record must be properly configured and resolvable from your cluster.
+</cmd>
+        <info>
+          <p>
+            <b>Example command to configure the DNS record</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ dig + short kubeAPIServerDNSName</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>In your <codeph>HostedCluster</codeph> specification, modify the <codeph>kubeAPIServerDNSName</codeph> field, as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: hypershift.openshift.io/v1beta1
+kind: HostedCluster
+metadata:
+  name: &lt;hosted_cluster_name&gt;
+  namespace: &lt;hosted_cluster_namespace&gt;
+spec:
+  configuration:
+    apiServer:
+      servingCerts:
+        namedCertificates:
+        - names:
+          - api-custom-cert-sample-hosted.sample-hosted.example.com
+          servingCertificate:
+            name: sample-hosted-kas-custom-cert
+  kubeAPIServerDNSName: api-custom-cert-sample-hosted.sample-hosted.example.com
+# ...</codeblock>
+          <ul>
+            <li><codeph>spec.configuration.apiServer.servingCerts.namedCertificates.names</codeph> specifies the list of DNS names that the certificate is valid for. The names listed in this field cannot be the same as the names specified in the <codeph>spec.servicePublishingStrategy.*hostname</codeph> field.</li>
+            <li><codeph>spec.configuration.apiServer.servingCerts.namedCertificates.servingCertificate</codeph> specifies the name of the secret that contains the custom certificate.</li>
+            <li><codeph>spec.kubeAPIServerDNSName</codeph> accepts a URI that will be used as the API server endpoint.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the configuration by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -f &lt;hosted_cluster_spec&gt;.yaml</codeblock>
+          <p>After the configuration is applied, the HyperShift Operator generates a new <codeph>kubeconfig</codeph> secret that points to your custom DNS domain.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Retrieve the <codeph>kubeconfig</codeph> secret by using the CLI or the console.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>To retrieve the secret by using the CLI, enter the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ kubectl get secret &lt;hosted_cluster_name&gt;-custom-admin-kubeconfig \
+  -n &lt;cluster_namespace&gt; \
+  -o jsonpath='{.data.kubeconfig}' | base64 -d</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>To retrieve the secret by using the console, go to your hosted cluster and click <b>Download Kubeconfig</b>.
+</cmd>
+            <info>
+              <note type="note">
+                <p>You cannot consume the new <codeph>kubeconfig</codeph> secret by using the <b>show login command</b> option in the console.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

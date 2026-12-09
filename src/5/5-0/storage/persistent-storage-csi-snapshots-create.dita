@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="persistent-storage-csi-snapshots-create">
+  <title>Dynamically creating a volume snapshot</title>
+  <shortdesc>To create a point-in-time backup of a persistent volume claim (PVC), dynamically provision a volume snapshot by defining a VolumeSnapshotClass and VolumeSnapshot that automate the snapshot creation.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Logged in to a running OpenShift Container Platform cluster.</li>
+        <li>A PVC created using a CSI driver that supports <codeph>VolumeSnapshot</codeph> objects.</li>
+        <li>A storage class to provision the storage back end.</li>
+        <li>No pods are using the persistent volume claim (PVC) that you want to take a snapshot of.
+<note type="warning"><p>Creating a volume snapshot of a PVC that is in use by a pod can cause unwritten data and cached data to be excluded from the snapshot. To ensure that all data is written to the disk, delete the pod that is using the PVC before creating the snapshot.</p></note></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>When you create a <codeph>VolumeSnapshot</codeph> object, OpenShift Container Platform creates a volume snapshot.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a file with the <codeph>VolumeSnapshotClass</codeph> object described by the following YAML:
+</cmd>
+        <info>
+          <p>
+            <b>Example volumesnapshotclass.yaml</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshotClass
+metadata:
+  name: csi-hostpath-snap
+driver: hostpath.csi.k8s.io
+deletionPolicy: Delete</codeblock>
+          <p><codeph>driver</codeph> is the name of the CSI driver that is used to create snapshots of this <codeph>VolumeSnapshotClass</codeph> object. The name must be the same as the <codeph>Provisioner</codeph> field of the storage class that is responsible for the PVC that is being snapshotted.</p>
+          <note type="note">
+            <p>Depending on the driver that you used to configure persistent storage, additional parameters might be required. You can also use an existing <codeph>VolumeSnapshotClass</codeph> object.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the object you saved in the previous step by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f volumesnapshotclass.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>VolumeSnapshot</codeph> object:
+</cmd>
+        <info>
+          <p>
+            <b>Example volumesnapshot-dynamic.yaml</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshot
+metadata:
+  name: mysnap
+spec:
+  volumeSnapshotClassName: csi-hostpath-snap
+  source:
+    persistentVolumeClaimName: myclaim</codeblock>
+          <ul>
+            <li><codeph>spec.volumeSnapshotClassName</codeph>: Specifies the request for a particular class by the volume snapshot. If the <codeph>volumeSnapshotClassName</codeph> setting is absent and there is a default volume snapshot class, a snapshot is created with the default volume snapshot class name. But if the field is absent and no default volume snapshot class exists, then no snapshot is created.</li>
+            <li><codeph>spec.source.persistentVolumeClaimName</codeph>: Specifies the name of the <codeph>PersistentVolumeClaim</codeph> object bound to a persistent volume. This defines what you want to create a snapshot of. Required for dynamically provisioning a snapshot.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the object you saved in the previous step by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f volumesnapshot-dynamic.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>After the snapshot has been created in the cluster, additional details about the snapshot are available.
+<p>To display details about the volume snapshot that was created, run the following command:</p><codeblock outputclass="language-terminal">$ oc describe volumesnapshot mysnap</codeblock><p>The following example displays details about the <codeph>mysnap</codeph> volume snapshot:</p><p><b>Example volumesnapshot.yaml</b></p><codeblock outputclass="language-yaml">apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshot
+metadata:
+  name: mysnap
+spec:
+  source:
+    persistentVolumeClaimName: myclaim
+  volumeSnapshotClassName: csi-hostpath-snap
+status:
+  boundVolumeSnapshotContentName: snapcontent-1af4989e-a365-4286-96f8-d5dcd65d78d6
+  creationTime: "2020-01-29T12:24:30Z"
+  readyToUse: true
+  restoreSize: 500Mi</codeblock><ul><li><codeph>status.boundVolumeSnapshotContentName</codeph>: This parameter is the pointer to the actual storage content that was created by the controller.</li><li><codeph>status.creationTime</codeph>: Specifies the time when the snapshot was created. The snapshot contains the volume content that was available at this indicated time.</li><li><codeph>status.readyToUse</codeph>: Specifies the readiness of the snapshot. If the value is set to <codeph>true</codeph>, the snapshot can be used to restore as a new PVC. If the value is set to <codeph>false</codeph>, the snapshot was created. However, the storage back end needs to perform additional tasks to make the snapshot usable so that it can be restored as a new volume. For example, Amazon Elastic Block Store data might be moved to a different, less expensive location, which can take several minutes.</li></ul></li>
+        <li>To verify that the volume snapshot was created, enter the following command:
+<codeblock outputclass="language-terminal">$ oc get volumesnapshotcontent</codeblock><p>The pointer to the actual content is displayed. If the <codeph>boundVolumeSnapshotContentName</codeph> field is populated, a <codeph>VolumeSnapshotContent</codeph> object exists and the snapshot was created.</p></li>
+        <li>To verify that the snapshot is ready, confirm that the <codeph>VolumeSnapshot</codeph> object has <codeph>readyToUse: true</codeph>.</li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

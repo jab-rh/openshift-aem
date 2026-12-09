@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="zero-trust-manager-preparing-plugin-use">
+  <title>Preparing cert-manager for SPIRE Server</title>
+  <shortdesc>Install cert-manager Operator for Red Hat OpenShift and create an <codeph>Issuer</codeph> or <codeph>ClusterIssuer</codeph> that can sign SPIRE intermediate certificates. After you complete this procedure, configure <codeph>spec.upstreamAuthority.certManager</codeph> on the <codeph>SpireServer</codeph> CR.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are logged in to the cluster with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed Zero Trust Workload Identity Manager or plan to install it after cert-manager Operator for Red Hat OpenShift is ready.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a self-signed bootstrap <codeph>ClusterIssuer</codeph>:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Save the following manifest as <codeph>selfsigned-bootstrap.yaml</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned-bootstrap
+spec:
+  selfSigned: {}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>ClusterIssuer</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f selfsigned-bootstrap.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Use the bootstrap <codeph>ClusterIssuer</codeph> to issue a root CA certificate into a Secret:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Save the following manifest as <codeph>spire-root-ca.yaml</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: spire-root-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  secretName: spire-root-ca-secret
+  issuerRef:
+    name: selfsigned-bootstrap
+    kind: ClusterIssuer
+  commonName: "SPIRE Root CA"
+  duration: 87600h</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>Certificate</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f spire-root-ca.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a CA <codeph>Issuer</codeph> that references the root CA Secret:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Save the following manifest as <codeph>spire-ca-issuer.yaml</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: spire-ca
+  namespace: cert-manager
+spec:
+  ca:
+    secretName: spire-root-ca-secret</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>Issuer</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f spire-ca-issuer.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Confirm that the bootstrap <codeph>ClusterIssuer</codeph>, root CA <codeph>Certificate</codeph>, and signing <codeph>Issuer</codeph> are ready by running the following commands:
+<codeblock outputclass="language-terminal">$ oc get clusterissuer selfsigned-bootstrap</codeblock><codeblock outputclass="language-terminal">$ oc get certificate spire-root-ca -n cert-manager</codeblock><codeblock outputclass="language-terminal">$ oc get issuer spire-ca -n cert-manager</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

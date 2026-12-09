@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="machineconfig-modify-journald">
+  <title>Configure journald settings</title>
+  <shortdesc>To configure settings for the <codeph>journald</codeph> service on OpenShift Container Platform nodes, you can modify the appropriate configuration file and pass the file to the appropriate pool of nodes as a machine config.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Have a running OpenShift Container Platform cluster.</li>
+        <li>Log in to the cluster as a user with administrative privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>This procedure describes how to modify <codeph>journald</codeph> rate limiting settings in the <codeph>/etc/systemd/journald.conf</codeph> file and apply them to worker nodes. See the <codeph>journald.conf</codeph> man page for information on how to use that file.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a Butane config file, <codeph>40-worker-custom-journald.bu</codeph>, that includes an <codeph>/etc/systemd/journald.conf</codeph> file with the required settings.
+</cmd>
+        <info>
+          <note type="note">
+            <p>The <xref format="html" href="https://coreos.github.io/butane/specs/" scope="external">Butane version</xref> you specify in the config file should match the OpenShift Container Platform version and always ends in <codeph>0</codeph>. For example, <codeph>5.0.0</codeph>. See "Creating machine configs with Butane" for information about Butane.</p>
+          </note>
+          <codeblock outputclass="language-yaml">variant: openshift
+version: 5.0.0
+metadata:
+  name: 40-worker-custom-journald
+  labels:
+    machineconfiguration.openshift.io/role: worker
+storage:
+  files:
+  - path: /etc/systemd/journald.conf
+    mode: 0644
+    overwrite: true
+    contents:
+      inline: |
+        # Disable rate limiting
+        RateLimitInterval=1s
+        RateLimitBurst=10000
+        Storage=volatile
+        Compress=no
+        MaxRetentionSec=30s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Use Butane to generate a <codeph>MachineConfig</codeph> object file, <codeph>40-worker-custom-journald.yaml</codeph>, containing the configuration to be delivered to the worker nodes:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ butane 40-worker-custom-journald.bu -o 40-worker-custom-journald.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the machine config to the pool:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f 40-worker-custom-journald.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check that the new machine config is applied and that the nodes are not in a degraded state. It might take a few minutes. The worker pool will show the updates in progress, as each node successfully has the new machine config applied:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machineconfigpool</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME   CONFIG             UPDATED UPDATING DEGRADED MACHINECOUNT READYMACHINECOUNT UPDATEDMACHINECOUNT DEGRADEDMACHINECOUNT AGE
+master rendered-master-35 True    False    False    3            3                 3                   0                    34m
+worker rendered-worker-d8 False   True     False    3            1                 1                   0                    34m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To check that the change was applied, you can log in to a worker node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get node | grep worker</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">ip-10-0-0-1.us-east-2.compute.internal   Ready    worker   39m   v0.0.0-master+$Format:%h$</codeblock>
+          <codeblock outputclass="language-terminal">$ oc debug node/ip-10-0-0-1.us-east-2.compute.internal</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Starting pod/ip-10-0-141-142us-east-2computeinternal-debug ...
+...
+sh-4.2# chroot /host
+sh-4.4# cat /etc/systemd/journald.conf
+# Disable rate limiting
+RateLimitInterval=1s
+RateLimitBurst=10000
+Storage=volatile
+Compress=no
+MaxRetentionSec=30s
+sh-4.4# exit</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

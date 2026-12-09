@@ -1,0 +1,414 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-dpf-installing-grafana-for-dts">
+  <title>Install Grafana for DTS metrics visualization</title>
+  <shortdesc>You can install the Grafana Operator and a Grafana instance to provide enhanced visualization for DPU telemetry metrics, including per-DPU filtering and customizable dashboards. You can also deploy a dashboard ConfigMap that adds DTS metrics to the OpenShift Container Platform web console.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have enabled user workload monitoring in OpenShift Container Platform.</li>
+        <li>You have configured the DTS <codeph>ServiceMonitor</codeph> and it is collecting metrics.</li>
+        <li>You have access to the management cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the <codeph>oc</codeph> CLI.</li>
+        <li>You have installed the <codeph>helm</codeph> CLI.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Install the Grafana Operator by using Helm:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ helm upgrade -i grafana-operator oci://ghcr.io/grafana/helm-charts/grafana-operator \
+    --version 5.24.0 \
+    --namespace grafana-operator \
+    --create-namespace</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Pulled: ghcr.io/grafana/helm-charts/grafana-operator:5.24.0
+Digest: sha256:4f69cdaecfed2cc61d4e5f4a8e7142795e9b00997e4bcbd37a8c154a225a2f1f
+Release "grafana-operator" has been upgraded. Happy Helming!
+NAME: grafana-operator
+LAST DEPLOYED: Tue Aug  4 08:51:36 2026
+NAMESPACE: grafana-operator
+STATUS: deployed
+REVISION: 2
+TEST SUITE: None</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Grant OpenShift Route permissions to the Grafana Operator:
+</cmd>
+        <info>
+          <p>The community Grafana Operator requires additional RBAC permissions to manage OpenShift Container Platform routes. Create a file named <codeph>grafana-operator-route-rbac.yaml</codeph> with the following content:</p>
+          <codeblock outputclass="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: grafana-operator-route-manager
+rules:
+- apiGroups:
+  - route.openshift.io
+  resources:
+  - routes
+  - routes/custom-host
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: grafana-operator-route-manager
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: grafana-operator-route-manager
+subjects:
+- kind: ServiceAccount
+  name: grafana-operator
+  namespace: grafana-operator</codeblock>
+          <p>Apply the file:</p>
+          <codeblock outputclass="language-terminal">$ oc apply -f grafana-operator-route-rbac.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">clusterrole.rbac.authorization.k8s.io/grafana-operator-route-manager created
+clusterrolebinding.rbac.authorization.k8s.io/grafana-operator-route-manager created</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create Grafana RBAC for Prometheus access:
+</cmd>
+        <info>
+          <p>Create a <codeph>ServiceAccount</codeph> with a long-lived token and bind it to the <codeph>cluster-monitoring-view</codeph><codeph>ClusterRole</codeph> so Grafana can query the platform Prometheus:</p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: grafana-prometheus-reader
+  namespace: dpf-operator-system
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-prometheus-reader-token
+  namespace: dpf-operator-system
+  annotations:
+    kubernetes.io/service-account.name: grafana-prometheus-reader
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: grafana-prometheus-reader-cluster-monitoring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-monitoring-view
+subjects:
+  - kind: ServiceAccount
+    name: grafana-prometheus-reader
+    namespace: dpf-operator-system</codeblock>
+          <p>Apply the YAML:</p>
+          <codeblock outputclass="language-terminal">$ oc apply -f grafana-rbac.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Deploy the Grafana instance with control-plane scheduling:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: grafana.integreatly.org/v1beta1
+kind: Grafana
+metadata:
+  name: dpf-grafana
+  namespace: dpf-operator-system
+  labels:
+    dashboards: "dpf-grafana"
+spec:
+  route:
+    spec:
+      port:
+        targetPort: grafana
+      tls:
+        termination: edge
+  config:
+    log:
+      mode: "console"
+      level: "info"
+    auth.anonymous:
+      enabled: "true"
+      org_role: "Viewer"
+    security:
+      admin_user: "admin"
+      admin_password: "admin"
+  deployment:
+    spec:
+      template:
+        spec:
+          nodeSelector:
+            node-role.kubernetes.io/control-plane: ""
+          tolerations:
+          - key: node-role.kubernetes.io/master
+            operator: Exists
+            effect: NoSchedule
+          - key: node-role.kubernetes.io/control-plane
+            operator: Exists
+            effect: NoSchedule</codeblock>
+          <p>Apply the YAML:</p>
+          <codeblock outputclass="language-terminal">$ oc apply -f grafana-cr.yaml</codeblock>
+          <note type="warning">
+            <p>The default credentials (<codeph>admin</codeph>/<codeph>admin</codeph>) are suitable for lab environments only. Change the <codeph>admin_password</codeph> for non-lab deployments.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the Prometheus datasource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDatasource
+metadata:
+  name: prometheus
+  namespace: dpf-operator-system
+spec:
+  instanceSelector:
+    matchLabels:
+      dashboards: "dpf-grafana"
+  valuesFrom:
+    - targetPath: "secureJsonData.httpHeaderValue1"
+      valueFrom:
+        secretKeyRef:
+          name: grafana-prometheus-reader-token
+          key: token
+  datasource:
+    name: prometheus
+    type: prometheus
+    uid: prometheus
+    access: proxy
+    url: https://thanos-querier.openshift-monitoring.svc.cluster.local:9091
+    isDefault: true
+    jsonData:
+      tlsSkipVerify: true
+      httpHeaderName1: "Authorization"
+      timeInterval: "30s"
+    secureJsonData:
+      httpHeaderValue1: "Bearer ${token}"</codeblock>
+          <p>Apply the YAML:</p>
+          <codeblock outputclass="language-terminal">$ oc apply -f grafana-datasource.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file named <codeph>dts-grafana-dashboard.yaml</codeph> with the following content:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dpf-dts-grafana-dashboard
+  namespace: dpf-operator-system
+  labels:
+    app.kubernetes.io/part-of: dpf
+data:
+  doca-dpu-telemetry-dts.json: |
+    {
+      "title": "DOCA DPU Telemetry (DTS)",
+      "uid": "doca-dpu-telemetry-dts",
+      "tags": ["dpf", "dpu", "dts", "telemetry"],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "editable": true,
+      "time": {"from": "now-1h", "to": "now"},
+      "refresh": "30s",
+      "templating": {
+        "list": [
+          {
+            "name": "source",
+            "label": "DPU (source)",
+            "type": "query",
+            "datasource": {"type": "prometheus", "uid": "prometheus"},
+            "query": "label_values(current_link_speed, source)",
+            "refresh": 2,
+            "includeAll": true,
+            "multi": true,
+            "current": {"text": "All", "value": "$__all"},
+            "sort": 1
+          }
+        ]
+      },
+      "panels": [
+        {
+          "type": "stat",
+          "title": "PCIe Link Speed (GT/s)",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0},
+          "fieldConfig": {"defaults": {"unit": "none"}, "overrides": []},
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value", "graphMode": "none"},
+          "targets": [
+            {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"},
+             "expr": "current_link_speed{source=~\"$source\"}", "legendFormat": "{{source}} {{hca}}"}
+          ]
+        },
+        {
+          "type": "stat",
+          "title": "PCIe Link Width (lanes)",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 4, "w": 6, "x": 6, "y": 0},
+          "fieldConfig": {"defaults": {"unit": "none"}, "overrides": []},
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value", "graphMode": "none"},
+          "targets": [
+            {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"},
+             "expr": "current_link_width{source=~\"$source\"}", "legendFormat": "{{source}} {{hca}}"}
+          ]
+        },
+        {
+          "type": "stat",
+          "title": "Max PCIe Link Speed (GT/s)",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 4, "w": 6, "x": 12, "y": 0},
+          "fieldConfig": {"defaults": {"unit": "none"}, "overrides": []},
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value", "graphMode": "none"},
+          "targets": [
+            {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"},
+             "expr": "max_link_speed{source=~\"$source\"}", "legendFormat": "{{source}} {{hca}}"}
+          ]
+        },
+        {
+          "type": "stat",
+          "title": "Max PCIe Link Width (lanes)",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 4, "w": 6, "x": 18, "y": 0},
+          "fieldConfig": {"defaults": {"unit": "none"}, "overrides": []},
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value", "graphMode": "none"},
+          "targets": [
+            {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"},
+             "expr": "max_link_width{source=~\"$source\"}", "legendFormat": "{{source}} {{hca}}"}
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "Uplink RX throughput (p0/p1)",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 4},
+          "fieldConfig": {"defaults": {"unit": "bps", "custom": {"drawStyle": "line", "fillOpacity": 10}}, "overrides": []},
+          "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["mean", "max"]}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"},
+             "expr": "sum by(source)(rate({__name__=~\"p[01]_eth_rx_bytes\", source=~\"$source\"}[5m])) * 8",
+             "legendFormat": "{{source}}"}
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "Uplink TX throughput (p0/p1)",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 4},
+          "fieldConfig": {"defaults": {"unit": "bps", "custom": {"drawStyle": "line", "fillOpacity": 10}}, "overrides": []},
+          "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["mean", "max"]}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"},
+             "expr": "sum by(source)(rate({__name__=~\"p[01]_eth_tx_bytes\", source=~\"$source\"}[5m])) * 8",
+             "legendFormat": "{{source}}"}
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "Uplink packets/s (p0/p1 rx+tx)",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 12},
+          "fieldConfig": {"defaults": {"unit": "pps", "custom": {"drawStyle": "line", "fillOpacity": 10}}, "overrides": []},
+          "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["mean", "max"]}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"},
+             "expr": "sum by(source)(rate({__name__=~\"p[01]_eth_rx_packets\", source=~\"$source\"}[5m]))",
+             "legendFormat": "{{source}} rx"},
+            {"refId": "B", "datasource": {"type": "prometheus", "uid": "prometheus"},
+             "expr": "sum by(source)(rate({__name__=~\"p[01]_eth_tx_packets\", source=~\"$source\"}[5m]))",
+             "legendFormat": "{{source}} tx"}
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "Uplink errors &amp; drops/s (p0/p1)",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 12},
+          "fieldConfig": {"defaults": {"unit": "cps", "custom": {"drawStyle": "line", "fillOpacity": 10}}, "overrides": []},
+          "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["max"]}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"},
+             "expr": "sum by(source)(rate({__name__=~\"p[01]_eth_rx_errors\", source=~\"$source\"}[5m])) + sum by(source)(rate({__name__=~\"p[01]_eth_tx_errors\", source=~\"$source\"}[5m])) + sum by(source)(rate({__name__=~\"p[01]_eth_rx_dropped\", source=~\"$source\"}[5m])) + sum by(source)(rate({__name__=~\"p[01]_eth_tx_dropped\", source=~\"$source\"}[5m])) + sum by(source)(rate({__name__=~\"p[01]_eth_rx_crc_errors\", source=~\"$source\"}[5m]))",
+             "legendFormat": "{{source}}"}
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "NIC channel poll/s",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 20},
+          "fieldConfig": {"defaults": {"unit": "cps", "custom": {"drawStyle": "line", "fillOpacity": 10}}, "overrides": []},
+          "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["mean", "max"]}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"},
+             "expr": "rate(ch_poll{source=~\"$source\"}[5m])",
+             "legendFormat": "{{source}} {{device_name}}"}
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "NIC channel events/s",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 20},
+          "fieldConfig": {"defaults": {"unit": "cps", "custom": {"drawStyle": "line", "fillOpacity": 10}}, "overrides": []},
+          "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["mean", "max"]}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"},
+             "expr": "rate(ch_events{source=~\"$source\"}[5m])",
+             "legendFormat": "{{source}} {{device_name}}"}
+          ]
+        }
+      ]
+    }
+---
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: doca-dpu-telemetry-dts
+  namespace: dpf-operator-system
+spec:
+  instanceSelector:
+    matchLabels:
+      dashboards: "dpf-grafana"
+  configMapRef:
+    name: dpf-dts-grafana-dashboard
+    key: doca-dpu-telemetry-dts.json</codeblock>
+          <p>Apply the YAML:</p>
+          <codeblock outputclass="language-terminal">$ oc apply -f dts-grafana-dashboard.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the Grafana Operator is running:
+<codeblock outputclass="language-terminal">$ oc get pods -n grafana-operator</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                               READY   STATUS    RESTARTS   AGE
+grafana-operator-66d8c8c7b-xyz12   1/1     Running   0          5m42s</codeblock></li>
+        <li>Verify that the Grafana instance is running:
+<codeblock outputclass="language-terminal">$ oc get grafana -n dpf-operator-system</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME          AGE
+dpf-grafana   3m15s</codeblock></li>
+        <li>Verify that the Grafana pod is running on a control plane node:
+<codeblock outputclass="language-terminal">$ oc get pods -n dpf-operator-system -o wide | grep grafana</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                             READY   STATUS    RESTARTS   AGE     IP             NODE            NOMINATED NODE   READINESS GATES
+grafana-deployment-7c8b9d-xyz12  1/1     Running   0          2m38s   10.128.0.45   master-node-1   &lt;none&gt;           &lt;none&gt;</codeblock></li>
+        <li>Verify the Grafana route exists:
+<codeblock outputclass="language-terminal">$ oc get route -n dpf-operator-system</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                HOST/PORT                               PATH   SERVICES      PORT      TERMINATION   WILDCARD
+dpf-grafana-route   dpf-grafana-route-dpf-operator-system.apps.cluster.example.com          dpf-grafana   grafana   edge          None</codeblock></li>
+        <li>Access the Grafana web interface:
+<p>Get the Grafana URL:</p><codeblock outputclass="language-terminal">$ echo "https://$(oc -n dpf-operator-system get route dpf-grafana-route -o jsonpath='{.spec.host}')"</codeblock><p>Open the returned URL in a web browser. Use anonymous access (read-only) or sign in with the default credentials (<codeph>admin</codeph>/<codeph>admin</codeph>) for editing capabilities.</p></li>
+        <li>Navigate to the DTS dashboard:
+<ol><li>In Grafana, go to <b>Dashboards</b> and open <b>DOCA DPU Telemetry (DTS)</b>.</li><li>Use the <b>DPU (source)</b> dropdown menu to focus on a specific DPU or select <b>All</b>.</li><li>Adjust the time range by using the <b>time-range</b> control on the dashboard toolbar. The dashboard refreshes every 30 seconds.</li><li>Optional: In the OpenShift Container Platform web console, go to <b>Observe</b> → <b>Dashboards</b> and open <b>DOCA DPU Telemetry (DTS)</b> to view the console-integrated dashboard.</li><li>Review the following metrics:
+<ul><li>PCIe status: current and maximum link speed and width</li><li>Throughput: receive (RX) and transmit (TX) data rates for uplink ports <codeph>p0</codeph> and <codeph>p1</codeph></li><li>Packet rates: packets-per-second statistics with RX and TX breakdown</li><li>Error monitoring: combined error, drop, and CRC error rates</li></ul></li></ol></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

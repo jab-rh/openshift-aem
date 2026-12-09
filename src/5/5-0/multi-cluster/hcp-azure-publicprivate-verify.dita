@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "technicalContent/dtd/task.dtd">
+<task id="GUID-98596e21-688a-4c00-a600-ca72ab00653c">
+  <title>Verifying endpoint accessibility for a PublicAndPrivate hosted cluster on Azure</title>
+  <shortdesc>After you create a hosted cluster on Azure with <codeph>PublicAndPrivate</codeph> topology, you must verify that the Kubernetes API Server endpoint is reachable from both the public internet and the private Azure VNet.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have a running hosted cluster on Azure with <codeph>PublicAndPrivate</codeph> topology.</li>
+        <li>The <codeph>oc</codeph> CLI is installed and authenticated to the cluster management plane.</li>
+        <li>For private VNet verification, you have access to a jump server VM or other host inside the VNet of the hosted cluster, or the ability to use port-forwarding from inside the VNet.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Successful verification confirms that the control plane is healthy, private connectivity resources are provisioned, and DNS is resolving correctly. Verification is crucial, as topology misconfiguration is partially irreversible.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Check the HostedCluster <codeph>Available</codeph> condition to confirm the control plane is running by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get hostedcluster &lt;cluster_name&gt; -n clusters \
+  -o jsonpath='{.status.conditions[?(@.type=="Available")]}'</codeblock>
+          <p>Replace <codeph>&lt;cluster_name&gt;</codeph> with the name of your hosted cluster.</p>
+          <p>Verify that <codeph>"status":"True"</codeph> is displayed in the output.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Retrieve the <codeph>AzurePrivateLinkService</codeph> CR conditions to verify that the private link chain is fully provisioned by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get azureprivatelinkservices -n clusters-&lt;cluster_name&gt; -o yaml</codeblock>
+          <p>Verify that all five conditions are <codeph>True</codeph>:</p>
+          <ul>
+            <li>
+              <codeph>AzureInternalLoadBalancerAvailable</codeph>
+            </li>
+            <li>
+              <codeph>AzurePLSCreated</codeph>
+            </li>
+            <li>
+              <codeph>AzurePrivateEndpointAvailable</codeph>
+            </li>
+            <li>
+              <codeph>AzurePrivateDNSAvailable</codeph>
+            </li>
+            <li>
+              <codeph>AzurePrivateLinkServiceAvailable</codeph>
+              <p>If any condition is <codeph>False</codeph>, see "AzurePrivateLinkService conditions reference" for diagnosis guidance.</p>
+            </li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify DNS resolution of the private API hostname from inside the VNet of the hosted cluster.
+</cmd>
+        <info>
+          <p>From a host inside the VNet, resolve the private API hostname by entering the following command:</p>
+          <codeblock outputclass="language-terminal">$ nslookup &lt;api_hostname_from_kubeconfig&gt;</codeblock>
+          <p>Include only the hostname from the <codeph>server:</codeph> URL of the <codeph>kubeconfig</codeph>, without the <codeph>https://</codeph> prefix or port, and do not append the <codeph>&lt;base_domain&gt;</codeph>. The API hostname must resolve to the Private endpoint IP address from inside the VNet. If the hostname resolves to a public IP, verify that the Private DNS zone is correctly linked to the VNet of the hosted cluster.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm API reachability from the public internet by using the hosted cluster <codeph>kubeconfig</codeph> by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes --kubeconfig &lt;path_to_hosted_cluster_kubeconfig&gt;</codeblock>
+          <p>Replace <codeph>&lt;path_to_hosted_cluster_kubeconfig&gt;</codeph> with the path to the hosted cluster kubeconfig file.</p>
+          <p>A successful node listing confirms that the public Kubernetes API Server endpoint is reachable.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm API reachability from inside the private Azure VNet.
+</cmd>
+        <info>
+          <p>From a jump server VM or other host inside the private Azure VNet, run the following command:</p>
+          <codeblock outputclass="language-terminal">$ oc get nodes --kubeconfig &lt;path_to_hosted_cluster_kubeconfig&gt;</codeblock>
+          <p>A successful node listing confirms that the private Kubernetes API Server endpoint is reachable from within the VNet.</p>
+          <note type="important">
+            <p>By default, private DNS zones are linked only to the hosted cluster’s VNet. If you require DNS resolution from peered VNets, manually link the Private DNS zone to each peered VNet after cluster creation. Failure to link peered VNets results in DNS resolution failures from those networks.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

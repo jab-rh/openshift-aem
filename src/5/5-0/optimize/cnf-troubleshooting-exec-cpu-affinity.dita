@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="troubleshooting-exec-cpu-affinity">
+  <title>Troubleshoot ExecCPUAffinity configuration</title>
+  <shortdesc>If a process initiated by using <codeph>oc exec</codeph> is not being pinned correctly despite the pod meeting the Guaranteed QoS and integer CPU requirements, use the following procedure to verify the configuration at the node level.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with <codeph>cluster-admin</codeph> permissions.</li>
+        <li>You have the OpenShift CLI (<codeph>oc</codeph>) installed.</li>
+        <li>You have identified the node where the pod is running.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Start a debug session for the targeted node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set <codeph>/host</codeph> as the root directory for the debug shell:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># chroot /host</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Inspect the performance runtime configuration file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># cat /etc/crio/crio.conf.d/99-runtimes.conf</codeblock>
+          <p>The following example shows the expected output:</p>
+          <codeblock outputclass="language-toml">[crio.runtime.runtimes.high-performance]
+inherit_default_runtime = true
+exec_cpu_affinity = "first"</codeblock>
+          <note type="note">
+            <p>If <codeph>exec_cpu_affinity = "first"</codeph> is missing, ensure the <codeph>PerformanceProfile</codeph> does not contain the <codeph>performance.openshift.io/exec-cpu-affinity: "disable"</codeph> annotation. If you recently changed the annotation, verify that the MachineConfigPool (MCP) has finished updating.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the live CRI-O configuration to ensure the setting is loaded into memory:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># crio config | grep exec_cpu_affinity</codeblock>
+          <p>The following example shows the expected output:</p>
+          <codeblock outputclass="language-terminal">exec_cpu_affinity = "first"</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>If both the runtime configuration file and live CRI-O configuration show <codeph>exec_cpu_affinity = "first"</codeph>, the ExecCPUAffinity feature is correctly configured. Processes initiated by <codeph>oc exec</codeph> on Guaranteed QoS pods with integer CPU requests are pinned to the first available core.</li>
+        <li>If <codeph>exec_cpu_affinity = "first"</codeph> is missing from either output, check that the <codeph>PerformanceProfile</codeph> does not contain the <codeph>performance.openshift.io/exec-cpu-affinity: "disable"</codeph> annotation and verify that the MachineConfigPool (MCP) has finished updating by running:
+<codeblock outputclass="language-terminal">$ oc get mcp</codeblock><p>All pools should show <codeph>UPDATED=True</codeph> and <codeph>UPDATING=False</codeph>.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

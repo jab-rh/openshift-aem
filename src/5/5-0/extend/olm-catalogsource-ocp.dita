@@ -1,0 +1,191 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="olm-catalogsource">
+  <title>Catalog source</title>
+  <shortdesc>A <i>catalog source</i> represents a store of metadata, typically by referencing an <i>index image</i> stored in a container registry. Operator Lifecycle Manager (OLM) queries catalog sources to discover and install Operators and their dependencies.</shortdesc>
+  <conbody>
+    <p>The software catalog in the OpenShift Container Platform web console also displays the Operators provided by catalog sources.</p>
+    <note type="tip">
+      <p>Cluster administrators can view the full list of Operators provided by an enabled catalog source on a cluster by using the <b>Administration</b> → <b>Cluster Settings</b> → <b>Configuration</b> → <b>OperatorHub</b> page in the web console.</p>
+    </note>
+    <p>The <codeph>spec</codeph> of a <codeph>CatalogSource</codeph> object indicates how to construct a pod or how to communicate with a service that serves the Operator Registry gRPC API.</p>
+    <p>
+      <b>Example <codeph>CatalogSource</codeph> object</b>
+    </p>
+    <codeblock outputclass="language-yaml">﻿apiVersion: operators.coreos.com/v1alpha1
+kind: CatalogSource
+metadata:
+  generation: 1
+  name: example-catalog
+  namespace: openshift-marketplace
+  annotations:
+    olm.catalogImageTemplate:
+      "quay.io/example-org/example-catalog:v{kube_major_version}.{kube_minor_version}.{kube_patch_version}"
+spec:
+  displayName: Example Catalog
+  image: quay.io/example-org/example-catalog:v1
+  priority: -400
+  publisher: Example Org
+  sourceType: grpc
+  grpcPodConfig:
+    securityContextConfig: &lt;security_mode&gt;
+    nodeSelector:
+      custom_label: &lt;label&gt;
+    priorityClassName: system-cluster-critical
+    tolerations:
+      - key: "key1"
+        operator: "Equal"
+        value: "value1"
+        effect: "NoSchedule"
+  updateStrategy:
+    registryPoll:
+      interval: 30m0s
+status:
+  connectionState:
+    address: example-catalog.openshift-marketplace.svc:50051
+    lastConnect: 2021-08-26T18:14:31Z
+    lastObservedState: READY
+  latestImageRegistryPoll: 2021-08-26T18:46:25Z
+  registryService:
+    createdAt: 2021-08-26T16:16:37Z
+    port: 50051
+    protocol: grpc
+    serviceName: example-catalog
+    serviceNamespace: openshift-marketplace</codeblock>
+    <p>where:</p>
+    <dl>
+      <dlentry>
+        <dt>
+          <codeph>metadata.name</codeph>
+        </dt>
+        <dd>Specifies the name for the <codeph>CatalogSource</codeph> object. This value is also used as part of the name for the related pod that is created in the requested namespace.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>metadata.namespace</codeph>
+        </dt>
+        <dd>Specifies the namespace to create the catalog in. To make the catalog available cluster-wide in all namespaces, set this value to <codeph>openshift-marketplace</codeph>. The default Red Hat-provided catalog sources also use the <codeph>openshift-marketplace</codeph> namespace. Otherwise, set the value to a specific namespace to make the Operator only available in that namespace.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>metadata.annotations.olm.catalogImageTemplate</codeph>
+        </dt>
+        <dd>
+          <p>To avoid cluster upgrades potentially leaving Operator installations in an unsupported state or without a continued update path, you can enable automatically changing your Operator catalog’s index image version as part of cluster upgrades. This field is optional.</p>
+          <p>Set the <codeph>olm.catalogImageTemplate</codeph> annotation to your index image name and use one or more of the Kubernetes cluster version variables as shown when constructing the template for the image tag. The annotation overwrites the <codeph>spec.image</codeph> field at run time. See the "Image template for custom catalog sources" section for more details.</p>
+        </dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.displayName</codeph>
+        </dt>
+        <dd>Specifies the display name for the catalog in the web console and CLI.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.image</codeph>
+        </dt>
+        <dd>Specifies the index image for the catalog. Optionally, this spec can be omitted when using the <codeph>olm.catalogImageTemplate</codeph> annotation, which sets the pull spec at run time.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.priority</codeph>
+        </dt>
+        <dd>Specifies the weight for the catalog source. OLM uses the weight for prioritization during dependency resolution. A higher weight indicates the catalog is preferred over lower-weighted catalogs.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.sourceType</codeph>
+        </dt>
+        <dd>
+          <p>Specifies one of the following source types:</p>
+          <div>
+            <ul>
+              <li><codeph>grpc</codeph> with an <codeph>image</codeph> reference: OLM pulls the image and runs the pod, which is expected to serve a compliant API.</li>
+              <li><codeph>grpc</codeph> with an <codeph>address</codeph> field: OLM attempts to contact the gRPC API at the given address. This should not be used in most cases.</li>
+              <li><codeph>configmap</codeph>: OLM parses config map data and runs a pod that can serve the gRPC API over it.</li>
+            </ul>
+          </div>
+        </dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.grpcPodConfig.securityContextConfig</codeph>
+        </dt>
+        <dd>
+          <p>Specifies the pod security admissions (PSA) policy for the catalog source pod. It accepts the values of <codeph>legacy</codeph> or <codeph>restricted</codeph>. If the field is not set, the default value is <codeph>legacy</codeph>. In a future OpenShift Container Platform release, it is planned that the default value will be <codeph>restricted</codeph>.</p>
+          <div>
+            <note type="note">
+              <p>If your catalog cannot run with <codeph>restricted</codeph> permissions, it is recommended that you manually set this field to <codeph>legacy</codeph>.</p>
+            </note>
+          </div>
+        </dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.grpcPodConfig.nodeSelector</codeph>
+        </dt>
+        <dd>Overrides the default node selector for the pod serving the content in <codeph>spec.image</codeph> for <codeph>grpc</codeph> type catalog sources. This field is optional.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.grpcPodConfig.priorityClassName</codeph>
+        </dt>
+        <dd>Overrides the default priority class name for the pod serving the content in <codeph>spec.image</codeph> for <codeph>grpc</codeph> type catalog sources. Kubernetes provides <codeph>system-cluster-critical</codeph> and <codeph>system-node-critical</codeph> priority classes by default. Setting the field to empty (<codeph>""</codeph>) assigns the pod the default priority. Other priority classes can be defined manually. This field is optional.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.grpcPodConfig.tolerations</codeph>
+        </dt>
+        <dd>Overrides the default tolerations for the pod serving the content in <codeph>spec.image</codeph> for <codeph>grpc</codeph> type catalog sources. This field is optional.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.updateStrategy.registryPoll</codeph>
+        </dt>
+        <dd>Specifies how often OLM polls the container registry for updates.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>status.connectionState.lastObservedState</codeph>
+        </dt>
+        <dd>
+          <p>Displays the last observed state of the catalog connection. For example:</p>
+          <div>
+            <ul>
+              <li><codeph>READY</codeph>: A connection is successfully established.</li>
+              <li><codeph>CONNECTING</codeph>: A connection is attempting to establish.</li>
+              <li><codeph>TRANSIENT_FAILURE</codeph>: A temporary problem has occurred while attempting to establish a connection, such as a timeout. The state will eventually switch back to <codeph>CONNECTING</codeph> and try again.</li>
+            </ul>
+          </div>
+        </dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>status.latestImageRegistryPoll</codeph>
+        </dt>
+        <dd>Displays the last time OLM polled the container registry for catalog image updates.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>status.registryService</codeph>
+        </dt>
+        <dd>Displays status information for the catalog’s Operator Registry service.</dd>
+      </dlentry>
+    </dl>
+    <p>Referencing the <codeph>name</codeph> of a <codeph>CatalogSource</codeph> object in a subscription instructs OLM where to search to find a requested Operator:</p>
+    <p>
+      <b>Example <codeph>Subscription</codeph> object referencing a catalog source</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: example-operator
+  namespace: example-namespace
+spec:
+  channel: stable
+  name: example-operator
+  source: example-catalog
+  sourceNamespace: openshift-marketplace</codeblock>
+  </conbody>
+</concept>

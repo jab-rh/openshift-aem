@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="creating-the-vsphere-windows-vm-golden-image">
+  <title>Create a Windows VM golden image for vSphere</title>
+  <shortdesc>You must prepare your vSphere environment for Windows container workloads by creating the vSphere Windows VM golden image.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have created a private/public key pair, which is used to configure key-based authentication in the OpenSSH server. The private key must be configured in the Windows Machine Config Operator (WMCO) namespace so that the WMCO can communicate with the Windows VM.
+<div><p>If you created the key pair on a <ph conref="GUID-1dbe8339-5c47-4395-9c19-a268d0c546cd.dita#common-content/op-system-base-full"/> system, before you can use the public key on a Windows system, make sure the public key is saved using ASCII encoding. For example, the following PowerShell command copies a public key, encoding it for the ASCII character set:</p><codeblock outputclass="language-terminal">C:\&gt; echo "ssh-rsa &lt;ssh_pub_key&gt;" | Out-File &lt;ssh_key_path&gt; -Encoding ascii</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;ssh_pub_key&gt;</codeph></dt><dd>Specifies the SSH public key used to access the cluster.</dd></dlentry><dlentry><dt><codeph>&lt;ssh_key_path&gt;</codeph></dt><dd>Specifies the path to the SSH public key.</dd></dlentry></dl></div><p>See the "Configuring a secret for the Windows Machine Config Operator" section for more details.</p></li>
+      </ul>
+      <note type="note">
+        <p>You must use <xref format="html" href="https://docs.microsoft.com/en-us/powershell/scripting/install/installing-powershell" scope="external">Microsoft PowerShell</xref> commands in several cases when creating your Windows VM. PowerShell commands in this guide are distinguished by the <codeph>PS C:\&gt;</codeph> prefix.</p>
+      </note>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Select a compatible Windows Server version. Currently, the Windows Machine Config Operator (WMCO) stable version supports the following versions:
+</cmd>
+        <info>
+          <div>
+            <ul>
+              <li>Windows Server 2025 Long-Term Servicing Channel</li>
+              <li>Windows Server 2022 Long-Term Servicing Channel with the OS-level container networking patch <xref format="html" href="https://support.microsoft.com/en-us/topic/april-25-2022-kb5012637-os-build-20348-681-preview-2233d69c-d4a5-4be9-8c24-04a450861a8d" scope="external">KB5012637, Microsoft Windows documentation</xref>.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a new VM in the vSphere client using the VM golden image with a compatible Windows Server version. For more information about compatible versions, see the "Windows Machine Config Operator prerequisites" section of the "Red Hat OpenShift support for Windows Containers release notes."
+</cmd>
+        <info>
+          <note type="important">
+            <p>The virtual hardware version for your VM must meet the infrastructure requirements for <ph conref="GUID-1dbe8339-5c47-4395-9c19-a268d0c546cd.dita#common-content/product-title"/>. For more information, see the "VMware vSphere infrastructure requirements" section in the <ph conref="GUID-1dbe8339-5c47-4395-9c19-a268d0c546cd.dita#common-content/product-title"/> documentation. Also, you can refer to VMware’s documentation on <xref format="html" href="https://kb.vmware.com/s/article/1003746" scope="external">virtual machine hardware versions</xref>.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Install and configure VMware Tools version 11.0.6 or greater on the Windows VM. See the <xref format="html" href="https://docs.vmware.com/en/VMware-Tools/index.html" scope="external">VMware Tools documentation</xref> for more information.</cmd>
+      </step>
+      <step>
+        <cmd>After installing VMware Tools on the Windows VM, verify the following:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>The <codeph>C:\ProgramData\VMware\VMware Tools\tools.conf</codeph> file exists with the following entry:
+</cmd>
+            <info>
+              <codeblock outputclass="language-ini">exclude-nics=</codeblock>
+              <p>If the <codeph>tools.conf</codeph> file does not exist, create it with the <codeph>exclude-nics</codeph> option uncommented and set as an empty value.</p>
+              <p>This entry ensures the cloned vNIC generated on the Windows VM by the hybrid-overlay is not ignored.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>The Windows VM has a valid IP address in vCenter:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">C:\&gt; ipconfig</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>The VMTools Windows service is running:
+</cmd>
+            <info>
+              <codeblock outputclass="language-posh">PS C:\&gt; Get-Service -Name VMTools | Select Status, StartType</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Install and configure the OpenSSH Server on the Windows VM. See Microsoft’s documentation on <xref format="html" href="https://docs.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse" scope="external">installing OpenSSH</xref> for more details.</cmd>
+      </step>
+      <step>
+        <cmd>Set up SSH access for an administrative user. See Microsoft’s documentation on the <xref format="html" href="https://docs.microsoft.com/en-us/windows-server/administration/openssh/openssh_keymanagement#administrative-user" scope="external">Administrative user</xref> to do this.
+</cmd>
+        <info>
+          <note type="important">
+            <p>The public key used in the instructions must correspond to the private key you create later in the WMCO namespace that holds your secret. See the "Configuring a secret for the Windows Machine Config Operator" section for more details.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>You must create a new firewall rule in the Windows VM that allows incoming connections for container logs. Run the following PowerShell command to create the firewall rule on TCP port 10250:
+</cmd>
+        <info>
+          <codeblock outputclass="language-posh">PS C:\&gt; New-NetFirewallRule -DisplayName "ContainerLogsPort" -LocalPort 10250 -Enabled True -Direction Inbound -Protocol TCP -Action Allow -EdgeTraversalPolicy Allow</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Clone the Windows VM so it is a reusable image. Follow the VMware documentation on how to <xref format="html" href="https://docs.vmware.com/en/VMware-vSphere/7.0/com.vmware.vsphere.vm_admin.doc/GUID-1E185A80-0B97-4B46-A32B-3EF8F309BEED.html" scope="external">clone an existing virtual machine</xref> for more details.</cmd>
+      </step>
+      <step>
+        <cmd>In the cloned Windows VM, run the <xref format="html" href="https://docs.microsoft.com/en-us/windows-hardware/manufacture/desktop/sysprep--generalize--a-windows-installation" scope="external">Windows Sysprep tool</xref>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">C:\&gt; C:\Windows\System32\Sysprep\sysprep.exe /generalize /oobe /shutdown /unattend:&lt;path_to_unattend.xml&gt;</codeblock>
+          <p>Replace <codeph>&lt;path_to_unattend.xml&gt;</codeph> with the path to your <codeph>unattend.xml</codeph> file.</p>
+          <note type="note">
+            <p>There is a limit on how many times you can run the <codeph>sysprep</codeph> command on a Windows image. Consult Microsoft’s <xref format="html" href="https://docs.microsoft.com/en-us/windows-hardware/manufacture/desktop/sysprep--generalize--a-windows-installation#limits-on-how-many-times-you-can-run-sysprep" scope="external">documentation</xref> for more information.</p>
+          </note>
+          <p>An example <codeph>unattend.xml</codeph> is provided, which maintains all the changes needed for the WMCO. You must modify this example; it cannot be used directly.</p>
+          <p>
+            <b>Example <codeph>unattend.xml</codeph></b>
+          </p>
+          <codeblock outputclass="language-xml">&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;unattend xmlns="urn:schemas-microsoft-com:unattend"&gt;
+   &lt;settings pass="specialize"&gt;
+      &lt;component xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="Microsoft-Windows-International-Core" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS"&gt;
+         &lt;InputLocale&gt;0409:00000409&lt;/InputLocale&gt;
+         &lt;SystemLocale&gt;en-US&lt;/SystemLocale&gt;
+         &lt;UILanguage&gt;en-US&lt;/UILanguage&gt;
+         &lt;UILanguageFallback&gt;en-US&lt;/UILanguageFallback&gt;
+         &lt;UserLocale&gt;en-US&lt;/UserLocale&gt;
+      &lt;/component&gt;
+      &lt;component xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="Microsoft-Windows-Security-SPP-UX" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS"&gt;
+         &lt;SkipAutoActivation&gt;true&lt;/SkipAutoActivation&gt;
+      &lt;/component&gt;
+      &lt;component xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="Microsoft-Windows-SQMApi" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS"&gt;
+         &lt;CEIPEnabled&gt;0&lt;/CEIPEnabled&gt;
+      &lt;/component&gt;
+      &lt;component xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS"&gt;
+         &lt;ComputerName&gt;winhost&lt;/ComputerName&gt;
+      &lt;/component&gt;
+   &lt;/settings&gt;
+   &lt;settings pass="oobeSystem"&gt;
+      &lt;component xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS"&gt;
+         &lt;AutoLogon&gt;
+            &lt;Enabled&gt;false&lt;/Enabled&gt;
+         &lt;/AutoLogon&gt;
+         &lt;OOBE&gt;
+            &lt;HideEULAPage&gt;true&lt;/HideEULAPage&gt;
+            &lt;HideLocalAccountScreen&gt;true&lt;/HideLocalAccountScreen&gt;
+            &lt;HideOEMRegistrationScreen&gt;true&lt;/HideOEMRegistrationScreen&gt;
+            &lt;HideOnlineAccountScreens&gt;true&lt;/HideOnlineAccountScreens&gt;
+            &lt;HideWirelessSetupInOOBE&gt;true&lt;/HideWirelessSetupInOOBE&gt;
+            &lt;NetworkLocation&gt;Work&lt;/NetworkLocation&gt;
+            &lt;ProtectYourPC&gt;1&lt;/ProtectYourPC&gt;
+            &lt;SkipMachineOOBE&gt;true&lt;/SkipMachineOOBE&gt;
+            &lt;SkipUserOOBE&gt;true&lt;/SkipUserOOBE&gt;
+         &lt;/OOBE&gt;
+         &lt;RegisteredOrganization&gt;Organization&lt;/RegisteredOrganization&gt;
+         &lt;RegisteredOwner&gt;Owner&lt;/RegisteredOwner&gt;
+         &lt;DisableAutoDaylightTimeSet&gt;false&lt;/DisableAutoDaylightTimeSet&gt;
+         &lt;TimeZone&gt;Eastern Standard Time&lt;/TimeZone&gt;
+         &lt;UserAccounts&gt;
+            &lt;AdministratorPassword&gt;
+               &lt;Value&gt;MyPassword&lt;/Value&gt;
+               &lt;PlainText&gt;true&lt;/PlainText&gt;
+            &lt;/AdministratorPassword&gt;
+         &lt;/UserAccounts&gt;
+      &lt;/component&gt;
+   &lt;/settings&gt;
+&lt;/unattend&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;ComputerName&gt;</codeph>
+              </dt>
+              <dd>Replace the <codeph>winhost</codeph> placeholder with a computer name, which must follow the Kubernetes' names specification. These specifications also apply to Guest OS customization performed on the resulting template while creating new VMs. For more information, see "Object Names and IDs specification (Kubernetes documentation)".</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;AutoLogon&gt;.&lt;Enabled&gt;</codeph>
+              </dt>
+              <dd>When <codeph>false</codeph>, automatic logon is disabled to avoid the security issue of leaving an open terminal with Administrator privileges at boot. This is the default value and must not be changed.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;UserAccounts&gt;.&lt;AdministratorPassword&gt;.&lt;Value&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Replace the <codeph>MyPassword</codeph> placeholder with the password for the Administrator account. This prevents the built-in Administrator account from having a blank password by default. Follow Microsoft’s best practices for choosing a password. For more information on Microsoft’s best practices, see "Password must meet complexity requirements (Microsoft documentation)".</p>
+                <p>After the Sysprep tool has completed, the Windows VM will power off. You must not use or power on this VM anymore.</p>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Convert the Windows VM to a template in vCenter. For more information, see "vSphere Virtual Machine Administration (vSphere documentation)".</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

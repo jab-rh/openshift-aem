@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-azure-etcd-snapshot-setup">
+  <title>Setting up backup and restore for hosted control planes on Azure</title>
+  <shortdesc>Set up your hosted control planes on Azure environment to run automated backups.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <!-- <li>You installed OADP 1.6 on the management cluster. For more information, see <xref href="GUID-dd290582-62b4-4584-82be-1824d7bf41a8.dita#installing-oadp-azure">Configuring OADP with Azure</xref>.</li> -->
+        <li>You created an Azure Blob Storage account and container that are accessible from the management cluster.</li>
+        <li>You have a Kubernetes secret containing the Azure credentials. For more information, see step 1 in <xref href="hcp-azure-automated-dr-setup.dita#hcp-azure-automated-dr-setup">Setting up automated disaster recovery for hosted control planes on Azure</xref>.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>OpenShift API for Data Protection (OADP) 1.6 with the built-in <codeph>hypershift</codeph> plugin is the supported backup and restore solution for hosted control planes on Azure. The <codeph>hypershift</codeph> plugin is included in OADP 1.6 by default and does not require a custom plugin image.</p>
+      <p>The plugin supports two backup modes:</p>
+      <dl>
+        <dlentry>
+          <dt>Volume snapshot backup</dt>
+          <dd>Captures persistent volume data by using CSI snapshots. This mode backs up etcd storage volumes and does not require the <codeph>HCPEtcdBackup</codeph> feature gate. For volume snapshot backup procedures, see "Automated disaster recovery for hosted control planes on Azure".</dd>
+        </dlentry>
+        <dlentry>
+          <dt>etcd snapshot backup</dt>
+          <dd>Captures a point-in-time etcd snapshot and stores the snapshot URL in the <codeph>HostedCluster.status.lastSuccessfulEtcdBackupURL</codeph> specification. The OADP plugin injects this URL automatically at restore time. This mode requires the <codeph>HCPEtcdBackup</codeph> feature gate and is available as a Technology Preview feature.</dd>
+        </dlentry>
+      </dl>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>To configure automated backups, enter the <codeph>hcp create oadp-schedule</codeph> command. The following example shows how to schedule daily backups. </cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ hcp create oadp-schedule \
+  --hc-name &lt;hosted_cluster_name&gt; \
+  --hc-namespace &lt;hosted_cluster_namespace&gt; \
+  --storage-location azure-blob \
+  --schedule "0 2 * * *"
+  --use-etcd-snapshot</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt> <codeph>--hc-name</codeph> </dt>
+              <dd>Specifies the name of the <codeph>HostedCluster</codeph> resource to back up.</dd>
+            </dlentry>
+            <dlentry>
+              <dt> <codeph>--hc-namespace</codeph> </dt>
+              <dd>Specifies the namespace of the <codeph>HostedCluster</codeph> resource.</dd>
+            </dlentry>
+            <dlentry>
+              <dt> <codeph>--use-etcd-snapshot</codeph> </dt>
+              <dd>Specifies that you want to use the etcd snapshot method. If you are using CSI snapshot, do not include this flag.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps-unordered>
+    <result>
+      <ol>
+        <li>Check the status of the most recent Velero backup by entering the following command:
+          <codeblock outputclass="language-terminal">$ oc get backups.velero.io -n openshift-adp -o wide</codeblock>
+        </li>
+        <li>Inspect Velero logs for errors by entering the following command:
+          <codeblock outputclass="language-terminal">$ oc logs -n openshift-adp deployment/velero</codeblock>
+        </li>
+        <li>Verify that the <codeph>HostedCluster</codeph> resource status reports a successful etcd backup URL by entering the following command:
+          <codeblock outputclass="language-terminal">$ oc get hostedcluster &lt;hosted_cluster_name&gt; -n &lt;hosted_cluster_namespace&gt; \
+  -o jsonpath='{.status.lastSuccessfulEtcdBackupURL}'</codeblock>
+          <p>A non-empty URL confirms that the etcd snapshot was captured and stored successfully.</p>
+        </li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

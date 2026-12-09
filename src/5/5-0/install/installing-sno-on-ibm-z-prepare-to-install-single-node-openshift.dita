@@ -1,0 +1,314 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installing-sno-on-ibm-z_prepare-to-install-single-node-openshift">
+  <title>Installing single-node OpenShift with z/VM on IBM Z and IBM LinuxONE</title>
+  <shortdesc>You can install single-node OpenShift with z/VM on IBM Z and IBM LinuxONE.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed <codeph>podman</codeph>.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Set the OpenShift Container Platform version by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ OCP_VERSION=&lt;ocp_version&gt;</codeblock>
+          <p>Replace <codeph>&lt;ocp_version&gt;</codeph> with the current version. For example, <codeph>latest-5.0</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the host architecture by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ARCH=&lt;architecture&gt;</codeblock>
+          <p>Replace <codeph>&lt;architecture&gt;</codeph> with the target host architecture <codeph>s390x</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Download the OpenShift Container Platform client (<codeph>oc</codeph>) and make it available for use by entering the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -k https://mirror.openshift.com/pub/openshift-v4/${ARCH}/clients/ocp/${OCP_VERSION}/openshift-client-linux.tar.gz -o oc.tar.gz</codeblock>
+          <codeblock outputclass="language-terminal">$ tar zxf oc.tar.gz</codeblock>
+          <codeblock outputclass="language-terminal">$ chmod +x oc</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Download the OpenShift Container Platform installer and make it available for use by entering the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -k https://mirror.openshift.com/pub/openshift-v4/${ARCH}/clients/ocp/${OCP_VERSION}/openshift-install-linux.tar.gz -o openshift-install-linux.tar.gz</codeblock>
+          <codeblock outputclass="language-terminal">$ tar zxvf openshift-install-linux.tar.gz</codeblock>
+          <codeblock outputclass="language-terminal">$ chmod +x openshift-install</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Prepare the <codeph>install-config.yaml</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+baseDomain: &lt;domain&gt;
+compute:
+- name: worker
+  replicas: 0
+controlPlane:
+  name: master
+  replicas: 1
+metadata:
+  name: &lt;name&gt;
+networking:
+  clusterNetwork:
+  - cidr: 10.128.0.0/14
+    hostPrefix: 23
+  machineNetwork:
+  - cidr: 10.0.0.0/16
+  networkType: OVNKubernetes
+  serviceNetwork:
+  - 172.30.0.0/16
+platform:
+  none: {}
+bootstrapInPlace:
+  installationDisk: /dev/disk/by-id/&lt;disk_id&gt;
+pullSecret: '&lt;pull_secret&gt;'
+sshKey: |
+  &lt;ssh_key&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>baseDomain</codeph>
+              </dt>
+              <dd>Specifies the cluster domain name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>compute.replicas</codeph>
+              </dt>
+              <dd>Specifies the <codeph>compute</codeph> replicas to <codeph>0</codeph>. This makes the control plane node schedulable.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>controlPlane.replicas</codeph>
+              </dt>
+              <dd>Specifies the <codeph>controlPlane</codeph> replicas to <codeph>1</codeph>. In conjunction with the previous <codeph>compute</codeph> setting, this setting ensures the cluster runs on a single node.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies the cluster name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>networking</codeph>
+              </dt>
+              <dd>Specifies the <codeph>networking</codeph> details. OVN-Kubernetes is the only allowed network plugin type for single-node clusters.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>machineNetwork.cidr</codeph>
+              </dt>
+              <dd>Specifies the <codeph>cidr</codeph> value to match the subnet of the single-node OpenShift cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>bootstrapInPlace.installationDisk</codeph>
+              </dt>
+              <dd>Specifies the path to the installation disk drive, for example, <codeph>/dev/disk/by-id/wwn-0x64cd98f04fde100024684cf3034da5c2</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>pullSecret</codeph>
+              </dt>
+              <dd>Specifies the <codeph>pullSecret</codeph> parameter. Copy the pull secret from Red Hat OpenShift Cluster Manager (https://console.redhat.com/openshift/install/pull-secret) and add the contents to this configuration setting.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>sshKey</codeph>
+              </dt>
+              <dd>Specifies the <codeph>sshKey</codeph> parameter. Add the public SSH key from the administration host so that you can log in to the cluster after installation.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Generate OpenShift Container Platform assets by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ mkdir ocp</codeblock>
+          <codeblock outputclass="language-terminal">$ cp install-config.yaml ocp</codeblock>
+          <codeblock outputclass="language-terminal">$ ./openshift-install --dir=ocp create single-node-ignition-config</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Obtain the RHEL <codeph>kernel</codeph>, <codeph>initramfs</codeph>, and <codeph>rootfs</codeph>  artifacts from the "Product Downloads" page on the Red Hat Customer Portal or from the "RHCOS image mirror" page.
+</cmd>
+        <info>
+          <note type="important">
+            <p>The RHCOS images might not change with every release of OpenShift Container Platform. You must download images with the highest version that is less than or equal to the OpenShift Container Platform version that you install. Only use the appropriate <codeph>kernel</codeph>, <codeph>initramfs</codeph>, and <codeph>rootfs</codeph> artifacts described in the following procedure.</p>
+          </note>
+          <p>The file names contain the OpenShift Container Platform version number. They resemble the following examples:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>kernel</codeph>
+              </dt>
+              <dd>
+                <codeph>rhcos-&lt;version&gt;-live-kernel-&lt;architecture&gt;</codeph>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>initramfs</codeph>
+              </dt>
+              <dd>
+                <codeph>rhcos-&lt;version&gt;-live-initramfs.&lt;architecture&gt;.img</codeph>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>rootfs</codeph>
+              </dt>
+              <dd>
+                <p>
+                  <codeph>rhcos-&lt;version&gt;-live-rootfs.&lt;architecture&gt;.img</codeph>
+                </p>
+                <note type="note">
+                  <p>The <codeph>rootfs</codeph> image is the same for FCP and DASD.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Move the following artifacts and files to an HTTP or HTTPS server:
+</cmd>
+        <info>
+          <ul>
+            <li>Downloaded RHEL live <codeph>kernel</codeph>, <codeph>initramfs</codeph>, and <codeph>rootfs</codeph> artifacts</li>
+            <li>Ignition files</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create parameter files for a particular virtual machine:
+</cmd>
+        <info>
+          <p>
+            <b>Example parameter file</b>
+          </p>
+          <codeblock outputclass="language-terminal">cio_ignore=all,!condev rd.neednet=1 \
+console=ttysclp0 \
+ignition.firstboot ignition.platform.id=metal \
+ignition.config.url=http://&lt;http_server&gt;:8080/ignition/bootstrap-in-place-for-live-iso.ign \
+coreos.live.rootfs_url=http://&lt;http_server&gt;/rhcos-&lt;version&gt;-live-rootfs.&lt;architecture&gt;.img \
+ip=&lt;ip&gt;::&lt;gateway&gt;:&lt;mask&gt;:&lt;hostname&gt;::none nameserver=&lt;dns&gt; \
+rd.znet=qeth,0.0.bdd0,0.0.bdd1,0.0.bdd2,layer2=1 \
+rd.dasd=0.0.4411 \
+rd.zfcp=0.0.8001,0x50050763040051e3,0x4000406300000000 \
+zfcp.allow_lun_scan=0</codeblock>
+          <div>
+            <ul>
+              <li>For the <codeph>ignition.config.url=</codeph> parameter, specify the Ignition file for the machine role. Only HTTP and HTTPS protocols are supported.</li>
+              <li>For the <codeph>coreos.live.rootfs_url=</codeph> artifact, specify the matching <codeph>rootfs</codeph> artifact for the <codeph>kernel`and `initramfs</codeph> you are booting. Only HTTP and HTTPS protocols are supported.</li>
+              <li>For the <codeph>ip=</codeph> parameter, assign the IP address automatically using DHCP or manually as described in "Installing a cluster with z/VM on IBM Z® and IBM® LinuxONE".</li>
+              <li>For installations on DASD-type disks, use <codeph>rd.dasd=</codeph> to specify the DASD where RHCOS is to be installed. Omit this entry for FCP-type disks.</li>
+              <li>For installations on FCP-type disks, use <codeph>rd.zfcp=&lt;adapter&gt;,&lt;wwpn&gt;,&lt;lun&gt;</codeph> to specify the FCP disk where RHCOS is to be installed. Omit this entry for DASD-type disks.</li>
+            </ul>
+          </div>
+          <p>Leave all other parameters unchanged.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Transfer the following artifacts, files, and images to z/VM. For example by using FTP:
+</cmd>
+        <info>
+          <ul>
+            <li><codeph>kernel</codeph> and <codeph>initramfs</codeph> artifacts</li>
+            <li>Parameter files</li>
+            <li>RHCOS images
+<p>For details about how to transfer the files with FTP and boot from the virtual reader, see "Installing under Z/VM" in the RHCOS documentation.</p></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Punch the files to the virtual reader of the z/VM guest virtual machine that is to become your bootstrap node.</cmd>
+      </step>
+      <step>
+        <cmd>Log in to CMS on the bootstrap machine.</cmd>
+      </step>
+      <step>
+        <cmd>IPL the bootstrap machine from the reader by running the following command:
+</cmd>
+        <info>
+          <codeblock>$ cp ipl c</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>After the first reboot of the virtual machine, run the following commands directly after one another:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>To boot a DASD device after first reboot, run the following commands:
+</cmd>
+            <info>
+              <div>
+                <codeblock outputclass="language-terminal">$ cp i &lt;devno&gt; clear loadparm prompt</codeblock>
+                <p>Replace <codeph>&lt;devno&gt;</codeph> with the device number of the boot device as seen by the guest.</p>
+                <codeblock outputclass="language-terminal">$ cp vi vmsg 0 &lt;kernel_parameters&gt;</codeblock>
+                <p>Replace <codeph>&lt;kernel_parameters&gt;</codeph> with a set of kernel parameters to be stored as system control program data (SCPDATA). When booting Linux, these kernel parameters are concatenated to the end of the existing kernel parameters that are used by your boot configuration. The combined parameter string must not exceed 896 characters.</p>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>To boot an FCP device after first reboot, run the following commands:
+</cmd>
+            <info>
+              <div>
+                <codeblock outputclass="language-terminal">$ cp set loaddev portname &lt;wwpn&gt; lun &lt;lun&gt;</codeblock>
+                <p>Replace <codeph>&lt;wwpn&gt;</codeph> with the target port and <codeph>&lt;lun&gt;</codeph> with the logical unit in hexadecimal format.</p>
+                <codeblock outputclass="language-terminal">$ cp set loaddev bootprog &lt;n&gt;</codeblock>
+                <p>Replace <codeph>&lt;n&gt;</codeph> with the kernel to be booted.</p>
+                <codeblock outputclass="language-terminal">$ cp set loaddev scpdata {APPEND|NEW} '&lt;kernel_parameters&gt;'</codeblock>
+                <p>where:</p>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;kernel_parameters&gt;</codeph>
+                    </dt>
+                    <dd>Specifies a set of kernel parameters to be stored as system control program data (SCPDATA). When booting Linux, these kernel parameters are concatenated to the end of the existing kernel parameters that are used by your boot configuration. The combined parameter string must not exceed 896 characters.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;APPEND|NEW&gt;</codeph>
+                    </dt>
+                    <dd>Optional: Specify <codeph>APPEND</codeph> to append kernel parameters to existing SCPDATA. This is the default. Specify <codeph>NEW</codeph> to replace existing SCPDATA.</dd>
+                  </dlentry>
+                </dl>
+                <codeblock outputclass="language-terminal">$ cp set loaddev scpdata 'rd.zfcp=0.0.8001,0x500507630a0350a4,0x4000409D00000000
+ip=encbdd0:dhcp::02:00:00:02:34:02 rd.neednet=1'</codeblock>
+                <p>To start the IPL and boot process, run the following command:</p>
+                <codeblock outputclass="language-terminal">$ cp i &lt;devno&gt;</codeblock>
+                <p>Replace <codeph>&lt;devno&gt;</codeph> with the device number of the boot device as seen by the guest.</p>
+              </div>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+  <related-links>
+    <link format="html" href="https://access.redhat.com/downloads/content/290" scope="external">
+      <linktext>Product Downloads</linktext>
+    </link>
+    <link format="html" href="https://mirror.openshift.com/pub/openshift-v4/s390x/dependencies/rhcos/latest/" scope="external">
+      <linktext>RHCOS image mirror</linktext>
+    </link>
+    <link format="html" href="https://access.redhat.com/documentation/en-us/red_hat_enterprise_linux/7/html/installation_guide/sect-installing-zvm-s390" scope="external">
+      <linktext>Installing under Z/VM</linktext>
+    </link>
+  </related-links>
+</task>

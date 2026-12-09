@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ipi-install-establishing-communication-between-subnets_install-a-bare-metal-ipi-cluster">
+  <title>Establishing communication between subnets</title>
+  <shortdesc>In a typical OpenShift Container Platform cluster setup, all nodes, including the control plane and compute nodes, reside in the same network. However, for edge computing scenarios, it can be beneficial to locate compute nodes closer to the edge.</shortdesc>
+  <taskbody>
+    <context>
+      <p>This often involves using different network segments or subnets for the remote nodes than the subnet used by the control plane and local compute nodes. Such a setup can reduce latency for the edge and allow for enhanced scalability.</p>
+      <p>Before installing OpenShift Container Platform, you must configure the network properly to ensure that the edge subnets containing the remote nodes can reach the subnet containing the control plane nodes and receive traffic from the control plane too.</p>
+      <note type="important">
+        <p>During cluster installation, assign permanent IP addresses to nodes in the network configuration of the <codeph>install-config.yaml</codeph> configuration file. If you do not do this, nodes might get assigned a temporary IP address that can impact how traffic reaches the nodes. For example, if a node has a temporary IP address assigned to it and you configured a bonded interface for a node, the bonded interface might receive a different IP address.</p>
+      </note>
+      <p>You can run control plane nodes in the same subnet or multiple subnets by configuring a user-managed load balancer in place of the default load balancer. With a multiple subnet environment, you can reduce the risk of your OpenShift Container Platform cluster from failing because of a hardware failure or a network outage. For more information, see "Services for a user-managed load balancer" and "Configuring a user-managed load balancer".</p>
+      <p>Running control plane nodes in a multiple subnet environment requires completion of the following key tasks:</p>
+      <ul>
+        <li>Configuring a user-managed load balancer instead of the default load balancer by specifying <codeph>UserManaged</codeph> in the <codeph>loadBalancer.type</codeph> parameter of the <codeph>install-config.yaml</codeph> file.</li>
+        <li>Configuring a user-managed load balancer address in the <codeph>ingressVIPs</codeph> and <codeph>apiVIPs</codeph> parameters of the <codeph>install-config.yaml</codeph> file.</li>
+        <li>Adding the multiple subnet Classless Inter-Domain Routing (CIDR) and the user-managed load balancer IP addresses to the <codeph>networking.machineNetworks</codeph> parameter in the <codeph>install-config.yaml</codeph> file.</li>
+      </ul>
+      <note type="note">
+        <p>Deploying a cluster with multiple subnets requires using virtual media, such as <codeph>redfish-virtualmedia</codeph> and <codeph>idrac-virtualmedia</codeph>.</p>
+      </note>
+      <p>This procedure details the network configuration required to allow the remote compute nodes in the second subnet to communicate effectively with the control plane nodes in the first subnet and to allow the control plane nodes in the first subnet to communicate effectively with the remote compute nodes in the second subnet.</p>
+      <p>In this procedure, the cluster spans two subnets:</p>
+      <ul>
+        <li>The first subnet (<codeph>10.0.0.0</codeph>) contains the control plane and local compute nodes.</li>
+        <li>The second subnet (<codeph>192.168.0.0</codeph>) contains the edge compute nodes.</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Configure the first subnet to communicate with the second subnet:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Log in as <codeph>root</codeph> to a control plane node by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ sudo su -</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Get the name of the network interface by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal"># nmcli dev status</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add a route to the second subnet (<codeph>192.168.0.0</codeph>) via the gateway by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal"># nmcli connection modify &lt;interface_name&gt; +ipv4.routes "192.168.0.0/24 via &lt;gateway&gt;"</codeblock>
+              <p>Replace <codeph>&lt;interface_name&gt;</codeph> with the interface name. Replace <codeph>&lt;gateway&gt;</codeph> with the IP address of the actual gateway.</p>
+              <p>
+                <b>Example</b>
+              </p>
+              <codeblock outputclass="language-terminal"># nmcli connection modify eth0 +ipv4.routes "192.168.0.0/24 via 192.168.0.1"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the changes by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal"># nmcli connection up &lt;interface_name&gt;</codeblock>
+              <p>Replace <codeph>&lt;interface_name&gt;</codeph> with the interface name.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify the routing table to ensure the route has been added successfully:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal"># ip route</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Repeat the previous steps for each control plane node in the first subnet.
+</cmd>
+            <info>
+              <note type="note">
+                <p>Adjust the commands to match your actual interface names and gateway.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Configure the second subnet to communicate with the first subnet:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Log in as <codeph>root</codeph> to a remote compute node by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ sudo su -</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Get the name of the network interface by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal"># nmcli dev status</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add a route to the first subnet (<codeph>10.0.0.0</codeph>) via the gateway by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal"># nmcli connection modify &lt;interface_name&gt; +ipv4.routes "10.0.0.0/24 via &lt;gateway&gt;"</codeblock>
+              <p>Replace <codeph>&lt;interface_name&gt;</codeph> with the interface name. Replace <codeph>&lt;gateway&gt;</codeph> with the IP address of the actual gateway.</p>
+              <p>
+                <b>Example</b>
+              </p>
+              <codeblock outputclass="language-terminal"># nmcli connection modify eth0 +ipv4.routes "10.0.0.0/24 via 10.0.0.1"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the changes by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal"># nmcli connection up &lt;interface_name&gt;</codeblock>
+              <p>Replace <codeph>&lt;interface_name&gt;</codeph> with the interface name.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify the routing table to ensure the route has been added successfully by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal"># ip route</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Repeat the previous steps for each compute node in the second subnet.
+</cmd>
+            <info>
+              <note type="note">
+                <p>Adjust the commands to match your actual interface names and gateway.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>After you have configured the networks, test the connectivity to ensure the remote nodes can reach the control plane nodes and the control plane nodes can reach the remote nodes.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>From the control plane nodes in the first subnet, ping a remote node in the second subnet by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ping &lt;remote_node_ip_address&gt;</codeblock>
+              <p>If the ping is successful, it means the control plane nodes in the first subnet can reach the remote nodes in the second subnet. If you do not receive a response, review the network configurations and repeat the procedure for the node.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>From the remote nodes in the second subnet, ping a control plane node in the first subnet by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ping &lt;control_plane_node_ip_address&gt;</codeblock>
+              <p>If the ping is successful, it means the remote compute nodes in the second subnet can reach the control plane in the first subnet. If you do not receive a response, review the network configurations and repeat the procedure for the node.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

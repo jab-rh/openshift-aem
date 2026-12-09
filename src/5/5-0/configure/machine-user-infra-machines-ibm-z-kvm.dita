@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="machine-user-infra-machines-ibm-z-kvm">
+  <title>Creating RHCOS machines using <codeph>virt-install</codeph></title>
+  <shortdesc>You can create more Red Hat Enterprise Linux CoreOS (RHCOS) compute machines for your cluster by using <codeph>virt-install</codeph>.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have at least one LPAR running on RHEL 8.7 or later with KVM, referred to as RHEL KVM host in this procedure.</li>
+        <li>The KVM/QEMU hypervisor is installed on the RHEL KVM host.</li>
+        <li>You have a domain name server (DNS) that can perform hostname and reverse lookup for the nodes.</li>
+        <li>An HTTP or HTTPS server is set up.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Extract the Ignition config file from the cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc extract -n openshift-machine-api secret/worker-user-data-managed --keys=userData --to=- &gt; worker.ign</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Upload the <codeph>worker.ign</codeph> Ignition config file you exported from your cluster to your HTTP server. Note the URL of this file.</cmd>
+      </step>
+      <step>
+        <cmd>You can validate that the Ignition file is available on the URL. The following example gets the Ignition config file for the compute node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -k http://&lt;HTTP_server&gt;/worker.ign</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Download the RHEL live <codeph>kernel</codeph>, <codeph>initramfs</codeph>, and <codeph>rootfs</codeph> files by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"> $ curl -LO $(oc -n openshift-machine-config-operator get configmap/coreos-bootimages -o jsonpath='{.data.stream}' \
+| jq -r '.architectures.s390x.artifacts.metal.formats.pxe.kernel.location')</codeblock>
+          <codeblock outputclass="language-terminal">$ curl -LO $(oc -n openshift-machine-config-operator get configmap/coreos-bootimages -o jsonpath='{.data.stream}' \
+| jq -r '.architectures.s390x.artifacts.metal.formats.pxe.initramfs.location')</codeblock>
+          <codeblock outputclass="language-terminal">$ curl -LO $(oc -n openshift-machine-config-operator get configmap/coreos-bootimages -o jsonpath='{.data.stream}' \
+| jq -r '.architectures.s390x.artifacts.metal.formats.pxe.rootfs.location')</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Move the downloaded RHEL live <codeph>kernel</codeph>, <codeph>initramfs</codeph>, and <codeph>rootfs</codeph> files to an HTTP or HTTPS server before you launch <codeph>virt-install</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Create the new KVM guest nodes using the RHEL <codeph>kernel</codeph>, <codeph>initramfs</codeph>, and Ignition files; the new disk image; and adjusted parm line arguments.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ virt-install \
+   --connect qemu:///system \
+   --name &lt;vm_name&gt; \
+   --autostart \
+   --os-variant rhel9.4 \
+   --cpu host \
+   --vcpus &lt;vcpus&gt; \
+   --memory &lt;memory_mb&gt; \
+   --disk &lt;vm_name&gt;.qcow2,size=&lt;image_size&gt; \
+   --network network=&lt;virt_network_parm&gt; \
+   --location &lt;media_location&gt;,kernel=&lt;rhcos_kernel&gt;,initrd=&lt;rhcos_initrd&gt; \
+   --extra-args "rd.neednet=1" \
+   --extra-args "coreos.inst.install_dev=/dev/vda" \
+   --extra-args "coreos.inst.ignition_url=http://&lt;http_server&gt;/worker.ign " \
+   --extra-args "coreos.live.rootfs_url=http://&lt;http_server&gt;/rhcos-&lt;version&gt;-live-rootfs.&lt;architecture&gt;.img" \
+   --extra-args "ip=&lt;ip&gt;::&lt;gateway&gt;:&lt;netmask&gt;:&lt;hostname&gt;::none" \
+   --extra-args "nameserver=&lt;dns&gt;" \
+   --extra-args "console=ttysclp0" \
+   --noautoconsole \
+   --wait</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>os-variant</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the RHEL version for the RHCOS compute machine. <codeph>rhel9.4</codeph> is the recommended version. To query the supported RHEL version of your operating system, run the following command:</p>
+                <codeblock outputclass="language-terminal">$ osinfo-query os -f short-id</codeblock>
+                <note type="note">
+                  <p>The <codeph>os-variant</codeph> is case sensitive.</p>
+                </note>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>location</codeph>
+              </dt>
+              <dd>Specifies the location of the kernel/initrd on the HTTP or HTTPS server.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>coreos.inst.ignition_url</codeph>
+              </dt>
+              <dd>Specifies the location of the <codeph>worker.ign</codeph> config file. Only HTTP and HTTPS protocols are supported.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>coreos.live.rootfs_url</codeph>
+              </dt>
+              <dd>Specifies the location of the <codeph>rootfs</codeph> artifact for the <codeph>kernel</codeph> and <codeph>initramfs</codeph> you are booting. Only HTTP and HTTPS protocols are supported</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hostname</codeph>
+              </dt>
+              <dd>
+                <p>Optional parameter. Specifies the fully qualified hostname of the client machine.</p>
+                <note type="note">
+                  <p>If you are using HAProxy as a load balancer, update your HAProxy rules for <codeph>ingress-router-443</codeph> and <codeph>ingress-router-80</codeph> in the <codeph>/etc/haproxy/haproxy.cfg</codeph> configuration file.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Continue to create more compute machines for your cluster.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

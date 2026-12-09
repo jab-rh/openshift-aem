@@ -1,0 +1,269 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="enabling-entra-workload-id-existing-cluster">
+  <title>Enabling Microsoft Entra Workload ID on an existing cluster</title>
+  <shortdesc>Enable Microsoft Entra Workload ID on an existing Microsoft Azure OpenShift Container Platform cluster. If you did not configure your cluster to use Microsoft Entra Workload ID during installation, you can enable this authentication method post-installation.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed an OpenShift Container Platform cluster on Microsoft Azure.</li>
+        <li>You have access to the cluster using an account with <codeph>cluster-admin</codeph> permissions.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have extracted and prepared the Cloud Credential Operator utility (<codeph>ccoctl</codeph>) binary.</li>
+        <li>You have access to your Azure account by using the Azure CLI (<codeph>az</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="important">
+        <p>The process to enable Workload ID on an existing cluster is disruptive and takes a significant amount of time.
+Before proceeding, observe the following considerations:</p>
+        <ul>
+          <li>Read the following steps and ensure that you understand and accept the time requirement.
+The exact time requirement varies depending on the individual cluster, but it is likely to require at least one hour.</li>
+          <li>During this process, you must refresh all service accounts and restart all pods on the cluster.
+These actions are disruptive to workloads.
+To mitigate this impact, you can temporarily halt these services and then redeploy them when the cluster is ready.</li>
+          <li>After starting this process, do not attempt to update the cluster until it is complete.
+If an update is triggered, the process to enable Workload ID on an existing cluster fails.</li>
+        </ul>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an output directory for the manifests that the <codeph>ccoctl</codeph> utility generates.
+This procedure uses <codeph>./output_dir</codeph> as an example.</cmd>
+      </step>
+      <step>
+        <cmd>Extract the service account public signing key for the cluster to the output directory by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get secret/next-bound-service-account-signing-key \
+  -n openshift-kube-apiserver-operator \
+  -ojsonpath='{ .data.service-account\.pub }' | base64 -d \
+  &gt; output_dir/serviceaccount-signer.public</codeblock>
+          <p>This procedure uses a file named <codeph>serviceaccount-signer.public</codeph> as an example.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Use the extracted service account public signing key to create an OpenID Connect (OIDC) issuer and Azure blob storage container with OIDC configuration files by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./ccoctl azure create-oidc-issuer \
+  --name &lt;azure_infra_name&gt; \
+  --output-dir ./output_dir \
+  --region &lt;azure_region&gt; \
+  --subscription-id &lt;azure_subscription_id&gt; \
+  --tenant-id &lt;azure_tenant_id&gt; \
+  --public-key-file ./output_dir/serviceaccount-signer.public</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;azure_infra_name&gt;</codeph>
+              </dt>
+              <dd>The value of the <codeph>name</codeph> parameter is used to create an Azure resource group.
+To use an existing Azure resource group instead of creating a new one, specify the <codeph>--oidc-resource-group-name</codeph> argument with the existing group name as its value.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;azure_region&gt;</codeph>
+              </dt>
+              <dd>Specify the region of the existing cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;azure_subscription_id&gt;</codeph>
+              </dt>
+              <dd>Specify the subscription ID of the existing cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>--public-key-file</codeph>
+              </dt>
+              <dd>Specify the file that contains the service account public signing key for the cluster.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the configuration file for the Azure pod identity webhook was created by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ll ./output_dir/manifests</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">total 8
+-rw-------. 1 cloud-user cloud-user 193 May 22 02:29 azure-ad-pod-identity-webhook-config.yaml
+-rw-------. 1 cloud-user cloud-user 165 May 22 02:29 cluster-authentication-02-config.yaml</codeblock>
+          <p>The file <codeph>azure-ad-pod-identity-webhook-config.yaml</codeph> contains the Azure pod identity webhook configuration.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Set an <codeph>OIDC_ISSUER_URL</codeph> variable with the OIDC issuer URL from the generated manifests in the output directory by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ OIDC_ISSUER_URL=`awk '/serviceAccountIssuer/ { print $2 }' ./output_dir/manifests/cluster-authentication-02-config.yaml`</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the <codeph>spec.serviceAccountIssuer</codeph> parameter of the cluster <codeph>authentication</codeph> configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch authentication cluster \
+  --type=merge \
+  -p "{\"spec\":{\"serviceAccountIssuer\":\"${OIDC_ISSUER_URL}\"}}"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the configuration update progress by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm wait-for-stable-cluster</codeblock>
+          <p>This process might take 15 minutes or longer.
+The following output indicates that the process is complete:</p>
+          <codeblock outputclass="language-text">All clusteroperators are stable</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Restart all of the pods in the cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm reboot-machine-config-pool mcp/worker mcp/master</codeblock>
+          <p>Restarting a pod updates the <codeph>serviceAccountIssuer</codeph> field and refreshes the service account public signing key.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the restart and update process by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm wait-for-node-reboot nodes --all</codeblock>
+          <p>This process might take 15 minutes or longer.
+The following output indicates that the process is complete:</p>
+          <codeblock outputclass="language-text">All nodes rebooted</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the Cloud Credential Operator <codeph>spec.credentialsMode</codeph> parameter to <codeph>Manual</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch cloudcredential cluster \
+  --type=merge \
+  --patch '{"spec":{"credentialsMode":"Manual"}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Extract the list of <codeph>CredentialsRequest</codeph> objects from the OpenShift Container Platform release image by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm release extract \
+  --credentials-requests \
+  --included \
+  --to &lt;path_to_directory_for_credentials_requests&gt; \
+  --registry-config ~/.pull-secret</codeblock>
+          <note type="note">
+            <p>This command might take a few moments to run.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Set an <codeph>AZURE_INSTALL_RG</codeph> variable with the Azure resource group name by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ AZURE_INSTALL_RG=`oc get infrastructure cluster -o jsonpath --template '{ .status.platformStatus.azure.resourceGroupName }'`</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Use the <codeph>ccoctl</codeph> utility to create managed identities for all <codeph>CredentialsRequest</codeph> objects by running the following command:
+</cmd>
+        <info>
+          <note type="note">
+            <p>The following command does not show all available options. For a complete list of options, including those that might be necessary for your specific use case, run <codeph>$ ccoctl azure create-managed-identities --help</codeph>.</p>
+          </note>
+          <codeblock outputclass="language-terminal">$ ccoctl azure create-managed-identities \
+  --name &lt;azure_infra_name&gt; \
+  --output-dir ./output_dir \
+  --region &lt;azure_region&gt; \
+  --subscription-id &lt;azure_subscription_id&gt; \
+  --credentials-requests-dir &lt;path_to_directory_for_credentials_requests&gt; \
+  --issuer-url "${OIDC_ISSUER_URL}" \
+  --dnszone-resource-group-name &lt;azure_dns_zone_resourcegroup_name&gt; \
+  --installation-resource-group-name "${AZURE_INSTALL_RG}" \
+  --network-resource-group-name &lt;azure_resource_group&gt; \
+  --preserve-existing-roles</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;azure_dns_zone_resourcegroup_name&gt;</codeph>
+              </dt>
+              <dd>Specify the name of the resource group that contains the DNS zone.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;azure_resource_group&gt;</codeph>
+              </dt>
+              <dd>Optional: Specify the virtual network resource group if it is different from the cluster resource group.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>--preserve-existing-roles</codeph>
+              </dt>
+              <dd>Optional: Specify this flag to ensure that any custom role assignments you define on managed identities are not removed during OpenShift Container Platform updates.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the Azure pod identity webhook configuration for Workload ID by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f ./output_dir/manifests/azure-ad-pod-identity-webhook-config.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the secrets generated by the <codeph>ccoctl</codeph> utility by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ find ./output_dir/manifests -iname "openshift*yaml" -print0 | xargs -I {} -0 -t oc replace -f {}</codeblock>
+          <p>This process might take several minutes.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Restart all of the pods in the cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm reboot-machine-config-pool mcp/worker mcp/master</codeblock>
+          <p>Restarting a pod updates the <codeph>serviceAccountIssuer</codeph> field and refreshes the service account public signing key.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the restart and update process by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm wait-for-node-reboot nodes --all</codeblock>
+          <p>This process might take 15 minutes or longer.
+The following output indicates that the process is complete:</p>
+          <codeblock outputclass="language-text">All nodes rebooted</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the configuration update progress by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm wait-for-stable-cluster</codeblock>
+          <p>This process might take 15 minutes or longer.
+The following output indicates that the process is complete:</p>
+          <codeblock outputclass="language-text">All clusteroperators are stable</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Remove the Azure root credentials secret by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete secret -n kube-system azure-credentials</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

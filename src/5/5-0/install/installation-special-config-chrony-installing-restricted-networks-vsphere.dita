@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-special-config-chrony_installing-restricted-networks-vsphere">
+  <title>Configure chrony time service</title>
+  <shortdesc>You can set the time server and related settings used by the chrony time service (<codeph>chronyd</codeph>)
+by modifying the contents of the <codeph>chrony.conf</codeph> file and passing those contents
+to your nodes as a machine config. In a restricted network, you must configure chrony this way.</shortdesc>
+  <taskbody>
+    <context>
+      <p>For more information on chrony best practices, see the following resources:</p>
+      <ul>
+        <li>
+          <xref format="html" href="https://access.redhat.com/solutions/3073261" scope="external">Configuring chrony (Red Hat Knowledgebase article)</xref>
+        </li>
+        <li>
+          <xref format="html" href="https://access.redhat.com/solutions/778603" scope="external">Best practices for NTP (Red Hat Knowledgebase article)</xref>
+        </li>
+        <li>
+          <xref format="html" href="https://docs.redhat.com/en/documentation/red_hat_ceph_storage/8/html-single/troubleshooting_guide/basic-chrony-NTP-troubleshooting_diag#basic-chrony-NTP-troubleshooting_diag" scope="external">Basic chrony NTP troubleshooting (Red Hat Ceph Storage documentation)</xref>
+        </li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a Butane config including the contents of the <codeph>chrony.conf</codeph> file. For example, to configure chrony on worker nodes, create a <codeph>99-worker-chrony.bu</codeph> file.
+</cmd>
+        <info>
+          <note type="note">
+            <p>The <xref format="html" href="https://coreos.github.io/butane/specs/" scope="external">Butane version</xref> you specify in the config file should match the OpenShift Container Platform version and always ends in <codeph>0</codeph>. For example, <codeph>5.0.0</codeph>. See "Creating machine configs with Butane" for information about Butane.</p>
+          </note>
+          <codeblock outputclass="language-yaml">variant: openshift
+version: 5.0.0
+metadata:
+  name: 99-worker-chrony
+  labels:
+    machineconfiguration.openshift.io/role: worker
+storage:
+  files:
+  - path: /etc/chrony.conf
+    mode: 0644
+    overwrite: true
+    contents:
+      inline: |
+        pool 0.rhel.pool.ntp.org iburst
+        driftfile /var/lib/chrony/drift
+        makestep 1.0 3
+        rtcsync
+        logdir /var/log/chrony</codeblock>
+          <div>
+            <ul>
+              <li><codeph>name: 99-worker-chrony</codeph> - Specify a name for the machine config file. On control plane nodes, substitute <codeph>master</codeph> for <codeph>worker</codeph>.</li>
+              <li><codeph>machineconfiguration.openshift.io/role: worker</codeph> - On control plane nodes, substitute <codeph>master</codeph> for <codeph>worker</codeph>.</li>
+              <li><codeph>mode: 0644</codeph> - Specify an octal value mode for the <codeph>mode</codeph> field in the machine config file. After creating the file and applying the changes, the <codeph>mode</codeph> is converted to a decimal value. You can check the YAML file with the command <codeph>oc get mc &lt;mc-name&gt; -o yaml</codeph>.</li>
+              <li><codeph>pool 0.rhel.pool.ntp.org iburst</codeph> - Specify any valid, reachable time source, such as the one provided by your DHCP server.</li>
+            </ul>
+          </div>
+          <note type="note">
+            <p>For all-machine to all-machine communication, the Network Time Protocol (NTP) on UDP is port <codeph>123</codeph>. If an external NTP time server is configured, you must open UDP port <codeph>123</codeph>.</p>
+          </note>
+          <p>Alternatively, you can specify any of the following NTP servers: <codeph>1.rhel.pool.ntp.org</codeph>, <codeph>2.rhel.pool.ntp.org</codeph>, or <codeph>3.rhel.pool.ntp.org</codeph>. When you use NTP with your DHCP server, you must set the <codeph>sourcedir /run/chrony-dhcp</codeph> parameter in the <codeph>chrony.conf</codeph> file.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Use Butane to generate a <codeph>MachineConfig</codeph> object file, <codeph>99-worker-chrony.yaml</codeph>, containing the configuration to be delivered to the nodes:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ butane 99-worker-chrony.bu -o 99-worker-chrony.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the configurations in one of two ways:
+</cmd>
+        <info>
+          <ul>
+            <li>If the cluster is not running yet, after you generate manifest files, add the <codeph>MachineConfig</codeph> object file to the <codeph>&lt;installation_directory&gt;/openshift</codeph> directory, and then continue to create the cluster.</li>
+            <li>If the cluster is already running, apply the file:
+<codeblock outputclass="language-terminal">$ oc apply -f ./99-worker-chrony.yaml</codeblock></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

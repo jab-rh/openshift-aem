@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="compliance-custom-node-pools">
+  <title>Scan custom node pools</title>
+  <shortdesc>The Compliance Operator does not maintain a copy of each node pool configuration.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The Compliance Operator aggregates consistent configuration options for all nodes within a single node pool into one copy of the configuration file. The Compliance Operator then uses the configuration file for a particular node pool to evaluate rules against nodes within that pool.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Add the <codeph>example</codeph> role to the <codeph>ScanSetting</codeph> object that will be stored in the <codeph>ScanSettingBinding</codeph> CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: compliance.openshift.io/v1alpha1
+kind: ScanSetting
+metadata:
+  name: default
+  namespace: openshift-compliance
+rawResultStorage:
+  rotation: 3
+  size: 1Gi
+roles:
+- worker
+- master
+- example
+scanTolerations:
+- effect: NoSchedule
+  key: node-role.kubernetes.io/master
+  operator: Exists
+schedule: '0 1 * * *'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a scan that uses the <codeph>ScanSettingBinding</codeph> CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: compliance.openshift.io/v1alpha1
+kind: ScanSettingBinding
+metadata:
+  name: cis
+  namespace: openshift-compliance
+profiles:
+- apiGroup: compliance.openshift.io/v1alpha1
+  kind: Profile
+  name: ocp4-cis
+- apiGroup: compliance.openshift.io/v1alpha1
+  kind: Profile
+  name: ocp4-cis-node
+settingsRef:
+  apiGroup: compliance.openshift.io/v1alpha1
+  kind: ScanSetting
+  name: default</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>The Platform KubeletConfig rules are checked through the <codeph>Node/Proxy</codeph> object. You can find those rules by running the following command:
+<codeblock outputclass="language-terminal">$ oc get rules -o json | jq '.items[] | select(.checkType == "Platform") | select(.metadata.name | contains("ocp4-kubelet-")) | .metadata.name'</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

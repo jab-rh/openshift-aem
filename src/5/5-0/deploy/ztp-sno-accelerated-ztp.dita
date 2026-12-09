@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="ztp-sno-accelerated-ztp">
+  <title>Accelerated provisioning of GitOps ZTP</title>
+  <shortdesc>You can reduce the time taken for cluster installation by using accelerated provisioning of GitOps ZTP for single-node OpenShift.
+Accelerated ZTP speeds up installation by applying Day 2 manifests derived from policies at an earlier stage.</shortdesc>
+  <conbody>
+    <p>Accelerated provisioning of GitOps ZTP is a Technology Preview feature only.</p>
+    <note type="important">
+      <p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p>
+      <p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p>
+    </note>
+    <note type="important">
+      <p>Accelerated provisioning of GitOps ZTP is supported only when installing single-node OpenShift with Assisted Installer. Otherwise this installation method will fail.</p>
+    </note>
+    <section id="activating-accelerated-ztp">
+      <title>Activating accelerated ZTP</title>
+      <p>You can activate accelerated ZTP using the <codeph>spec.clusters.clusterLabels.accelerated-ztp</codeph> label, as in the following example:</p>
+      <p>
+        <b>Example Accelerated ZTP <codeph>ClusterInstance</codeph> CR.</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: siteconfig.open-cluster-management.io/v1alpha1
+kind: ClusterInstance
+metadata:
+  name: "example-sno"
+  namespace: "example-sno"
+spec:
+  baseDomain: "example.com"
+  pullSecretRef:
+    name: "assisted-deployment-pull-secret"
+  clusterImageSetNameRef: "openshift-5.0"
+  sshPublicKey: "ssh-rsa AAAA..."
+  extraLabels:
+    ManagedCluster:                    # &lt;-- Resource type as outer key
+      common: "true"
+      group-du-sno: ""
+      sites: "example-sno"
+      accelerated-ztp: full            # &lt;-- Accelerated ZTP label
+# ...</codeblock>
+      <p>You can use <codeph>accelerated-ztp: full</codeph> to fully automate the accelerated process.
+GitOps ZTP updates the <codeph>AgentClusterInstall</codeph> resource with a reference to the accelerated GitOps ZTP <codeph>ConfigMap</codeph>, and includes resources extracted from policies by TALM, and accelerated ZTP job manifests.</p>
+      <p>If you use <codeph>accelerated-ztp: partial</codeph>, GitOps ZTP does not include the accelerated job manifests, but includes policy-derived objects created during the cluster installation of the following <codeph>kind</codeph> types:</p>
+      <ul>
+        <li>
+          <codeph>PerformanceProfile.performance.openshift.io</codeph>
+        </li>
+        <li>
+          <codeph>Tuned.tuned.openshift.io</codeph>
+        </li>
+        <li>
+          <codeph>Namespace</codeph>
+        </li>
+        <li>
+          <codeph>CatalogSource.operators.coreos.com</codeph>
+        </li>
+        <li>
+          <codeph>ContainerRuntimeConfig.machineconfiguration.openshift.io</codeph>
+        </li>
+      </ul>
+      <p>This partial acceleration can reduce the number of reboots done by the node when applying resources of the kind <codeph>Performance Profile</codeph>, <codeph>Tuned</codeph>, and <codeph>ContainerRuntimeConfig</codeph>.
+TALM installs the Operator subscriptions derived from policies after RHACM completes the import of the cluster, following the same flow as standard GitOps ZTP.</p>
+      <p>The benefits of accelerated ZTP increase with the scale of your deployment.
+Using <codeph>accelerated-ztp: full</codeph> gives more benefit on a large number of clusters.
+With a smaller number of clusters, the reduction in installation time is less significant.
+Full accelerated ZTP leaves behind a namespace and a completed job on the spoke that need to be manually removed.</p>
+      <p>One benefit of using <codeph>accelerated-ztp: partial</codeph> is that you can override the functionality of the on-spoke job if something goes wrong with the stock implementation or if you require a custom functionality.</p>
+    </section>
+    <section id="the-accelerated-ztp-process">
+      <title>The accelerated ZTP process</title>
+      <p>Accelerated ZTP uses an additional <codeph>ConfigMap</codeph> to create the resources derived from policies on the spoke cluster.
+The standard <codeph>ConfigMap</codeph> includes manifests that the GitOps ZTP workflow uses to customize cluster installs.</p>
+      <p>TALM detects that the <codeph>accelerated-ztp</codeph> label is set and then creates a second <codeph>ConfigMap</codeph>.
+As part of accelerated ZTP, the SiteConfig Operator adds a reference to that second <codeph>ConfigMap</codeph> using the naming convention <codeph>&lt;spoke-cluster-name&gt;-aztp</codeph>.</p>
+      <p>After TALM creates that second <codeph>ConfigMap</codeph>, it finds all policies bound to the managed cluster and extracts the GitOps ZTP profile information.
+TALM adds the GitOps ZTP profile information to the <codeph>&lt;spoke-cluster-name&gt;-aztp</codeph><codeph>ConfigMap</codeph> custom resource (CR) and applies the CR to the hub cluster API.</p>
+    </section>
+  </conbody>
+</concept>

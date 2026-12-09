@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="olm-catalogsource-image-template">
+  <title>Image template for custom catalog sources</title>
+  <shortdesc>Operator compatibility with the underlying cluster can be expressed by a catalog source in various ways.</shortdesc>
+  <refbody>
+    <section>
+      <p>One way, which is used for the default Red Hat-provided catalog sources, is to identify image tags for index images that are specifically created for a particular platform release, for example
+OpenShift Container Platform 5.0.</p>
+      <p>During a cluster upgrade, the index image tag for the default Red Hat-provided catalog sources are updated automatically by the Cluster Version Operator (CVO) so that Operator Lifecycle Manager (OLM) pulls the updated version of the catalog. For example during an upgrade from OpenShift Container Platform 4.22 to 5.0 5.0, the <codeph>spec.image</codeph> field in the <codeph>CatalogSource</codeph> object for the <codeph>redhat-operators</codeph> catalog is updated from:</p>
+      <codeblock outputclass="language-terminal">registry.redhat.io/redhat/redhat-operator-index:v4.22</codeblock>
+      <p>to:</p>
+      <codeblock outputclass="language-terminal">registry.redhat.io/redhat/redhat-operator-index:v5.0</codeblock>
+      <p>However, the CVO does not automatically update image tags for custom catalogs. To ensure users are left with a compatible and supported Operator installation after a cluster upgrade, custom catalogs should also be kept updated to reference an updated index image.</p>
+      <p>Starting in OpenShift Container Platform 4.9, cluster administrators can add the <codeph>olm.catalogImageTemplate</codeph> annotation in the <codeph>CatalogSource</codeph> object for custom catalogs to an image reference that includes a template. The following Kubernetes version variables are supported for use in the template:</p>
+      <ul>
+        <li>
+          <codeph>kube_major_version</codeph>
+        </li>
+        <li>
+          <codeph>kube_minor_version</codeph>
+        </li>
+        <li>
+          <codeph>kube_patch_version</codeph>
+        </li>
+      </ul>
+      <note type="note">
+        <p>You must specify the Kubernetes cluster version and not the OpenShift Container Platform cluster version, as the latter is not currently available for templating.</p>
+      </note>
+      <p>Provided that you have created and pushed an index image with a tag specifying the updated Kubernetes version, setting this annotation enables the index image versions in custom catalogs to be automatically changed after a cluster upgrade. The annotation value is used to set or update the image reference in the <codeph>spec.image</codeph> field of the <codeph>CatalogSource</codeph> object. This helps avoid cluster upgrades leaving Operator installations in unsupported states or without a continued update path.</p>
+      <note type="important">
+        <p>You must ensure that the index image with the updated tag, in whichever registry it is stored in, is accessible by the cluster at the time of the cluster upgrade.</p>
+      </note>
+    </section>
+    <example>
+      <title>Example catalog source with an image template</title>
+      <codeblock outputclass="language-yaml">apiVersion: operators.coreos.com/v1alpha1
+kind: CatalogSource
+metadata:
+  generation: 1
+  name: example-catalog
+  namespace: openshift-marketplace
+  annotations:
+    olm.catalogImageTemplate:
+      "quay.io/example-org/example-catalog:v{kube_major_version}.{kube_minor_version}"
+spec:
+  displayName: Example Catalog
+  image: quay.io/example-org/example-catalog:v1.36
+  priority: -400
+  publisher: Example Org</codeblock>
+    </example>
+    <section>
+      <note type="note">
+        <p>If the <codeph>spec.image</codeph> field and the <codeph>olm.catalogImageTemplate</codeph> annotation are both set, the <codeph>spec.image</codeph> field is overwritten by the resolved value from the annotation. If the annotation does not resolve to a usable pull spec, the catalog source falls back to the set <codeph>spec.image</codeph> value.</p>
+        <p>If the <codeph>spec.image</codeph> field is not set and the annotation does not resolve to a usable pull spec, OLM stops reconciliation of the catalog source and sets it into a human-readable error condition.</p>
+      </note>
+      <p>For
+an OpenShift Container Platform 5.0
+cluster, which uses Kubernetes 1.36, the <codeph>olm.catalogImageTemplate</codeph> annotation in the preceding example resolves to the following image reference:</p>
+      <codeblock outputclass="language-terminal">quay.io/example-org/example-catalog:v1.36</codeblock>
+      <p>For future releases of OpenShift Container Platform, you can create updated index images for your custom catalogs that target the later Kubernetes version that is used by the later OpenShift Container Platform version. With the <codeph>olm.catalogImageTemplate</codeph> annotation set before the upgrade, upgrading the cluster to the later OpenShift Container Platform version would then automatically update the catalog’s index image as well.</p>
+    </section>
+  </refbody>
+</reference>

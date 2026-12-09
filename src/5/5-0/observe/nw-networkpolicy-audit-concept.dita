@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nw-networkpolicy-audit-concept">
+  <title>Audit logging</title>
+  <shortdesc>By default, the Cluster Network Operator (CNO) sets and manages the default network policy audit log settings cluster-wide through the <codeph>Network.operator.openshift.io</codeph> custom resource (CR).</shortdesc>
+  <conbody>
+    <p>You can enable network policy audit logging in OpenShift Container Platform by annotating namespaces with the <codeph>k8s.ovn.org/acl-logging</codeph> key and configuring log destinations for the OVN-Kubernetes plugin.</p>
+    <p>You can also configure the destination for audit logs, such as a syslog server or a UNIX domain socket. Regardless of any additional configuration, an audit log is always saved to <codeph>/var/log/ovn/acl-audit-log.log</codeph> on each OVN-Kubernetes pod in the cluster.</p>
+    <note type="note">
+      <p>A network policy does not support setting the <codeph>Pass</codeph> action set as a rule.</p>
+    </note>
+    <p>The ACL-logging implementation logs access control list (ACL) events for a network. You can view these logs to analyze any potential security issues.</p>
+    <p>
+      <b>Example namespace annotation</b>
+    </p>
+    <codeblock outputclass="language-yaml">kind: Namespace
+apiVersion: v1
+metadata:
+  name: example1
+  annotations:
+    k8s.ovn.org/acl-logging: |-
+      {
+        "deny": "info",
+        "allow": "info"
+      }</codeblock>
+    <p>To view the default ACL logging configuration values, see the <codeph>policyAuditConfig</codeph> object in the <codeph>cluster-network-03-config.yml</codeph> file. If required, you can change the ACL logging configuration values for log file parameters in this file.</p>
+    <p>The logging message format is compatible with syslog as defined by RFC5424. The syslog facility is configurable and defaults to <codeph>local0</codeph>. The following example shows key parameters and their values outputted in a log message:</p>
+    <p>
+      <b>Example logging message that outputs parameters and their values</b>
+    </p>
+    <codeblock outputclass="language-terminal">&lt;timestamp&gt;|&lt;message_serial&gt;|acl_log(ovn_pinctrl0)|&lt;severity&gt;|name="&lt;acl_name&gt;", verdict="&lt;verdict&gt;", severity="&lt;severity&gt;", direction="&lt;direction&gt;": &lt;flow&gt;</codeblock>
+    <p>Where:</p>
+    <ul>
+      <li><codeph>&lt;timestamp&gt;</codeph> states the time and date for the creation of a log message.</li>
+      <li><codeph>&lt;message_serial&gt;</codeph> lists the serial number for a log message.</li>
+      <li><codeph>acl_log(ovn_pinctrl0)</codeph> is a literal string that prints the location of the log message in the OVN-Kubernetes plugin.</li>
+      <li><codeph>&lt;severity&gt;</codeph> sets the severity level for a log message. If you enable audit logging that supports <codeph>allow</codeph> and <codeph>deny</codeph> tasks then two severity levels show in the log message output.</li>
+      <li><codeph>&lt;name&gt;</codeph> states the name of the ACL-logging implementation in the OVN Network Bridging Database (<codeph>nbdb</codeph>) that was created by the network policy.</li>
+      <li><codeph>&lt;verdict&gt;</codeph> can be either <codeph>allow</codeph> or <codeph>drop</codeph>.</li>
+      <li><codeph>&lt;direction&gt;</codeph> can be either <codeph>to-lport</codeph> or <codeph>from-lport</codeph> to indicate that the policy was applied to traffic going to or away from a pod.</li>
+      <li><codeph>&lt;flow&gt;</codeph> shows packet information in a format equivalent to the <codeph>OpenFlow</codeph> protocol. This parameter comprises Open vSwitch (OVS) fields.</li>
+    </ul>
+    <p>The following example shows OVS fields that the <codeph>flow</codeph> parameter uses to extract packet information from system memory:</p>
+    <p>
+      <b>Example of OVS fields used by the <codeph>flow</codeph> parameter to extract packet information</b>
+    </p>
+    <codeblock outputclass="language-terminal">&lt;proto&gt;,vlan_tci=0x0000,dl_src=&lt;src_mac&gt;,dl_dst=&lt;source_mac&gt;,nw_src=&lt;source_ip&gt;,nw_dst=&lt;target_ip&gt;,nw_tos=&lt;tos_dscp&gt;,nw_ecn=&lt;tos_ecn&gt;,nw_ttl=&lt;ip_ttl&gt;,nw_frag=&lt;fragment&gt;,tp_src=&lt;tcp_src_port&gt;,tp_dst=&lt;tcp_dst_port&gt;,tcp_flags=&lt;tcp_flags&gt;</codeblock>
+    <p>Where:</p>
+    <ul>
+      <li><codeph>&lt;proto&gt;</codeph> states the protocol. Valid values are <codeph>tcp</codeph> and <codeph>udp</codeph>.</li>
+      <li><codeph>vlan_tci=0x0000</codeph> states the VLAN header as <codeph>0</codeph> because a VLAN ID is not set for internal pod network traffic.</li>
+      <li><codeph>&lt;src_mac&gt;</codeph> specifies the source for the Media Access Control (MAC) address.</li>
+      <li><codeph>&lt;source_mac&gt;</codeph> specifies the destination for the MAC address.</li>
+      <li><codeph>&lt;source_ip&gt;</codeph> lists the source IP address</li>
+      <li><codeph>&lt;target_ip&gt;</codeph> lists the target IP address.</li>
+      <li><codeph>&lt;tos_dscp&gt;</codeph> states Differentiated Services Code Point (DSCP) values to classify and prioritize certain network traffic over other traffic.</li>
+      <li><codeph>&lt;tos_ecn&gt;</codeph> states Explicit Congestion Notification (ECN) values that indicate any congested traffic in your network.</li>
+      <li><codeph>&lt;ip_ttl&gt;</codeph> states the Time To Live (TTP) information for an packet.</li>
+      <li><codeph>&lt;fragment&gt;</codeph> specifies what type of IP fragments or IP non-fragments to match.</li>
+      <li><codeph>&lt;tcp_src_port&gt;</codeph> shows the source for the port for TCP and UDP protocols.</li>
+      <li><codeph>&lt;tcp_dst_port&gt;</codeph> lists the destination port for TCP and UDP protocols.</li>
+      <li><codeph>&lt;tcp_flags&gt;</codeph> supports numerous flags such as <codeph>SYN</codeph>, <codeph>ACK</codeph>, <codeph>PSH</codeph> and so on. If you need to set multiple values then each value is separated by a vertical bar (<codeph>|</codeph>). The UDP protocol does not support this parameter.</li>
+    </ul>
+    <note type="note">
+      <p>For more information about the previous field descriptions, go to the OVS manual page for <codeph>ovs-fields</codeph>.</p>
+    </note>
+    <p>
+      <b>Example ACL deny log entry for a network policy</b>
+    </p>
+    <codeblock outputclass="language-text">2023-11-02T16:28:54.139Z|00004|acl_log(ovn_pinctrl0)|INFO|name="NP:verify-audit-logging:Ingress", verdict=drop, severity=alert, direction=to-lport: tcp,vlan_tci=0x0000,dl_src=0a:58:0a:81:02:01,dl_dst=0a:58:0a:81:02:23,nw_src=10.131.0.39,nw_dst=10.129.2.35,nw_tos=0,nw_ecn=0,nw_ttl=62,nw_frag=no,tp_src=58496,tp_dst=8080,tcp_flags=syn
+2023-11-02T16:28:55.187Z|00005|acl_log(ovn_pinctrl0)|INFO|name="NP:verify-audit-logging:Ingress", verdict=drop, severity=alert, direction=to-lport: tcp,vlan_tci=0x0000,dl_src=0a:58:0a:81:02:01,dl_dst=0a:58:0a:81:02:23,nw_src=10.131.0.39,nw_dst=10.129.2.35,nw_tos=0,nw_ecn=0,nw_ttl=62,nw_frag=no,tp_src=58496,tp_dst=8080,tcp_flags=syn
+2023-11-02T16:28:57.235Z|00006|acl_log(ovn_pinctrl0)|INFO|name="NP:verify-audit-logging:Ingress", verdict=drop, severity=alert, direction=to-lport: tcp,vlan_tci=0x0000,dl_src=0a:58:0a:81:02:01,dl_dst=0a:58:0a:81:02:23,nw_src=10.131.0.39,nw_dst=10.129.2.35,nw_tos=0,nw_ecn=0,nw_ttl=62,nw_frag=no,tp_src=58496,tp_dst=8080,tcp_flags=syn</codeblock>
+    <p>The following table describes namespace annotation values:</p>
+    <table>
+      <title>Audit logging namespace annotation for <codeph>k8s.ovn.org/acl-logging</codeph></title>
+      <tgroup cols="2">
+        <colspec colname="col_1" colwidth="40*"/>
+        <colspec colname="col_2" colwidth="60*"/>
+        <thead>
+          <row>
+            <entry>Field</entry>
+            <entry>Description</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>
+              <p>
+                <codeph>deny</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Blocks namespace access to any traffic that matches an ACL rule with the <codeph>deny</codeph> action. The field supports <codeph>alert</codeph>, <codeph>warning</codeph>, <codeph>notice</codeph>, <codeph>info</codeph>, or <codeph>debug</codeph> values.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>allow</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Permits namespace access to any traffic that matches an ACL rule with the <codeph>allow</codeph> action. The field supports <codeph>alert</codeph>, <codeph>warning</codeph>, <codeph>notice</codeph>, <codeph>info</codeph>, or <codeph>debug</codeph> values.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>pass</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>A <codeph>pass</codeph> action applies to an admin network policy’s ACL rule. A <codeph>pass</codeph> action allows either the network policy in the namespace or the baseline admin network policy rule to evaluate all incoming and outgoing traffic. A network policy does not support a <codeph>pass</codeph> action.</p>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+  </conbody>
+</concept>

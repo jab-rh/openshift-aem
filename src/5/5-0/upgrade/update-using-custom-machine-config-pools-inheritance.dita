@@ -1,0 +1,255 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="update-using-custom-machine-config-pools-mcp-inheritance">
+  <title>Managing machine configuration inheritance for a worker pool canary</title>
+  <shortdesc>You can configure a machine config pool (MCP) canary to inherit any <codeph>MachineConfig</codeph> assigned to an existing MCP.
+This configuration is useful when you want to use an MCP canary to test as you update nodes one at a time for an existing MCP.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have created one or more MCPs.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a secondary MCP as described in the following two steps:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Save the following configuration file as <codeph>machineConfigPool.yaml</codeph>.
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>machineConfigPool</codeph> YAML</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfigPool
+metadata:
+  name: worker-perf
+spec:
+  machineConfigSelector:
+    matchExpressions:
+      - {
+         key: machineconfiguration.openshift.io/role,
+         operator: In,
+         values: [worker,worker-perf]
+        }
+  nodeSelector:
+    matchLabels:
+      node-role.kubernetes.io/worker-perf: ""
+# ...</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the new machine config pool by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f machineConfigPool.yaml</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">machineconfigpool.machineconfiguration.openshift.io/worker-perf created</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Add some machines to the secondary MCP. The following example labels the worker nodes <codeph>worker-a</codeph>, <codeph>worker-b</codeph>, and <codeph>worker-c</codeph> to the MCP <codeph>worker-perf</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label node worker-a node-role.kubernetes.io/worker-perf=''</codeblock>
+          <codeblock outputclass="language-terminal">$ oc label node worker-b node-role.kubernetes.io/worker-perf=''</codeblock>
+          <codeblock outputclass="language-terminal">$ oc label node worker-c node-role.kubernetes.io/worker-perf=''</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a new <codeph>MachineConfig</codeph> for the MCP <codeph>worker-perf</codeph> as described in the following two steps:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Save the following <codeph>MachineConfig</codeph> example as a file called <codeph>new-machineconfig.yaml</codeph>:
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>MachineConfig</codeph> YAML</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: worker-perf
+  name: 06-kdump-enable-worker-perf
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+    systemd:
+      units:
+      - enabled: true
+        name: kdump.service
+  kernelArguments:
+    - crashkernel=512M
+# ...</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>MachineConfig</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f new-machineconfig.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the new canary MCP and add machines from the MCP you created in the previous steps. The following example creates an MCP called <codeph>worker-perf-canary</codeph>, and adds machines from the <codeph>worker-perf</codeph> MCP that you previosuly created.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Label the canary worker node <codeph>worker-a</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc label node worker-a node-role.kubernetes.io/worker-perf-canary=''</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Remove the canary worker node <codeph>worker-a</codeph> from the original MCP by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc label node worker-a node-role.kubernetes.io/worker-perf-</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Save the following file as <codeph>machineConfigPool-Canary.yaml</codeph>.
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>machineConfigPool-Canary.yaml</codeph> file</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfigPool
+metadata:
+  name: worker-perf-canary
+spec:
+  machineConfigSelector:
+    matchExpressions:
+      - {
+         key: machineconfiguration.openshift.io/role,
+         operator: In,
+         values: [worker,worker-perf,worker-perf-canary]
+        }
+  nodeSelector:
+    matchLabels:
+      node-role.kubernetes.io/worker-perf-canary: ""</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.machineConfigSelector.matchExpressions.values</codeph>
+                  </dt>
+                  <dd>Specifies a value you can use to configure members of an additional <codeph>MachineConfig</codeph>. This example includes <codeph>worker-perf-canary</codeph> as an additional value. This is an optional value.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the new <codeph>worker-perf-canary</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f machineConfigPool-Canary.yaml</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">machineconfigpool.machineconfiguration.openshift.io/worker-perf-canary created</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Check if the <codeph>MachineConfig</codeph> is inherited in <codeph>worker-perf-canary</codeph>.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Verify that no MCP is degraded by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get mcp</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                  CONFIG                                                          UPDATED   UPDATING   DEGRADED   MACHINECOUNT   READYMACHINECOUNT   UPDATEDMACHINECOUNT   DEGRADEDMACHINECOUNT   AGE
+master                rendered-master-2bf1379b39e22bae858ea1a3ff54b2ac                True      False      False      3              3                   3                     0                      5d16h
+worker                rendered-worker-b9576d51e030413cfab12eb5b9841f34                True      False      False      0              0                   0                     0                      5d16h
+worker-perf          rendered-worker-perf-b98a1f62485fa702c4329d17d9364f6a          True      False      False      2              2                   2                     0                      56m
+worker-perf-canary   rendered-worker-perf-canary-b98a1f62485fa702c4329d17d9364f6a   True      False      False      1              1                   1                     0                      44m</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the machines are inherited from <codeph>worker-perf</codeph> into <codeph>worker-perf-canary</codeph>.
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get nodes</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME       STATUS   ROLES                        AGE     VERSION
+...
+worker-a   Ready    worker,worker-perf-canary   5d15h   v1.27.13+e709aa5
+worker-b   Ready    worker,worker-perf          5d15h   v1.27.13+e709aa5
+worker-c   Ready    worker,worker-perf          5d15h   v1.27.13+e709aa5</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that <codeph>kdump</codeph> service is enabled on <codeph>worker-a</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ systemctl status kdump.service</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME       STATUS   ROLES                        AGE     VERSION
+...
+kdump.service - Crash recovery kernel arming
+     Loaded: loaded (/usr/lib/systemd/system/kdump.service; enabled; preset: disabled)
+     Active: active (exited) since Tue 2024-09-03 12:44:43 UTC; 10s ago
+    Process: 4151139 ExecStart=/usr/bin/kdumpctl start (code=exited, status=0/SUCCESS)
+   Main PID: 4151139 (code=exited, status=0/SUCCESS)</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the MCP has updated the <codeph>crashkernel</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ cat /proc/cmdline</codeblock>
+              <p>The output should include the updated <codeph>crashekernel</codeph> value, for example:</p>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">crashkernel=512M</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Optional: If you are satisfied with the upgrade, you can return <codeph>worker-a</codeph> to <codeph>worker-perf</codeph>.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Return <codeph>worker-a</codeph> to <codeph>worker-perf</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc label node worker-a node-role.kubernetes.io/worker-perf=''</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Remove <codeph>worker-a</codeph> from the canary MCP by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc label node worker-a node-role.kubernetes.io/worker-perf-canary-</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

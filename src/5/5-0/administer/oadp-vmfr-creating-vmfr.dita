@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-vmfr-creating-vmfr">
+  <title>Create a VirtualMachineFileRestore CR</title>
+  <shortdesc>Create a <codeph>VirtualMachineFileRestore</codeph> (VMFR) custom resource (CR) to make files from discovered virtual machine (VM) backups accessible for browsing and downloading. You can recover individual files without restoring the entire VM.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are logged in to the cluster with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the OADP Operator.</li>
+        <li>You have configured the <codeph>DataProtectionApplication</codeph> (DPA) CR with the VMFR feature enabled.</li>
+        <li>You have created a <codeph>VirtualMachineBackupsDiscovery</codeph> (VMBD) CR and its <codeph>status.phase</codeph> is <codeph>Completed</codeph>.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>After you create a VMFR CR, the CR undergoes the following phases:</p>
+      <ul>
+        <li>The initial phase for the CR is <codeph>New</codeph>.</li>
+        <li>The controller validates the referenced discovery, restores PVCs, and creates file-serving resources.</li>
+        <li>Upon successful setup, the <codeph>status.phase</codeph> field of the VMFR CR is updated to <codeph>Completed</codeph>.</li>
+      </ul>
+      <note type="note">
+        <p>All VMFR custom resources must be created in the protected namespace, which is <codeph>openshift-adp</codeph> by default.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>[Optional] Create a secret containing the credentials for accessing the file browser:
+</cmd>
+        <info>
+          <p>If you do not create a secret, the VMFR controller creates a secret for you and references it in the VMFR CR.</p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Secret
+metadata:
+  name: vmfr-credentials
+  namespace: openshift-adp
+type: Opaque
+data:
+  password: &lt;base64_encoded_password&gt;
+  username: &lt;base64_encoded_username&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>password</codeph>
+              </dt>
+              <dd>Specifies the base64-encoded password for the file browser. The password must be at least 12 characters long before encoding.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>username</codeph>
+              </dt>
+              <dd>Specifies the base64-encoded username for the file browser.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>VirtualMachineFileRestore</codeph> CR YAML manifest file with the following configuration.
+</cmd>
+        <info>
+          <p>To configure file browser access:</p>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: VirtualMachineFileRestore
+metadata:
+  name: restore-config-files
+  namespace: openshift-adp
+spec:
+  backupsDiscoveryRef: find-my-vm-backups
+  selectedBackups:
+    - backup-2025-09-20
+    - backup-2025-09-15
+  fileAccess:
+    fileBrowser:
+      credentialsSecretRef:
+        name: vmfr-credentials
+      exposeExternally: true</codeblock>
+          <p>To configure SSH access:</p>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: VirtualMachineFileRestore
+metadata:
+  name: restore-config-files
+  namespace: openshift-adp
+spec:
+  backupsDiscoveryRef: find-my-vm-backups
+  selectedBackups:
+    - backup-2025-09-20
+    - backup-2025-09-15
+  fileAccess:
+    ssh: {}</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>name</codeph>
+              </dt>
+              <dd>Specifies a name for the VMFR CR. For example, <codeph>restore-config-files</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>namespace</codeph>
+              </dt>
+              <dd>Specifies the namespace where the VMFR CR is created. This must be the OADP protected namespace, typically <codeph>openshift-adp</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>backupsDiscoveryRef</codeph>
+              </dt>
+              <dd>Specifies the name of the VMBD CR that contains the discovery results. This VMBD CR must be in the <codeph>Completed</codeph> phase.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>selectedBackups</codeph>
+              </dt>
+              <dd>Specifies a list of backup names from the VMBD valid results to restore. A Velero restore operation is created for each backup in this list.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>fileAccess</codeph>
+              </dt>
+              <dd>Specifies the configuration for accessing the restored files.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>fileBrowser</codeph>
+              </dt>
+              <dd>Specifies the file browser configuration for web-based access.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>credentialsSecretRef</codeph>
+              </dt>
+              <dd>Specifies the name of the Kubernetes secret that contains the credentials for file browser access.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>exposeExternally</codeph>
+              </dt>
+              <dd>Specifies whether to create an external route for accessing the file browser. Set to <codeph>true</codeph> to create a publicly accessible route.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>ssh</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the SSH access configuration. Set to <codeph>{}</codeph> to enable SSH access with autogenerated credentials. The controller generates an SSH key pair and stores it in a Kubernetes secret.</p>
+                <p>Optionally, you can also specify a <codeph>username</codeph>, and <codeph>publickey</codeph> for enabling the SSH access as shown in the following example:</p>
+                <codeblock outputclass="language-yaml">...
+   ssh:
+     username: fedora
+     publicKey: ""</codeblock>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>To apply the VMFR CR configuration, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;vmfr_cr_filename&gt;</codeblock>
+          <p>Replace <codeph>&lt;vmfr_cr_filename&gt;</codeph> with the file name containing the VMFR CR configuration.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>To verify that the VMFR CR is successfully created and file access is available, run the following command:
+<codeblock outputclass="language-terminal">$ oc get vmfr restore-config-files -n openshift-adp -o yaml</codeblock><codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: VirtualMachineFileRestore
+metadata:
+  name: restore-config-files
+  namespace: openshift-adp
+spec:
+  backupsDiscoveryRef: find-my-vm-backups
+  selectedBackups:
+    - backup-2025-09-20
+    - backup-2025-09-15
+  fileAccess:
+    fileBrowser:
+      credentialsSecretRef:
+        name: vmfr-credentials
+      exposeExternally: true
+status:
+  phase: Completed
+  fileServingInfo:
+    fileBrowser:
+      clusterAccess: https://restore-config-files-fileserver-svc.production-production-web-server-a1b2c3.svc.cluster.local:8443
+      publicAccess: https://restore-config-files.vmfr.apps.example.com
+      credentialsSecretRef:
+        name: restore-config-files-filebrowser-xk4wm
+        namespace: production-production-web-server-a1b2c3
+  conditions:
+    - type: Ready
+      status: "True"
+      message: "File restore completed, files accessible via file server and external route"
+      reason: Completed
+    - type: Available
+      status: "True"
+      message: "File server is accessible and serving files"
+      reason: FileServerAvailable
+  pvcRestores:
+    - pvcName: production-web-server-dv
+      pvcNamespace: production
+      pvcUID: 05ac1521-2a16-4a71-b81f-ccad592b89cd
+      restores:
+        - veleroBackupName: backup-2025-09-20
+          veleroBackupNamespace: openshift-adp
+          veleroRestoreName: vmfr-restore-config-files-backup-2025-09-20-89lfl
+          veleroRestoreNamespace: openshift-adp
+          phase: Completed
+          state: available
+          timestamp: "2025-09-20T02:00:00Z"
+        - veleroBackupName: backup-2025-09-15
+          veleroBackupNamespace: openshift-adp
+          veleroRestoreName: vmfr-restore-config-files-backup-2025-09-15-bfqx4
+          veleroRestoreNamespace: openshift-adp
+          phase: Completed
+          state: available
+          timestamp: "2025-09-15T02:00:00Z"
+      size: 150Mi
+  createdNamespace: production-production-web-server-a1b2c3
+  observedGeneration: 1</codeblock><p>where:</p><dl><dlentry><dt><codeph>phase: Completed</codeph></dt><dd>Specifies that the file restore process is complete and file-serving endpoints are available.</dd></dlentry><dlentry><dt><codeph>fileServingInfo.fileBrowser</codeph></dt><dd>Specifies the endpoint details and credentials for accessing the restored files through the file browser.</dd></dlentry><dlentry><dt><codeph>clusterAccess</codeph></dt><dd>Specifies the cluster-internal URL for accessing the file browser.</dd></dlentry><dlentry><dt><codeph>publicAccess</codeph></dt><dd>Specifies the externally accessible URL for the file browser. This field is present only when <codeph>exposeExternally</codeph> is set to <codeph>true</codeph>.</dd></dlentry><dlentry><dt><codeph>credentialsSecretRef</codeph></dt><dd>Specifies the Kubernetes secret that contains the generated credentials for accessing the file browser interface, including the <codeph>name</codeph> and <codeph>namespace</codeph> of the secret.</dd></dlentry><dlentry><dt><codeph>pvcRestores</codeph></dt><dd>Specifies the restore status grouped by PVC. Each PVC entry includes the <codeph>pvcName</codeph>, <codeph>pvcNamespace</codeph>, <codeph>pvcUID</codeph>, and a <codeph>restores</codeph> list with details for each backup restore.</dd></dlentry><dlentry><dt><codeph>state</codeph></dt><dd>Specifies the state of the restored PVC. Possible values include <codeph>available</codeph>, <codeph>processing</codeph>, <codeph>failed</codeph>, <codeph>backup-deleted</codeph>, <codeph>backup-missing</codeph>, <codeph>unsupported-plugin</codeph>, and <codeph>extraction-failed</codeph>.</dd></dlentry><dlentry><dt><codeph>createdNamespace</codeph></dt><dd>Specifies the temporary namespace created for hosting the file-serving resources. This namespace is cleaned up when you delete the VMFR CR.</dd></dlentry></dl></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

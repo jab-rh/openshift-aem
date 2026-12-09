@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="dr-hosted-cluster-within-aws-region-delete">
+  <title>Deleting a hosted cluster from your source management cluster</title>
+  <shortdesc>After you back up your hosted cluster and restore it to your destination management cluster, you shut down and delete the hosted cluster on your source management cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You backed up your data and restored it to your source management cluster.</li>
+      </ul>
+      <note type="tip">
+        <p>Ensure that the <codeph>kubeconfig</codeph> file of the destination management cluster is placed as it is set in the <codeph>KUBECONFIG</codeph> variable or, if you use the script, in the <codeph>MGMT_KUBECONFIG</codeph> variable. Use <codeph>export KUBECONFIG=&lt;Kubeconfig FilePath&gt;</codeph> or, if you use the script, use <codeph>export KUBECONFIG=${MGMT_KUBECONFIG}</codeph>.</p>
+      </note>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Scale the <codeph>deployment</codeph> and <codeph>statefulset</codeph> objects by entering these commands:
+</cmd>
+        <info>
+          <note type="important">
+            <p>Do not scale the stateful set if the value of its <codeph>spec.persistentVolumeClaimRetentionPolicy.whenScaled</codeph> field is set to <codeph>Delete</codeph>, because this could lead to a loss of data.</p>
+            <p>As a workaround, update the value of the <codeph>spec.persistentVolumeClaimRetentionPolicy.whenScaled</codeph> field to <codeph>Retain</codeph>. Ensure that no controllers exist that reconcile the stateful set and would return the value back to <codeph>Delete</codeph>, which could lead to a loss of data.</p>
+          </note>
+          <codeblock outputclass="language-terminal">$ export KUBECONFIG=${MGMT_KUBECONFIG}</codeblock>
+          <p>
+            <b>Scale down deployment commands</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ oc scale deployment -n ${HC_CLUSTER_NS}-${HC_CLUSTER_NAME} --replicas=0 --all</codeblock>
+          <codeblock outputclass="language-terminal">$ oc scale statefulset.apps -n ${HC_CLUSTER_NS}-${HC_CLUSTER_NAME} --replicas=0 --all</codeblock>
+          <codeblock outputclass="language-terminal">$ sleep 15</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the <codeph>NodePool</codeph> objects by entering these commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">NODEPOOLS=$(oc get nodepools -n ${HC_CLUSTER_NS} -o=jsonpath='{.items[?(@.spec.clusterName=="'${HC_CLUSTER_NAME}'")].metadata.name}')
+if [[ ! -z "${NODEPOOLS}" ]];then
+    oc patch -n "${HC_CLUSTER_NS}" nodepool ${NODEPOOLS} --type=json --patch='[ { "op":"remove", "path": "/metadata/finalizers" }]'
+    oc delete np -n ${HC_CLUSTER_NS} ${NODEPOOLS}
+fi</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the <codeph>machine</codeph> and <codeph>machineset</codeph> objects by entering these commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># Machines
+for m in $(oc get machines -n ${HC_CLUSTER_NS}-${HC_CLUSTER_NAME} -o name); do
+    oc patch -n ${HC_CLUSTER_NS}-${HC_CLUSTER_NAME} ${m} --type=json --patch='[ { "op":"remove", "path": "/metadata/finalizers" }]' || true
+    oc delete -n ${HC_CLUSTER_NS}-${HC_CLUSTER_NAME} ${m} || true
+done</codeblock>
+          <codeblock outputclass="language-terminal">$ oc delete machineset -n ${HC_CLUSTER_NS}-${HC_CLUSTER_NAME} --all || true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the cluster object by entering these commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ C_NAME=$(oc get cluster -n ${HC_CLUSTER_NS}-${HC_CLUSTER_NAME} -o name)</codeblock>
+          <codeblock outputclass="language-terminal">$ oc patch -n ${HC_CLUSTER_NS}-${HC_CLUSTER_NAME} ${C_NAME} --type=json --patch='[ { "op":"remove", "path": "/metadata/finalizers" }]'</codeblock>
+          <codeblock outputclass="language-terminal">$ oc delete cluster.cluster.x-k8s.io -n ${HC_CLUSTER_NS}-${HC_CLUSTER_NAME} --all</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the AWS machines (Kubernetes objects) by entering these commands. Do not worry about deleting the real AWS machines. The cloud instances will not be affected.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">for m in $(oc get awsmachine.infrastructure.cluster.x-k8s.io -n ${HC_CLUSTER_NS}-${HC_CLUSTER_NAME} -o name)
+do
+    oc patch -n ${HC_CLUSTER_NS}-${HC_CLUSTER_NAME} ${m} --type=json --patch='[ { "op":"remove", "path": "/metadata/finalizers" }]' || true
+    oc delete -n ${HC_CLUSTER_NS}-${HC_CLUSTER_NAME} ${m} || true
+done</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the <codeph>HostedControlPlane</codeph> and <codeph>ControlPlane</codeph> HC namespace objects by entering these commands:
+</cmd>
+        <info>
+          <p>
+            <b>Delete HostedControlPlane and ControlPlane HC NS commands</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ oc patch -n ${HC_CLUSTER_NS}-${HC_CLUSTER_NAME} hostedcontrolplane.hypershift.openshift.io ${HC_CLUSTER_NAME} --type=json --patch='[ { "op":"remove", "path": "/metadata/finalizers" }]'</codeblock>
+          <codeblock outputclass="language-terminal">$ oc delete hostedcontrolplane.hypershift.openshift.io -n ${HC_CLUSTER_NS}-${HC_CLUSTER_NAME} --all</codeblock>
+          <codeblock outputclass="language-terminal">$ oc delete ns ${HC_CLUSTER_NS}-${HC_CLUSTER_NAME} || true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the <codeph>HostedCluster</codeph> and HC namespace objects by entering these commands:
+</cmd>
+        <info>
+          <p>
+            <b>Delete HC and HC Namespace commands</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ oc -n ${HC_CLUSTER_NS} patch hostedclusters ${HC_CLUSTER_NAME} -p '{"metadata":{"finalizers":null}}' --type merge || true</codeblock>
+          <codeblock outputclass="language-terminal">$ oc delete hc -n ${HC_CLUSTER_NS} ${HC_CLUSTER_NAME}  || true</codeblock>
+          <codeblock outputclass="language-terminal">$ oc delete ns ${HC_CLUSTER_NS} || true</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>To verify that everything works, enter these commands:
+<p><b>Validations commands</b></p><codeblock outputclass="language-terminal">$ export KUBECONFIG=${MGMT2_KUBECONFIG}</codeblock><codeblock outputclass="language-terminal">$ oc get hc -n ${HC_CLUSTER_NS}</codeblock><codeblock outputclass="language-terminal">$ oc get np -n ${HC_CLUSTER_NS}</codeblock><codeblock outputclass="language-terminal">$ oc get pod -n ${HC_CLUSTER_NS}-${HC_CLUSTER_NAME}</codeblock><codeblock outputclass="language-terminal">$ oc get machines -n ${HC_CLUSTER_NS}-${HC_CLUSTER_NAME}</codeblock><p><b>Commands for inside the HostedCluster</b></p><codeblock outputclass="language-terminal">$ export KUBECONFIG=${HC_KUBECONFIG}</codeblock><codeblock outputclass="language-terminal">$ oc get clusterversion</codeblock><codeblock outputclass="language-terminal">$ oc get nodes</codeblock></li>
+      </ul>
+    </result>
+    <postreq>
+      <p>Delete the OVN pods in the hosted cluster so that you can connect to the new OVN control plane that runs in the new management cluster:</p>
+      <ol>
+        <li>Load the <codeph>KUBECONFIG</codeph> environment variable with the hosted cluster’s <codeph>kubeconfig</codeph> path.</li>
+        <li>Enter this command:
+<codeblock outputclass="language-terminal">$ oc delete pod -n openshift-ovn-kubernetes --all</codeblock></li>
+      </ol>
+    </postreq>
+  </taskbody>
+</task>

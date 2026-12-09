@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-azure-automated-dr-setup">
+  <title>Setting up automated disaster recovery for hosted control planes on Azure</title>
+  <shortdesc>You can automate disaster recovery (DR) for hosted control planes on Microsoft Azure by using OpenShift API for Data Protection (OADP) 1.6.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <!-- <li>You installed OADP 1.6 on the management cluster. For instructions, see <xref href="GUID-dd290582-62b4-4584-82be-1824d7bf41a8.dita#installing-oadp-azure">Configuring OADP with Azure</xref>.</li> -->
+        <li>You met the <codeph>HCPEtcdBackup</codeph> feature gate requirement and the etcd snapshot prerequisites listed in <xref href="hcp-azure-etcd-snapshot-setup.dita#hcp-azure-etcd-snapshot-setup">Setting up backup and restore for hosted control planes on Azure</xref>.</li>
+        <li>You created an Azure Storage Account and Blob Container.</li>
+        <li>You have the Azure service principal credentials with access to the Azure Blob Storage account.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The OADP <codeph>hypershift</codeph> plugin auto-detects the platform and includes the required platform-specific resources in backup and restore operations.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a Kubernetes secret that provides OADP with access to the Azure Blob Storage account where backups are stored. </cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a credentials file with the following content: </cmd>
+            <info>
+              <codeblock outputclass="language-ini">AZURE_SUBSCRIPTION_ID=&lt;azure_subscription_id&gt;
+AZURE_TENANT_ID=&lt;azure_tenant_id&gt;
+AZURE_CLIENT_ID=&lt;azure_client_id&gt;
+AZURE_CLIENT_SECRET=&lt;azure_client_secret&gt;
+AZURE_RESOURCE_GROUP=&lt;azure_resource_group&gt;
+AZURE_CLOUD_NAME=&lt;azure_cloud_name&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt> <codeph>&lt;azure_subscription_id&gt;</codeph> </dt>
+                  <dd>Specifies the Azure subscription ID.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt> <codeph>&lt;azure_tenant_id&gt;</codeph> </dt>
+                  <dd>Specifies the Azure Active Directory tenant ID.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt> <codeph>&lt;azure_client_id&gt;</codeph> </dt>
+                  <dd>Specifies the client ID of the Azure service principal.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt> <codeph>&lt;azure_client_secret&gt;</codeph> </dt>
+                  <dd>Specifies the client secret of the Azure service principal.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt> <codeph>&lt;azure_resource_group&gt;</codeph> </dt>
+                  <dd>Specifies the Azure resource group that contains the storage account.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt> <codeph>&lt;azure_cloud_name&gt;</codeph> </dt>
+                  <dd>Specifies the Azure cloud environment. Use <codeph>AzurePublicCloud</codeph> for standard Azure or <codeph>AzureUSGovernmentCloud</codeph> for Azure Government.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the secret in the <codeph>openshift-adp</codeph> namespace by entering the following command: </cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create secret generic azure-credentials \
+  --namespace openshift-adp \
+  --from-file cloud=&lt;path_to_credentials_file&gt;</codeblock>
+              <p>Replace <codeph>&lt;path_to_credentials_file&gt;</codeph> with the path to the credentials file you created in the previous step.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a <codeph>DataProtectionApplication</codeph> (DPA) custom resource to configure OADP with the Azure provider and the <codeph>hypershift</codeph> plugin. </cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a <codeph>DataProtectionApplication</codeph> manifest, as shown in the following example: </cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+metadata:
+  name: dpa-azure
+  namespace: openshift-adp
+spec:
+  configuration:
+    velero:
+      defaultPlugins:
+        - openshift
+        - azure
+        - csi
+        - hypershift
+  backupLocations:
+    - velero:
+        provider: azure
+        default: true
+        credential:
+          name: azure-credentials
+          key: cloud
+        objectStorage:
+          bucket: &lt;blob_container_name&gt;
+          prefix: velero
+          config:
+            resourceGroup: &lt;azure_resource_group&gt;
+            storageAccount: &lt;azure_storage_account_name&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt> <codeph>&lt;blob_container_name&gt;</codeph> </dt>
+                  <dd>Specifies the name of the Azure Blob Storage container.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt> <codeph>&lt;azure_resource_group&gt;</codeph> </dt>
+                  <dd>Specifies the Azure resource group containing the storage account.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt> <codeph>&lt;azure_storage_account_name&gt;</codeph> </dt>
+                  <dd>Specifies the Azure Storage Account name.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the manifest by entering the following command: </cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f dpa-azure.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the <codeph>BackupStorageLocation</codeph> is available by entering the following command: </cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get backupstoragelocation -n openshift-adp</codeblock>
+              <p>The output must show a <codeph>Phase</codeph> of <codeph>Available</codeph>.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a Velero <codeph>Backup</codeph> CR to back up the hosted control plane and associated Azure infrastructure resources. </cmd>
+        <info>
+          <note type="note">
+            <p>The <codeph>hcp create oadp-backup</codeph> command auto-detects Azure and automatically includes the three required Azure Cluster API resources in the backup: <codeph>azureclusters</codeph>, <codeph>azuremachinetemplates</codeph>, and <codeph>azuremachines</codeph>. Using the CLI command is the recommended approach.</p>
+          </note>
+          <ul>
+            <li>Run the backup command:
+              <codeblock outputclass="language-terminal">$ hcp create oadp-backup \
+  --hc-name &lt;hosted_cluster_name&gt; \
+  --hc-namespace &lt;hosted_cluster_namespace&gt; \
+  --storage-location azure-blob</codeblock>
+            </li>
+            <li>Alternatively, apply a <codeph>Backup</codeph> manifest directly. The manifest must include the three Azure Cluster API resources in <codeph>includedResources</codeph>. The <codeph>includedResources</codeph> list below is illustrative; the CLI command might auto-detect additional resources not listed here. To generate a baseline manifest that matches the CLI output exactly, use <codeph>hcp create oadp-backup --render</codeph> and adjust as needed.
+              <p><b>Example <codeph>Backup</codeph> manifest</b></p>
+              <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  name: &lt;backup_name&gt;
+  namespace: openshift-adp
+spec:
+  storageLocation: azure-blob
+  includedNamespaces:
+    - &lt;hosted_cluster_namespace&gt;
+    - &lt;hosted_cluster_namespace&gt;-&lt;hosted_cluster_name&gt;
+  includedResources:
+    - hostedclusters
+    - nodepools
+    - secrets
+    - hostedcontrolplanes
+    - azureclusters
+    - azuremachinetemplates
+    - azuremachines
+  ttl: 720h0m0s</codeblock>
+              <p>Replace <codeph>&lt;backup_name&gt;</codeph>, <codeph>&lt;hosted_cluster_namespace&gt;</codeph>, and <codeph>&lt;hosted_cluster_name&gt;</codeph> with the names of the backup and the cluster to back up.</p>
+            </li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the backup completed successfully by entering the following command:
+          <codeblock outputclass="language-terminal">$ oc get backup &lt;backup_name&gt; -n openshift-adp -o jsonpath='{.status.phase}'</codeblock>
+          <p>The output must be <codeph>Completed</codeph>.</p>
+        </li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

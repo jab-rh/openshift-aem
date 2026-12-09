@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="persistent-storage-csi-cloning-provisioning">
+  <title>Provisioning a CSI volume clone</title>
+  <shortdesc>Create a new persistent volume claim (PVC) that specifies an existing PVC as its data source. The new volume automatically populates with a copy of the source PVC’s data and must be created in the same namespace as the source.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are logged in to a running OpenShift Container Platform cluster.</li>
+        <li>Your PVC is created using a CSI driver that supports volume cloning.</li>
+        <li>Your storage back end is configured for dynamic provisioning. Cloning support is not available for static provisioners.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>When you create a cloned persistent volume claim (PVC) API object, you trigger the provisioning of a CSI volume clone. The clone pre-populates with the contents of another PVC, adhering to the same rules as any other persistent volume. The one exception is that you must add a <codeph>dataSource</codeph> that references an existing PVC in the same namespace.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create and save a file with the <codeph>PersistentVolumeClaim</codeph> object described by the following YAML:
+</cmd>
+        <info>
+          <p>
+            <b>Example pvc-clone.yaml</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pvc-1-clone
+  namespace: mynamespace
+spec:
+  storageClassName: csi-cloning
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  dataSource:
+    kind: PersistentVolumeClaim
+    name: pvc-1</codeblock>
+          <p>Where <codeph>spec.storageClassName</codeph> is the name of the storage class that provisions the storage back end. The default storage class can be used and <codeph>storageClassName</codeph> can be omitted in the spec.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the object you saved in the previous step by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f pvc-clone.yaml</codeblock>
+          <p>A new PVC <codeph>pvc-1-clone</codeph> is created.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the volume clone was created and is ready by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pvc pvc-1-clone</codeblock>
+          <p>The <codeph>pvc-1-clone</codeph> shows that it is <codeph>Bound</codeph>.</p>
+          <p>You are now ready to use the newly cloned PVC to configure a pod.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create and save a file with the <codeph>Pod</codeph> object described by the YAML. For example:
+</cmd>
+        <info>
+          <p>
+            <b>Example pod YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml">kind: Pod
+apiVersion: v1
+metadata:
+  name: mypod
+spec:
+  containers:
+    - name: myfrontend
+      image: dockerfile/nginx
+      volumeMounts:
+      - mountPath: "/var/www/html"
+        name: mypd
+  volumes:
+    - name: mypd
+      persistentVolumeClaim:
+        claimName: pvc-1-clone</codeblock>
+          <p>Where <codeph>spec.volumes.persistentVolumeClaim.claimName</codeph> is the cloned PVC created during the CSI volume cloning operation.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>The created <codeph>Pod</codeph> object is now ready to consume, clone, snapshot, or delete your cloned PVC independently of its original <codeph>dataSource</codeph> PVC.</p>
+    </result>
+  </taskbody>
+</task>

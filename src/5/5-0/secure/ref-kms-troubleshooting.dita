@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="kms-troubleshooting">
+  <title>KMS encryption troubleshooting</title>
+  <shortdesc>You can diagnose and resolve common KMS encryption issues to maintain secure key management and cluster availability.</shortdesc>
+  <refbody>
+    <section id="kms-encryption-not-activating">
+      <title>KMS encryption does not activate</title>
+      <p>Symptom: KMS encryption does not activate after configuring the <codeph>APIServer</codeph> resource. The <codeph>kube-apiserver</codeph> Operator reports a degraded condition.</p>
+      <p>Diagnosis: Check the encryption status, including health reports and preflight results by running the following command:</p>
+      <codeblock outputclass="language-terminal">$ oc get kubeapiserver cluster -ojsonpath='{.status.encryptionStatus}' | jq .</codeblock>
+      <p>The <codeph>preflight.result.status</codeph> field shows whether configuration validation succeeded. The <codeph>healthReports</codeph> array shows plugin health per control plane node.</p>
+      <p>If you need additional detail, check the kube-apiserver Operator logs by running the following command:</p>
+      <codeblock outputclass="language-terminal">$ oc logs -n openshift-kube-apiserver-operator deploy/kube-apiserver-operator | grep -i "kms\|error"</codeblock>
+      <p>Solutions:</p>
+      <ul>
+        <li>Verify that the Vault server is reachable from control plane nodes.</li>
+        <li>Verify that the credential secret in <codeph>openshift-config</codeph> has valid credentials.</li>
+        <li>Verify that the Transit encryption key exists at the path specified in <codeph>vaultKeyPath</codeph>.</li>
+        <li>Verify that the Vault policy grants encrypt, decrypt, and read permissions on the key.</li>
+      </ul>
+    </section>
+    <section id="kms-invalid-configuration">
+      <title>Invalid KMS configuration</title>
+      <p>Symptom: <codeph>APIServer</codeph> resource shows validation errors.</p>
+      <p>Diagnosis: Check the preflight results in the encryption status by running the following command:</p>
+      <codeblock outputclass="language-terminal">$ oc get kubeapiserver cluster -ojsonpath='{.status.encryptionStatus.preflight}' | jq .</codeblock>
+      <p>The <codeph>preflight.result.status</codeph> field shows whether the configured KMS settings are valid. A failed preflight indicates connectivity problems with the external Vault instance or invalid credentials.</p>
+      <p>If you need additional detail, check kube-apiserver Operator logs by running the following command:</p>
+      <codeblock outputclass="language-terminal">$ oc logs -n openshift-kube-apiserver-operator deploy/kube-apiserver-operator | grep -i "kms\|validation\|error"</codeblock>
+      <p>Solutions:</p>
+      <ul>
+        <li>Verify that the <codeph>kms.vault</codeph> configuration in the <codeph>APIServer</codeph> resource has valid field values.</li>
+        <li>Verify that <codeph>kmsPluginImage</codeph> is a fully qualified OCI pull spec with a SHA256 digest.</li>
+        <li>Verify that <codeph>vaultAddress</codeph> is a valid HTTPS URL without path or query parameters.</li>
+        <li>Verify that the credential secret referenced by <codeph>authentication.appRole.secret.name</codeph> exists in the <codeph>openshift-config</codeph> namespace.</li>
+      </ul>
+    </section>
+    <section id="kms-permissions-errors">
+      <title>KMS permissions errors</title>
+      <p>Symptom: Encryption migration fails with permission errors.</p>
+      <p>Diagnosis: Check Operator logs by running the following command:</p>
+      <codeblock outputclass="language-terminal">$ oc logs -n openshift-kube-apiserver-operator deploy/kube-apiserver-operator | grep -i "kms\|permission\|access denied"</codeblock>
+      <p>Solutions:</p>
+      <ul>
+        <li>Verify that the credential secret has valid and unexpired credentials.</li>
+        <li>Verify that the Vault policy grants encrypt and decrypt permissions.</li>
+        <li>Verify that the encryption key is enabled and not scheduled for deletion.</li>
+      </ul>
+    </section>
+    <section id="kms-expired-deleted-key">
+      <title>Expired or deleted KMS key</title>
+      <p>Symptom: API server cannot decrypt encrypted resources.</p>
+      <p>Diagnosis: Check API server logs and verify key status by running the following command:</p>
+      <codeblock outputclass="language-terminal">$ oc logs -n openshift-kube-apiserver -l apiserver=true | grep -i "decrypt\|kms.*error"</codeblock>
+      <p>Solutions:</p>
+      <ul>
+        <li>Re-enable the encryption key if it was disabled.</li>
+        <li>Restore from backup if the key was permanently deleted.</li>
+        <li>Cancel key deletion if it is scheduled.</li>
+        <li>Ensure the KMS provider retains access to earlier key versions.</li>
+      </ul>
+      <note type="warning">
+        <p>Deleted KMS keys prevent data recovery. Align key retention with backup policies.</p>
+      </note>
+    </section>
+    <section id="kms-api-server-degraded">
+      <title>API server degraded or unavailable</title>
+      <p>Symptom: API server becomes degraded or unresponsive after enabling KMS encryption.</p>
+      <p>Diagnosis: Check the encryption status health reports by running the following command:</p>
+      <codeblock outputclass="language-terminal">$ oc get kubeapiserver cluster -ojsonpath='{.status.encryptionStatus.healthReports}' | jq .</codeblock>
+      <p>Health reports show per-node plugin status. An <codeph>Unhealthy</codeph> status indicates connectivity or credential problems between that node and the Vault instance.</p>
+      <p>Check overall Operator status by running the following command:</p>
+      <codeblock outputclass="language-terminal">$ oc get clusteroperator kube-apiserver</codeblock>
+      <p>If you need additional detail, check API server logs by running the following command:</p>
+      <codeblock outputclass="language-terminal">$ oc logs -n openshift-kube-apiserver -l apiserver=true --tail=200 | grep -i kms</codeblock>
+      <p>Solutions:</p>
+      <ul>
+        <li>Check network connectivity between control plane nodes and Vault.</li>
+        <li>Verify network policies and firewalls allow communication.</li>
+        <li>Check Vault for rate limiting.</li>
+        <li>Verify DNS resolution and TLS certificate validation.</li>
+      </ul>
+    </section>
+    <section id="kms-migration-stuck-slow">
+      <title>Encryption migration stuck or slow</title>
+      <p>Symptom: Encryption migration takes unusually long or is stuck.</p>
+      <p>Diagnosis: Check Operator status and migration logs by running the following commands:</p>
+      <codeblock outputclass="language-terminal">$ oc get clusteroperator kube-apiserver</codeblock>
+      <codeblock outputclass="language-terminal">$ oc logs -n openshift-kube-apiserver-operator deploy/kube-apiserver-operator | grep -i migration</codeblock>
+      <p>Solutions:</p>
+      <ul>
+        <li>Migration time depends on data size. Monitor progress with Operator conditions.</li>
+        <li>Check Vault audit logs for rate limiting or throttling.</li>
+        <li>Check network performance between control plane nodes and Vault.</li>
+      </ul>
+    </section>
+    <section id="kms-collecting-debug-info">
+      <title>Collecting debug information</title>
+      <p>Collect cluster status and logs by running the following commands:</p>
+      <codeblock outputclass="language-terminal">$ oc adm must-gather</codeblock>
+      <codeblock outputclass="language-terminal">$ oc get apiserver cluster -o yaml &gt; apiserver.yaml</codeblock>
+      <codeblock outputclass="language-terminal">$ oc get kubeapiserver cluster -ojsonpath='{.status.encryptionStatus}' | jq . &gt; encryption-status.json</codeblock>
+      <codeblock outputclass="language-terminal">$ oc logs -n openshift-kube-apiserver-operator deploy/kube-apiserver-operator &gt; kube-apiserver-operator.log</codeblock>
+      <codeblock outputclass="language-terminal">$ oc logs -n openshift-kube-apiserver -l apiserver=true --tail=500 &gt; kube-apiserver.log</codeblock>
+      <p>Collect KMS provider information:</p>
+      <ul>
+        <li>Vault audit logs</li>
+        <li>Vault key policy and permissions</li>
+        <li>Authentication credentials status</li>
+        <li>Network connectivity test results</li>
+      </ul>
+      <note type="note">
+        <p>Redact credentials, tokens, and sensitive data before sharing logs.</p>
+      </note>
+    </section>
+  </refbody>
+</reference>

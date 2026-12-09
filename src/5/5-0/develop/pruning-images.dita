@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="pruning-images">
+  <title>Automatically pruning images</title>
+  <shortdesc>To reclaim storage in the OpenShift image registry in OpenShift Container Platform and define image retention period, you can configure the automatic image pruner.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li product="microshift openshift-enterprise openshift-origin">You have access to an OpenShift Container Platform cluster using an account with cluster administrator permissions.</li>
+        <li product="openshift-dedicated openshift-rosa openshift-rosa-hcp">You have access to an OpenShift Container Platform cluster using an account with <codeph>dedicated-admin</codeph> permissions.</li>
+        <li>Install the <codeph>oc</codeph> CLI.</li>
+      </ul>
+      <note type="important">
+        <p>The behavior of the Image Registry Operator for managing the pruner is independent to the <codeph>managementState</codeph> specified on the <codeph>ClusterOperator</codeph> object of the Image Registry Operator. If the Image Registry Operator is not in the <codeph>Managed</codeph> state, the image pruner can still be configured and managed by the Pruning Custom Resource.</p>
+        <p>However, the <codeph>managementState</codeph> of the Image Registry Operator alters the behavior of the deployed image pruner job:</p>
+        <ul>
+          <li><codeph>Managed</codeph>: the <codeph>--prune-registry</codeph> flag for the image pruner is set to <codeph>true</codeph>.</li>
+          <li><codeph>Removed</codeph>: the <codeph>--prune-registry</codeph> flag for the image pruner is set to <codeph>false</codeph>, meaning it only prunes image metadata in etcd.</li>
+        </ul>
+      </note>
+    </prereq>
+    <context>
+      <p>You set the schedule, suspension, and retention options on the pruning custom resource (CR).</p>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>Verify that the object named <codeph>imagepruners.imageregistry.operator.openshift.io/cluster</codeph> contains the following <codeph>spec</codeph> and <codeph>status</codeph> fields:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">spec:
+  schedule: 0 0 * * *
+  suspend: false
+  keepTagRevisions: 3
+  keepYoungerThanDuration: 60m
+  keepYoungerThan: 3600000000000
+  resources: {}
+  affinity: {}
+  nodeSelector: {}
+  tolerations: []
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+status:
+  observedGeneration: 2
+  conditions:
+  - type: Available
+    status: "True"
+    lastTransitionTime: 2019-10-09T03:13:45
+    reason: Ready
+    message: "Periodic image pruner has been created."
+  - type: Scheduled
+    status: "True"
+    lastTransitionTime: 2019-10-09T03:13:45
+    reason: Scheduled
+    message: "Image pruner job has been scheduled."
+  - type: Failed
+    staus: "False"
+    lastTransitionTime: 2019-10-09T03:13:45
+    reason: Succeeded
+    message: "Most recent image pruning job succeeded."</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.schedule</codeph>
+              </dt>
+              <dd><codeph>CronJob</codeph> formatted schedule. This is an optional field, default is daily at midnight.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.suspend</codeph>
+              </dt>
+              <dd>If set to <codeph>true</codeph>, the <codeph>CronJob</codeph> running pruning is suspended. This is an optional field, default is <codeph>false</codeph>. The initial value on new clusters is <codeph>false</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.keepTagRevisions</codeph>
+              </dt>
+              <dd>The number of revisions per tag to keep. This is an optional field, default is <codeph>3</codeph>. The initial value is <codeph>3</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.keepYoungerThanDuration</codeph>
+              </dt>
+              <dd>Retain images younger than this duration. This is an optional field. If a value is not specified, either <codeph>keepYoungerThan</codeph> or the default value <codeph>60m</codeph> (60 minutes) is used.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.keepYoungerThan</codeph>
+              </dt>
+              <dd>Deprecated. The same as <codeph>keepYoungerThanDuration</codeph>, but the duration is specified as an integer in nanoseconds. This is an optional field. When <codeph>keepYoungerThanDuration</codeph> is set, this field is ignored.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.resources</codeph>
+              </dt>
+              <dd>Standard pod resource requests and limits. This is an optional field.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.affinity</codeph>
+              </dt>
+              <dd>Standard pod affinity. This is an optional field.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>nodeSelector</codeph>
+              </dt>
+              <dd>Standard pod node selector. This is an optional field.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.tolerations</codeph>
+              </dt>
+              <dd>Standard pod tolerations. This is an optional field.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.successfulJobsHistoryLimit</codeph>
+              </dt>
+              <dd>The maximum number of successful jobs to retain. Must be greater than or equal to <codeph>1</codeph> to ensure metrics are reported. This is an optional field, default is <codeph>3</codeph>. The initial value is <codeph>3</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.failedJobsHistoryLimit</codeph>
+              </dt>
+              <dd>The maximum number of failed jobs to retain. Must be greater than or equal <codeph>1</codeph> to ensure metrics are reported. This is an optional field, default is <codeph>3</codeph>. The initial value is <codeph>3</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>status.observedGeneration</codeph>
+              </dt>
+              <dd>The generation observed by the Operator.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>status.conditions</codeph>
+              </dt>
+              <dd>
+                <p>The standard condition objects with the following types:</p>
+                <div>
+                  <ul>
+                    <li><codeph>Available</codeph>: Indicates if the pruning job has been created. Reasons can be <codeph>Ready</codeph> or <codeph>Error</codeph>.</li>
+                    <li><codeph>Scheduled</codeph>: Indicates if the next pruning job has been scheduled. Reasons can be <codeph>Scheduled</codeph>, <codeph>Suspended</codeph>, or <codeph>Error</codeph>.</li>
+                    <li><codeph>Failed</codeph>: Indicates if the most recent pruning job failed.</li>
+                  </ul>
+                </div>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps-unordered>
+  </taskbody>
+</task>

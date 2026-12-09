@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-dpf-worker-machineconfig">
+  <title>Configure worker nodes for DPU operation</title>
+  <shortdesc>You must deploy the <codeph>dpu-worker-config</codeph> Helm chart to configure worker nodes with DPUs before adding those nodes to the management cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>The Helm CLI (<codeph>helm</codeph>) is installed on your workstation.</li>
+        <li>You have a pull secret file that includes credentials for <codeph>registry.redhat.io</codeph>. Helm reads its registry credentials from this file, which is separate from the container runtime configuration.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The <codeph>dpu-worker-config</codeph> Helm chart creates the <codeph>MachineConfigPool</codeph>, <codeph>dpu-worker-configuration</codeph> MachineConfig, and other required resources that configure the bridge, OVS services, and IP routing on worker nodes.
+The <codeph>MachineConfigPool</codeph> groups DPU-equipped worker nodes so that the Machine Config Operator can apply DPU-specific configurations to them.</p>
+      <p>The MachineConfig resource performs several configuration tasks required by DPF:</p>
+      <ul>
+        <li><b>Bridge Configuration</b>: Creates a <codeph>br-ex</codeph> bridge interface that enables communication between the DPU and the hosted cluster control plane running on the management cluster. This name must match the <codeph>dpuNodeOOBBridgeName</codeph> value in the <codeph>DPFOperatorConfig</codeph> resource, or DPU provisioning fails. For more information refer to <xref format="html" href="https://networking-docs.nvidia.com/dpf/26.4.1/host-network-configuration-prerequisites" scope="external">DPF Operator Prerequisites</xref>.</li>
+        <li><b>OVS Service Management</b>: Disables OpenShift’s default OVS services on x86 worker nodes. This is required for OVN-Kubernetes DPU Host mode operation, where networking functions are offloaded to the DPU rather than running on the host CPU.</li>
+        <li><b>IP Rules Configuration</b>: Sets routing rules required for pod-to-host control-plane traffic.</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Set the <codeph>OPENSHIFT_PULL_SECRET</codeph> environment variable to the path of your pull secret file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export OPENSHIFT_PULL_SECRET="/root/pull-secret.txt"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Deploy the <codeph>dpu-worker-config</codeph> Helm chart:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ helm upgrade --install dpu-worker-config \
+    oci://registry.redhat.io/dpu-kit-for-nvidia/dpu-worker-config-chart \
+    --version 4.22.0 \
+    --registry-config "${OPENSHIFT_PULL_SECRET}" \
+    --namespace dpf-hcp-provisioner-system \
+    --create-namespace \
+    --disable-openapi-validation</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the <codeph>dpu-worker-config</codeph> Helm release is deployed:
+<codeblock outputclass="language-terminal">$ helm list -n dpf-hcp-provisioner-system</codeblock></li>
+        <li>Verify that the <codeph>MachineConfigPool</codeph> was created automatically:
+<codeblock outputclass="language-terminal">$ oc get mcp worker-dpu</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME         CONFIG                                                 UPDATED   UPDATING   DEGRADED   MACHINECOUNT   READYMACHINECOUNT   UPDATEDMACHINECOUNT   DEGRADEDMACHINECOUNT   AGE
+worker-dpu   rendered-worker-dpu-b4a44cc606c2ffcf07067d1e943a8758   True      False      False      0              0                   0                     0                      2m</codeblock></li>
+        <li>Verify that the <codeph>dpu-worker-configuration</codeph> MachineConfig is created:
+<codeblock outputclass="language-terminal">$ oc get machineconfig dpu-worker-configuration</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                       GENERATEDBYCONTROLLER   IGNITIONVERSION   AGE
+dpu-worker-configuration                           3.2.0             2m</codeblock></li>
+      </ul>
+      <note type="note">
+        <p>The Machine Config Operator automatically reboots worker nodes to apply DPU-specific configurations after nodes with the <codeph>worker-dpu</codeph> label are added to the cluster.</p>
+      </note>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-using-an-sriov-interface-for-multicast">
+  <title>Configure an SR-IOV interface for multicast</title>
+  <shortdesc>The following procedure creates an example SR-IOV interface for multicast.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You must log in to the cluster with a user that has the <codeph>cluster-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>SriovNetworkNodePolicy</codeph> object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetworkNodePolicy
+metadata:
+  name: policy-example
+  namespace: openshift-sriov-network-operator
+spec:
+  resourceName: example
+  nodeSelector:
+    feature.node.kubernetes.io/network-sriov.capable: "true"
+  numVfs: 4
+  nicSelector:
+    vendor: "8086"
+    pfNames: ['ens803f0']
+    rootDevices: ['0000:86:00.0']</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>SriovNetwork</codeph> object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetwork
+metadata:
+  name: net-example
+  namespace: openshift-sriov-network-operator
+spec:
+  networkNamespace: default
+  ipam: |
+    {
+      "type": "host-local",
+      "subnet": "10.56.217.0/24",
+      "rangeStart": "10.56.217.171",
+      "rangeEnd": "10.56.217.181",
+      "routes": [
+        {"dst": "224.0.0.0/5"},
+        {"dst": "232.0.0.0/5"}
+      ],
+      "gateway": "10.56.217.1"
+    }
+  resourceName: example</codeblock>
+          <div>
+            <ul>
+              <li>If you choose to configure DHCP as IPAM, ensure that you provision the following default routes through your DHCP server: <codeph>224.0.0.0/5</codeph> and <codeph>232.0.0.0/5</codeph>. This is to override the static multicast route set by the default network provider.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a pod with multicast application:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: testpmd
+  namespace: default
+  annotations:
+    k8s.v1.cni.cncf.io/networks: nic1
+spec:
+  containers:
+  - name: example
+    image: rhel7:latest
+    securityContext:
+      capabilities:
+        add: ["NET_ADMIN"]
+    command: [ "sleep", "infinity"]</codeblock>
+          <div>
+            <ul>
+              <li>The <codeph>NET_ADMIN</codeph> capability is required only if your application needs to assign the multicast IP address to the SR-IOV interface. Otherwise, you can omit it.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

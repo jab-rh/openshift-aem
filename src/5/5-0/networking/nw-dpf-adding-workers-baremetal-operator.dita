@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-dpf-adding-workers-baremetal-operator">
+  <title>Add worker nodes by using the Bare Metal Operator</title>
+  <shortdesc>You can add DPU-equipped worker nodes to the management cluster by creating <codeph>BareMetalHost</codeph> resources that the Bare Metal Operator provisions.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the management cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the <codeph>oc</codeph> CLI.</li>
+        <li>You have installed the Bare Metal Operator on the management cluster.</li>
+        <li>Physical worker servers with Redfish-compatible BMC, iDRAC, or iLO access are available.</li>
+        <li>Network connectivity exists from the management cluster to the worker BMC interfaces.</li>
+        <li>You have the BMC IP address and access credentials for each server.</li>
+        <li>You have the MAC address of the management network interface for each server.</li>
+        <li>You have the name of the root disk device for each server.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Set the following environment variables for the worker node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export BMC_IP=&lt;bmc_ip_address&gt;
+$ export BMC_USER=&lt;bmc_username&gt;
+$ export BMC_PASSWORD=&lt;bmc_password&gt;
+$ export WORKER_NAME=&lt;worker_name&gt;
+$ export BOOT_MAC=&lt;management_interface_mac&gt;
+$ export ROOT_DEVICE=&lt;root_device_path&gt;</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;bmc_ip_address&gt;</codeph>
+                </dt>
+                <dd>Specifies the IP address of the worker node BMC interface.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;bmc_username&gt;</codeph>
+                </dt>
+                <dd>Specifies the username for BMC access.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;bmc_password&gt;</codeph>
+                </dt>
+                <dd>Specifies the password for BMC access.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;worker_name&gt;</codeph>
+                </dt>
+                <dd>Specifies a name for the worker node, such as <codeph>worker-01</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;management_interface_mac&gt;</codeph>
+                </dt>
+                <dd>Specifies the MAC address of the out-of-band management interface, such as <codeph>00:00:5E:00:53:01</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;root_device_path&gt;</codeph>
+                </dt>
+                <dd>Specifies the path to the root disk device, such as <codeph>/dev/nvme0n1</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify BMC connectivity from one of the control plane nodes:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ping $BMC_IP</codeblock>
+          <codeblock outputclass="language-terminal">$ curl -k https://$BMC_IP/redfish/v1/</codeblock>
+          <codeblock outputclass="language-terminal">$ curl -k -u $BMC_USER:$BMC_PASSWORD https://$BMC_IP/redfish/v1/Systems</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the Bare Metal Operator is available:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get clusteroperator baremetal</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file named <codeph>provisioning.yaml</codeph> with the following content to disable the provisioning network:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: metal3.io/v1alpha1
+kind: Provisioning
+metadata:
+  name: provisioning-configuration
+spec:
+  provisioningNetwork: "Disabled"
+  watchAllNamespaces: false</codeblock>
+          <note type="important">
+            <p>When <codeph>provisioningNetwork</codeph> is set to <codeph>Disabled</codeph>, servers boot by using Redfish virtual media instead of PXE.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>Provisioning</codeph> resource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f provisioning.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file named <codeph>bmc-secret.yaml</codeph> with the following content to store the BMC credentials:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Secret
+metadata:
+  name: ${WORKER_NAME}-bmc-secret
+  namespace: openshift-machine-api
+type: Opaque
+stringData:
+  username: ${BMC_USER}
+  password: ${BMC_PASSWORD}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the BMC credentials secret:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ envsubst &lt; bmc-secret.yaml | oc apply -f -</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file named <codeph>baremetalhost.yaml</codeph>. The <codeph>userData</codeph> secret determines the node type:
+</cmd>
+        <info>
+          <div>
+            <ul>
+              <li>For a DPU-equipped worker node, reference the <codeph>worker-dpu-user-data-managed</codeph> secret:
+<codeblock outputclass="language-yaml">apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: ${WORKER_NAME}
+  namespace: openshift-machine-api
+spec:
+  online: true
+  bootMACAddress: ${BOOT_MAC}
+  rootDeviceHints:
+    deviceName: ${ROOT_DEVICE}
+  bmc:
+    address: redfish-virtualmedia+https://${BMC_IP}
+    credentialsName: ${WORKER_NAME}-bmc-secret
+    disableCertificateVerification: true
+  customDeploy:
+    method: install_coreos
+  userData:
+    name: worker-dpu-user-data-managed
+    namespace: openshift-machine-api</codeblock></li>
+              <li>For a regular worker node without a DPU, reference the <codeph>worker-user-data-managed</codeph> secret instead:
+<codeblock outputclass="language-yaml">apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: ${WORKER_NAME}
+  namespace: openshift-machine-api
+spec:
+  online: true
+  bootMACAddress: ${BOOT_MAC}
+  rootDeviceHints:
+    deviceName: ${ROOT_DEVICE}
+  bmc:
+    address: redfish-virtualmedia+https://${BMC_IP}
+    credentialsName: ${WORKER_NAME}-bmc-secret
+    disableCertificateVerification: true
+  customDeploy:
+    method: install_coreos
+  userData:
+    name: worker-user-data-managed
+    namespace: openshift-machine-api</codeblock><note type="important"><p>Adding a regular worker node without a DPU is a Technology Preview feature.</p></note></li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>BareMetalHost</codeph> resource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ envsubst &lt; baremetalhost.yaml | oc apply -f -</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Monitor the provisioning progress:
+<codeblock outputclass="language-terminal">$ oc get bmh -n openshift-machine-api -w</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME        STATE          CONSUMER   ONLINE   ERROR   AGE
+worker-01   registering               true             10s
+worker-01   inspecting                true             15s
+worker-01   preparing                 true             20s
+worker-01   available                 true             30s
+worker-01   provisioning              true             1m
+worker-01   provisioned               true             10m</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

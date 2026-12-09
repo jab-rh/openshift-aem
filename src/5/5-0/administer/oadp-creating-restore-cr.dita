@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-creating-restore-cr">
+  <title>Create a Restore CR</title>
+  <shortdesc>Restore a <codeph>Backup</codeph> custom resource (CR) by creating a <codeph>Restore</codeph> CR.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You must install the OpenShift API for Data Protection (OADP) Operator.</li>
+        <li>The <codeph>DataProtectionApplication</codeph> CR must be in a <codeph>Ready</codeph> state.</li>
+        <li>You must have a Velero <codeph>Backup</codeph> CR.</li>
+        <li>The persistent volume (PV) capacity must match the requested size at backup time. Adjust the requested size if needed.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>When you restore a stateful application that uses the <codeph>azurefile-csi</codeph> storage class, the restore operation remains in the <codeph>Finalizing</codeph> phase.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>Restore</codeph> CR, as in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Restore
+metadata:
+  name: &lt;restore&gt;
+  namespace: openshift-adp
+spec:
+  backupName: &lt;backup&gt;
+  includedResources: []
+  excludedResources:
+  - nodes
+  - events
+  - events.events.k8s.io
+  - backups.velero.io
+  - restores.velero.io
+  - resticrepositories.velero.io
+  restorePVs: true</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;backup&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the <codeph>Backup</codeph> CR.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>includedResources</codeph>
+              </dt>
+              <dd>Optional: Specifies an array of resources to include in the restore process. Resources might be shortcuts (for example, <codeph>po</codeph> for <codeph>pods</codeph>) or fully-qualified. If unspecified, all resources are included.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>restorePVs: true</codeph>
+              </dt>
+              <dd>Optional: The <codeph>restorePVs</codeph> parameter can be set to <codeph>false</codeph> to turn off restore of <codeph>PersistentVolumes</codeph> from <codeph>VolumeSnapshot</codeph> of Container Storage Interface (CSI) snapshots or from native snapshots when <codeph>VolumeSnapshotLocation</codeph> is configured.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the status of the <codeph>Restore</codeph> CR is <codeph>Completed</codeph> by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get restores.velero.io -n openshift-adp &lt;restore&gt; -o jsonpath='{.status.phase}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the backup resources have been restored by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get all -n &lt;namespace&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace that you backed up.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>If you restore <codeph>DeploymentConfig</codeph> with volumes or if you use post-restore hooks, run the <codeph>dc-post-restore.sh</codeph> cleanup script by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ bash dc-restic-post-restore.sh -&gt; dc-post-restore.sh</codeblock>
+          <note type="note">
+            <p>During the restore process, the OADP Velero plug-ins scale down the <codeph>DeploymentConfig</codeph> objects and restore the pods as standalone pods. This is done to prevent the cluster from deleting the restored <codeph>DeploymentConfig</codeph> pods immediately on restore and to allow the restore and post-restore hooks to complete their actions on the restored pods. The cleanup script shown below removes these disconnected pods and scales any <codeph>DeploymentConfig</codeph> objects back up to the appropriate number of replicas.</p>
+          </note>
+          <codeblock outputclass="language-bash">#!/bin/bash
+set -e
+
+# if sha256sum exists, use it to check the integrity of the file
+if command -v sha256sum &gt;/dev/null 2&gt;&amp;1; then
+  CHECKSUM_CMD="sha256sum"
+else
+  CHECKSUM_CMD="shasum -a 256"
+fi
+
+label_name () {
+    if [ "${#1}" -le "63" ]; then
+	echo $1
+	return
+    fi
+    sha=$(echo -n $1|$CHECKSUM_CMD)
+    echo "${1:0:57}${sha:0:6}"
+}
+
+if [[ $# -ne 1 ]]; then
+    echo "usage: ${BASH_SOURCE} restore-name"
+    exit 1
+fi
+
+echo "restore: $1"
+
+label=$(label_name $1)
+echo "label:   $label"
+
+echo Deleting disconnected restore pods
+oc delete pods --all-namespaces -l oadp.openshift.io/disconnected-from-dc=$label
+
+for dc in $(oc get dc --all-namespaces -l oadp.openshift.io/replicas-modified=$label -o jsonpath='{range .items[*]}{.metadata.namespace}{","}{.metadata.name}{","}{.metadata.annotations.oadp\.openshift\.io/original-replicas}{","}{.metadata.annotations.oadp\.openshift\.io/original-paused}{"\n"}')
+do
+    IFS=',' read -ra dc_arr &lt;&lt;&lt; "$dc"
+    if [ ${#dc_arr[0]} -gt 0 ]; then
+	echo Found deployment ${dc_arr[0]}/${dc_arr[1]}, setting replicas: ${dc_arr[2]}, paused: ${dc_arr[3]}
+	cat &lt;&lt;EOF | oc patch dc  -n ${dc_arr[0]} ${dc_arr[1]} --patch-file /dev/stdin
+spec:
+  replicas: ${dc_arr[2]}
+  paused: ${dc_arr[3]}
+EOF
+    fi
+done</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

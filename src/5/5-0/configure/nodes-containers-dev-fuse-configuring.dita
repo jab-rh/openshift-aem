@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-containers-dev-fuse-configuring">
+  <title>Configure /dev/fuse for unprivileged builds in pods</title>
+  <shortdesc>You can grant an unprivileged pod the capability to perform Filesystem in Userspace (FUSE) mounts by exposing the <codeph>/dev/fuse</codeph> device, enabling tools such as <codeph>podman</codeph> with <codeph>fuse-overlayfs</codeph> without full privileged access.</shortdesc>
+  <taskbody>
+    <context>
+      <p>You expose the <codeph>/dev/fuse</codeph> device by adding the <codeph>io.kubernetes.cri-o.Devices: "/dev/fuse"</codeph> annotation to your pod definition.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Define the pod with <codeph>/dev/fuse</codeph> access:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file named <codeph>fuse-builder-pod.yaml</codeph> with the following content:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: fuse-builder-pod
+  annotations:
+    io.kubernetes.cri-o.Devices: "/dev/fuse"
+spec:
+  containers:
+  - name: build-container
+    image: quay.io/podman/stable
+    command: ["/bin/sh", "-c"]
+    args: ["echo 'Container is running. Use oc exec to get a shell.'; sleep infinity"]
+    securityContext:
+      runAsUser: 1000</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>metadata.annotations</codeph>
+                  </dt>
+                  <dd>Specifies that the <codeph>io.kubernetes.cri-o.Devices: "/dev/fuse"</codeph> annotation makes the FUSE device available.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.containers.image</codeph>
+                  </dt>
+                  <dd>Specifies a container that uses an image that includes <codeph>podman</codeph> (for example, <codeph>quay.io/podman/stable</codeph>).</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.containers.args</codeph>
+                  </dt>
+                  <dd>Specifies a command to keep the container running so you can <codeph>exec</codeph> into it.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.containers.securityContext</codeph>
+                  </dt>
+                  <dd>
+                    <p>Specifies a <codeph>securityContext</codeph> that runs the container as an unprivileged user (for example, <codeph>runAsUser: 1000</codeph>).</p>
+                    <note type="note">
+                      <p>Depending on your cluster’s Security Context Constraints (SCCs) or other policies, you might need to further adjust the <codeph>securityContext</codeph> specification, for example, by allowing specific capabilities if <codeph>/dev/fuse</codeph> alone is not sufficient for <codeph>fuse-overlayfs</codeph> to operate.</p>
+                    </note>
+                  </dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the pod by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f fuse-builder-pod.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Verify that the pod is running by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods fuse-builder-pod</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Access the pod and prepare the build environment:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>After the <codeph>fuse-builder-pod</codeph> pod is in the <codeph>Running</codeph> state, open a shell session into the <codeph>build-container</codeph> environment by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc exec -ti fuse-builder-pod -- /bin/bash</codeblock>
+              <p>You are now inside the container.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Because the default working directory might not be writable by an unprivileged user, change to a writable directory such as <codeph>/tmp</codeph> by running the following commands:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ cd /tmp</codeblock>
+              <codeblock outputclass="language-terminal">$ pwd</codeblock>
+              <codeblock outputclass="language-terminal">/tmp</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a dockerfile and build an image by using Podman:
+</cmd>
+        <info>
+          <p>Inside the pod’s shell and within the <codeph>/tmp</codeph> directory, you can now create a <codeph>Dockerfile</codeph> and use <codeph>podman</codeph> to build a container image. If <codeph>fuse-overlayfs</codeph> is the default or configured storage driver, Podman is able to leverage <codeph>fuse-overlayfs</codeph> because of the available <codeph>/dev/fuse</codeph> device.</p>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Create a sample <codeph>Dockerfile</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ cat &gt; Dockerfile &lt;&lt;EOF
+FROM registry.access.redhat.com/ubi9/ubi-minimal
+RUN microdnf install -y findutils &amp;&amp; microdnf clean all
+RUN echo "This image was built inside a pod with /dev/fuse by user $(id -u)" &gt; /app/build_info.txt
+COPY Dockerfile /app/Dockerfile_copied
+WORKDIR /app
+CMD ["sh", "-c", "cat /app/build_info.txt &amp;&amp; echo '--- Copied Dockerfile ---' &amp;&amp; cat /app/Dockerfile_copied"]
+EOF</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Build the image by running the following command. The <codeph>-t</codeph> flag tags the image.
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ podman build -t my-fuse-built-image:latest .</codeblock>
+              <p>You should see Podman executing the build steps.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Optional: Test the built image:
+</cmd>
+        <info>
+          <p>Still inside the <codeph>fuse-builder-pod</codeph>, you can run a container from the image you just built to test it by running the following command:</p>
+          <codeblock outputclass="language-terminal">$ podman run --rm my-fuse-built-image:latest</codeblock>
+          <p>This should output the content of the <codeph>/app/build_info.txt</codeph> file and the copied Dockerfile.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Exit the pod and clean up:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>After you are done, exit the shell session in the pod by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ exit</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete the pod if it is no longer needed by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete pod fuse-builder-pod</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Remove the local YAML file by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ rm fuse-builder-pod.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

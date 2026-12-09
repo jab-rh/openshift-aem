@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="scale-down-data-plane">
+  <title>Scale down the data plane to zero</title>
+  <shortdesc>If you are not using the hosted control plane, to save the resources and cost you can scale down a data plane to zero.</shortdesc>
+  <taskbody>
+    <context>
+      <note type="note">
+        <p>Ensure you are prepared to scale down the data plane to zero. Because the workload from the worker nodes disappears after scaling down.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Set the <codeph>kubeconfig</codeph> file to access the hosted cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export KUBECONFIG=&lt;install_directory&gt;/auth/kubeconfig</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the name of the <codeph>NodePool</codeph> resource associated to your hosted cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodepool --namespace &lt;hosted_cluster_namespace&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: To prevent the pods from draining, add the <codeph>nodeDrainTimeout</codeph> field in the <codeph>NodePool</codeph> resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit nodepool &lt;nodepool_name&gt;  --namespace &lt;hosted_cluster_namespace&gt;</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: hypershift.openshift.io/v1alpha1
+kind: NodePool
+metadata:
+# ...
+  name: nodepool-1
+  namespace: clusters
+# ...
+spec:
+  arch: amd64
+  clusterName: clustername
+  management:
+    autoRepair: false
+    replace:
+      rollingUpdate:
+        maxSurge: 1
+        maxUnavailable: 0
+      strategy: RollingUpdate
+    upgradeType: Replace
+  nodeDrainTimeout: 0s
+  nodeVolumeDetachTimeout: 0
+# ...</codeblock>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.arch.clusterName</codeph>
+              </dt>
+              <dd>Defines the name of your hosted cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.nodeDrainTimeout</codeph>
+              </dt>
+              <dd>Specifies the total amount of time that the controller spends to drain a node. By default, the <codeph>nodeDrainTimeout: 0s</codeph> setting blocks the node draining process. To allow the node draining process to continue for a certain period of time, you can set the value of the <codeph>nodeDrainTimeout</codeph> field; for example, <codeph>nodeDrainTimeout: 1m</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.nodeVolumeDetachTimeout</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the total amount of time that the controller spends detaching volumes from a node. By default, the <codeph>0</codeph> setting blocks the volume detachment process.</p>
+                <note type="note">
+                  <p>To prevent nodes from getting stuck when scaling down, set the <codeph>.spec.nodeDrainTimeout</codeph> and <codeph>.spec.nodeVolumeDetachTimeout</codeph> in the <codeph>NodePool</codeph> resource to a value greater than <codeph>0</codeph>. This setting forces nodes to be removed after the timeout specified in the field is reached, regardless of whether the node can be drained or the volumes can be detached.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Scale down the <codeph>NodePool</codeph> resource associated to your hosted cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc scale nodepool/&lt;nodepool_name&gt; --namespace &lt;hosted_cluster_namespace&gt; \
+  --replicas=0</codeblock>
+          <note type="note">
+            <p>After scaling down the data plan to zero, some pods in the control plane stay in the <codeph>Pending</codeph> status and the hosted control plane stays up and running. If necessary, you can scale up the <codeph>NodePool</codeph> resource.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Scale up the <codeph>NodePool</codeph> resource associated to your hosted cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc scale nodepool/&lt;nodepool_name&gt; --namespace &lt;hosted_cluster_namespace&gt; --replicas=1</codeblock>
+          <p>After rescaling the <codeph>NodePool</codeph> resource,  wait for couple of minutes for the <codeph>NodePool</codeph> resource to become available in a <codeph>Ready</codeph> state.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the value for the <codeph>nodeDrainTimeout</codeph> field is greater than <codeph>0s</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nodepool -n &lt;hosted_cluster_namespace&gt; &lt;nodepool_name&gt; -ojsonpath='{.spec.nodeDrainTimeout}'</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

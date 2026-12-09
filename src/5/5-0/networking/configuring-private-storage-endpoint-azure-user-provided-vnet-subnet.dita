@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-private-storage-endpoint-azure-user-provided-vnet-subnet">
+  <title>Configure a private storage endpoint on Azure with user-provided VNet and subnet names</title>
+  <shortdesc>You can configure a private Azure storage endpoint for the image registry by specifying user-provided VNet and subnet names, enabling registry storage without public network access.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have configured the image registry to run on Azure.</li>
+        <li>You must know the VNet and subnet names used for your Azure environment.</li>
+        <li>If your network was configured in a separate resource group in Azure, you must also know its name.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Use the following procedure to configure a storage account that has public network access disabled and is exposed behind a private storage endpoint on Azure.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Edit the Image Registry Operator <codeph>config</codeph> object and configure the private endpoint using your VNet and subnet names:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit configs.imageregistry/cluster</codeblock>
+          <codeblock outputclass="language-terminal"># ...
+spec:
+  # ...
+   storage:
+      azure:
+        # ...
+        networkAccess:
+          type: Internal
+          internal:
+            subnetName: &lt;subnet_name&gt;
+            vnetName: &lt;vnet_name&gt;
+            networkResourceGroupName: &lt;network_resource_group_name&gt;
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Enter the following command to confirm that the Operator has completed provisioning. This might take a few minutes.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get configs.imageregistry/cluster -o=jsonpath="{.spec.storage.azure.privateEndpointName}" -w</codeblock>
+          <note type="note">
+            <p>When redirect is enabled, pulling images from outside of the cluster will not work.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Fetch the registry service name by running the following command:
+<codeblock outputclass="language-terminal">$ oc get imagestream -n openshift</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME   IMAGE REPOSITORY                                                 TAGS     UPDATED
+cli    image-registry.openshift-image-registry.svc:5000/openshift/cli   latest   8 hours ago
+...</codeblock></li>
+        <li>Enter debug mode by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock></li>
+        <li>Run the suggested <codeph>chroot</codeph> command. For example:
+<codeblock outputclass="language-terminal">$ chroot /host</codeblock></li>
+        <li>Enter the following command to log in to your container registry:
+<codeblock outputclass="language-terminal">$ podman login --tls-verify=false -u unused -p $(oc whoami -t) image-registry.openshift-image-registry.svc:5000</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Login Succeeded!</codeblock></li>
+        <li>Enter the following command to verify that you can pull an image from the registry:
+<codeblock outputclass="language-terminal">$ podman pull --tls-verify=false image-registry.openshift-image-registry.svc:5000/openshift/tools</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Trying to pull image-registry.openshift-image-registry.svc:5000/openshift/tools/openshift/tools...
+Getting image source signatures
+Copying blob 6b245f040973 done
+Copying config 22667f5368 done
+Writing manifest to image destination
+Storing signatures
+22667f53682a2920948d19c7133ab1c9c3f745805c14125859d20cede07f11f9</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-azure-automated-dr-restore">
+  <title>Restoring a hosted cluster on Azure</title>
+  <shortdesc>Restore a hosted control plane from an OADP backup. You can use the <codeph>hcp create oadp-restore</codeph> command or directly apply a Velero <codeph>Restore</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The existing <codeph>HostedCluster</codeph> resource is deleted and all etcd persistent volume claims (PVCs) are removed. For more information about etcd snapshot restore, see <xref href="hcp-backup-etcd-snapshot-restore.dita#hcp-backup-etcd-snapshot-restore">Restoring etcd data by using the etcd snapshot method</xref>.</li>
+        <li>The backup you are restoring from has a <codeph>Completed</codeph> status.</li>
+      </ul>
+    </prereq>
+    <steps-unordered>
+      <step>
+        <cmd>To use the CLI to restore the hosted cluster, enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ hcp create oadp-restore \
+  --hc-name &lt;hosted_cluster_name&gt; \
+  --hc-namespace &lt;hosted_cluster_namespace&gt; \
+  --from-backup &lt;backup_name&gt;</codeblock>
+          <p>To restore from an etcd snapshot, add the <codeph>--use-etcd-snapshot</codeph> flag by entering the following command:</p>
+          <codeblock outputclass="language-terminal">$ hcp create oadp-restore \
+  --hc-name &lt;hosted_cluster_name&gt; \
+  --hc-namespace &lt;hosted_cluster_namespace&gt; \
+  --from-backup &lt;backup_name&gt; \
+  --use-etcd-snapshot</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To apply a <codeph>Restore</codeph> CR directly, enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Restore
+metadata:
+  name: &lt;restore_name&gt;
+  namespace: openshift-adp
+spec:
+  backupName: &lt;backup_name&gt;
+  restorePVs: true
+  existingResourcePolicy: none</codeblock>
+          <ul>
+            <li>This <codeph>Restore</codeph> CR does not specify <codeph>includedNamespaces</codeph>. Velero restores all namespaces from the backup by default. The backup scopes resources to the hosted cluster namespaces (<codeph>&lt;hosted_cluster_namespace&gt;</codeph> and <codeph>&lt;hosted_cluster_namespace&gt;-&lt;hosted_cluster_name&gt;</codeph>), so the restore inherits that scope from the backup.</li>
+            <li><codeph>existingResourcePolicy: none</codeph> is correct for a disaster recovery restore where the <codeph>HostedCluster</codeph> resource and all etcd PVCs have been deleted before the restore. If any resource remnants exist; for example, a stale finalizer held a resource, Velero skips them rather than overwriting them silently. If the restore fails due to remaining resources, stop the restore, clean the namespace manually, and retry.</li>
+          </ul>
+        </info>
+      </step>
+    </steps-unordered>
+    <result>
+      <ul>
+        <li>Verify the restore completed by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get restore &lt;restore_name&gt; -n openshift-adp -o jsonpath='{.status.phase}'</codeblock><p>The output must be <codeph>Completed</codeph>. If the output is <codeph>PartiallyFailed</codeph>, inspect restore warnings by entering the following command:</p><codeblock outputclass="language-terminal">$ oc describe restore &lt;restore_name&gt; -n openshift-adp</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

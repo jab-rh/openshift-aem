@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-cma-autoscaling-custom-audit">
+  <title>Configure audit logging</title>
+  <shortdesc>You can configure auditing for the Custom Metrics Autoscaler Operator by editing the <codeph>KedaController</codeph> custom resource. The logs are sent to an audit log file on a volume that is secured by using a persistent volume claim in the <codeph>KedaController</codeph> CR.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The Custom Metrics Autoscaler Operator must be installed.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Edit the <codeph>KedaController</codeph> custom resource to add the <codeph>auditConfig</codeph> stanza:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml" product="openshift-enterprise openshift-origin microshift">kind: KedaController
+apiVersion: keda.sh/v1alpha1
+metadata:
+  name: keda
+  namespace: openshift-keda
+spec:
+# ...
+  metricsServer:
+# ...
+    auditConfig:
+      logFormat: "json"
+      logOutputVolumeClaim: "pvc-audit-log"
+      policy:
+        rules:
+        - level: Metadata
+        omitStages: "RequestReceived"
+        omitManagedFields: false
+      lifetime:
+        maxAge: "2"
+        maxBackup: "1"
+        maxSize: "50"</codeblock>
+          <codeblock outputclass="language-yaml" product="openshift-rosa openshift-rosa-hcp openshift-dedicated">kind: KedaController
+apiVersion: keda.sh/v1alpha1
+metadata:
+  name: keda
+  namespace: keda
+spec:
+# ...
+  metricsServer:
+# ...
+    auditConfig:
+      logFormat: "json"
+      logOutputVolumeClaim: "pvc-audit-log"
+      policy:
+        rules:
+        - level: Metadata
+        omitStages: "RequestReceived"
+        omitManagedFields: false
+      lifetime:
+        maxAge: "2"
+        maxBackup: "1"
+        maxSize: "50"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.metricsServer.auditConfig.logFormat</codeph>
+              </dt>
+              <dd>Specifies the output format of the audit log, either <codeph>legacy</codeph> or <codeph>json</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.metricsServer.auditConfig.logOutputVolumeClaim</codeph>
+              </dt>
+              <dd>Specifies an existing persistent volume claim for storing the log data. All requests coming to the API server are logged to this persistent volume claim. If you leave this field empty, the log data is sent to stdout.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.metricsServer.auditConfig.policy.rules</codeph>
+              </dt>
+              <dd>
+                <p>Specifies which events should be recorded and what data they should include:</p>
+                <ul>
+                  <li><codeph>None</codeph>: Do not log events.</li>
+                  <li><codeph>Metadata</codeph>: Log only the metadata for the request, such as user, timestamp, and so forth. Do not log the request text and the response text. This is the default.</li>
+                  <li><codeph>Request</codeph>: Log only the metadata and the request text but not the response text. This option does not apply for non-resource requests.</li>
+                  <li><codeph>RequestResponse</codeph>: Log event metadata, request text, and response text. This option does not apply for non-resource requests.</li>
+                </ul>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.metricsServer.auditConfig.policy.omitStages</codeph>
+              </dt>
+              <dd>Specifies stages for which no event is created.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.metricsServer.auditConfig.policy.omitManagedFields</codeph>
+              </dt>
+              <dd>Specifies whether to omit the managed fields of the request and response bodies from being written to the API audit log, either <codeph>true</codeph> to omit the fields or <codeph>false</codeph> to include the fields.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.metricsServer.auditConfig.lifetime</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the size and lifespan of the audit logs.</p>
+                <ul>
+                  <li><codeph>maxAge</codeph>: The maximum number of days to retain audit log files, based on the timestamp encoded in their filename.</li>
+                  <li><codeph>maxBackup</codeph>: The maximum number of audit log files to retain. Set to <codeph>0</codeph> to retain all audit log files.</li>
+                  <li><codeph>maxSize</codeph>: The maximum size in megabytes of an audit log file before it gets rotated.</li>
+                </ul>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>View the audit log file directly:
+<ol><li>Obtain the name of the <codeph>keda-metrics-apiserver-*</codeph> pod:
+<codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin microshift">oc get pod -n openshift-keda</codeblock><codeblock outputclass="language-terminal" product="openshift-rosa openshift-rosa-hcp openshift-dedicated">oc get pod -n keda</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                                  READY   STATUS    RESTARTS   AGE
+custom-metrics-autoscaler-operator-5cb44cd75d-9v4lv   1/1     Running   0          8m20s
+keda-metrics-apiserver-65c7cc44fd-rrl4r               1/1     Running   0          2m55s
+keda-operator-776cbb6768-zpj5b                        1/1     Running   0          2m55s</codeblock></li><li>View the log data by using a command similar to the following:
+<codeblock outputclass="language-terminal">$ oc logs keda-metrics-apiserver-&lt;hash&gt;|grep -i metadata</codeblock><p>Optional: You can use the <codeph>grep</codeph> command to specify the log level to display: <codeph>Metadata</codeph>, <codeph>Request</codeph>, <codeph>RequestResponse</codeph>.</p><p>For example:</p><codeblock outputclass="language-terminal">$ oc logs keda-metrics-apiserver-65c7cc44fd-rrl4r|grep -i metadata</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal"> ...
+{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","auditID":"4c81d41b-3dab-4675-90ce-20b87ce24013","stage":"ResponseComplete","requestURI":"/healthz","verb":"get","user":{"username":"system:anonymous","groups":["system:unauthenticated"]},"sourceIPs":["10.131.0.1"],"userAgent":"kube-probe/1.28","responseStatus":{"metadata":{},"code":200},"requestReceivedTimestamp":"2023-02-16T13:00:03.554567Z","stageTimestamp":"2023-02-16T13:00:03.555032Z","annotations":{"authorization.k8s.io/decision":"allow","authorization.k8s.io/reason":""}}
+ ...</codeblock></li></ol></li>
+        <li>Alternatively, you can view a specific log:
+<ol><li>Use a command similar to the following to log into the <codeph>keda-metrics-apiserver-*</codeph> pod:
+<codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin microshift">$ oc rsh pod/keda-metrics-apiserver-&lt;hash&gt; -n openshift-keda</codeblock><p product="openshift-enterprise openshift-origin microshift">For example:</p><codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin microshift">$ oc rsh pod/keda-metrics-apiserver-65c7cc44fd-rrl4r -n openshift-keda</codeblock><codeblock outputclass="language-terminal" product="openshift-rosa openshift-rosa-hcp openshift-dedicated">$ oc rsh pod/keda-metrics-apiserver-&lt;hash&gt; -n keda</codeblock><p product="openshift-rosa openshift-rosa-hcp openshift-dedicated">For example:</p><codeblock outputclass="language-terminal" product="openshift-rosa openshift-rosa-hcp openshift-dedicated">$ oc rsh pod/keda-metrics-apiserver-65c7cc44fd-rrl4r -n keda</codeblock></li><li>Change to the <codeph>/var/audit-policy/</codeph> directory:
+<codeblock outputclass="language-terminal">sh-4.4$ cd /var/audit-policy/</codeblock></li><li>List the available logs:
+<codeblock outputclass="language-terminal">sh-4.4$ ls</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">log-2023.02.17-14:50  policy.yaml</codeblock></li><li>View the log, as needed:
+<codeblock outputclass="language-terminal">sh-4.4$ cat &lt;log_name&gt;/&lt;pvc_name&gt;|grep -i &lt;log_level&gt;</codeblock><p>Optional: You can use the <codeph>grep</codeph> command to specify the log level to display: <codeph>Metadata</codeph>, <codeph>Request</codeph>, <codeph>RequestResponse</codeph>.</p><p>For example:</p><codeblock outputclass="language-terminal">sh-4.4$ cat log-2023.02.17-14:50/pvc-audit-log|grep -i Request</codeblock><p><b>Example output</b></p><codeblock> ...
+{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Request","auditID":"63e7f68c-04ec-4f4d-8749-bf1656572a41","stage":"ResponseComplete","requestURI":"/openapi/v2","verb":"get","user":{"username":"system:aggregator","groups":["system:authenticated"]},"sourceIPs":["10.128.0.1"],"responseStatus":{"metadata":{},"code":304},"requestReceivedTimestamp":"2023-02-17T13:12:55.035478Z","stageTimestamp":"2023-02-17T13:12:55.038346Z","annotations":{"authorization.k8s.io/decision":"allow","authorization.k8s.io/reason":"RBAC: allowed by ClusterRoleBinding \"system:discovery\" of ClusterRole \"system:discovery\" to Group \"system:authenticated\""}}
+ ...</codeblock></li></ol></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

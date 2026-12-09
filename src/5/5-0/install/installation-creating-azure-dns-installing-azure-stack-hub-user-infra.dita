@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-creating-azure-dns_installing-azure-stack-hub-user-infra">
+  <title>Creating networking and load balancing components in Azure Stack Hub</title>
+  <shortdesc>To enable cluster communication on Microsoft Azure Stack Hub, you must deploy networking and load balancing components by using the Azure Resource Manager (ARM) template.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Create and configure a VNet and associated subnets in Azure Stack Hub.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Load balancing requires the following DNS records:</p>
+      <ul>
+        <li>An <codeph>api</codeph> DNS record for the API public load balancer in the DNS zone.</li>
+        <li>An <codeph>api-int</codeph> DNS record for the API internal load balancer in the DNS zone.</li>
+      </ul>
+      <note type="note">
+        <p>If you do not use the provided ARM template to create your Azure Stack Hub infrastructure,
+you must review the provided information and manually create the infrastructure.
+If your cluster does not initialize correctly, you might have to contact Red Hat
+support with your installation logs.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Copy the template from the <b>ARM template for the network and load balancers</b>
+section of this topic and save it as <codeph>03_infra.json</codeph> in your cluster’s installation directory. This
+template describes the networking and load balancing objects that your cluster
+requires.</cmd>
+      </step>
+      <step>
+        <cmd>Create the deployment by using the <codeph>az</codeph> CLI:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ az deployment group create -g ${RESOURCE_GROUP} \
+  --template-file "&lt;installation_directory&gt;/03_infra.json" \
+  --parameters baseName="${INFRA_ID}"</codeblock>
+          <p>The <codeph>baseName</codeph> specifies the base name to be used in resource names; this is usually the cluster’s infrastructure ID.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an <codeph>api</codeph> DNS record and an <codeph>api-int</codeph> DNS record. When creating the API DNS records, the <codeph>${BASE_DOMAIN_RESOURCE_GROUP}</codeph> variable must point to the resource group where the DNS zone exists.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Export the following variable:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export PUBLIC_IP=`az network public-ip list -g ${RESOURCE_GROUP} --query "[?name=='${INFRA_ID}-master-pip'] | [0].ipAddress" -o tsv`</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Export the following variable:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export PRIVATE_IP=`az network lb frontend-ip show -g "$RESOURCE_GROUP" --lb-name "${INFRA_ID}-internal" -n internal-lb-ip --query "privateIpAddress" -o tsv`</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>api</codeph> DNS record in a new DNS zone:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ az network dns record-set a add-record -g ${BASE_DOMAIN_RESOURCE_GROUP} -z ${CLUSTER_NAME}.${BASE_DOMAIN} -n api -a ${PUBLIC_IP} --ttl 60</codeblock>
+              <p>If you are adding the cluster to an existing DNS zone, you can create the <codeph>api</codeph> DNS record in it instead:</p>
+              <codeblock outputclass="language-terminal">$ az network dns record-set a add-record -g ${BASE_DOMAIN_RESOURCE_GROUP} -z ${BASE_DOMAIN} -n api.${CLUSTER_NAME} -a ${PUBLIC_IP} --ttl 60</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>api-int</codeph> DNS record in a new DNS zone:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ az network dns record-set a add-record -g ${BASE_DOMAIN_RESOURCE_GROUP} -z "${CLUSTER_NAME}.${BASE_DOMAIN}" -n api-int -a ${PRIVATE_IP} --ttl 60</codeblock>
+              <p>If you are adding the cluster to an existing DNS zone, you can create the <codeph>api-int</codeph> DNS
+record in it instead:</p>
+              <codeblock outputclass="language-terminal">$ az network dns record-set a add-record -g ${BASE_DOMAIN_RESOURCE_GROUP} -z ${BASE_DOMAIN} -n api-int.${CLUSTER_NAME} -a ${PRIVATE_IP} --ttl 60</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

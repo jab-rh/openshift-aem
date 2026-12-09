@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="update-vsphere-virtual-hardware-on-compute-nodes">
+  <title>Updating the virtual hardware for compute nodes on vSphere</title>
+  <shortdesc>You can update the virtual hardware for compute nodes on vSphere.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have cluster administrator permissions to execute the required permissions in the vCenter instance hosting your OpenShift Container Platform cluster.</li>
+        <li>Your vSphere ESXi hosts are version 8.0 Update 1 or later, or part of VMware vSphere Foundation 9.0, VMware Cloud Foundation 9.0, or VMware Cloud Foundation 9.1.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>To reduce the risk of downtime, it is recommended that compute nodes be updated serially.</p>
+      <note type="note">
+        <p>Multiple compute nodes can be updated in parallel given workloads are tolerant of having multiple nodes in a <codeph>NotReady</codeph> state. It is the responsibility of the administrator to ensure that the required compute nodes are available.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>List the compute nodes in your cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes -l node-role.kubernetes.io/worker</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME              STATUS   ROLES    AGE   VERSION
+compute-node-0    Ready    worker   30m   v1.36.3
+compute-node-1    Ready    worker   30m   v1.36.3
+compute-node-2    Ready    worker   30m   v1.36.3</codeblock>
+          <p>Note the names of your compute nodes.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Mark the compute node as unschedulable by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm cordon &lt;compute_node&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Evacuate the pods from the compute node. There are several ways to do this. For example, you can evacuate all or selected pods on a node by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm drain &lt;compute_node&gt; [--pod-selector=&lt;pod_selector&gt;]</codeblock>
+          <p>See "Evacuating pods on nodes" for other options to evacuate pods from a node.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Shut down the virtual machine (VM) associated with the compute node. Do this in the vSphere client by right-clicking the VM and selecting <b>Power</b> → <b>Shut Down Guest OS</b>. Do not shut down the VM using <b>Power Off</b> because it might not shut down safely.</cmd>
+      </step>
+      <step>
+        <cmd>Update the VM in the vSphere client. Follow <xref format="html" href="https://docs.vmware.com/en/VMware-vSphere/7.0/com.vmware.vsphere.vm_admin.doc/GUID-60768C2F-72E1-42E0-8A17-CA76849F2950.html" scope="external">Upgrade the Compatibility of a Virtual Machine Manually</xref> (VMware vSphere documentation).</cmd>
+      </step>
+      <step>
+        <cmd>Power on the VM associated with the compute node. Do this in the vSphere client by right-clicking the VM and selecting <b>Power On</b>.</cmd>
+      </step>
+      <step>
+        <cmd>Run the following command and wait for the node to report as <codeph>Ready</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc wait --for=condition=Ready node/&lt;compute_node&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Mark the compute node as schedulable again by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm uncordon &lt;compute_node&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Repeat this procedure for each compute node in your cluster.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

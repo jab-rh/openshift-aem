@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="deleting-an-lvm-cluster">
+  <title>Deleting an LVMCluster</title>
+  <shortdesc>When you delete an <codeph>LVMCluster</codeph> custom resource (CR), the Operator enforces deletion gates to prevent data loss. The gates that apply depend on the reclaim policy that is configured for the storage class.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have administrative access to the cluster.</li>
+        <li>You have identified the reclaim policy in use: <codeph>Delete</codeph> or <codeph>Retain</codeph>.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Delete all Persistent Volume Claims (PVCs) that reference LVM <codeph>StorageClass</codeph> resources.
+</cmd>
+        <info>
+          <p>If PVCs that reference LVM StorageClasses still exist, the Operator blocks <codeph>LVMCluster</codeph> deletion and generates a <codeph>DeletionPending</codeph> event:</p>
+          <codeblock outputclass="language-terminal">found PVCs provisioned by LVMS, waiting 10s for their deletion</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Back up any data before deleting PVCs.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>List the PVCs that use the LVM StorageClass by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get pvc -A -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,SC:.spec.storageClassName' | grep lvms-vg1</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete the PVCs by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete pvc &lt;pvc_name&gt; -n &lt;namespace&gt;</codeblock>
+              <p>With the <codeph>Delete</codeph> reclaim policy, deleting the PVCs automatically removes the persistent volumes (PVs) and on-disk logical volumes. After all PVCs are removed, <codeph>LVMCluster</codeph> deletion completes automatically. No further action is required.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If you use the <codeph>Retain</codeph> reclaim policy, delete the retained PVs.
+</cmd>
+        <info>
+          <p>After you delete PVCs, if the reclaim policy is <codeph>Retain</codeph>, the Operator blocks <codeph>LVMCluster</codeph> deletion and generates a <codeph>DeletionPending</codeph> event:</p>
+          <codeblock outputclass="language-terminal">found PVs with Retain policy from LVMS, waiting 10s for manual cleanup</codeblock>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>List the retained PVs by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get pv -o custom-columns='NAME:.metadata.name,SC:.spec.storageClassName' | grep lvms-vg1</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete the PVs by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete pv &lt;pv_name&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If you are using the <codeph>Retain</codeph> reclaim policy, delete the TopoLVM <codeph>LogicalVolume</codeph> custom resources.
+</cmd>
+        <info>
+          <p>After you delete PV objects from Kubernetes, the underlying logical volumes remain on disk because the <codeph>Retain</codeph> policy preserved them. The VG Manager detects this and generates a <codeph>ManualCleanupRequired</codeph> event:</p>
+          <codeblock outputclass="language-terminal">Warning  ManualCleanupRequired  volume group vg1 has retained logical volumes [pvc-abc123]; manual cleanup required before deletion can proceed</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Deleting the <codeph>LogicalVolume</codeph> custom resources triggers on-disk logical volume cleanup.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>List the <codeph>LogicalVolume</codeph> custom resources by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get logicalvolumes</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete the <codeph>LogicalVolume</codeph> custom resources for your device class by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete logicalvolume &lt;lv_name&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the <codeph>LVMCluster</codeph> deletion completed by confirming the resource no longer exists by running the following command:
+<codeblock outputclass="language-terminal">$ oc get lvmcluster -A</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

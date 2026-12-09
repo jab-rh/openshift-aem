@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-update-clusterinstance-defaults-with-template-versioning">
+  <title>Update ClusterInstance defaults with template versioning</title>
+  <shortdesc>To change cluster-wide installation defaults, such as NTP servers or base networking, create a new defaults <codeph>ConfigMap</codeph> CR and a new <codeph>ClusterTemplate</codeph> CR that references it, then update the <codeph>ProvisioningRequest</codeph> CR to reference the new template.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The cluster is fully provisioned with <codeph>provisioningPhase: fulfilled</codeph> on the <codeph>ProvisioningRequest</codeph> CR.</li>
+        <li>The GitOps repository is configured and ArgoCD synchronizes resources to the hub cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Because <codeph>ClusterTemplate</codeph> CRs and their referenced <codeph>ConfigMap</codeph> CRs are immutable after validation, each change requires new versions of these resources. This approach preserves the previous configuration as a versioned artifact.</p>
+      <note type="note">
+        <p>Some <codeph>ClusterInstance</codeph> fields are immutable after cluster installation. The SiteConfig Operator rejects changes to fields protected by webhooks from underlying Operators. Editable fields include extra labels, extra annotations, and similar metadata.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a new version of the <codeph>ClusterInstance</codeph> defaults ConfigMap resource with the desired updates:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: clusterinstance-defaults-v2
+  namespace: &lt;template_namespace&gt;
+data:
+  clusterinstance-defaults: |
+    clusterImageSetNameRef: "4.Y.Z"
+    extraAnnotations:
+      ManagedCluster:
+        new-annotation: "value"</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;template_namespace&gt;</codeph>
+                </dt>
+                <dd>Specifies the namespace where <codeph>ClusterTemplate</codeph> CRs and associated ConfigMap resources are stored.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <ul>
+            <li>Update the <codeph>metadata.name</codeph> to a new version identifier (for example, <codeph>clusterinstance-defaults-v2</codeph>).</li>
+            <li>Modify only the fields you want to change in the <codeph>data.clusterinstance-defaults</codeph> section.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a new <codeph>ClusterTemplate</codeph> CR version referencing the updated ConfigMap resource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: clcm.openshift.io/v1alpha1
+kind: ClusterTemplate
+metadata:
+  name: sno-ran-du.v4-Y-Z-2
+  namespace: &lt;template_namespace&gt;
+spec:
+  name: sno-ran-du
+  version: v4-Y-Z-2
+  release: "4.Y.Z"
+  templateDefaults:
+    clusterInstanceDefaults: clusterinstance-defaults-v2
+    policyTemplateDefaults: policytemplates-defaults-v1
+    hwMgmtDefaults:
+      nodeGroupData:
+        - name: controller
+          role: master
+          resourceSelector:
+            server-type: &lt;server_type&gt;</codeblock>
+          <ul>
+            <li>Update <codeph>metadata.name</codeph> and <codeph>spec.version</codeph> to the new version.</li>
+            <li>Set <codeph>spec.templateDefaults.clusterInstanceDefaults</codeph> to reference the new ConfigMap resource.</li>
+            <li>The <codeph>hwMgmtDefaults</codeph> and <codeph>policyTemplateDefaults</codeph> sections must match the original <codeph>ClusterTemplate</codeph> CR.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Commit the new resources to the GitOps repository and wait for ArgoCD to synchronize them to the hub cluster.</cmd>
+      </step>
+      <step>
+        <cmd>Update the <codeph>ProvisioningRequest</codeph> CR to reference the new <codeph>ClusterTemplate</codeph> version by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch provisioningrequests.clcm.openshift.io &lt;uuid&gt; --type merge \
+  -p '{"spec":{"templateVersion":"v4-Y-Z-2"}}'</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;uuid&gt;</codeph>
+                </dt>
+                <dd>Specifies the UUID of the <codeph>ProvisioningRequest</codeph> CR for the target cluster.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>The O-Cloud Manager detects the template version change, updates the <codeph>ClusterInstance</codeph> CR with the new defaults, and the SiteConfig Operator applies the changes to the spoke cluster.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the update succeeds by checking the <codeph>ProvisioningRequest</codeph> CR status by running the following command:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt; -o jsonpath='{.status.provisioningStatus.provisioningPhase}'</codeblock><p>The <codeph>provisioningPhase</codeph> returns to <codeph>fulfilled</codeph> after the changes are applied. Any issues are reported in <codeph>status.conditions</codeph>.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="file-integrity-node-status-failure">
+  <title>FileIntegrityNodeStatus CR failure status example</title>
+  <shortdesc>To simulate a failure condition, modify one of the files AIDE tracks. For example, modify <codeph>/etc/resolv.conf</codeph> on one of the worker nodes:</shortdesc>
+  <conbody>
+    <codeblock outputclass="language-terminal">$ oc debug node/ip-10-0-130-192.ec2.internal</codeblock>
+    <p>
+      <b>Example output</b>
+    </p>
+    <codeblock outputclass="language-terminal">Creating debug namespace/openshift-debug-node-ldfbj ...
+Starting pod/ip-10-0-130-192ec2internal-debug ...
+To use host binaries, run `chroot /host`
+Pod IP: 10.0.130.192
+If you don't see a command prompt, try pressing enter.
+sh-4.2# echo "# integrity test" &gt;&gt; /host/etc/resolv.conf
+sh-4.2# exit
+
+Removing debug pod ...
+Removing debug namespace/openshift-debug-node-ldfbj ...</codeblock>
+    <p>After some time, the <codeph>Failed</codeph> condition is reported in the results array of the corresponding <codeph>FileIntegrityNodeStatus</codeph> object. The previous <codeph>Succeeded</codeph> condition is retained, which allows you to pinpoint the time the check failed.</p>
+    <codeblock outputclass="language-terminal">$ oc get fileintegritynodestatuses.fileintegrity.openshift.io/worker-fileintegrity-ip-10-0-130-192.ec2.internal -ojsonpath='{.results}' | jq -r</codeblock>
+    <p>Alternatively, if you are not mentioning the object name, run:</p>
+    <codeblock outputclass="language-terminal">$ oc get fileintegritynodestatuses.fileintegrity.openshift.io -ojsonpath='{.items[*].results}' | jq</codeblock>
+    <p>
+      <b>Example output</b>
+    </p>
+    <codeblock outputclass="language-terminal">[
+  {
+    "condition": "Succeeded",
+    "lastProbeTime": "2020-09-15T12:54:14Z"
+  },
+  {
+    "condition": "Failed",
+    "filesChanged": 1,
+    "lastProbeTime": "2020-09-15T12:57:20Z",
+    "resultConfigMapName": "aide-ds-worker-fileintegrity-ip-10-0-130-192.ec2.internal-failed",
+    "resultConfigMapNamespace": "openshift-file-integrity"
+  }
+]</codeblock>
+    <p>The <codeph>Failed</codeph> condition points to a config map that gives more details about what exactly failed and why:</p>
+    <codeblock outputclass="language-terminal">$ oc describe cm aide-ds-worker-fileintegrity-ip-10-0-130-192.ec2.internal-failed</codeblock>
+    <p>
+      <b>Example output</b>
+    </p>
+    <codeblock outputclass="language-terminal">Name:         aide-ds-worker-fileintegrity-ip-10-0-130-192.ec2.internal-failed
+Namespace:    openshift-file-integrity
+Labels:       file-integrity.openshift.io/node=ip-10-0-130-192.ec2.internal
+              file-integrity.openshift.io/owner=worker-fileintegrity
+              file-integrity.openshift.io/result-log=
+Annotations:  file-integrity.openshift.io/files-added: 0
+              file-integrity.openshift.io/files-changed: 1
+              file-integrity.openshift.io/files-removed: 0
+
+Data
+
+integritylog:
+------
+AIDE 0.15.1 found differences between database and filesystem!!
+Start timestamp: 2020-09-15 12:58:15
+
+Summary:
+  Total number of files:  31553
+  Added files:                0
+  Removed files:            0
+  Changed files:            1
+
+
+---------------------------------------------------
+Changed files:
+---------------------------------------------------
+
+changed: /hostroot/etc/resolv.conf
+
+---------------------------------------------------
+Detailed information about changes:
+---------------------------------------------------
+
+
+File: /hostroot/etc/resolv.conf
+ SHA512   : sTQYpB/AL7FeoGtu/1g7opv6C+KT1CBJ , qAeM+a8yTgHPnIHMaRlS+so61EN8VOpg
+
+Events:  &lt;none&gt;</codeblock>
+    <p>Due to the config map data size limit, AIDE logs over 1 MB are added to the failure config map as a base64-encoded gzip archive. Use the following command to extract the log:</p>
+    <codeblock outputclass="language-terminal">$ oc get cm &lt;failure-cm-name&gt; -o json | jq -r '.data.integritylog' | base64 -d | gunzip</codeblock>
+    <note type="note">
+      <p>Compressed logs are indicated by the presence of a <codeph>file-integrity.openshift.io/compressed</codeph> annotation key in the config map.</p>
+    </note>
+  </conbody>
+</concept>

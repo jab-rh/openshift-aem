@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nw-egress-router-about">
+  <title>About an egress router pod</title>
+  <shortdesc>The OpenShift Container Platform egress router pod redirects traffic to a specified remote server from a private source IP address that is not used for any other purpose. An egress router pod can send network traffic to servers that are set up to allow access only from specific IP addresses.</shortdesc>
+  <conbody>
+    <note type="note">
+      <p>The egress router pod is not intended for every outgoing connection. Creating large numbers of egress router pods can exceed the limits of your network hardware. For example, creating an egress router pod for every project or application could exceed the number of local MAC addresses that the network interface can handle before reverting to filtering MAC addresses in software.</p>
+    </note>
+    <note type="important">
+      <p>The egress router image is not compatible with Amazon Web Services (AWS), Microsoft Azure, or any other cloud platform that does not support layer 2 manipulations due to their incompatibility with macvlan traffic.</p>
+    </note>
+    <section id="nw-egress-router-about-modes">
+      <title>Egress router modes</title>
+      <p>In <i>redirect mode</i>, an egress router pod configures <codeph>iptables</codeph> rules to redirect traffic from its own IP address to one or more destination IP addresses. Client pods that need to use the reserved source IP address must be configured to access the service for the egress router rather than connecting directly to the destination IP. You can access the destination service and port from the application pod by using the <codeph>curl</codeph> command. For example:</p>
+      <codeblock outputclass="language-terminal">$ curl &lt;router_service_IP&gt; &lt;port&gt;</codeblock>
+      <note type="note">
+        <p>The egress router CNI plugin supports redirect mode only. The egress router CNI plugin does not support HTTP proxy mode or DNS proxy mode.</p>
+      </note>
+    </section>
+    <section id="nw-egress-router-about-router-pod-implementation">
+      <title>Egress router pod implementation</title>
+      <p>The egress router implementation uses the egress router Container Network Interface (CNI) plugin. The plugin adds a secondary network interface to a pod.</p>
+      <p>An egress router is a pod that has two network interfaces. For example, the pod can have <codeph>eth0</codeph> and <codeph>net1</codeph> network interfaces. The <codeph>eth0</codeph> interface is on the cluster network and the pod continues to use the interface for ordinary cluster-related network traffic. The <codeph>net1</codeph> interface is on a secondary network and has an IP address and gateway for that network. Other pods in the OpenShift Container Platform cluster can access the egress router service and the service enables the pods to access external services. The egress router acts as a bridge between pods and an external system.</p>
+      <p>Traffic that leaves the egress router exits through a node, but the packets have the MAC address of the <codeph>net1</codeph> interface from the egress router pod.</p>
+      <p>When you add an egress router custom resource, the Cluster Network Operator creates the following objects:</p>
+      <ul>
+        <li>The network attachment definition for the <codeph>net1</codeph> secondary network interface of the pod.</li>
+        <li>A deployment for the egress router.</li>
+      </ul>
+      <p>If you delete an egress router custom resource, the Operator deletes the two objects in the preceding list that are associated with the egress router.</p>
+    </section>
+    <section id="nw-egress-router-about-deployments">
+      <title>Deployment considerations</title>
+      <p>An egress router pod adds an additional IP address and MAC address to the primary network interface of the node. As a result, you might need to configure your hypervisor or cloud provider to allow the additional address.</p>
+      <dl>
+        <dlentry>
+          <dt>Red Hat OpenStack Platform (RHOSP)</dt>
+          <dd>
+            <p>If you deploy OpenShift Container Platform on RHOSP, you must allow traffic from the IP and MAC addresses of the egress router pod on your OpenStack environment. If you do not allow the traffic, see "OpenShift on OpenStack: Egress router not working" Knowledgebase article in the <i>Additional resources</i> section.</p>
+            <codeblock outputclass="language-terminal">$ openstack port set --allowed-address \
+  ip_address=&lt;ip_address&gt;,mac_address=&lt;mac_address&gt; &lt;neutron_port_uuid&gt;</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>VMware vSphere</dt>
+          <dd>
+            <p>If you are using VMware vSphere, see the VMware documentation for securing vSphere standard switches. View and change VMware vSphere default settings by selecting the host virtual switch from the vSphere Web Client. Specifically, ensure that you enable the following components:</p>
+            <ul>
+              <li>MAC address changes</li>
+              <li>Forged transits</li>
+              <li>Promiscuous Mode Operation</li>
+            </ul>
+          </dd>
+        </dlentry>
+      </dl>
+      <p>For more information on these components, see the <i>Additional resources</i> section.</p>
+    </section>
+    <section id="nw-egress-router-about-failover">
+      <title>Failover configuration</title>
+      <p>To avoid downtime, the Cluster Network Operator deploys the egress router pod as a deployment resource. The deployment name is <codeph>egress-router-cni-deployment</codeph>. The pod that corresponds to the deployment has a label of <codeph>app=egress-router-cni</codeph>.</p>
+      <p>To create a new service for the deployment, use the <codeph>oc expose deployment/egress-router-cni-deployment --port &lt;port_number&gt;</codeph> command or create a file like the following example:</p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Service
+metadata:
+  name: app-egress
+spec:
+  ports:
+  - name: tcp-8080
+    protocol: TCP
+    port: 8080
+  - name: tcp-8443
+    protocol: TCP
+    port: 8443
+  - name: udp-80
+    protocol: UDP
+    port: 80
+  type: ClusterIP
+  selector:
+    app: egress-router-cni</codeblock>
+    </section>
+  </conbody>
+</concept>

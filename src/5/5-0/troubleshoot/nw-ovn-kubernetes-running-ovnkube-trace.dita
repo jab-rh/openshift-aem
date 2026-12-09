@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-ovn-kubernetes-running-ovnkube-trace">
+  <title>Running ovnkube-trace</title>
+  <shortdesc>To simulate packet forwarding in an OVN logical network, you can run <codeph>ovnkube-trace</codeph> with source and destination pods, ports, and log levels.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You are logged in to the cluster with a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have installed the <codeph>ovnkube-trace</codeph> binary on your local host.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The examples in the following procedure show DNS resolution and default-deny network policy troubleshooting.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Start a web service in the default namespace by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc run web --namespace=default --image=quay.io/openshifttest/nginx --labels="app=web" --expose --port=80</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>List the pods running in the <codeph>openshift-dns</codeph> namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n openshift-dns</codeblock>
+          <p>The output is similar to the following:</p>
+          <codeblock outputclass="language-terminal">NAME                  READY   STATUS    RESTARTS   AGE
+dns-default-8s42x     2/2     Running   0          5h8m
+dns-default-mdw6r     2/2     Running   0          4h58m
+dns-default-p8t5h     2/2     Running   0          4h58m
+dns-default-rl6nk     2/2     Running   0          5h8m
+dns-default-xbgqx     2/2     Running   0          5h8m
+dns-default-zv8f6     2/2     Running   0          4h58m
+node-resolver-62jjb   1/1     Running   0          5h8m
+node-resolver-8z4cj   1/1     Running   0          4h59m
+node-resolver-bq244   1/1     Running   0          5h8m
+node-resolver-hc58n   1/1     Running   0          4h59m
+node-resolver-lm6z4   1/1     Running   0          5h8m
+node-resolver-zfx5k   1/1     Running   0          5h</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following <codeph>ovnkube-trace</codeph> command to verify DNS resolution is working:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./ovnkube-trace \
+  -src-namespace default \
+  -src web \
+  -dst-namespace openshift-dns \
+  -dst dns-default-p8t5h \
+  -udp -dst-port 53 \
+  -loglevel 0</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>-src-namespace</codeph>
+              </dt>
+              <dd>Specifies namespace of the source pod.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>-src</codeph>
+              </dt>
+              <dd>Specifies source pod name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>-dst-namespace</codeph>
+              </dt>
+              <dd>Specifies namespace of destination pod.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>-dst</codeph>
+              </dt>
+              <dd>Specifies destination pod name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>-udp</codeph>
+              </dt>
+              <dd>Specifies use of the <codeph>udp</codeph> transport protocol. Port 53 is the port the DNS service uses.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>-loglevel</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the log level to 0 (0 is minimal and 5 is debug).</p>
+                <p>If the <codeph>src&amp;dst</codeph> pod lands on the same node, the output is similar to the following:</p>
+                <codeblock outputclass="language-terminal">ovn-trace source pod to destination pod indicates success from web to dns-default-p8t5h
+ovn-trace destination pod to source pod indicates success from dns-default-p8t5h to web
+ovs-appctl ofproto/trace source pod to destination pod indicates success from web to dns-default-p8t5h
+ovs-appctl ofproto/trace destination pod to source pod indicates success from dns-default-p8t5h to web
+ovn-detrace source pod to destination pod indicates success from web to dns-default-p8t5h
+ovn-detrace destination pod to source pod indicates success from dns-default-p8t5h to web</codeblock>
+                <p>If the <codeph>src&amp;dst</codeph> pod lands on a different node, the output is similar to the following:</p>
+                <codeblock outputclass="language-terminal">ovn-trace source pod to destination pod indicates success from web to dns-default-8s42x
+ovn-trace (remote) source pod to destination pod indicates success from web to dns-default-8s42x
+ovn-trace destination pod to source pod indicates success from dns-default-8s42x to web
+ovn-trace (remote) destination pod to source pod indicates success from dns-default-8s42x to web
+ovs-appctl ofproto/trace source pod to destination pod indicates success from web to dns-default-8s42x
+ovs-appctl ofproto/trace destination pod to source pod indicates success from dns-default-8s42x to web
+ovn-detrace source pod to destination pod indicates success from web to dns-default-8s42x
+ovn-detrace destination pod to source pod indicates success from dns-default-8s42x to web</codeblock>
+                <p>The output indicates success from the deployed pod to the DNS port and also indicates that it is
+successful going back in the other direction. So you know bi-directional traffic is supported on UDP port 53 if my web pod wants to do dns resolution from core DNS.</p>
+                <p>If for example that did not work and you wanted to get the <codeph>ovn-trace</codeph>, the <codeph>ovs-appctl</codeph> of <codeph>proto/trace</codeph> and <codeph>ovn-detrace</codeph>, and more debug type information increase the log level to 2 and run the command again as follows:</p>
+                <codeblock outputclass="language-terminal">$ ./ovnkube-trace \
+  -src-namespace default \
+  -src web \
+  -dst-namespace openshift-dns \
+  -dst dns-default-467qw \
+  -udp -dst-port 53 \
+  -loglevel 2</codeblock>
+                <p>The output from this increased log level is too much to list here. In a failure situation the output of this command shows which flow is dropping that traffic. For example an egress or ingress network policy may be configured on the cluster that does not allow that traffic.</p>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

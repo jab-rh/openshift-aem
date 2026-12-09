@@ -1,0 +1,267 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="oadp-1-6-2-release-notes">
+  <title>OADP 1.6.2 release notes</title>
+  <shortdesc>OpenShift API for Data Protection (OADP) 1.6.2 release notes list new features, resolved and known issues, and Technology Preview features.</shortdesc>
+  <refbody>
+    <section>
+      <p>The following Red Hat Security Advisory (RHSA) is available for OADP 1.6.2:</p>
+      <ul>
+        <li>
+          <xref format="html" href="https://access.redhat.com/errata/RHSA-2026:91613" scope="external">RHSA-2026:91613 - New version of Red Hat OpenShift API for Data Protection</xref>
+        </li>
+      </ul>
+    </section>
+    <section id="new-features-1-6-2">
+      <title>New features</title>
+      <dl>
+        <dlentry>
+          <dt>OADP backs up the trusted CA <codeph>ConfigMap</codeph> with cluster Proxy resources</dt>
+          <dd>
+            <p>When a backup includes a cluster Proxy resource, OADP also includes the <codeph>ConfigMap</codeph> referenced by its <codeph>spec.trustedCA</codeph> field in the <codeph>openshift-config</codeph> namespace. This preserves the Proxy’s trusted Certificate Authority (CA) configuration for restore, even when namespace or resource filters exclude the <codeph>ConfigMap</codeph>.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-8792" scope="external">OADP-8792</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Secret-backed CA certificates support rotation without editing the backup storage location</dt>
+          <dd>
+            <p>You can reference a Certificate Authority (CA) certificate in a Kubernetes secret by using <codeph>caCertRef</codeph>. When you provide a CA certificate inline in a <codeph>CloudStorage</codeph> configuration, OADP creates and manages a secret and configures the resulting backup storage location to use that reference. You can rotate the certificate by updating the secret, without editing the <codeph>DataProtectionApplication</codeph> (DPA) custom resource or backup storage location. If you provide <codeph>caCertRef</codeph> directly, OADP passes the reference through so that you can manage the secret yourself.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-8056" scope="external">OADP-8056</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>OADP network policies isolate its components without blocking unrelated workloads</dt>
+          <dd>
+            <p>The OADP Operator creates and reconciles network policies for OADP-managed workloads in the installation namespace. These component-specific policies restrict ingress and egress while allowing traffic required for backup and restore, including access to configured backup storage locations. Unlike a namespace-wide default-deny policy, they do not isolate unrelated workloads, such as the Red Hat Advanced Cluster Management cluster-backup controller, which can retain its required network access.</p>
+            <p><xref format="html" href="https://redhat.atlassian.net/browse/OADP-6074" scope="external">OADP-6074</xref>, <xref format="html" href="https://redhat.atlassian.net/browse/OADP-8926" scope="external">OADP-8926</xref></p>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="resolved-issues-1-6-2">
+      <title>Resolved issues</title>
+      <dl>
+        <dlentry>
+          <dt><codeph>VolumeGroupSnapshot</codeph> backups no longer fail when snapshots are deleted too early</dt>
+          <dd>
+            <p>Before this update, OADP deleted a <codeph>VolumeGroupSnapshot</codeph> (VGS) and its bound <codeph>VolumeGroupSnapshotContent</codeph> (VGSC) while it was still processing the group’s member <codeph>VolumeSnapshots</codeph>. The Container Storage Interface (CSI) snapshot controller could then remove <codeph>VolumeSnapshot</codeph> resources that OADP still needed to complete the backup. As a consequence, the backup could fail partially with a <codeph>VolumeSnapshot not found</codeph> error. With this release, OADP defers VGS and VGSC cleanup until the backup reaches a terminal state. As a result, OADP can finish processing the group members before cleanup, and the backup can complete successfully.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-8861" scope="external">OADP-8861</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Backup queues continue processing after a backup fails validation</dt>
+          <dd>
+            <p>Before this update, a race could leave a stale queue-tracker entry when a dequeued backup failed validation immediately, such as when its <codeph>BackupStorageLocation</codeph> was temporarily unavailable. The stale entry could prevent the queue from dequeuing later backups, even after the location recovered. With this update, the tracker is updated before the backup is made visible to the backup reconciler, preventing the queue from becoming permanently stuck.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-8846" scope="external">OADP-8846</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Backups to S3-compatible storage no longer fail when no object tags are configured</dt>
+          <dd>
+            <p>Before this update, the Amazon Web Services (AWS) plugin sent an empty x-amz-tagging header when the backup storage location did not configure object tags. As a consequence, some S3-compatible storage providers rejected the request to write the <codeph>velero-backup.json</codeph> file, and the backup failed. With this release, the AWS plugin omits the x-amz-tagging header when no tags are configured. As a result, backups to affected S3-compatible storage providers complete successfully.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-8791" scope="external">OADP-8791</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>{GCP} WIF backup locations remain available when <codeph>CloudStorage</codeph> specifies a region</dt>
+          <dd>
+            <p>Before this update, when a <codeph>CloudStorage</codeph> custom resource (CR) for {GCP} Workload Identity Federation (WIF) specified a region, OADP also copied that value into the <codeph>BackupStorageLocation</codeph> (BSL) configuration. The {GCP} plugin does not support a region setting in this BSL configuration. As a consequence, BSL became unavailable with an invalid configuration error. With this release, OADP adds the region to BSL configuration only for AWS STS providers and removes the unsupported <codeph>spec.config.region</codeph> entries from <codeph>CloudStorage</codeph>-backed BSLs during reconciliation for other providers. As a result, {GCP} WIF BSLs remain available when the <codeph>CloudStorage</codeph> CR specifies a region.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-8704" scope="external">OADP-8704</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>OADP containers include liveness, readiness, and startup probes</dt>
+          <dd>
+            <p>Before this update, the OADP command-line interface (CLI) and virtual machine data protection (VMDP) containers did not have configured Kubernetes health probes (liveness, readiness, and startup). As a consequence, workloads could not automatically recover from common failures, such as pod, host, or network issues. With this release, the OADP Operator adds liveness, readiness, and startup probes to the deployed containers. As a result, workloads can use native Kubernetes health-checking mechanisms to self-recover from failures and ensure reliable application traffic routing.</p>
+            <p><xref format="html" href="https://redhat.atlassian.net/browse/OADP-8483" scope="external">OADP-8483</xref>, <xref format="html" href="https://redhat.atlassian.net/browse/OADP-8445" scope="external">OADP-8445</xref></p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>OADP workload pods use dedicated service accounts</dt>
+          <dd>
+            <p>Before this update, the <codeph>oadp-cli-server</codeph> workload pods in the <codeph>openshift-adp</codeph> namespace used the default service account instead of dedicated, workload-specific service accounts. As a consequence, access control validation checks failed during deployment verification. With this release, dedicated and valid service accounts are properly assigned to these workload pods. As a result, all OADP workload pods comply with access control verification and adhere to cluster security standards.</p>
+            <p><xref format="html" href="https://redhat.atlassian.net/browse/OADP-8448" scope="external">OADP-8448</xref>, <xref format="html" href="https://redhat.atlassian.net/browse/OADP-8447" scope="external">OADP-8447</xref></p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>OADP no longer panics when a repository-maintenance job is evicted</dt>
+          <dd>
+            <p>Before this update, an evicted repository-maintenance job could leave incomplete maintenance history without a last-maintenance timestamp. During reconciliation, OADP dereferenced the missing timestamp and panicked. As a consequence, the OADP pod restarted while processing the <codeph>BackupRepository</codeph> custom resource. With this release, OADP checks that maintenance timestamps are present before using them. As a result, OADP reconciles <codeph>BackupRepository</codeph> without panicking.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-8444" scope="external">OADP-8444</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Label-selected VM backups run guest freeze and thaw hooks</dt>
+          <dd>
+            <p>Before this update, a backup that used a label selector to include a VM but not its <codeph>virt-launcher</codeph> pod could include the pod as an additional item without running its pre- and post-backup hooks. As a consequence, the <codeph>virt-freezer</codeph> hooks did not freeze and thaw the guest file system, and the backup was crash-consistent rather than application-consistent. With this release, the <codeph>KubeVirt</codeph> plugin groups the VM with its related resources during backup processing. As a result, configured guest freeze and thaw hooks run even when a label selector selects only the VM.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-8333" scope="external">OADP-8333</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt><codeph>KubeVirt</codeph> VM backups include referenced <codeph>NetworkAttachmentDefinitions</codeph></dt>
+          <dd>
+            <p>Before this update, the <codeph>KubeVirt</codeph> Velero plugin did not include <codeph>NetworkAttachmentDefinitions</codeph> (NADs) referenced by a virtual machine in its backup dependency graph. With this update, the plugin includes these NADs in VM backup and restore processing, so the referenced network resources are included with the VM.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-8146" scope="external">OADP-8146</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt><codeph>CloudStorage</codeph> bucket creation succeeds with {GCP} WIF</dt>
+          <dd>
+            <p>Before this update, the <codeph>CloudStorage</codeph> resource failed to detect when a {GCP} bucket did not exist when using Workload Identity Federation (WIF) authentication. As a consequence, it reported a <codeph>BucketCheckError</codeph> condition and did not create the bucket. With this release, OADP correctly identifies bucket-not-found errors, including wrapped errors returned by the {GCP} Storage client. As a result, the Operator creates the bucket during reconciliation.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-8085" scope="external">OADP-8085</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>PVC backups complete when the KubeVirt DataMover plugin is enabled without OpenShift Virtualization</dt>
+          <dd>
+            <p>Before this update, when the <codeph>kubevirt-datamover</codeph> plugin was enabled on a cluster without OpenShift Virtualization, the persistent volume claim (PVC) backup action attempted to list virtual machines (VMs). The missing <codeph>KubeVirt</codeph> API caused backups to finish with the <codeph>PartiallyFailed</codeph> status. With this release, the plugin checks if the <codeph>kubevirt.io</codeph> API group is present and skips VM ownership lookup when it is absent. PVC backup processing continues, and the backup reports a warning.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-7996" scope="external">OADP-7996</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Node agent data mover pods use the configured priority class</dt>
+          <dd>
+            <p>Before this update, OADP applied the <codeph>priorityClassName</codeph> from <codeph>spec.configuration.nodeAgent.podConfig</codeph> to the node agent <codeph>DaemonSet</codeph> but did not include it in the node agent <codeph>ConfigMap</codeph>. As a consequence, data mover pods launched by node agent used the default priority and could be preempted under resource pressure. With this release, OADP includes the configured priority class in the node agent <codeph>ConfigMap</codeph>. As a result, node agent data mover pods use the priority class configured in the <codeph>DataProtectionApplication</codeph> custom resource.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-7984" scope="external">OADP-7984</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Node agent restarts no longer cancel data uploads on other nodes</dt>
+          <dd>
+            <p>Before this update, restarting one node agent caused OADP to cancel all accepted data uploads, including uploads handled by other node agent pods. As a consequence, backups could fail and the backup queue could remain blocked for extended periods. With this release, OADP handles a node agent restart without canceling uploads managed by other node agent pods. As a result, unaffected uploads can complete and backup processing can continue.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-7953" scope="external">OADP-7953</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>DPA annotation and <codeph>ConfigMap</codeph> changes trigger reconciliation without an Operator restart</dt>
+          <dd>
+            <p>Before this update, changes to the <codeph>oadp.openshift.io/unsupported-velero-server-args</codeph> or <codeph>oadp.openshift.io/unsupported-node-agent-server-args</codeph> annotations on a <codeph>DataProtectionApplication</codeph> (DPA), or to a <codeph>ConfigMap</codeph> referenced by those annotations, did not trigger reconciliation. As a result, updated server arguments might not be applied until the OADP Operator restarted. With this release, the Operator detects changes to these annotations and watches their referenced <codeph>ConfigMaps</codeph>, so it reconciles the DPA and applies the updated configuration without requiring an Operator restart.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-7943" scope="external">OADP-7943</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Non-admin backup descriptions report completed pod volume backups</dt>
+          <dd>
+            <p>Before this update, the <codeph>oc oadp nonadmin backup describe</codeph> command could report that no pod volume backups were included even when file system backups completed successfully. With this update, the command reports completed pod volume backups, and the <codeph>--details</codeph> option displays volume-level information.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-7895" scope="external">OADP-7895</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>CSI <codeph>VolumeGroupSnapshot</codeph> restore no longer fails with Ceph RBD storage class</dt>
+          <dd>
+            <p>Before this update, restoring a <codeph>VolumeGroupSnapshot</codeph> (VGS) backed up from Ceph RBD storage failed with a <codeph>cannot find the group snapshot for VolumeSnapshot</codeph> error message. This error occurred because Velero deleted the <codeph>VolumeGroupSnapshotContent</codeph> after backup, leaving no matching resource during restore. Also the <codeph>VolumeSnapshotClassName</codeph> was deleted from restored <codeph>VolumeSnapshotContent</codeph>, preventing the Container Storage Interface (CSI) controller from authenticating to verify snapshots. With this update, Velero preserves the group snapshot handle as an annotation during backup, recreates a stub <codeph>VolumeGroupSnapshotContent</codeph> during restores, and restores the correct <codeph>VolumeSnapshotClass</codeph> reference. As a result, VGS restores with Ceph RBD complete successfully. Note that VGS is a Technology Preview feature.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-7892" scope="external">OADP-7892</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>VM file restores complete in a user-specified namespace</dt>
+          <dd>
+            <p>Before this update, when a VM file restore specified <codeph>spec.restoreNamespace</codeph>, the VM File Restore controller did not create the file server’s service account and privileged security context constraint (SCC) role binding in that namespace. As a consequence, file-server pod creation failed because the service account was missing, and the restore failed. With this release, the controller creates the required access resources in the specified namespace and has permission to remove restored persistent volume claims (PVCs) during cleanup. As a result, the file restore completes and the controller can clean up its resources without deleting the user-provided namespace.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-7467" scope="external">OADP-7467</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt><codeph>ImageStream</codeph> backups fail when a promoted image’s source tag is pruned</dt>
+          <dd>
+            <p>Before this update, when you backed up an <codeph>ImageStream</codeph> containing an image promoted from another namespace, OADP used the source namespace’s image repository to copy the image. If a retention policy had removed the source tag, that repository no longer served the image digest. As a consequence, the backup failed with a manifest unknown error. With this release, OADP copies the image from the repository for the <codeph>ImageStream</codeph> being backed up. As a result, the backup can complete even after the source tag is pruned.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-7384" scope="external">OADP-7384</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>AWS S3 bucket region is auto-detected in <codeph>CloudStorage</codeph>-backed <codeph>BackupStorageLocation</codeph> configuration</dt>
+          <dd>
+            <p>Before this update, an Amazon Web Services (AWS) S3 backup storage location without an explicitly configured bucket region could cause Kopia repository initialization and Container Storage Interface (CSI) snapshot data movement backups to fail. With this release, the OADP Operator automatically detects and populates the AWS S3 bucket region for <codeph>CloudStorage</codeph>-backed <codeph>BackupStorageLocation</codeph> when no region is explicitly configured. This prevents backup-time region-discovery failures. Note that this automatic detection applies to AWS S3 rather than custom S3-compatible endpoints.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-6065" scope="external">OADP-6065</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Backups fail promptly when the built-in data mover has no running node-agent</dt>
+          <dd>
+            <p>Before this update, a backup using Container Storage Interface (CSI) snapshot data movement could remain in <codeph>WaitingForPluginOperations</codeph> until it timed out when no node agent pods were running. With this update, OADP checks for a running node agent before starting snapshot data movement and reports the backup failure promptly. The check applies to the built-in OADP data mover.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-2938" scope="external">OADP-2938</xref>
+            </p>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="known-issues-1-6-2">
+      <title>Known issues</title>
+      <dl>
+        <dlentry>
+          <dt><codeph>ImageStream</codeph> backups fail on Azure STS</dt>
+          <dd>
+            <p>When OADP is deployed on Microsoft Azure with Security Token Service (STS), <codeph>ImageStream</codeph> backups fail with an error such as <codeph>azure: DefaultAzureCredential: failed to acquire a token</codeph>.</p>
+            <p>No known workaround exists.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-8337" scope="external">OADP-8337</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt><codeph>VolumeGroupSnapshot</codeph> backups might fail when labels match PVCs excluded by volume policies</dt>
+          <dd>
+            <p>When Velero creates a <codeph>VolumeGroupSnapshot</codeph> (VGS), it uses the label key specified by <codeph>spec.volumeGroupSnapshotLabelKey</codeph> to select persistent volume claims (PVCs). The Container Storage Interface (CSI) snapshot controller can also select PVCs with that label even when a volume policy excludes them from backup. If the selected PVCs use a non-CSI storage driver or different CSI drivers, VGS creation can fail and the backup can be partially failed.</p>
+            <p>To work around this problem, use a dedicated VGS label and apply it only to the CSI-backed PVCs that you want to snapshot together. Set <codeph>spec.volumeGroupSnapshotLabelKey</codeph> to that label. This prevents the VGS selector from matching PVCs excluded by volume policies. As a result, the group snapshot includes only the intended PVCs.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-6880" scope="external">OADP-6880</xref>
+            </p>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="technology-preview-features-1-6-2">
+      <title>Technology Preview features</title>
+      <dl>
+        <dlentry>
+          <dt>Incremental QCOW2 backups for <codeph>KubeVirt</codeph> VMs (Technology Preview)</dt>
+          <dd>
+            <p>OADP introduces storage agnostic QCOW2 incremental backup for <codeph>KubeVirt</codeph> virtual machines (VMs) as a Technology Preview feature. This feature provides a lightweight alternative to traditional <codeph>VolumeSnapshot</codeph>-based backups by using <codeph>libvirt</codeph> tools to perform incremental QCOW2 backups. After an initial full backup, later backups capture only changed blocks, improving backup performance and reducing resource usage compared to Container Storage Interface (CSI) snapshot methods. This enables more frequent backup schedules with minimal impact on running VM performance.</p>
+            <p>To use this feature, enable QEMU backup on VM disks (<codeph>CBT = true</codeph>) and set up the volume policy to <codeph>virt</codeph> for target volumes.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-7978" scope="external">OADP-7978</xref>
+            </p>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+  </refbody>
+</reference>

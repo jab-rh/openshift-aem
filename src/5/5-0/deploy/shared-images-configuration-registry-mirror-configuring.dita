@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="shared-images-configuration-registry-mirror-configuring">
+  <title>Configure image registry repository mirroring</title>
+  <shortdesc>You can create postinstallation mirror configuration custom resources (CR) to redirect image pull requests from a source image registry to a mirrored image registry.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="important">
+        <p>Windows images mirrored through <codeph>ImageDigestMirrorSet</codeph> and <codeph>ImageTagMirrorSet</codeph> objects have specific naming requirements as described in "Using Windows containers with a mirror registry".</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Configure mirrored repositories, by either:
+</cmd>
+        <info>
+          <div>
+            <ul>
+              <li>Setting up a mirrored repository with Red Hat Quay. You can copy images from one repository to another and also automatically sync those repositories repeatedly over time by using Red Hat Quay.
+<ul><li><xref format="html" href="https://docs.redhat.com/en/documentation/red_hat_quay/3/html/manage_red_hat_quay/arch-mirroring-intro#enabling-repository-mirroring-quay" scope="external">Red Hat Quay Repository Mirroring</xref></li></ul></li>
+              <li>Using a tool such as <codeph>skopeo</codeph> to copy images manually from the source repository to the mirrored repository.
+<p>For example, after installing the skopeo RPM package on a {op-system-base-full system}, use the <codeph>skopeo</codeph> command as shown in the following example:</p><codeblock outputclass="language-terminal">$ skopeo copy --all \
+docker://registry.access.redhat.com/ubi9/ubi-minimal:latest@sha256:5cf... \
+docker://example.io/example/ubi-minimal</codeblock><p>In this example, you have a container image registry named <codeph>example.io</codeph> and image repository named <codeph>example</codeph>. You want to copy the <codeph>ubi9/ubi-minimal</codeph> image from <codeph>registry.access.redhat.com</codeph> to <codeph>example.io</codeph>. After you create the mirrored registry, you can configure your <ph conref="GUID-1dbe8339-5c47-4395-9c19-a268d0c546cd.dita#common-content/product-title"/> cluster to redirect requests made to the source repository to the mirrored repository.</p></li>
+            </ul>
+          </div>
+          <note type="important">
+            <p>You must mirror the <codeph>mcr.microsoft.com/oss/kubernetes/pause:3.9</codeph> image. For example, you could use the following <codeph>skopeo</codeph> command to mirror the image:</p>
+            <codeblock outputclass="language-terminal">$ skopeo copy \
+docker://mcr.microsoft.com/oss/kubernetes/pause:3.9\
+docker://example.io/oss/kubernetes/pause:3.9</codeblock>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Log in to your <ph conref="GUID-1dbe8339-5c47-4395-9c19-a268d0c546cd.dita#common-content/product-title"/> cluster.</cmd>
+      </step>
+      <step>
+        <cmd>Create an <codeph>ImageDigestMirrorSet</codeph> or <codeph>ImageTagMirrorSet</codeph> CR, as needed, replacing the source and mirrors with your own registry and repository pairs and images:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: ImageDigestMirrorSet
+metadata:
+  name: ubi9repo
+spec:
+  imageDigestMirrors:
+  - mirrors:
+    - example.io/example/ubi-minimal
+    - example.com/example2/ubi-minimal
+    source: registry.access.redhat.com/ubi9/ubi-minimal
+    mirrorSourcePolicy: AllowContactingSource
+  - mirrors:
+    - mirror.example.com
+    source: registry.redhat.io
+    mirrorSourcePolicy: NeverContactSource
+  - mirrors:
+    - docker.io
+    source: docker-mirror.internal
+    mirrorSourcePolicy: AllowContactingSource</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the new object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f registryrepomirror.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To check that the mirrored configuration settings are applied, do the following on one of the nodes.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>List your nodes:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get node</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                           STATUS                     ROLES    AGE  VERSION
+worker-1.compute.local         Ready                      worker   7m   v1.36.3
+master-1.compute.local         Ready                      master   11m  v1.36.3
+master-2.compute.local         Ready                      master   11m  v1.36.3
+worker-2.compute.local         Ready                      worker   7m   v1.36.3
+worker-3.compute.local         Ready                      worker   7m   v1.36.3
+master-3.compute.local         Ready                      master   11m  v1.36.3</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Start the debugging process to access the node:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc debug node/worker-1.compute.local</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">Starting pod/worker-1.compute.local-debug ...
+To use host binaries, run `chroot /host`</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Change your root directory to <codeph>/host</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.2# chroot /host</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Check that the WMCO generated a <codeph>hosts.toml</codeph> file for each registry on each Windows instance. For the previous example IDMS object, there should be three files in the following file structure:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ tree $config_path</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">C:/k/containerd/registries/
+|── registry.access.redhat.com
+|   └── hosts.toml
+|── mirror.example.com
+|   └── hosts.toml
+└── docker.io
+    └── hosts.toml:</codeblock>
+              <p>The following output represents a <codeph>hosts.toml</codeph> containerd configuration file where the previous example IDMS object was applied.</p>
+              <p>
+                <b>Example host.toml files</b>
+              </p>
+              <codeblock outputclass="language-terminal">$ cat "$config_path"/registry.access.redhat.com/host.toml
+server = "https://registry.access.redhat.com" # default fallback server since "AllowContactingSource" mirrorSourcePolicy is set
+
+[host."https://example.io/example/ubi-minimal"]
+ capabilities = ["pull"]
+
+[host."https://example.com/example2/ubi-minimal"] # secondary mirror
+ capabilities = ["pull"]
+
+
+$ cat "$config_path"/registry.redhat.io/host.toml
+# "server" omitted since "NeverContactSource" mirrorSourcePolicy is set
+
+[host."https://mirror.example.com"]
+ capabilities = ["pull"]
+
+
+$ cat "$config_path"/docker.io/host.toml
+server = "https://docker.io"
+
+[host."https://docker-mirror.internal"]
+ capabilities = ["pull", "resolve"] # resolve tags</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Pull an image to the node from the source and check if it is resolved by the mirror.
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.2# podman pull --log-level=debug registry.access.redhat.com/ubi9/ubi-minimal@sha256:5cf...</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <tasktroubleshooting>
+      <p>If the repository mirroring procedure does not work as described, use the following information about how repository mirroring works to help troubleshoot the problem:</p>
+      <ul>
+        <li>The first working mirror is used to supply the pulled image.</li>
+        <li>The main registry is only used if no other mirror works.</li>
+        <li>From the system context, the <codeph>Insecure</codeph> flags are used as fallback.</li>
+      </ul>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="nodes-pods-vertical-autoscaler-custom-resource">
+  <title>Example custom resources for the Vertical Pod Autoscaler</title>
+  <shortdesc>You can use the Vertical Pod Autoscaler Operator (VPA) to update custom resources that manage pods, not just built-in resources such as deployments or stateful sets.</shortdesc>
+  <refbody>
+    <section>
+      <p>To use the VPA with a custom resource when you create the <codeph>CustomResourceDefinition</codeph> (CRD) object, you must configure the <codeph>labelSelectorPath</codeph> field in the <codeph>/scale</codeph> subresource. The <codeph>/scale</codeph> subresource creates a <codeph>Scale</codeph> object. The <codeph>labelSelectorPath</codeph> field defines the JSON path inside the custom resource that corresponds to <codeph>status.selector</codeph> in the <codeph>Scale</codeph> object and in the custom resource. The following is an example of a <codeph>CustomResourceDefinition</codeph> and a <codeph>CustomResource</codeph> that fulfills these requirements, along with a <codeph>VerticalPodAutoscaler</codeph> definition that targets the custom resource. The following example shows the <codeph>/scale</codeph> subresource contract.</p>
+      <note type="note">
+        <p>This example does not result in the VPA scaling pods because there is no controller for the custom resource that allows it to own any pods. As such, you must write a controller in a language supported by Kubernetes to manage the reconciliation and state management between the custom resource and your pods. The example illustrates the configuration for the VPA to understand the custom resource as scalable.</p>
+      </note>
+      <p>
+        <b>Example custom CRD, CR</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: scalablepods.testing.openshift.io
+spec:
+  group: testing.openshift.io
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            properties:
+              replicas:
+                type: integer
+                minimum: 0
+              selector:
+                type: string
+          status:
+            type: object
+            properties:
+              replicas:
+                type: integer
+    subresources:
+      status: {}
+      scale:
+        specReplicasPath: .spec.replicas
+        statusReplicasPath: .status.replicas
+        labelSelectorPath: .spec.selector
+  scope: Namespaced
+  names:
+    plural: scalablepods
+    singular: scalablepod
+    kind: ScalablePod
+    shortNames:
+    - spod</codeblock>
+      <p>where:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>spec.subresources.scale.labelSelectorPath</codeph>
+          </dt>
+          <dd>Specifies the JSON path that corresponds to <codeph>status.selector</codeph> field of the custom resource object.</dd>
+        </dlentry>
+      </dl>
+      <p>
+        <b>Example custom CR</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: testing.openshift.io/v1
+kind: ScalablePod
+metadata:
+  name: scalable-cr
+  namespace: default
+spec:
+  selector: "app=scalable-cr"
+  replicas: 1</codeblock>
+      <p>where:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>spec.selector</codeph>
+          </dt>
+          <dd>Specifies the label type to apply to managed pods. This is the field that the <codeph>labelSelectorPath</codeph> references in the custom resource definition object.</dd>
+        </dlentry>
+      </dl>
+      <p>
+        <b>Example VPA object</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: scalable-cr
+  namespace: default
+spec:
+  targetRef:
+    apiVersion: testing.openshift.io/v1
+    kind: ScalablePod
+    name: scalable-cr
+  updatePolicy:
+    updateMode: "InPlaceOrRecreate"</codeblock>
+    </section>
+  </refbody>
+</reference>

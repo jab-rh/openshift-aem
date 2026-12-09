@@ -1,0 +1,267 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="mco-update-boot-images-configuring">
+  <title>Enable boot image management</title>
+  <shortdesc>For supported platforms, the Machine Config Operator (MCO) can manage and update the boot image on each node to ensure the Red Hat Enterprise Linux CoreOS (RHCOS) version of the boot image matches the RHCOS version appropriate for your cluster.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The following table lists the platforms on which boot image management is available:</p>
+      <table>
+        <tgroup cols="3">
+          <colspec colname="col_1" colwidth="33.3333*"/>
+          <colspec colname="col_2" colwidth="33.3333*"/>
+          <colspec colname="col_3" colwidth="33.3334*"/>
+          <thead>
+            <row>
+              <entry>Platform</entry>
+              <entry>Worker machine sets</entry>
+              <entry>Control plane machine sets</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>Google Cloud</p>
+              </entry>
+              <entry>
+                <p>Enabled by default</p>
+              </entry>
+              <entry>
+                <p>Disabled by default</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Amazon Web Services (AWS)</p>
+              </entry>
+              <entry>
+                <p>Enabled by default</p>
+              </entry>
+              <entry>
+                <p>Disabled by default</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Microsoft Azure</p>
+              </entry>
+              <entry>
+                <p>Enabled by default</p>
+              </entry>
+              <entry>
+                <p>Disabled by default</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>VMware vSphere</p>
+              </entry>
+              <entry>
+                <p>Enabled by default</p>
+              </entry>
+              <entry>
+                <p>Not supported</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <note type="note">
+        <p>On VMware vSphere, the Machine Config Operator (MCO) manages boot images by matching each machine set to a failure domain defined in the Infrastructure resource, <codeph>infrastructures.config.openshift.io/cluster</codeph>. If no failure domain matches, the MCO derives the required topology information, such as compute cluster and network objects, from the provider specification of the machine set.</p>
+        <p>In rare situations, the MCO cannot manage boot images for a machine set. The following examples detail the cause of these rare situations:</p>
+        <ul>
+          <li>You did not specify a resource pool or you specified a resource pool path that does not follow the standard <codeph>/&lt;datacenter&gt;/host/&lt;cluster&gt;/Resources/…​</codeph> format in the <codeph>providerSpec.resourcePool</codeph> field of the machine set configuration.</li>
+          <li>You did not specify any network device under the <codeph>providerSpec</codeph> stanza of the machine set.</li>
+        </ul>
+        <p>A skipped machine set is not degraded but is logged with a warning. You must manage boot images manually for a skipped machine set or the boot image skew widens over time. For information on manual boot image updates, see "Manually updating the boot image".</p>
+      </note>
+      <p>For all other platforms, the MCO does not automatically update the boot image with each cluster update. Images from the Google Cloud Marketplace are not automatically updated.</p>
+      <p>For clusters where automatic updates are disabled or not supported, you can manually update the boot image on your cluster. See "Manually updating the boot image" for information. The method to update or specify the image varies by platform.</p>
+      <p>To enable the boot image management feature for control plane machine sets or to re-enable the boot image management feature for worker machine sets where it was disabled, edit the <codeph>MachineConfiguration</codeph> object. You can enable the feature for all of the machine sets in the cluster or specific machine sets.</p>
+      <note type="note">
+        <p>Because the boot image management feature for worker nodes is default for the <ph conref="GUID-68ae195c-06b7-422a-8d08-83e6e510cd4b.dita#common-content/gcp-short"/> and AWS platforms, the <codeph>managedBootImages</codeph> configuration does not appear in the machine configuration object. To enable the feature for control plane machine sets without disabling the feature for worker machine sets, you must expressly add the configuration for both the control plane and worker machine sets, as shown in the following procedure. If you add only the configuration for control plane machine sets, due to default behavior, the Machine Config Operator (MCO) overwrites the configuration for the worker machine sets.</p>
+      </note>
+      <p>Enabling the feature updates the boot image to the RHCOS boot image version appropriate for your cluster. If the cluster is again updated to a new <ph conref="GUID-68ae195c-06b7-422a-8d08-83e6e510cd4b.dita#common-content/product-title"/> version in the future, the boot image is updated again. New nodes created after enabling the feature use the updated boot image. This feature has no effect on existing nodes.</p>
+      <note type="note">
+        <p>On VMware vSphere, the MCO automatically derives topology information from each provider specification of a machine set when no matching failure domain exists. No additional configuration is required for clusters without failure domains.</p>
+      </note>
+      <p>When boot image management is enabled, the MCO automatically enables boot image skew enforcement to ensure that the boot image version is compliant for your cluster. For more information, see "Boot image skew enforcement".</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Edit the <codeph>MachineConfiguration</codeph> object, named <codeph>cluster</codeph>, by using the following command: </cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit MachineConfiguration cluster</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enable the boot image management feature for some or all of your machine sets: </cmd>
+        <info>
+          <ul>
+            <li>Enable the boot image management feature for all machine sets:
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: MachineConfiguration
+metadata:
+  name: cluster
+spec:
+# ...
+  managedBootImages:
+    machineManagers:
+    - apiGroup: machine.openshift.io
+      resource: controlplanemachinesets
+      selection:
+        mode: All
+    - apiGroup: machine.openshift.io
+      resource: machinesets
+      selection:
+        mode: All</codeblock>
+              <div>
+                <p>where:</p>
+                <dl>
+                  <dlentry>
+                    <dt><codeph>spec.managedBootImages</codeph></dt>
+                    <dd>Configures the boot image management feature.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>spec.managedBootImages.machineManagers.apiGroup</codeph></dt>
+                    <dd>Specifies the API group. This must be <codeph>machine.openshift.io</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>spec.managedBootImages.machineManagers.resource</codeph></dt>
+                    <dd>
+                      <p>Specifies the resource within the specified API group to apply the change. Use one or both of the following parameters. You must add the full stanza, as shown, if you want to enable the feature for control plane and worker machine sets.</p>
+                      <ul>
+                        <li><codeph>controlplanemachinesets</codeph>: Enables boot image management for control plane machine sets.</li>
+                        <li><codeph>machinesets</codeph>: Enables boot image management for worker machine sets.</li>
+                      </ul>
+                    </dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>spec.managedBootImages.machineManagers.selection.mode</codeph></dt>
+                    <dd>Specifies that the feature is enabled for all machine sets in the cluster.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </li>
+            <li>Enable the boot image management feature for specific worker machine sets:
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: MachineConfiguration
+metadata:
+  name: cluster
+spec:
+# ...
+  managedBootImages:
+    machineManagers:
+    - apiGroup: machine.openshift.io
+      resource: machinesets
+      selection:
+        mode: Partial
+        partial:
+          machineResourceSelector:
+            matchLabels:
+              region: "east"</codeblock>
+              <div>
+                <p>where:</p>
+                <dl>
+                  <dlentry>
+                    <dt><codeph>spec.managedBootImages</codeph></dt>
+                    <dd>Configures the boot image management feature.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>spec.managedBootImages.machineManagers.apiGroup</codeph></dt>
+                    <dd>Specifies the API group. This must be <codeph>machine.openshift.io</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>spec.managedBootImages.machineManagers.resource</codeph></dt>
+                    <dd>Specifies the resource within the specified API group to apply the change. This must be <codeph>machinesets</codeph>. Partial boot image management for control plane machine sets is not supported.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>spec.managedBootImages.machineManagers.selection.mode</codeph></dt>
+                    <dd>Specifies that the feature is enabled for specific machine sets in the cluster. This must be <codeph>Partial</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>spec.managedBootImages.machineManagers.selection.partial</codeph></dt>
+                    <dd>Specifies that the feature is enabled for machine sets with the specified label in their <codeph>MachineSet</codeph> object.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>View the current state of the boot image management feature by using the following command to view the machine configuration object:
+          <codeblock outputclass="language-terminal">$ oc get machineconfiguration cluster -o yaml</codeblock>
+          <p><b>Example machine set with the boot image reference</b></p>
+          <codeblock outputclass="language-yaml">kind: MachineConfiguration
+metadata:
+  name: cluster
+# ...
+status:
+  conditions:
+  - lastTransitionTime: "2025-05-01T20:11:49Z"
+    message: Reconciled 2 of 4 MAPI MachineSets | Reconciled 0 of 0 CAPI MachineSets
+      | Reconciled 0 of 0 CAPI MachineDeployments
+    reason: BootImageUpdateConfigurationUpdated
+    status: "True"
+    type: BootImageUpdateProgressing
+  - lastTransitionTime: "2025-05-01T19:30:13Z"
+    message: 0 Degraded MAPI MachineSets | 0 Degraded CAPI MachineSets | 0 CAPI MachineDeployments
+    reason: BootImageUpdateConfigurationUpdated
+    status: "False"
+    type: BootImageUpdateDegraded
+  managedBootImagesStatus:
+    machineManagers:
+    - apiGroup: machine.openshift.io
+      resource: controlplanemachinesets
+      selection:
+        mode: All
+    - apiGroup: machine.openshift.io
+      resource: machinesets
+      selection:
+        mode: All</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt><codeph>status.managedBootImagesStatus.machineManagers.selection.mode</codeph></dt>
+                <dd>Specifies that the boot image management feature is enabled when set to <codeph>All</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </li>
+        <li>Scale a machine set to create a new node by using a command similar to the following. The boot image is updated only for new nodes.
+          <codeblock outputclass="language-terminal">$ oc scale --replicas=2 machinesets.machine.openshift.io &lt;machineset&gt; -n openshift-machine-api</codeblock>
+        </li>
+        <li>If your cluster was using an older boot image version, you can see the new boot image version when the new node reaches the <codeph>READY</codeph> state. View the RHCOS version on a nodes:
+          <ol>
+            <li>Log in to the node by using a command similar to the following:
+              <codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock>
+            </li>
+            <li>Set <codeph>/host</codeph> as the root directory within the debug shell by using the following command:
+              <codeblock outputclass="language-terminal">sh-5.1# chroot /host</codeblock>
+            </li>
+            <li>View the <codeph>/sysroot/.coreos-aleph-version.json</codeph> file by using a command similar to the following:
+              <codeblock outputclass="language-terminal">sh-5.1# cat /sysroot/.coreos-aleph-version.json</codeblock>
+              <p><b>Example output</b></p>
+              <codeblock outputclass="language-yaml">{
+# ...
+    "ref": "docker://ostree-image-signed:oci-archive:/rhcos-9.6.20251015-1-ostree.x86_64.ociarchive",
+    "version": "9.6.20251015-1"
+}</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt><codeph>&lt;version&gt;</codeph></dt>
+                  <dd>Specifies the boot image version.</dd>
+                </dlentry>
+              </dl>
+            </li>
+          </ol>
+        </li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

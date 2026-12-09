@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="set-the-default-max-container-root-partition-size-for-overlay-with-crio">
+  <title>Setting the default maximum container root partition size for Overlay with CRI-O</title>
+  <shortdesc>You can use a <codeph>ContainerRuntimeConfig</codeph> custom resource (CR) to set a maximum partition size for the root disk of all containers.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The root partition of each container shows all of the available disk space of the underlying host.</p>
+      <p>To configure the maximum Overlay size, as well as other CRI-O options like the log level, you can create the following <codeph>ContainerRuntimeConfig</codeph> custom resource definition (CRD):</p>
+      <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: ContainerRuntimeConfig
+metadata:
+ name: overlay-size
+spec:
+ machineConfigPoolSelector:
+   matchLabels:
+     custom-crio: overlay-size
+ containerRuntimeConfig:
+   logLevel: debug
+   overlaySize: 8G</codeblock>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the configuration object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f overlaysize.yml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To apply the new CRI-O configuration to your worker nodes, edit the worker machine config pool:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit machineconfigpool worker</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the <codeph>custom-crio</codeph> label based on the <codeph>matchLabels</codeph> name you set in the <codeph>ContainerRuntimeConfig</codeph> CRD:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfigPool
+metadata:
+  creationTimestamp: "2020-07-09T15:46:34Z"
+  generation: 3
+  labels:
+    custom-crio: overlay-size
+    machineconfiguration.openshift.io/mco-built-in: ""</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the changes, then view the machine configs:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machineconfigs</codeblock>
+          <p>New <codeph>99-worker-generated-containerruntime</codeph> and <codeph>rendered-worker-xyz</codeph> objects are created:</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">99-worker-generated-containerruntime  4173030d89fbf4a7a0976d1665491a4d9a6e54f1   3.5.0             7m42s
+rendered-worker-xyz                   4173030d89fbf4a7a0976d1665491a4d9a6e54f1   3.5.0             7m36s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>After those objects are created, monitor the machine config pool for the changes to be applied:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get mcp worker</codeblock>
+          <p>The worker nodes show <codeph>UPDATING</codeph> as <codeph>True</codeph>, as well as the number of machines, the number updated, and other details:</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME   CONFIG              UPDATED   UPDATING   DEGRADED  MACHINECOUNT  READYMACHINECOUNT  UPDATEDMACHINECOUNT   DEGRADEDMACHINECOUNT   AGE
+worker rendered-worker-xyz False True False     3             2                   2                    0                      20h</codeblock>
+          <p>When complete, the worker nodes transition back to <codeph>UPDATING</codeph> as <codeph>False</codeph>, and the <codeph>UPDATEDMACHINECOUNT</codeph> number matches the <codeph>MACHINECOUNT</codeph>:</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME   CONFIG              UPDATED   UPDATING   DEGRADED  MACHINECOUNT  READYMACHINECOUNT  UPDATEDMACHINECOUNT   DEGRADEDMACHINECOUNT   AGE
+worker   rendered-worker-xyz   True      False      False      3         3            3             0           20h</codeblock>
+          <p>Looking at a worker machine, you see that the new 8 GB max size configuration is applied to all of the workers:</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">head -n 7 /etc/containers/storage.conf
+[storage]
+  driver = "overlay"
+  runroot = "/var/run/containers/storage"
+  graphroot = "/var/lib/containers/storage"
+  [storage.options]
+    additionalimagestores = []
+    size = "8G"</codeblock>
+          <p>Looking inside a container, you see that the root partition is now 8 GB:</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">~ $ df -h
+Filesystem                Size      Used Available Use% Mounted on
+overlay                   8.0G      8.0K      8.0G   0% /</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

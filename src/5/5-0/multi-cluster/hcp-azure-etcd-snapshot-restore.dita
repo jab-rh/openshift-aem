@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-azure-etcd-snapshot-restore">
+  <title>Restoring a hosted cluster on Azure from an etcd snapshot</title>
+  <shortdesc>You can restore a self-managed Azure hosted control plane from an etcd snapshot by using the HyperShift OADP plugin. The plugin automates the restore sequence through the Control Plane Operator and an <codeph>etcd-init</codeph> init container.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed OADP 1.6 on the management cluster with the built-in <codeph>hypershift</codeph> plugin.</li>
+        <li>You enabled the <codeph>HCPEtcdBackup</codeph> feature gate on the HyperShift Operator.</li>
+        <li>You have a completed backup, including a valid etcd snapshot URL in the <codeph>HostedCluster.status.lastSuccessfulEtcdBackupURL</codeph> field.</li>
+        <li>The Velero <codeph>BackupStorageLocation</codeph> for Azure Blob Storage is configured and accessible.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The etcd snapshot method is a Technology Preview feature only.</p>
+      <note type="important">
+        <p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p>
+        <p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p>
+      </note>
+      <p>The etcd snapshot restore sequence follows this order:</p>
+      <ol>
+        <li>The OADP plugin creates the <codeph>HostedCluster</codeph> resource and injects the etcd snapshot URL into the <codeph>spec.etcd.managed.storage.restoreSnapshotURL</codeph> field. The plugin sets this field automatically from the backup; you do not set it manually. The field is immutable after creation, enforced by validation, <codeph>MaxItems=1</codeph>.</li>
+        <li>The Control Plane Operator detects the snapshot URL and adds an <codeph>etcd-init</codeph> init container to the etcd <codeph>StatefulSet</codeph>.</li>
+        <li>The <codeph>etcd-init</codeph> container downloads the snapshot from Azure Blob Storage. During the restore, the OADP plugin generates a SAS-authenticated URL from the stored snapshot URL so that the <codeph>etcd-init</codeph> container can download the snapshot without direct access to credentials.</li>
+        <li>After a successful restore, the Control Plane Operator sets the <codeph>EtcdSnapshotRestored</codeph> condition to <codeph>True</codeph> on the <codeph>HostedControlPlane</codeph> resource and removes the <codeph>etcd-init</codeph> init container. The container is not re-run on pod restart after <codeph>EtcdSnapshotRestored=True</codeph>.</li>
+      </ol>
+      <note type="important">
+        <p>Cross-management-cluster restore is not currently supported. You can only restore to the same management cluster from which the backup was taken.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Delete the existing <codeph>HostedCluster</codeph> and its <codeph>NodePool</codeph> resources by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ hcp destroy cluster azure \
+  --name &lt;hosted_cluster_name&gt; \
+  --namespace &lt;hosted_cluster_namespace&gt;</codeblock>
+          <p>Replace <codeph>&lt;hosted_cluster_name&gt;</codeph> and <codeph>&lt;hosted_cluster_namespace&gt;</codeph> with the cluster to delete.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>HostedCluster</codeph> resource deletion to complete before proceeding by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc wait --for=delete hostedcluster/&lt;hosted_cluster_name&gt; \
+  -n &lt;hosted_cluster_namespace&gt; --timeout=10m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that all etcd persistent volume claims (PVCs) are removed by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pvc -n &lt;hosted_cluster_namespace&gt;-&lt;hosted_cluster_name&gt;</codeblock>
+          <p>The command must return no resources. If PVCs remain, delete them before proceeding by entering the following command:</p>
+          <codeblock outputclass="language-terminal">$ oc delete pvc --all -n &lt;hosted_cluster_namespace&gt;-&lt;hosted_cluster_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enter the OADP restore command to re-create the hosted cluster from the backup:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ hcp create oadp-restore \
+  --hc-name &lt;hosted_cluster_name&gt; \
+  --hc-namespace &lt;hosted_cluster_namespace&gt; \
+  --from-backup &lt;backup_name&gt; \
+  --use-etcd-snapshot</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;hosted_cluster_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the <codeph>HostedCluster</codeph> resource to restore.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;hosted_cluster_namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace of the <codeph>HostedCluster</codeph> resource.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;backup_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the Velero <codeph>Backup</codeph> custom resource to restore from.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Check the <codeph>EtcdSnapshotRestored</codeph> condition on the <codeph>HostedControlPlane</codeph> resource by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get hostedcontrolplane &lt;hosted_cluster_name&gt; -n &lt;hosted_cluster_namespace&gt;-&lt;hosted_cluster_name&gt; \
+  -o jsonpath='{.status.conditions[?(@.type=="EtcdSnapshotRestored")].status}'</codeblock><p>The output must be <codeph>True</codeph>.</p></li>
+        <li>Verify that the <codeph>HostedCluster</codeph> resource reports an <codeph>Available</codeph> status by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get hostedcluster &lt;hosted_cluster_name&gt; -n &lt;hosted_cluster_namespace&gt; \
+  -o jsonpath='{.status.conditions[?(@.type=="Available")].status}'</codeblock><p>The output must be <codeph>True</codeph>.</p></li>
+        <li>Inspect the etcd pod init container logs to confirm the snapshot download succeeded by entering the following command:
+<codeblock outputclass="language-terminal">$ oc logs -n &lt;hosted_cluster_namespace&gt;-&lt;hosted_cluster_name&gt; \
+  statefulset/etcd -c etcd-init</codeblock><p>A successful restore produces an output message of <codeph>restored snapshot</codeph>.</p><note type="note"><p>The Control Plane Operator automatically removes the <codeph>etcd-init</codeph> init container after <codeph>EtcdSnapshotRestored=True</codeph>. This log check is only feasible while the restore is still in progress. If the container not in the etcd pod because the restore has already completed, check the <codeph>EtcdSnapshotRestored</codeph> condition in the preceding step rather than the init container logs.</p></note></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-upgrade-a-multi-node-cluster">
+  <title>Upgrade a multi-node cluster</title>
+  <shortdesc>You can upgrade a multi-node OpenShift Container Platform cluster by updating the <codeph>ProvisioningRequest</codeph> custom resource (CR) to reference a new <codeph>ClusterTemplate</codeph> CR version configured for the target release.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The <codeph>ManagedServiceAccount</codeph> addon is enabled on the hub cluster. To verify, check the <codeph>MultiClusterEngine</codeph> CR by running the following command:
+<codeblock outputclass="language-terminal">$ oc get multiclusterengines.multicluster.openshift.io multiclusterengine \
+    -o jsonpath='{.spec.overrides.components[?(@.name=="managedserviceaccount")].enabled}'</codeblock><p>If it returns <codeph>false</codeph> or is not present, enable it by editing the <codeph>MultiClusterEngine</codeph> CR.</p></li>
+        <li>You completed the standard pre-upgrade preparation tasks on the spoke cluster, such as creating an etcd backup and reviewing deprecated APIs. For further information, see "Preparing to update a cluster".</li>
+        <li>The spoke cluster is fully provisioned with <codeph>provisioningPhase: fulfilled</codeph> on the <codeph>ProvisioningRequest</codeph> CR.</li>
+        <li>A new <codeph>ClusterTemplate</codeph> CR version is prepared for the target release with <codeph>upgradeDefaults.clusterVersion</codeph> configured and the <codeph>templateParameterSchema.upgradeParameters</codeph> schema defined.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The O-Cloud Manager patches the <codeph>ClusterVersion</codeph> CR on the spoke cluster, where the Cluster Version Operator (CVO) orchestrates the component-by-component update of the control plane and worker nodes.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Update the <codeph>ProvisioningRequest</codeph> CR to reference the new <codeph>ClusterTemplate</codeph> version by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch provisioningrequests.clcm.openshift.io &lt;uuid&gt; --type merge \
+  -p '{"spec":{"templateName":"&lt;template_name&gt;","templateVersion":"&lt;new_version&gt;"}}'</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;uuid&gt;</codeph>
+                </dt>
+                <dd>Specifies the UUID of the <codeph>ProvisioningRequest</codeph> CR for the target cluster.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;template_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the template name, such as <codeph>std-ran-du</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;new_version&gt;</codeph>
+                </dt>
+                <dd>Specifies the new <codeph>ClusterTemplate</codeph> version for the target release, such as <codeph>v4-22-0-v1</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>The O-Cloud Manager detects the version change and orchestrates the upgrade.</p>
+          <note type="note">
+            <p>For EUS-to-EUS upgrades, the O-Cloud Manager pauses all worker <codeph>MachineConfigPool</codeph> resources, triggers the intermediate version upgrade on the control plane first, then the target version upgrade, and finally unpauses the pools and waits for workers to update. This prevents workers from rebooting twice. If <codeph>intermediateVersion</codeph> is not specified in the <codeph>upgradeDefaults</codeph>, the controller auto-selects the highest valid intermediate version from the update graph.</p>
+            <p>Upgrades might remain at the machine config pool phase for extended periods during control plane rolling reboots.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the upgrade completed successfully by running the following command on the hub cluster:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                   DISPLAYNAME   AGE    PROVISIONPHASE   PROVISIONDETAILS
+123e4567-e89b-12d3-a456-426614174000                 180m   fulfilled        Upgrade to version 4.22.0 completed</codeblock></li>
+        <li>Verify the upgrade progress on the spoke cluster by running the following commands:
+<ol><li>Get the status of the upgrade by running the following command:
+<codeblock outputclass="language-terminal">$ oc adm upgrade status</codeblock></li><li>Get the status of the machine config pools by running the following command:
+<codeblock outputclass="language-terminal">$ oc get mcp</codeblock></li></ol></li>
+      </ol>
+    </result>
+    <tasktroubleshooting>
+      <ul>
+        <li>If the <codeph>provisioningPhase</codeph> shows <codeph>failed</codeph>, check the <codeph>UpgradeCompleted</codeph> condition for failure details by running the following command:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt; \
+  -o jsonpath='{.status.conditions[?(@.type=="UpgradeCompleted")]}'</codeblock><p>The <codeph>reason</codeph> field categorizes the failure: <codeph>TimedOut</codeph> indicates the upgrade exceeded the configured timeout, <codeph>PreconditionChecksFailed</codeph> indicates unmet requirements such as schema validation or version mismatch, and <codeph>Failed</codeph> indicates a runtime error. The <codeph>message</codeph> field provides specific details about the cause.</p></li>
+      </ul>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

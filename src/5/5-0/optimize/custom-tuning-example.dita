@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="custom-tuning-example">
+  <title>Custom tuning examples</title>
+  <shortdesc>The following examples demonstrate custom tuning configurations for OpenShift Container Platform nodes using the Node Tuning Operator.</shortdesc>
+  <conbody>
+    <p>
+      <b>Using TuneD profiles from the default CR</b>
+    </p>
+    <p>The following CR applies custom node-level tuning for
+OpenShift Container Platform nodes with label
+<codeph>tuned.openshift.io/ingress-node-label</codeph> set to any value.</p>
+    <p>
+      <b>Example: custom tuning using the openshift-control-plane TuneD profile</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: tuned.openshift.io/v1
+kind: Tuned
+metadata:
+  name: ingress
+  namespace: openshift-cluster-node-tuning-operator
+spec:
+  profile:
+  - data: |
+      [main]
+      summary=A custom OpenShift ingress profile
+      include=openshift-control-plane
+      [sysctl]
+      net.ipv4.ip_local_port_range="1024 65535"
+      net.ipv4.tcp_tw_reuse=1
+    name: openshift-ingress
+  recommend:
+  - match:
+    - label: tuned.openshift.io/ingress-node-label
+    priority: 10
+    profile: openshift-ingress</codeblock>
+    <note type="important">
+      <p>Custom profile writers are strongly encouraged to include the default TuneD
+daemon profiles shipped within the default Tuned CR. The example above uses the
+default <codeph>openshift-control-plane</codeph> profile to accomplish this.</p>
+    </note>
+    <p>
+      <b>Using built-in TuneD profiles</b>
+    </p>
+    <p>Given the successful rollout of the NTO-managed daemon set, the TuneD operands
+all manage the same version of the TuneD daemon. To list the built-in TuneD
+profiles supported by the daemon, query any TuneD pod in the following way:</p>
+    <codeblock outputclass="language-terminal">$ oc exec $tuned_pod -n openshift-cluster-node-tuning-operator -- find /usr/lib/tuned/ -name tuned.conf -printf '%h\n' | sed 's|^.*/||'</codeblock>
+    <p>You can use the profile names retrieved by this in your custom tuning specification.</p>
+    <p>
+      <b>Example: using built-in hpc-compute TuneD profile</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: tuned.openshift.io/v1
+kind: Tuned
+metadata:
+  name: openshift-node-hpc-compute
+  namespace: openshift-cluster-node-tuning-operator
+spec:
+  profile:
+  - data: |
+      [main]
+      summary=Custom OpenShift node profile for HPC compute workloads
+      include=openshift-node,hpc-compute
+    name: openshift-node-hpc-compute
+
+  recommend:
+  - match:
+    - label: tuned.openshift.io/openshift-node-hpc-compute
+    priority: 20
+    profile: openshift-node-hpc-compute</codeblock>
+    <p>In addition to the built-in <codeph>hpc-compute</codeph> profile, the example above includes
+the <codeph>openshift-node</codeph> TuneD daemon profile shipped within the default
+Tuned CR to use OpenShift-specific tuning for compute nodes.</p>
+    <p>
+      <b>Overriding host-level sysctls</b>
+    </p>
+    <p>Various kernel parameters can be changed at runtime by using <codeph>/run/sysctl.d/</codeph>, <codeph>/etc/sysctl.d/</codeph>, and <codeph>/etc/sysctl.conf</codeph> host configuration files. OpenShift Container Platform adds several host configuration files which set kernel parameters at runtime; for example, <codeph>net.ipv[4-6].</codeph>, <codeph>fs.inotify.</codeph>, and <codeph>vm.max_map_count</codeph>. These runtime parameters provide basic functional tuning for the system prior to the kubelet and the Operator start.</p>
+    <p>The Operator does not override these settings unless the <codeph>reapply_sysctl</codeph> option is set to <codeph>false</codeph>. Setting this option to <codeph>false</codeph> results in <codeph>TuneD</codeph> not applying the settings from the host configuration files after it applies its custom profile.</p>
+    <p>
+      <b>Example: overriding host-level sysctls</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: tuned.openshift.io/v1
+kind: Tuned
+metadata:
+  name: openshift-no-reapply-sysctl
+  namespace: openshift-cluster-node-tuning-operator
+spec:
+  profile:
+  - data: |
+      [main]
+      summary=Custom OpenShift profile
+      include=openshift-node
+      [sysctl]
+      vm.max_map_count=&gt;524288
+    name: openshift-no-reapply-sysctl
+  recommend:
+  - match:
+    - label: tuned.openshift.io/openshift-no-reapply-sysctl
+    priority: 15
+    profile: openshift-no-reapply-sysctl
+    operand:
+      tunedConfig:
+        reapply_sysctl: false</codeblock>
+  </conbody>
+</concept>

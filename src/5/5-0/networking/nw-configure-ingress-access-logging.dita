@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-configure-ingress-access-logging">
+  <title>Configure Ingress access logging</title>
+  <shortdesc>To enable Ingress access logging in OpenShift Container Platform, you can log to a sidecar or forward logs to a custom syslog endpoint and specify the log format.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Log in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Container logging is useful to enable access logs on low-traffic clusters when there is no existing Syslog logging infrastructure, or for short-term use while diagnosing problems with the Ingress Controller.</p>
+      <p>Syslog is needed for high-traffic clusters where access logs could exceed the OpenShift Logging stack’s capacity, or for environments where any logging solution needs to integrate with an existing Syslog logging infrastructure. The Syslog use-cases can overlap.</p>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>For Ingress access logging to a sidecar, complete the following commands:
+</cmd>
+        <info>
+          <ul>
+            <li>To enable Ingress access logging to a sidecar, enter the following command:
+<codeblock outputclass="language-terminal">$ oc patch ingresscontroller default -n openshift-ingress-operator --type=merge \
+  -p '{"spec":{"logging":{"access":{"destination":{"type":"Container"}}}}}'</codeblock><p>After you configure the Ingress Controller to log to a sidecar, the Operator creates a container named <codeph>logs</codeph> inside a router pod that exists in the <codeph>openshift-ingress</codeph> namespace.</p></li>
+            <li>If you need to disable Ingress access logging, enter the following command that does not specify any values for <codeph>spec.logging</codeph>:
+<codeblock outputclass="language-terminal">$ oc patch ingresscontroller default -n openshift-ingress-operator --type=json \
+  -p='[{"op": "remove", "path": "/spec/logging"}]'</codeblock></li>
+            <li>To stream the access logs and system events from the OpenShift Container Platform Ingress Controller, enter the following command:
+<codeblock outputclass="language-terminal">$ oc -n openshift-ingress logs deployment.apps/router-default -c logs</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">2020-05-11T19:11:50.135710+00:00 router-default-57dfc6cd95-bpmk6 router-default-57dfc6cd95-bpmk6 haproxy[108]: 174.19.21.82:39654 [11/May/2020:19:11:50.133] public be_http:hello-openshift:hello-openshift/pod:hello-openshift:hello-openshift:10.128.2.12:8080 0/0/1/0/1 200 142 - - --NI 1/1/0/0/0 0/0 "GET / HTTP/1.1"</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>To enable logging to an external Syslog server, enter the following command. Use this option if you need to forward logs to a centralized logging solution such as Splunk, Rsyslog, or Logstash.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch ingresscontroller default -n openshift-ingress-operator --type=merge \
+  -p '{"spec":{"logging":{"access":{"destination":{"type":"Syslog","syslog":{"address":"1.2.3.4","port":514,"maxLenght":1024}}}}}}'</codeblock>
+          <ul>
+            <li>Replace <codeph>1.2.3.4</codeph> with the destination IP address of your logging server. Syslog does not support a DNS hostname value.</li>
+            <li>Replace <codeph>514</codeph> with the UDP destination port of your logging server.</li>
+            <li>Replace <codeph>1024</codeph> with the maximum length of a log message in bytes that you want to set for log messages.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>To customize the log format, append an HAProxy-compatible log string to the following command. The string determines what information gets captured in the log format, such as a client IP address.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch ingresscontroller default -n openshift-ingress-operator --type=merge \
+  -p '{"spec":{"logging":{"access":{"httpLogFormat":"%ci:%cp [%t] %ft %b/%s %B %bq %HM %HU %HV"}}}}'</codeblock>
+          <note type="note">
+            <p>For a list of HAProxy log variable descriptions, see <xref format="html" href="https://docs.haproxy.org/2.8/configuration.html#8.2.6" scope="external">Custom log format</xref> in the upstream HAProxy documentation.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>To capture custom HTTP headers or response headers in your logs, enter the following command. Consider this option if you need to track an <codeph>X-Forwarded-For</codeph> header or custom application IDs in the Ingress and application logs.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch ingresscontroller default -n openshift-ingress-operator --type=merge -p '{"spec":{"logging":{"access":{"httpCaptureHeaders":{"request":[{"name":"User-Agent","maxLength": 1024}],"response":[{"name":"Content-Type","maxLength": 1024}]}}}}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To configure a log empty requests policy, enter the following command and set the <codeph>logEmptyRequests</codeph> parameter to <codeph>Log</codeph>. By default, HAProxy might not log empty requests or health checks, so you must manually enable this feature. To disable the feature, set the <codeph>logEmptyRequests</codeph> parameter to <codeph>Ignore</codeph>.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch ingresscontroller default -n openshift-ingress-operator --type=merge -p '{"spec":{"logging":{"access":{"logEmptyRequests":"Ignore"}}}}'</codeblock>
+        </info>
+      </step>
+    </steps-unordered>
+  </taskbody>
+</task>

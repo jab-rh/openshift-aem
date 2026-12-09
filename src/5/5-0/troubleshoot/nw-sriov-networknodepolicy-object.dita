@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="nw-sriov-networknodepolicy-object">
+  <title>SR-IOV network node configuration object</title>
+  <shortdesc>You specify the SR-IOV network device configuration for a node by creating an SR-IOV network node policy. The API object for the policy is part of the <codeph>sriovnetwork.openshift.io</codeph> API group.</shortdesc>
+  <refbody>
+    <section>
+      <p>The following YAML describes an SR-IOV network node policy:</p>
+      <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetworkNodePolicy
+metadata:
+  name: &lt;name&gt;
+  namespace: openshift-sriov-network-operator
+spec:
+  resourceName: &lt;sriov_resource_name&gt;
+  nodeSelector:
+    feature.node.kubernetes.io/network-sriov.capable: "true"
+  priority: &lt;priority&gt;
+  mtu: &lt;mtu&gt;
+  needVhostNet: false
+  numVfs: &lt;num&gt;
+  externallyManaged: false
+  nicSelector:
+    vendor: "&lt;vendor_code&gt;"
+    deviceID: "&lt;device_id&gt;"
+    pfNames: ["&lt;pf_name&gt;", ...]
+    rootDevices: ["&lt;pci_bus_id&gt;", ...]
+    netFilter: "&lt;filter_string&gt;"
+  deviceType: &lt;device_type&gt;
+  isRdma: false
+  linkType: &lt;link_type&gt;
+  eSwitchMode: "switchdev"
+  excludeTopology: false</codeblock>
+      <p>where:</p>
+      <div>
+        <dl>
+          <dlentry>
+            <dt>
+              <codeph>metadata.name</codeph>
+            </dt>
+            <dd>Specifies the name for the custom resource object.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>metadata.namespace</codeph>
+            </dt>
+            <dd>Specifies the namespace where the SR-IOV Network Operator is installed.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.resourceName</codeph>
+            </dt>
+            <dd>Specifies the resource name of the SR-IOV network device plugin. You can create multiple SR-IOV network node policies for a resource name. When specifying a name, be sure to use the accepted syntax expression <codeph>^[a-zA-Z0-9_]+$</codeph>.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.nodeSelector</codeph>
+            </dt>
+            <dd>
+              <p>Specifies the nodes to configure. Only SR-IOV network devices on the selected nodes are configured. The SR-IOV Container Network Interface (CNI) plugin and device plugin are deployed on selected nodes only.</p>
+              <note type="important">
+                <p>The SR-IOV Network Operator applies node network configuration policies to nodes in sequence. Before applying node network configuration policies, the SR-IOV Network Operator checks if the machine config pool (MCP) for a node is in an unhealthy state such as <codeph>Degraded</codeph> or <codeph>Updating</codeph>. If a node is in an unhealthy MCP, the process of applying node network configuration policies to all targeted nodes in the cluster pauses until the MCP returns to a healthy state.</p>
+                <p>To avoid a node in an unhealthy MCP from blocking the application of node network configuration policies to other nodes, including nodes in other MCPs, you must create a separate node network configuration policy for each MCP.</p>
+              </note>
+            </dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.priority</codeph>
+            </dt>
+            <dd>Optional: Specifies the priority as an integer value between <codeph>0</codeph> and <codeph>99</codeph>. A smaller value receives higher priority. For example, a priority of <codeph>10</codeph> is a higher priority than <codeph>99</codeph>. The default value is <codeph>99</codeph>.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.mtu</codeph>
+            </dt>
+            <dd>
+              <p>Optional: Specifies the maximum transmission unit (MTU) of the physical function and all its virtual functions. The maximum MTU value can vary for different network interface controller (NIC) models.</p>
+              <note type="important">
+                <p>If you want to create virtual function on the default network interface, ensure that the MTU is set to a value that matches the cluster MTU.</p>
+                <p>If you want to modify the MTU of a single virtual function while the function is assigned to a pod, leave the MTU value blank in the SR-IOV network node policy.
+Otherwise, the SR-IOV Network Operator reverts the MTU of the virtual function to the MTU value defined in the SR-IOV network node policy, which might trigger a node drain.</p>
+              </note>
+            </dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.needVhostNet</codeph>
+            </dt>
+            <dd>Optional: Set to <codeph>true</codeph> to mount the <codeph>/dev/vhost-net</codeph> device in the pod. Use the mounted <codeph>/dev/vhost-net</codeph> device with Data Plane Development Kit (DPDK) to forward traffic to the kernel network stack.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.numVfs</codeph>
+            </dt>
+            <dd>Specifies the number of the virtual functions (VF) to create for the SR-IOV physical network device. For an Intel network interface controller (NIC), the number of VFs cannot be larger than the total VFs supported by the device. For a Mellanox NIC, the number of VFs cannot be larger than <codeph>127</codeph>.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.externallyManaged</codeph>
+            </dt>
+            <dd>
+              <p>Indicates whether the SR-IOV Network Operator manages all, or only a subset of virtual functions (VFs). With the value set to <codeph>false</codeph> the SR-IOV Network Operator manages and configures all VFs on the PF.</p>
+              <note type="note">
+                <p>When <codeph>externallyManaged</codeph> is set to <codeph>true</codeph>, you must manually create the Virtual Functions (VFs) on the physical function (PF) before applying the <codeph>SriovNetworkNodePolicy</codeph> resource. If the VFs are not pre-created, the SR-IOV Network Operator’s webhook will block the policy request.</p>
+                <p>When <codeph>externallyManaged</codeph> is set to <codeph>false</codeph>, the SR-IOV Network Operator automatically creates and manages the VFs, including resetting them if necessary.</p>
+                <p>To use VFs on the host system, you must create them through NMState, and set <codeph>externallyManaged</codeph> to <codeph>true</codeph>. In this mode, the SR-IOV Network Operator does not modify the PF or the manually managed VFs, except for those explicitly defined in the <codeph>nicSelector</codeph> field of your policy. However, the SR-IOV Network Operator continues to manage VFs that are used as pod secondary interfaces.</p>
+              </note>
+            </dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.nicSelector</codeph>
+            </dt>
+            <dd>
+              <p>Identifies the device to which this resource applies. You do not have to specify values for all the parameters. It is recommended to identify the network device with enough precision to avoid selecting a device unintentionally.</p>
+              <p>If you specify <codeph>rootDevices</codeph>, you must also specify a value for <codeph>vendor</codeph>, <codeph>deviceID</codeph>, or <codeph>pfNames</codeph>. If you specify both <codeph>pfNames</codeph> and <codeph>rootDevices</codeph> at the same time, ensure that they refer to the same device. If you specify a value for <codeph>netFilter</codeph>, then you do not need to specify any other parameter because a network ID is unique.</p>
+            </dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.nicSelector.vendor</codeph>
+            </dt>
+            <dd>Optional: Specifies the vendor hexadecimal identifier of the SR-IOV network device. The only allowed values are <codeph>8086</codeph> (Intel) and <codeph>15b3</codeph> (Mellanox).</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.nicSelector.deviceID</codeph>
+            </dt>
+            <dd>Optional: Specifies the device hexadecimal identifier of the SR-IOV network device. For example, <codeph>101b</codeph> is the device ID for a Mellanox ConnectX-6 device.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.nicSelector.pfNames</codeph>
+            </dt>
+            <dd>Optional: Specifies an array of one or more physical function (PF) names the resource must apply to. You can specify either the kernel-assigned interface name or an alternative name configured through the Kubernetes NMState Operator.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.nicSelector.rootDevices</codeph>
+            </dt>
+            <dd>Optional: Specifies an array of one or more PCI bus addresses the resource must apply to. For example <codeph>0000:02:00.1</codeph>.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.nicSelector.netFilter</codeph>
+            </dt>
+            <dd>Optional: Specifies the platform-specific network filter. The only supported platform is Red Hat OpenStack Platform (RHOSP). Acceptable values use the following format: <codeph>openstack/NetworkID:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx</codeph>. Replace <codeph>xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx</codeph> with the value from the <codeph>/var/config/openstack/latest/network_data.json</codeph> metadata file. This filter ensures that VFs are associated with a specific OpenStack network. The operator uses this filter to map the VFs to the appropriate network based on metadata provided by the OpenStack platform.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.deviceType</codeph>
+            </dt>
+            <dd>
+              <p>Optional: Specifies the driver to configure for the VFs created from this resource. The only allowed values are <codeph>netdevice</codeph> and <codeph>vfio-pci</codeph>. The default value is <codeph>netdevice</codeph>.</p>
+              <p>For a Mellanox NIC to work in DPDK mode on bare-metal nodes, use the <codeph>netdevice</codeph> driver type and set <codeph>isRdma</codeph> to <codeph>true</codeph>.</p>
+            </dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.isRdma</codeph>
+            </dt>
+            <dd>
+              <p>Optional: Configures whether to enable remote direct memory access (RDMA) mode. The default value is <codeph>false</codeph>.</p>
+              <p>If the <codeph>isRdma</codeph> parameter is set to <codeph>true</codeph>, you can continue to use the RDMA-enabled VF as a normal network device. A device can be used in either mode.</p>
+              <p>Set <codeph>isRdma</codeph> to <codeph>true</codeph> and additionally set <codeph>needVhostNet</codeph> to <codeph>true</codeph> to configure a Mellanox NIC for use with Fast data path DPDK applications.</p>
+              <note type="note">
+                <p>You cannot set the <codeph>isRdma</codeph> parameter to <codeph>true</codeph> for Intel NICs.</p>
+              </note>
+            </dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.linkType</codeph>
+            </dt>
+            <dd>
+              <p>Optional: Specifies the link type for the VFs. The default value is <codeph>eth</codeph> for Ethernet. Change this value to 'ib' for InfiniBand.</p>
+              <p>When <codeph>linkType</codeph> is set to <codeph>ib</codeph>, <codeph>isRdma</codeph> is automatically set to <codeph>true</codeph> by the SR-IOV Network Operator webhook. When <codeph>linkType</codeph> is set to <codeph>ib</codeph>, <codeph>deviceType</codeph> should not be set to <codeph>vfio-pci</codeph>.</p>
+              <p>Do not set <codeph>linkType</codeph> to <codeph>eth</codeph> for <codeph>SriovNetworkNodePolicy</codeph>, because this can lead to an incorrect number of available devices reported by the device plugin.</p>
+            </dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.eSwitchMode</codeph>
+            </dt>
+            <dd>Optional: Set to <codeph>"switchdev"</codeph> to enable hardware offloading. For more information about hardware offloading, see "Configuring hardware offloading".</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.excludeTopology</codeph>
+            </dt>
+            <dd>Optional: Set to <codeph>true</codeph> to exclude advertising an SR-IOV network resource’s NUMA node to the Topology Manager. The default value is <codeph>false</codeph>.</dd>
+          </dlentry>
+        </dl>
+      </div>
+    </section>
+  </refbody>
+</reference>

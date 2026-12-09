@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="olm-generic-constraints">
+  <title>Generic constraints</title>
+  <shortdesc>An <codeph>olm.constraint</codeph> property declares a dependency constraint of a particular type. The <codeph>value</codeph> field is an object containing a <codeph>failureMessage</codeph> field holding a string-representation of the constraint message. If the constraint cannot be satisfied at runtime, OLM prints the message to users.</shortdesc>
+  <conbody>
+    <p>The following keys denote the available constraint types:</p>
+    <dl>
+      <dlentry>
+        <dt>
+          <codeph>gvk</codeph>
+        </dt>
+        <dd>Type whose value and interpretation is identical to the <codeph>olm.gvk</codeph> type</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>package</codeph>
+        </dt>
+        <dd>Type whose value and interpretation is identical to the <codeph>olm.package</codeph> type</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>cel</codeph>
+        </dt>
+        <dd>A Common Expression Language (CEL) expression evaluated at runtime by the Operator Lifecycle Manager (OLM) resolver over arbitrary bundle properties and cluster information</dd>
+      </dlentry>
+      <dlentry>
+        <dt><codeph>all</codeph>, <codeph>any</codeph>, <codeph>not</codeph></dt>
+        <dd>Conjunction, disjunction, and negation constraints, respectively, containing one or more concrete constraints, such as <codeph>gvk</codeph> or a nested compound constraint</dd>
+      </dlentry>
+    </dl>
+    <section id="olm-cel">
+      <title>Common Expression Language (CEL) constraints</title>
+      <p>The <codeph>cel</codeph> constraint type supports Common Expression Language (CEL) as the expression language. The <codeph>cel</codeph> struct has a <codeph>rule</codeph> field which contains the CEL expression string that is evaluated against Operator properties at runtime to determine if the Operator satisfies the constraint.</p>
+      <p>
+        <b>Example <codeph>cel</codeph> constraint</b>
+      </p>
+      <codeblock outputclass="language-yaml">type: olm.constraint
+value:
+  failureMessage: 'require to have "certified"'
+  cel:
+    rule: 'properties.exists(p, p.type == "certified")'</codeblock>
+      <p>The CEL syntax supports a wide range of logical operators, such as <codeph>AND</codeph> and <codeph>OR</codeph>. As a result, a single CEL expression can have multiple rules for multiple conditions that are linked together by these logical operators. These rules are evaluated against a data set of multiple different properties from a bundle or any given source, and the output is solved into a single bundle or Operator that satisfies all of those rules within a single constraint.</p>
+      <p>
+        <b>Example <codeph>cel</codeph> constraint with multiple rules</b>
+      </p>
+      <codeblock outputclass="language-yaml">type: olm.constraint
+value:
+  failureMessage: 'require to have "certified" and "stable" properties'
+  cel:
+    rule: 'properties.exists(p, p.type == "certified") &amp;&amp; properties.exists(p, p.type == "stable")'</codeblock>
+    </section>
+    <section id="olm-compound-constraints">
+      <title>Compound constraints (all, any, not)</title>
+      <p>Compound constraint types are evaluated following their logical definitions.</p>
+      <p>The following is an example of a conjunctive constraint (<codeph>all</codeph>) of two packages and one GVK. That is, they must all be satisfied by installed bundles:</p>
+      <p>
+        <b>Example <codeph>all</codeph> constraint</b>
+      </p>
+      <codeblock outputclass="language-yaml">schema: olm.bundle
+name: red.v1.0.0
+properties:
+- type: olm.constraint
+  value:
+    failureMessage: All are required for Red because...
+    all:
+      constraints:
+      - failureMessage: Package blue is needed for...
+        package:
+          name: blue
+          versionRange: '&gt;=1.0.0'
+      - failureMessage: GVK Green/v1 is needed for...
+        gvk:
+          group: greens.example.com
+          version: v1
+          kind: Green</codeblock>
+      <p>The following is an example of a disjunctive constraint (<codeph>any</codeph>) of three versions of the same GVK. That is, at least one must be satisfied by installed bundles:</p>
+      <p>
+        <b>Example <codeph>any</codeph> constraint</b>
+      </p>
+      <codeblock outputclass="language-yaml">schema: olm.bundle
+name: red.v1.0.0
+properties:
+- type: olm.constraint
+  value:
+    failureMessage: Any are required for Red because...
+    any:
+      constraints:
+      - gvk:
+          group: blues.example.com
+          version: v1beta1
+          kind: Blue
+      - gvk:
+          group: blues.example.com
+          version: v1beta2
+          kind: Blue
+      - gvk:
+          group: blues.example.com
+          version: v1
+          kind: Blue</codeblock>
+      <p>The following is an example of a negation constraint (<codeph>not</codeph>) of one version of a GVK. That is, this GVK cannot be provided by any bundle in the result set:</p>
+      <p>
+        <b>Example <codeph>not</codeph> constraint</b>
+      </p>
+      <codeblock outputclass="language-yaml">schema: olm.bundle
+name: red.v1.0.0
+properties:
+- type: olm.constraint
+  value:
+  all:
+    constraints:
+    - failureMessage: Package blue is needed for...
+      package:
+        name: blue
+        versionRange: '&gt;=1.0.0'
+    - failureMessage: Cannot be required for Red because...
+      not:
+        constraints:
+        - gvk:
+            group: greens.example.com
+            version: v1alpha1
+            kind: greens</codeblock>
+      <p>The negation semantics might appear unclear in the <codeph>not</codeph> constraint context. To clarify, the negation is really instructing the resolver to remove any possible solution that includes a particular GVK, package at a version, or satisfies some child compound constraint from the result set.</p>
+      <p>As a corollary, the <codeph>not</codeph> compound constraint should only be used within <codeph>all</codeph> or <codeph>any</codeph> constraints, because negating without first selecting a possible set of dependencies does not make sense.</p>
+    </section>
+    <section id="olm-nested-compound">
+      <title>Nested compound constraints</title>
+      <p>A nested compound constraint, one that contains at least one child compound constraint along with zero or more simple constraints, is evaluated from the bottom up following the procedures for each previously described constraint type.</p>
+      <p>The following is an example of a disjunction of conjunctions, where one, the other, or both can satisfy the constraint:</p>
+      <p>
+        <b>Example nested compound constraint</b>
+      </p>
+      <codeblock outputclass="language-yaml">schema: olm.bundle
+name: red.v1.0.0
+properties:
+- type: olm.constraint
+  value:
+    failureMessage: Required for Red because...
+    any:
+      constraints:
+      - all:
+          constraints:
+          - package:
+              name: blue
+              versionRange: '&gt;=1.0.0'
+          - gvk:
+              group: blues.example.com
+              version: v1
+              kind: Blue
+      - all:
+          constraints:
+          - package:
+              name: blue
+              versionRange: '&lt;1.0.0'
+          - gvk:
+              group: blues.example.com
+              version: v1beta1
+              kind: Blue</codeblock>
+      <note type="note">
+        <p>The maximum raw size of an <codeph>olm.constraint</codeph> type is 64KB to limit resource exhaustion attacks.</p>
+      </note>
+    </section>
+  </conbody>
+</concept>

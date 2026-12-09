@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-scheduling-workload-onto-worker-with-real-time-capabilities">
+  <title>Schedule a low latency workload onto a compute node</title>
+  <shortdesc>You can schedule low latency workloads onto a compute node where a performance profile that configures real-time capabilities is applied.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have applied a performance profile in the cluster that tunes compute nodes for low latency workloads.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>To schedule a workload on specific nodes, use label selectors in the <codeph>Pod</codeph> custom resource (CR). The label selectors must match the nodes that are attached to the machine config pool that was configured for low latency by the Node Tuning Operator.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>Pod</codeph> CR for the low latency workload and apply it in the cluster, for example:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>Pod</codeph> spec configured to use real-time processing</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: dynamic-low-latency-pod
+  annotations:
+    cpu-load-balancing.crio.io: "disable"
+    irq-load-balancing.crio.io: "disable"
+spec:
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: dynamic-low-latency-pod
+    image: "registry.redhat.io/openshift4/cnf-tests-rhel8:v5.0"
+    command: ["sleep", "10h"]
+    resources:
+      requests:
+        cpu: 2
+        memory: "200M"
+      limits:
+        cpu: 2
+        memory: "200M"
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+  nodeSelector:
+    node-role.kubernetes.io/worker-cnf: ""
+  runtimeClassName: performance-dynamic-low-latency-profile
+# ...</codeblock>
+          <div>
+            <p>where</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.annotations.cpu-load-balancing.crio.io</codeph>
+                </dt>
+                <dd>Disables CPU load balancing.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.annotations.irq-load-balancing.crio.io</codeph>
+                </dt>
+                <dd>Opts the pod out of interrupt handling on the node.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.nodeSelector.node-role.kubernetes.io/worker-cnf</codeph>
+                </dt>
+                <dd>The <codeph>nodeSelector</codeph> label must match the label that you specify in the <codeph>Node</codeph> CR.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.runtimeClassName</codeph>
+                </dt>
+                <dd><codeph>runtimeClassName</codeph> must match the name of the performance profile configured in the cluster.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Enter the pod <codeph>runtimeClassName</codeph> in the form performance-&lt;profile_name&gt;, where &lt;profile_name&gt; is the <codeph>name</codeph> from the <codeph>PerformanceProfile</codeph> YAML. In the previous YAML example, the <codeph>name</codeph> is <codeph>performance-dynamic-low-latency-profile</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Ensure the pod is running correctly. Status should be <codeph>running</codeph>, and the correct <codeph>cnf-worker</codeph> node should be set.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pod -o wide</codeblock>
+          <p>
+            <b>Expected output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                     READY   STATUS    RESTARTS   AGE     IP           NODE
+dynamic-low-latency-pod  1/1     Running   0          5h33m   10.131.0.10  cnf-worker.example.com</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the CPUs that the pod configured for IRQ dynamic load balancing runs on:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc exec -it dynamic-low-latency-pod -- /bin/bash -c "grep Cpus_allowed_list /proc/self/status | awk '{print $2}'"</codeblock>
+          <p>
+            <b>Expected output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Cpus_allowed_list:  2-3</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Log in to the node to verify the configuration.
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node-name&gt;</codeblock></li>
+        <li>Verify that you can use the node file system:
+<codeblock outputclass="language-terminal">sh-4.4# chroot /host</codeblock><p><b>Expected output</b></p><codeblock outputclass="language-terminal">sh-4.4#</codeblock></li>
+        <li>Ensure the default system CPU affinity mask does not include the <codeph>dynamic-low-latency-pod</codeph> CPUs, for example, CPUs 2 and 3.
+<codeblock outputclass="language-terminal">sh-4.4# cat /proc/irq/default_smp_affinity</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">33</codeblock></li>
+        <li>Ensure the system IRQs are not configured to run on the <codeph>dynamic-low-latency-pod</codeph> CPUs:
+<codeblock outputclass="language-terminal">sh-4.4# find /proc/irq/ -name smp_affinity_list -exec sh -c 'i="$1"; mask=$(cat $i); file=$(echo $i); echo $file: $mask' _ {} \;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">/proc/irq/0/smp_affinity_list: 0-5
+/proc/irq/1/smp_affinity_list: 5
+/proc/irq/2/smp_affinity_list: 0-5
+/proc/irq/3/smp_affinity_list: 0-5
+/proc/irq/4/smp_affinity_list: 0
+/proc/irq/5/smp_affinity_list: 0-5
+/proc/irq/6/smp_affinity_list: 0-5
+/proc/irq/7/smp_affinity_list: 0-5
+/proc/irq/8/smp_affinity_list: 4
+/proc/irq/9/smp_affinity_list: 4
+/proc/irq/10/smp_affinity_list: 0-5
+/proc/irq/11/smp_affinity_list: 0
+/proc/irq/12/smp_affinity_list: 1
+/proc/irq/13/smp_affinity_list: 0-5
+/proc/irq/14/smp_affinity_list: 1
+/proc/irq/15/smp_affinity_list: 0
+/proc/irq/24/smp_affinity_list: 1
+/proc/irq/25/smp_affinity_list: 1
+/proc/irq/26/smp_affinity_list: 1
+/proc/irq/27/smp_affinity_list: 5
+/proc/irq/28/smp_affinity_list: 1
+/proc/irq/29/smp_affinity_list: 0
+/proc/irq/30/smp_affinity_list: 0-5</codeblock><note type="warning"><p>When you tune nodes for low latency, the usage of execution probes in conjunction with applications that require guaranteed CPUs can cause latency spikes. Use other probes, such as a properly configured set of network probes, as an alternative.</p></note></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

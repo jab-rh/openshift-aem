@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-dpf-viewing-dts-metrics">
+  <title>View DTS metrics and dashboards</title>
+  <shortdesc>After you configure the DTS <codeph>ServiceMonitor</codeph>, you can view DPU telemetry metrics by using the OpenShift Container Platform web console, <codeph>PromQL</codeph> queries, or Grafana dashboards.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have configured the DTS <codeph>ServiceMonitor</codeph>.</li>
+        <li>You have access to the management cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the <codeph>oc</codeph> CLI.</li>
+        <li>Optional: You have installed Grafana for DTS metrics visualization.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Verify that the DTS <codeph>DPUService</codeph> is ready on the management cluster.
+The object name carries a generated suffix, so select it by its stable label:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n dpf-operator-system get dpuservice \
+  -l svc.dpu.nvidia.com/dpudeployment-service=doca-telemetry-service</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                           READY   PHASE     AGE
+doca-telemetry-service-89p28   True    Success   ...</codeblock>
+          <p>A status of <codeph>READY: True</codeph> and <codeph>PHASE: Success</codeph> confirms that DTS is deployed and running.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>View metrics in the OpenShift Container Platform web console.
+</cmd>
+        <info>
+          <note type="note">
+            <p>The OpenShift Container Platform web console reads from the cluster Prometheus instance through Thanos and user workload monitoring.
+Grafana is not required for basic metric viewing.</p>
+          </note>
+          <p>To run an ad hoc query, go to <b>Observe</b> → <b>Metrics</b> in the web console, enter a DTS <codeph>PromQL</codeph> query, and click <b>Run queries</b>.</p>
+          <p>Example query to validate DTS metrics:</p>
+          <codeblock outputclass="language-text">current_link_speed{job=~"doca-telemetry-service.*"}</codeblock>
+          <p>You should get one series per DPU. Hover over a line to see its labels. Note the <codeph>source</codeph> label, which is the DPU node name that identifies each DPU.</p>
+          <table>
+            <title>DTS <codeph>PromQL</codeph> queries</title>
+            <tgroup cols="2">
+              <colspec colname="col_1" colwidth="40*"/>
+              <colspec colname="col_2" colwidth="60*"/>
+              <thead>
+                <row>
+                  <entry>Query</entry>
+                  <entry>Description</entry>
+                </row>
+              </thead>
+              <tbody>
+                <row>
+                  <entry>
+                    <p>
+                      <codeph>current_link_speed{job=~"doca-telemetry-service.*"}</codeph>
+                    </p>
+                  </entry>
+                  <entry>
+                    <p>Returns the current PCIe link speed for each DPU. Each series includes a <codeph>source</codeph> label that identifies the DPU node name.</p>
+                  </entry>
+                </row>
+                <row>
+                  <entry>
+                    <p>
+                      <codeph>rate(p0_eth_rx_bytes{job=~"doca-telemetry-service.*"}[5m]) * 8</codeph>
+                    </p>
+                  </entry>
+                  <entry>
+                    <p>Calculates the uplink receive throughput in bits per second over a 5-minute window.</p>
+                  </entry>
+                </row>
+                <row>
+                  <entry>
+                    <p>
+                      <codeph>rate(ch_poll{job=~"doca-telemetry-service.*"}[5m])</codeph>
+                    </p>
+                  </entry>
+                  <entry>
+                    <p>Calculates the NIC channel polling activity rate over a 5-minute window.</p>
+                  </entry>
+                </row>
+              </tbody>
+            </tgroup>
+          </table>
+          <p>To view the console dashboard, go to <b>Observe</b> → <b>Dashboards</b>, then in the <b>Dashboard</b> dropdown menu, select <b>DOCA DPU Telemetry (DTS)</b>.
+The dashboard displays PCIe link speed and width, uplink throughput, packets per second, errors and drops per second, and NIC channel activity, with each DPU as its own line.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: View metrics in Grafana.
+</cmd>
+        <info>
+          <p>Grafana provides richer dashboards with per-DPU dropdown filters and customizable panels.
+After you install the Grafana Operator and Grafana instance, retrieve the route URL:</p>
+          <codeblock outputclass="language-terminal">$ echo "https://$(oc -n dpf-operator-system get route dpf-grafana-route -o jsonpath='{.spec.host}')"</codeblock>
+          <p>Open the outputted URL in a browser. Anonymous access provides read-only viewer permissions.
+To edit dashboards, click <b>Sign in</b> and use <codeph>admin</codeph> / <codeph>admin</codeph> as the default credentials set in the Grafana custom resource.</p>
+          <note type="important">
+            <p>Change the default Grafana credentials for non-lab clusters.</p>
+          </note>
+          <p>In Grafana, go to <b>Dashboards</b> and open <b>DOCA DPU Telemetry (DTS)</b>.
+Use the <b>DPU (source)</b> dropdown menu to focus on a specific DPU or select <b>All</b>.
+Adjust the time range by using the <b>time-range</b> control on the dashboard toolbar. The dashboard refreshes every 30 seconds.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Review DPF framework dashboards in Grafana.
+</cmd>
+        <info>
+          <p>The DPF Operator installs framework dashboards that track DPU lifecycle and control-plane health separately from the DTS hardware telemetry dashboard.
+These dashboards are loaded into Grafana automatically through <codeph>GrafanaDashboard</codeph> resources created from <codeph>ConfigMaps</codeph>.</p>
+          <table>
+            <title>DPF framework dashboards</title>
+            <tgroup cols="2">
+              <colspec colname="col_1" colwidth="40*"/>
+              <colspec colname="col_2" colwidth="60*"/>
+              <thead>
+                <row>
+                  <entry>Dashboard</entry>
+                  <entry>Description</entry>
+                </row>
+              </thead>
+              <tbody>
+                <row>
+                  <entry>
+                    <p>DOCA Platform DPU Fleet Health</p>
+                  </entry>
+                  <entry>
+                    <p>Fleet-wide DPU health, provisioning state, and version distribution.</p>
+                  </entry>
+                </row>
+                <row>
+                  <entry>
+                    <p>DOCA Platform DPU Health Detail</p>
+                  </entry>
+                  <entry>
+                    <p>Per-DPU status, conditions, and history timelines.</p>
+                  </entry>
+                </row>
+                <row>
+                  <entry>
+                    <p>DOCA Platform Framework State</p>
+                  </entry>
+                  <entry>
+                    <p>Inventory and readiness of every DPF resource type.</p>
+                  </entry>
+                </row>
+                <row>
+                  <entry>
+                    <p>DOCA Platform Framework Performance</p>
+                  </entry>
+                  <entry>
+                    <p>Time for DPF resources to reach their conditions, including reconcile and provisioning timings.</p>
+                  </entry>
+                </row>
+                <row>
+                  <entry>
+                    <p>Controller Runtime</p>
+                  </entry>
+                  <entry>
+                    <p>DPF controller internals: CPU and memory usage, reconcile rates, queues, and errors.</p>
+                  </entry>
+                </row>
+              </tbody>
+            </tgroup>
+          </table>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

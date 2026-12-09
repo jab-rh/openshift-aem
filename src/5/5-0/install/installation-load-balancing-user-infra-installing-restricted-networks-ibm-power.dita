@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="installation-load-balancing-user-infra_installing-restricted-networks-ibm-power">
+  <title>Load balancing requirements for user-provisioned infrastructure</title>
+<shortdesc>Before you install OpenShift Container Platform, you can provision your own API and application Ingress load balancing infrastructure instead of the default, internal load balancing solution. In production, you can deploy these load balancers separately to scale each independently.</shortdesc>
+  <conbody>
+    <note type="note">
+      <p>If you want to deploy the API and application Ingress load balancers with a Red Hat Enterprise Linux (RHEL) instance, you must purchase the RHEL subscription separately.</p>
+    </note>
+    <p>The load balancing infrastructure must meet the following requirements:</p>
+    <ul>
+      <li>API load balancer: Provides a common endpoint for users, both human and machine, to interact with and configure the platform. Configure the following conditions:
+        <ul>
+          <li>Layer 4 load balancing only. This can be referred to as Raw TCP or SSL Passthrough mode.</li>
+          <li>A stateless load balancing algorithm. The options vary based on the load balancer implementation.</li>
+        </ul>
+      </li>
+    </ul>
+    <note type="important">
+      <p>Do not configure session persistence for an API load balancer. Configuring session persistence for a Kubernetes API server might cause performance issues from excess application traffic for your OpenShift Container Platform cluster and the Kubernetes API that runs inside the cluster.</p>
+    </note>
+    <p>Configure the following ports on both the front and back of the API load balancers:</p>
+    <table>
+      <tgroup cols="5">
+        <colspec colname="col_1" colwidth="15.3846*"/>
+        <colspec colname="col_2" colwidth="38.4615*"/>
+        <colspec colname="col_3" colwidth="15.3846*"/>
+        <colspec colname="col_4" colwidth="15.3846*"/>
+        <colspec colname="col_5" colwidth="15.3847*"/>
+        <thead>
+          <row>
+            <entry>Port</entry>
+            <entry>Back-end machines (pool members)</entry>
+            <entry>Internal</entry>
+            <entry>External</entry>
+            <entry>Description</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>
+              <p> <codeph>6443</codeph> </p>
+            </entry>
+            <entry>
+              <p>Bootstrap and control plane. You remove the bootstrap machine from the load balancer after the bootstrap machine initializes the cluster control plane. You must configure the <codeph>/readyz</codeph> endpoint for the API server health check probe.</p>
+            </entry>
+            <entry>
+              <p>X</p>
+            </entry>
+            <entry>
+              <p>X</p>
+            </entry>
+            <entry>
+              <p>Kubernetes API server</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p> <codeph>22623</codeph> </p>
+            </entry>
+            <entry>
+              <p>Bootstrap and control plane. You remove the bootstrap machine from the load balancer after the bootstrap machine initializes the cluster control plane.</p>
+            </entry>
+            <entry>
+              <p>X</p>
+            </entry>
+            <entry/>
+            <entry>
+              <p>Machine config server</p>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+    <note type="note">
+      <p>The load balancer must be configured to take a maximum of 30 seconds from the time the API server turns off the <codeph>/readyz</codeph> endpoint to the removal of the API server instance from the pool. Within the time frame after <codeph>/readyz</codeph> returns an error or becomes healthy, the endpoint must have been removed or added. Probing every 5 or 10 seconds, with two successful requests to become healthy and three to become unhealthy, are well-tested values.</p>
+    </note>
+    <ul>
+      <li>Application Ingress load balancer: Provides an ingress point for application traffic flowing in from outside the cluster. A working configuration for the Ingress router is required for an OpenShift Container Platform cluster. Configure the following conditions:
+        <ul>
+          <li>Layer 4 load balancing only. This can be referred to as Raw TCP or SSL Passthrough mode.</li>
+          <li>A connection-based or session-based persistence is recommended, based on the options available and types of applications that will be hosted on the platform.</li>
+        </ul>
+      </li>
+    </ul>
+    <note type="tip">
+      <p>If the true IP address of the client can be seen by the application Ingress load balancer, enabling source IP-based session persistence can improve performance for applications that use end-to-end TLS encryption.</p>
+    </note>
+    <p>Configure the following ports on both the front and back of the load balancers:</p>
+    <table>
+      <title>Application Ingress load balancer</title>
+      <tgroup cols="5">
+        <colspec colname="col_1" colwidth="15.3846*"/>
+        <colspec colname="col_2" colwidth="38.4615*"/>
+        <colspec colname="col_3" colwidth="15.3846*"/>
+        <colspec colname="col_4" colwidth="15.3846*"/>
+        <colspec colname="col_5" colwidth="15.3847*"/>
+        <thead>
+          <row>
+            <entry>Port</entry>
+            <entry>Back-end machines (pool members)</entry>
+            <entry>Internal</entry>
+            <entry>External</entry>
+            <entry>Description</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>
+              <p> <codeph>443</codeph> </p>
+            </entry>
+            <entry>
+              <p>The machines that run the Ingress Controller pods, compute, or worker, by default.</p>
+            </entry>
+            <entry>
+              <p>X</p>
+            </entry>
+            <entry>
+              <p>X</p>
+            </entry>
+            <entry>
+              <p>HTTPS traffic</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p> <codeph>80</codeph> </p>
+            </entry>
+            <entry>
+              <p>The machines that run the Ingress Controller pods, compute, or worker, by default.</p>
+            </entry>
+            <entry>
+              <p>X</p>
+            </entry>
+            <entry>
+              <p>X</p>
+            </entry>
+            <entry>
+              <p>HTTP traffic</p>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+    <note type="note">
+      <p>If you are deploying a three-node cluster with zero compute nodes, the Ingress Controller pods run on the control plane nodes. In three-node cluster deployments, you must configure your application Ingress load balancer to route HTTP and HTTPS traffic to the control plane nodes.</p>
+    </note>
+  </conbody>
+</concept>

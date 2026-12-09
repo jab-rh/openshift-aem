@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="nodes-cluster-resource-override">
+  <title>Cluster-level overcommit using the Cluster Resource Override Operator</title>
+  <shortdesc>You can use the Cluster Resource Override Operator to control the level of overcommit and manage container density across all the nodes in your cluster. The Operator, which is an admission webhook, controls how nodes in specific projects can exceed defined memory and CPU limits.</shortdesc>
+  <refbody>
+    <section>
+      <p>The Operator modifies the ratio between the requests and limits that are set on developer containers. In conjunction with a per-project limit range that specifies limits and defaults, you can achieve the desired level of overcommit.</p>
+      <p>You must install the Cluster Resource Override Operator by using the OpenShift Container Platform console or CLI as shown in the following sections. After you deploy the Cluster Resource Override Operator, the Operator modifies all new pods in specific namespaces. The Operator does not edit pods that existed before you deployed the Operator.</p>
+      <p>During the installation, you create a <codeph>ClusterResourceOverride</codeph> custom resource (CR), where you set the level of overcommit, as shown in the following example:</p>
+      <codeblock outputclass="language-yaml">apiVersion: operator.autoscaling.openshift.io/v1
+kind: ClusterResourceOverride
+metadata:
+    name: cluster
+spec:
+  podResourceOverride:
+    spec:
+      memoryRequestToLimitPercent: 50
+      cpuRequestToLimitPercent: 25
+      limitCPUToMemoryPercent: 200
+# ...</codeblock>
+      <p>where:</p>
+      <div>
+        <dl>
+          <dlentry>
+            <dt>
+              <codeph>metadata.name</codeph>
+            </dt>
+            <dd>Specifies a name for the object. The name must be <codeph>cluster</codeph>.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.podResourceOverride.spec.memoryRequestToLimitPercent</codeph>
+            </dt>
+            <dd>If a container memory limit has been specified or defaulted, the memory request is overridden to this percentage of the limit, between 1-100. The default is 50.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.podResourceOverride.spec.cpuRequestToLimitPercent</codeph>
+            </dt>
+            <dd>If a container CPU limit has been specified or defaulted, the CPU request is overridden to this percentage of the limit, between 1-100. The default is 25.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.podResourceOverride.spec.limitCPUToMemoryPercent</codeph>
+            </dt>
+            <dd>If a container memory limit has been specified or defaulted, the CPU limit is overridden to a percentage of the memory limit, if specified. Scaling 1Gi of RAM at 100 percent is equal to 1 CPU core. This is processed before overriding the CPU request (if configured). The default is 200.</dd>
+          </dlentry>
+        </dl>
+      </div>
+      <note type="note">
+        <p>The Cluster Resource Override Operator overrides have no effect if limits have not been set on containers. Create a <codeph>LimitRange</codeph> object with default limits per individual project or configure limits in <codeph>Pod</codeph> specs for the overrides to apply.</p>
+      </note>
+      <p>When configured, you can enable overrides on a per-project basis by applying the following label to the <codeph>Namespace</codeph> object for each project where you want the overrides to apply. For example, you can configure override so that infrastructure components are not subject to the overrides.</p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Namespace
+metadata:
+
+# ...
+
+  labels:
+    clusterresourceoverrides.admission.autoscaling.openshift.io/enabled: "true"
+
+# ...</codeblock>
+      <p>The Operator watches for the <codeph>ClusterResourceOverride</codeph> CR and ensures that the <codeph>ClusterResourceOverride</codeph> admission webhook is installed into the same namespace as the operator.</p>
+      <p>For example, a pod has the following resources limits:</p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: my-pod
+  namespace: my-namespace
+# ...
+spec:
+  containers:
+    - name: hello-openshift
+      image: openshift/hello-openshift
+      resources:
+        limits:
+          memory: "512Mi"
+          cpu: "2000m"
+# ...</codeblock>
+      <p>The Cluster Resource Override Operator intercepts the original pod request, then overrides the resources according to the configuration set in the <codeph>ClusterResourceOverride</codeph> object.</p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: my-pod
+  namespace: my-namespace
+# ...
+spec:
+  containers:
+  - image: openshift/hello-openshift
+    name: hello-openshift
+    resources:
+      limits:
+        cpu: "1"
+        memory: 512Mi
+      requests:
+        cpu: 250m
+        memory: 256Mi
+# ...</codeblock>
+      <p>where:</p>
+      <div>
+        <dl>
+          <dlentry>
+            <dt>
+              <codeph>spec.containers.resources.limits.cpu</codeph>
+            </dt>
+            <dd>Specifies that the CPU limit has been overridden to <codeph>1</codeph> because the <codeph>limitCPUToMemoryPercent</codeph> parameter is set to <codeph>200</codeph> in the <codeph>ClusterResourceOverride</codeph> object. As such, 200% of the memory limit, 512Mi in CPU terms, is 1 CPU core.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>spec.containers.resources.memory.cpu</codeph>
+            </dt>
+            <dd>Specifies that the CPU request is now <codeph>250m</codeph> because the <codeph>cpuRequestToLimit</codeph> is set to <codeph>25</codeph> in the <codeph>ClusterResourceOverride</codeph> object. As such, 25% of the 1 CPU core is 250m.</dd>
+          </dlentry>
+        </dl>
+      </div>
+    </section>
+  </refbody>
+</reference>

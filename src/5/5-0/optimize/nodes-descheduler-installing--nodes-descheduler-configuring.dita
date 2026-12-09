@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-descheduler-installing">
+  <title>Install the descheduler</title>
+  <shortdesc>The descheduler is not available by default. To enable the descheduler, you must install the Kube Descheduler Operator from the software catalog and enable one or more descheduler profiles.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">You are logged in to OpenShift Container Platform as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li product="openshift-dedicated openshift-rosa">You are logged in to OpenShift Container Platform as a user with the <codeph>dedicated-admin</codeph> role.</li>
+        <li>Access to the OpenShift Container Platform web console.</li>
+        <li product="openshift-origin">Ensure that you have downloaded the <xref format="html" href="https://console.redhat.com/openshift/install/pull-secret" scope="external">pull secret from Red Hat OpenShift Cluster Manager</xref> as shown in <i>Obtaining the installation program</i> in the installation documentation for your platform.
+<p product="openshift-origin">If you have the pull secret, add the <codeph>redhat-operators</codeph> catalog to the OperatorHub custom resource (CR) as shown in <i>Configuring OpenShift Container Platform to use Red Hat Operators</i>.</p></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>By default, the descheduler runs in predictive mode, which means that it only simulates pod evictions. You must change the mode to automatic for the descheduler to perform the pod evictions.</p>
+      <note type="important">
+        <p>If you have enabled hosted control planes in your cluster, set a custom priority threshold to lower the chance that pods in the hosted control plane namespaces are evicted. Set the priority threshold class name to <codeph>hypershift-control-plane</codeph>, because it has the lowest priority value (<codeph>100000000</codeph>) of the hosted control plane priority classes.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Log in to the OpenShift Container Platform web console.</cmd>
+      </step>
+      <step>
+        <cmd>Create the required namespace for the Kube Descheduler Operator.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Navigate to <b>Administration</b> → <b>Namespaces</b> and click <b>Create Namespace</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Enter <codeph>openshift-kube-descheduler-operator</codeph> in the <b>Name</b> field, enter <codeph>openshift.io/cluster-monitoring=true</codeph> in the <b>Labels</b> field to enable descheduler metrics, and click <b>Create</b>.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Install the Kube Descheduler Operator.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Navigate to <b>Ecosystem</b> → <b>Software Catalog</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Type <b>Kube Descheduler Operator</b> into the filter box.</cmd>
+          </substep>
+          <substep>
+            <cmd>Select the <b>Kube Descheduler Operator</b> and click <b>Install</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>On the <b>Install Operator</b> page, select <b>A specific namespace on the cluster</b>. Select <b>openshift-kube-descheduler-operator</b> from the drop-down menu.</cmd>
+          </substep>
+          <substep>
+            <cmd>Adjust the values for the <b>Update Channel</b> and <b>Approval Strategy</b> to the desired values.</cmd>
+          </substep>
+          <substep>
+            <cmd>Click <b>Install</b>.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a descheduler instance.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>From the <b>Ecosystem</b> → <b>Installed Operators</b> page, click the <b>Kube Descheduler Operator</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Select the <b>Kube Descheduler</b> tab and click <b>Create KubeDescheduler</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Edit the settings as necessary.
+</cmd>
+            <info>
+              <ol>
+                <li>To evict pods instead of simulating the evictions, change the <b>Mode</b> field to <b>Automatic</b>.</li>
+                <li>Expand the <b>Profiles</b> section to select one or more profiles to enable. The <codeph>AffinityAndTaints</codeph> profile is enabled by default. Click <b>Add Profile</b> to select additional profiles.
+<note type="note"><p>Do not enable both <codeph>TopologyAndDuplicates</codeph> and <codeph>SoftTopologyAndDuplicates</codeph>. Enabling both results in a conflict.</p></note></li>
+                <li>Optional: Expand the <b>Profile Customizations</b> section to set optional configurations for the descheduler.
+<ul><li>Set a custom pod lifetime value for the <codeph>LifecycleAndUtilization</codeph> profile. Use the <b>podLifetime</b> field to set a numerical value and a valid unit (<codeph>s</codeph>, <codeph>m</codeph>, or <codeph>h</codeph>). The default pod lifetime is 24 hours (<codeph>24h</codeph>).</li><li>Set a custom priority threshold to consider pods for eviction only if their priority is lower than a specified priority level. Use the <b>thresholdPriority</b> field to set a numerical priority threshold or use the <b>thresholdPriorityClassName</b> field to specify a certain priority class name.
+<note type="note"><p>Do not specify both <b>thresholdPriority</b> and <b>thresholdPriorityClassName</b> for the descheduler.</p></note></li><li>Set specific namespaces to exclude or include from descheduler operations. Expand the <b>namespaces</b> field and add namespaces to the <b>excluded</b> or <b>included</b> list. You can only either set a list of namespaces to exclude or a list of namespaces to include. Note that protected namespaces (<codeph>openshift-*</codeph>, <codeph>kube-system</codeph>, <codeph>hypershift</codeph>) are excluded by default.</li><li>Experimental: Set thresholds for underutilization and overutilization for the <codeph>LowNodeUtilization</codeph> strategy. Use the <b>devLowNodeUtilizationThresholds</b> field to set one of the following values:
+<div><ul><li><codeph>Low</codeph>: 10% underutilized and 30% overutilized</li><li><codeph>Medium</codeph>: 20% underutilized and 50% overutilized (Default)</li><li><codeph>High</codeph>: 40% underutilized and 70% overutilized</li></ul></div><note type="note"><p>This setting is experimental and should not be used in a production environment.</p></note></li></ul></li>
+                <li>Optional: Use the <b>Descheduling Interval Seconds</b> field to change the number of seconds between descheduler runs. The default is <codeph>3600</codeph> seconds.</li>
+              </ol>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Click <b>Create</b>.</cmd>
+          </substep>
+        </substeps>
+        <info>
+          <p>You can also configure the profiles and settings for the descheduler later using the OpenShift CLI (<codeph>oc</codeph>). If you did not adjust the profiles when creating the descheduler instance from the web console, the <codeph>AffinityAndTaints</codeph> profile is enabled by default.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

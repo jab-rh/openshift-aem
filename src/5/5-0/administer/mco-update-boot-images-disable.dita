@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="mco-update-boot-images-disable">
+  <title>Disable boot image management</title>
+  <shortdesc>You can disable the boot image management feature so that the Machine Config Operator (MCO) no longer manages or updates the boot image in the affected machine sets. For example, you could disable this feature for the worker nodes in order to use a custom boot image that you do not want changed.</shortdesc>
+  <taskbody>
+    <context>
+      <note type="note">
+        <p>If you are updating an Microsoft Azure or VMware vSphere cluster from <ph conref="GUID-1dbe8339-5c47-4395-9c19-a268d0c546cd.dita#common-content/product-title"/> 4.21 to 4.22, and you have not configured the <codeph>managedBootImages</codeph> parameter, the update is blocked with the message: <codeph>This cluster is Azure or vSphere but lacks a boot image configuration</codeph>. The update is intentionally blocked on Microsoft Azure or VMware vSphere clusters in order to alert you that the default boot image management behavior is changing between version 4.21 and 4.22 in order to enable boot images management by default on those platforms.</p>
+        <p>To allow the update, perform one of the following tasks:</p>
+        <ul>
+          <li>If you want to allow the feature to be enabled, acknowledge that you are aware of the change in the default behavior by patching the <codeph>admin-acks</codeph> config map by running the following command:
+            <codeblock outputclass="language-terminal">$ oc -n openshift-config patch cm admin-acks --patch '{"data":{"ack-4.21-boot-image-opt-out-in-4.22":"true"}}' --type=merge</codeblock>
+          </li>
+          <li>If you do not want the boot image management feature enabled, explicitly disable the feature for worker machine sets by using the following procedure.</li>
+        </ul>
+      </note>
+      <p>You disable the boot image management feature for the control plane or worker machine sets in your cluster by editing the <codeph>MachineConfiguration</codeph> object.</p>
+      <p>The following table lists the platforms on which boot image management is available:</p>
+      <table>
+        <tgroup cols="3">
+          <colspec colname="col_1" colwidth="33.3333*"/>
+          <colspec colname="col_2" colwidth="33.3333*"/>
+          <colspec colname="col_3" colwidth="33.3334*"/>
+          <thead>
+            <row>
+              <entry>Platform</entry>
+              <entry>Worker machine sets</entry>
+              <entry>Control plane machine sets</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>Google Cloud</p>
+              </entry>
+              <entry>
+                <p>Enabled by default</p>
+              </entry>
+              <entry>
+                <p>Disabled by default</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Amazon Web Services</p>
+              </entry>
+              <entry>
+                <p>Enabled by default</p>
+              </entry>
+              <entry>
+                <p>Disabled by default</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Microsoft Azure</p>
+              </entry>
+              <entry>
+                <p>Enabled by default</p>
+              </entry>
+              <entry>
+                <p>Disabled by default</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>VMware vSphere</p>
+              </entry>
+              <entry>
+                <p>Enabled by default</p>
+              </entry>
+              <entry>
+                <p>Not supported</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <note type="note">
+        <p>On VMware vSphere, the Machine Config Operator (MCO) manages boot images by matching each machine set to a failure domain defined in the Infrastructure resource, <codeph>infrastructures.config.openshift.io/cluster</codeph>. If no failure domain matches, the MCO derives the required topology information, such as compute cluster and network objects, from the provider specification of the machine set.</p>
+        <p>In rare situations, the MCO cannot manage boot images for a machine set. The following examples detail the cause of these rare situations:</p>
+        <ul>
+          <li>You did not specify a resource pool or you specified a resource pool path that does not follow the standard <codeph>/&lt;datacenter&gt;/host/&lt;cluster&gt;/Resources/…​</codeph> format in the <codeph>providerSpec.resourcePool</codeph> field of the machine set configuration.</li>
+          <li>You did not specify any network device under the <codeph>providerSpec</codeph> stanza of the machine set.</li>
+        </ul>
+        <p>A skipped machine set is not degraded but is logged with a warning. You must manage boot images manually for a skipped machine set or the boot image skew widens over time. For information on manual boot image updates, see "Manually updating the boot image".</p>
+      </note>
+      <p>For all other platforms, the MCO does not automatically update the boot image with each cluster update. Images from the Google Cloud Marketplace are not automatically updated.</p>
+      <p>For clusters where automatic updates are disabled or not supported, you can manually update the boot image on your cluster. See "Manually updating the boot image" for information. The method to update or specify the image varies by platform.</p>
+      <p>Disabling this feature does not rollback the nodes or machine sets to the originally-installed boot image. The machine sets retain the boot image version that was present when the feature was disabled and is not updated if the cluster is upgraded to a new <ph conref="GUID-1dbe8339-5c47-4395-9c19-a268d0c546cd.dita#common-content/product-title"/> version in the future. This feature has no effect on existing nodes.</p>
+      <p>If boot image management is disabled, you must update the boot image version that is used by the boot image skew enforcement feature to ensure that the boot image is current for your cluster. For more information, see "Boot image skew enforcement".</p>
+      <p>After disabling the feature, you can re-enable the feature at any time. For more information, see "Enabling updated boot images".</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Edit the <codeph>MachineConfiguration</codeph> object, named <codeph>cluster</codeph>, by using the following command:: </cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit MachineConfiguration cluster</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Disable the feature for some or all of your machine sets by making one or both of the following changes: </cmd>
+        <info>
+          <ul>
+            <li>Disable the feature for nodes in the worker machine sets by adding the following parameters:
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: MachineConfiguration
+metadata:
+  name: cluster
+spec:
+# ...
+  managedBootImages:
+    machineManagers:
+    - apiGroup: machine.openshift.io
+      resource: machinesets
+      selection:
+        mode: None</codeblock>
+              <div>
+                <p>where:</p>
+                <dl>
+                  <dlentry>
+                    <dt><codeph>spec.managedBootImages</codeph></dt>
+                    <dd>Specifies the parameters for the boot image management feature.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>spec.managedBootImages.machineManagers.apiGroup</codeph></dt>
+                    <dd>Specifies the API group. This must be <codeph>machine.openshift.io</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>spec.managedBootImages.machineManagers.resource</codeph></dt>
+                    <dd>Specifies that the <codeph>selection.mode</codeph> parameter applies to worker nodes when a value of <codeph>machinesets</codeph> is set.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>spec.managedBootImages.machineManagers.selection.mode</codeph></dt>
+                    <dd>When <codeph>None</codeph>, specifies that the feature is disabled for the specified machine sets.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </li>
+            <li>Disable the feature for nodes in the control plane machine sets by adding the following parameters:
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: MachineConfiguration
+metadata:
+  name: cluster
+spec:
+# ...
+  managedBootImages:
+    machineManagers:
+    - apiGroup: machine.openshift.io
+      resource: controlplanemachinesets
+      selection:
+        mode: None</codeblock>
+              <div>
+                <p>where:</p>
+                <dl>
+                  <dlentry>
+                    <dt><codeph>spec.managedBootImages</codeph></dt>
+                    <dd>Specifies the parameters for the boot image management feature.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>spec.managedBootImages.machineManagers.apiGroup</codeph></dt>
+                    <dd>Specifies the API group. This must be <codeph>machine.openshift.io</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>spec.managedBootImages.machineManagers.resource</codeph></dt>
+                    <dd>Specifies that the <codeph>selection.mode</codeph> parameter applies to control plane nodes when a value of <codeph>controlplanemachinesets</codeph> is set.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt><codeph>spec.managedBootImages.machineManagers.selection.mode</codeph></dt>
+                    <dd>When <codeph>None</codeph>, specifies that the feature is disabled for the specified machine sets.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>View the current state of the boot image management feature by using the following command to view the machine configuration object:
+          <codeblock outputclass="language-terminal">$ oc get machineconfiguration cluster -o yaml</codeblock>
+          <p><b>Example machine set with the boot image reference</b></p>
+          <codeblock outputclass="language-yaml">kind: MachineConfiguration
+metadata:
+  name: cluster
+# ...
+status:
+  conditions:
+  - lastTransitionTime: "2025-05-01T20:11:49Z"
+    message: Reconciled 2 of 4 MAPI MachineSets | Reconciled 0 of 0 CAPI MachineSets
+      | Reconciled 0 of 0 CAPI MachineDeployments
+    reason: BootImageUpdateConfigurationUpdated
+    status: "True"
+    type: BootImageUpdateProgressing
+  - lastTransitionTime: "2025-05-01T19:30:13Z"
+    message: 0 Degraded MAPI MachineSets | 0 Degraded CAPI MachineSets | 0 CAPI MachineDeployments
+    reason: BootImageUpdateConfigurationUpdated
+    status: "False"
+    type: BootImageUpdateDegraded
+  managedBootImagesStatus:
+    machineManagers:
+    - apiGroup: machine.openshift.io
+      resource: controlplanemachinesets
+      selection:
+        mode: None
+    - apiGroup: machine.openshift.io
+      resource: machinesets
+      selection:
+        mode: All</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt><codeph>status.managedBootImagesStatus.machineManagers.selection.mode</codeph></dt>
+                <dd>Specifies that the boot image management feature is disabled when set to <codeph>None</codeph>. In this example, the boot image management feature is disabled for control plane machine sets and enabled for worker machine sets.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

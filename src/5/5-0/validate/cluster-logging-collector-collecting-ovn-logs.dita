@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cluster-logging-collecting-ovn-audit-logs">
+  <title>Collecting OVN network policy audit logs</title>
+  <shortdesc>You can collect the OVN network policy audit logs from the <codeph>/var/log/ovn/acl-audit-log.log</codeph> file on OVN-Kubernetes pods and forward them to logging servers.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are using OpenShift Container Platform version 4.8 or later.</li>
+        <li>You are using Cluster Logging 5.2 or later.</li>
+        <li>You have already set up a <codeph>ClusterLogForwarder</codeph> custom resource (CR) object.</li>
+        <li>The OpenShift Container Platform cluster is configured for OVN-Kubernetes network policy audit logging. See the following "Additional resources" section.</li>
+      </ul>
+      <note type="note">
+        <p>Often, logging servers that store audit data must meet organizational and governmental requirements for compliance and security.</p>
+      </note>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create or edit a YAML file that defines the <codeph>ClusterLogForwarder</codeph> CR object as described in other topics on forwarding logs to third-party systems.</cmd>
+      </step>
+      <step>
+        <cmd>In the YAML file, add the <codeph>audit</codeph> log type to the <codeph>inputRefs</codeph> element in a pipeline. For example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">  pipelines:
+   - name: audit-logs
+     inputRefs:
+      - audit
+     outputRefs:
+      - secure-logging-server</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>pipelines.inputRefs</codeph>
+              </dt>
+              <dd>Specifies <codeph>audit</codeph> as one of the log types to input.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>pipelines.outputRefs</codeph>
+              </dt>
+              <dd>Specifies the output that connects to your logging server.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Recreate the updated CR object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;file-name&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>Verify that audit log entries from the nodes that you are monitoring are present among the log data gathered by the logging server.</p>
+      <p>Find an original audit log entry in <codeph>/var/log/ovn/acl-audit-log.log</codeph> and compare it with the corresponding log entry on the logging server.</p>
+      <p>For example, an original log entry in <codeph>/var/log/ovn/acl-audit-log.log</codeph> might look like this:</p>
+      <codeblock outputclass="language-txt">2021-07-06T08:26:58.687Z|00004|acl_log(ovn_pinctrl0)|INFO|name="verify-audit-
+logging_deny-all", verdict=drop, severity=alert:
+icmp,vlan_tci=0x0000,dl_src=0a:58:0a:81:02:12,dl_dst=0a:58:0a:81:02:14,nw_src=10
+.129.2.18,nw_dst=10.129.2.20,nw_tos=0,nw_ecn=0,nw_ttl=64,icmp_type=8,icmp_code=0</codeblock>
+      <p>And the corresponding OVN audit log entry you find on the logging server might look like this:</p>
+      <codeblock outputclass="language-json">{
+  "@timestamp" : "2021-07-06T08:26:58..687000+00:00",
+  "hostname":"ip.abc.iternal",
+  "level":"info",
+  "message" : "2021-07-06T08:26:58.687Z|00004|acl_log(ovn_pinctrl0)|INFO|name=\"verify-audit-logging_deny-all\", verdict=drop, severity=alert: icmp,vlan_tci=0x0000,dl_src=0a:58:0a:81:02:12,dl_dst=0a:58:0a:81:02:14,nw_src=10.129.2.18,nw_dst=10.129.2.20,nw_tos=0,nw_ecn=0,nw_ttl=64,icmp_type=8,icmp_code=0"
+}</codeblock>
+      <p>Where:</p>
+      <ul>
+        <li><codeph>@timestamp</codeph> is the timestamp of the log entry.</li>
+        <li><codeph>hostname</codeph> is the node from which the log originated.</li>
+        <li><codeph>level</codeph> is the log entry.</li>
+        <li><codeph>message</codeph> is the original audit log message.</li>
+      </ul>
+      <note type="note">
+        <p>On an Elasticsearch server, look for log entries whose indices begin with <codeph>audit-00000</codeph>.</p>
+      </note>
+    </result>
+    <tasktroubleshooting>
+      <ol>
+        <li>Verify that your OpenShift Container Platform cluster meets all the prerequisites.</li>
+        <li>Verify that you have completed the procedure.</li>
+        <li>Verify that the nodes generating OVN logs are enabled and have <codeph>/var/log/ovn/acl-audit-log.log</codeph> files.</li>
+        <li>Check the Fluentd pod logs for issues.</li>
+      </ol>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

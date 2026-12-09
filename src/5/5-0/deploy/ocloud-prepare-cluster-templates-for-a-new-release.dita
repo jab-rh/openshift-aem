@@ -1,0 +1,439 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-prepare-cluster-templates-for-a-new-release">
+  <title>Prepare cluster templates for a new release</title>
+  <shortdesc>Before you can upgrade a cluster, you must create a new <codeph>ClusterTemplate</codeph> custom resource (CR) version for the target OpenShift Container Platform release, with updated installation defaults, policy templates, and upgrade configuration.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The GitOps repository is configured and ArgoCD synchronizes resources to the hub cluster.</li>
+        <li>The target OpenShift Container Platform version is available as a <codeph>ClusterImageSet</codeph> on the hub cluster.</li>
+        <li>For multi-node OpenShift Container Platform clusters in disconnected environments, you have mirrored the target release payload to your local registry.</li>
+        <li>For single-node OpenShift clusters in disconnected environments, you have mirrored the seed image to your local registry.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Because <codeph>ClusterTemplate</codeph> CRs and their referenced <codeph>ConfigMap</codeph> CRs are immutable after validation, upgrading to a new release requires creating new versions of these resources.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create new <codeph>clustertemplates</codeph> and <codeph>policytemplates</codeph> directories in the GitOps repository for the target release version, following the same directory structure as existing versions:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">clustertemplates/
+├── version_4.Y.Z/
+│   └── sno-ran-du/
+└── version_4.Y.Z+1/        # new release directory
+    └── sno-ran-du/
+
+policytemplates/
+├── version_4.Y.Z/
+│   └── sno-ran-du/
+└── version_4.Y.Z+1/        # new release directory
+    └── sno-ran-du/</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>ClusterInstance</codeph> defaults ConfigMap resource for the new version with the updated <codeph>clusterImageSetNameRef</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: clusterinstance-defaults-v1
+  namespace: &lt;template_namespace&gt;
+data:
+  clusterinstance-defaults: |
+    clusterImageSetNameRef: "&lt;target_version&gt;"
+    extraLabels:
+      ManagedCluster:
+        cluster-version: "&lt;version_label&gt;"
+        &lt;template_name&gt;-policy: "v1"</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;template_namespace&gt;</codeph>
+                </dt>
+                <dd>Specifies the namespace for the new <codeph>ClusterTemplate</codeph> version, such as <codeph>sno-ran-du-v4-Y-Z+1</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;target_version&gt;</codeph>
+                </dt>
+                <dd>Specifies the target OpenShift Container Platform version, such as <codeph>4.22.0</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;version_label&gt;</codeph>
+                </dt>
+                <dd>Specifies a label value identifying the cluster version, such as <codeph>v4-22-0</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;template_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the template name used for policy binding, such as <codeph>sno-ran-du</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <note type="note">
+            <p>The remaining configuration in the cluster instance defaults <codeph>ConfigMap</codeph> CR must remain identical to the original <codeph>ConfigMap</codeph> CR used for provisioning. For example, the <codeph>extraManifestsRefs</codeph> field must reference the same <codeph>ConfigMap</codeph> CR as the original version.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create policy templates for the new version with updated Operator index images and any new configuration manifests.</cmd>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ClusterTemplate</codeph> CR for the target release with upgrade configuration. The <codeph>upgradeDefaults</codeph> section differs depending on the cluster topology:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>For single-node OpenShift Container Platform clusters, configure the <codeph>upgradeDefaults</codeph> section with <codeph>imageBasedGroupUpgrade</codeph> specifications, and include the <codeph>upgradeParameters</codeph> schema to enable cluster overrides:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: clcm.openshift.io/v1alpha1
+kind: ClusterTemplate
+metadata:
+  name: &lt;template_name&gt;.v4-Y-Z+1-1
+  namespace: &lt;template_namespace&gt;
+spec:
+  name: &lt;template_name&gt;
+  version: v4-Y-Z+1-1
+  release: "&lt;target_version&gt;"
+  templateDefaults:
+    clusterInstanceDefaults: clusterinstance-defaults-v1
+    policyTemplateDefaults: policytemplate-defaults-v1
+    upgradeDefaults:
+      imageBasedGroupUpgrade:
+        ibuSpec:
+          seedImageRef:
+            image: "quay.io/seed-repo/seed-image:&lt;target_version&gt;"
+            version: "&lt;target_version&gt;"
+          oadpContent:
+            - name: &lt;template_name&gt;-ibu-platform-backup-&lt;version_label&gt;
+              namespace: openshift-adp
+          autoRollbackOnFailure:
+            initMonitorTimeoutSeconds: 1800
+        plan:
+          - actions: ["Prep"]
+            rolloutStrategy:
+              maxConcurrency: 1
+              timeout: 15
+          - actions: ["AbortOnFailure"]
+            rolloutStrategy:
+              maxConcurrency: 1
+              timeout: 5
+          - actions: ["Upgrade"]
+            rolloutStrategy:
+              maxConcurrency: 1
+              timeout: 60
+          - actions: ["AbortOnFailure"]
+            rolloutStrategy:
+              maxConcurrency: 1
+              timeout: 5
+          - actions: ["FinalizeUpgrade"]
+            rolloutStrategy:
+              maxConcurrency: 1
+              timeout: 5
+  templateParameterSchema:
+    properties:
+      # ... other parameters such as nodeClusterName and oCloudSiteId
+      upgradeParameters:
+        properties:
+          imageBasedGroupUpgrade:
+            type: object
+            properties:
+              ibuSpec:
+                properties:
+                  autoRollbackOnFailure:
+                    properties:
+                      initMonitorTimeoutSeconds:
+                        minimum: 0
+                        type: integer
+                    type: object
+                  oadpContent:
+                    items:
+                      properties:
+                        name:
+                          type: string
+                        namespace:
+                          type: string
+                      type: object
+                    type: array
+                  seedImageRef:
+                    properties:
+                      image:
+                        minLength: 1
+                        type: string
+                      pullSecretRef:
+                        properties:
+                          name:
+                            type: string
+                        type: object
+                      version:
+                        type: string
+                    type: object
+                type: object
+              plan:
+                items:
+                  properties:
+                    actions:
+                      items:
+                        type: string
+                      maxItems: 4
+                      type: array
+                    rolloutStrategy:
+                      properties:
+                        maxConcurrency:
+                          type: integer
+                        timeout:
+                          type: integer
+                      type: object
+                  type: object
+                maxItems: 6
+                type: array
+        type: object
+    required:
+      - nodeClusterName
+      - oCloudSiteId
+      - policyTemplateParameters
+      - clusterInstanceParameters
+    type: object</codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;template_name&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the base template name, such as <codeph>sno-ran-du</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;template_namespace&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the namespace for the new <codeph>ClusterTemplate</codeph> version.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;target_version&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the target OpenShift Container Platform version.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;version_label&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the version label used in the OADP backup <codeph>ConfigMap</codeph> CR, such as <codeph>v4-Y-Z+1-1</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.templateDefaults.upgradeDefaults</codeph>
+                    </dt>
+                    <dd>Defines the default upgrade configuration for image-based upgrades on single-node OpenShift clusters.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>ibuSpec.seedImageRef</codeph>
+                    </dt>
+                    <dd>
+                      <p>Specifies the seed container image and target platform version for the upgrade.</p>
+                      <note type="important">
+                        <p>For disconnected environments, the spoke cluster cannot reach public registries. You must set <codeph>ibuSpec.seedImageRef.image</codeph> to the mirrored seed image in your local registry, for example:</p>
+                        <codeblock outputclass="language-yaml">    upgradeDefaults:
+      imageBasedGroupUpgrade:
+        ibuSpec:
+          seedImageRef:
+            image: "registry.example.com:5000/seed-repo/seed-image:&lt;target_version&gt;"
+            version: "&lt;target_version&gt;"</codeblock>
+                      </note>
+                    </dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>ibuSpec.oadpContent</codeph>
+                    </dt>
+                    <dd>References <codeph>ConfigMap</codeph> resources that contain OADP <codeph>Backup</codeph> and <codeph>Restore</codeph> CRs for application data protection during the upgrade.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>ibuSpec.autoRollbackOnFailure.initMonitorTimeoutSeconds</codeph>
+                    </dt>
+                    <dd>Defines the time in seconds to wait before automatically rolling back a failed upgrade. The default is <codeph>1800</codeph>, which is 30 minutes.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>plan</codeph>
+                    </dt>
+                    <dd>Defines the ordered execution stages for the image-based upgrade. Each stage specifies the actions to perform, the maximum number of clusters to upgrade concurrently, and the timeout in minutes for that stage.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.templateParameterSchema</codeph>
+                    </dt>
+                    <dd>Defines the full schema for parameters that can be overridden for a specific cluster in the <codeph>ProvisioningRequest</codeph> CR. Use the <codeph>upgradeParameters</codeph> section to permit individual deployments to customize upgrades, such as the seed image, rollback timeout, or rollout concurrency.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>For multi-node clusters, configure the <codeph>upgradeDefaults.clusterVersion</codeph> section with the target upgrade channel and version, and include the <codeph>upgradeParameters</codeph> schema to enable cluster overrides:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: clcm.openshift.io/v1alpha1
+kind: ClusterTemplate
+metadata:
+  name: &lt;template_name&gt;.v4-Y-Z+1-1
+  namespace: &lt;template_namespace&gt;
+spec:
+  name: &lt;template_name&gt;
+  version: v4-Y-Z+1-1
+  release: "&lt;target_version&gt;"
+  templateDefaults:
+    clusterInstanceDefaults: clusterinstance-defaults-v1
+    policyTemplateDefaults: policytemplate-defaults-v1
+    upgradeDefaults:
+      clusterVersion:
+        clusterUpgradeTimeout: 4h
+        cvSpec:
+          channel: "stable-&lt;target_version&gt;"
+          desiredUpdate:
+            version: "&lt;target_version&gt;"
+  templateParameterSchema:
+    properties:
+      # ... other parameters (nodeClusterName, oCloudSiteId, etc.) ...
+      upgradeParameters:
+        properties:
+          clusterVersion:
+            type: object
+            properties:
+              clusterUpgradeTimeout:
+                type: string
+              intermediateVersion:
+                type: string
+              cvSpec:
+                type: object
+                properties:
+                  channel:
+                    type: string
+                  upstream:
+                    type: string
+                  desiredUpdate:
+                    type: object
+                    properties:
+                      version:
+                        type: string
+                      image:
+                        type: string
+                      force:
+                        type: boolean
+                      architecture:
+                        type: string
+                        enum:
+                          - "Multi"
+                          - ""
+        type: object
+    required:
+      - nodeClusterName
+      - oCloudSiteId
+      - policyTemplateParameters
+      - clusterInstanceParameters
+    type: object</codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;template_name&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the base template name, such as <codeph>std-ran-du</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;template_namespace&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the namespace for the new <codeph>ClusterTemplate</codeph> version.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;target_version&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the target OpenShift Container Platform version.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.templateDefaults.upgradeDefaults</codeph>
+                    </dt>
+                    <dd>Defines the default upgrade configuration for standard platform upgrades on multi-node clusters.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>clusterVersion.cvSpec.channel</codeph>
+                    </dt>
+                    <dd>Specifies the update channel for the target release.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>clusterVersion.cvSpec.desiredUpdate.version</codeph>
+                    </dt>
+                    <dd>
+                      <p>Specifies the target OpenShift Container Platform version.</p>
+                      <note type="important">
+                        <p>For disconnected environments, the spoke cluster cannot reach public registries or the public update graph. You must set <codeph>cvSpec.desiredUpdate.image</codeph> to the mirrored release image in your local registry, set <codeph>cvSpec.upstream</codeph> to a local OpenShift Update Service (OSUS) instance, and keep the <codeph>cvSpec.desiredUpdate.version</codeph> aligned with the mirrored release:</p>
+                        <codeblock outputclass="language-yaml">    upgradeDefaults:
+      clusterVersion:
+        clusterUpgradeTimeout: 4h
+        cvSpec:
+          channel: "stable-&lt;target_version&gt;"
+          upstream: "https://osus.example.com/graph"
+          desiredUpdate:
+            version: "&lt;target_version&gt;"
+            image: "registry.example.com:5000/ocp/release@sha256:&lt;digest&gt;"</codeblock>
+                        <p>For more information about updating clusters in disconnected environments with OSUS, see "Updating a cluster in a disconnected environment using the OpenShift Update Service" in <i>Disconnected environments</i>.</p>
+                      </note>
+                    </dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.templateParameterSchema</codeph>
+                    </dt>
+                    <dd>Defines the full schema for parameters that can be overridden for a specific cluster in the <codeph>ProvisioningRequest</codeph> CR. Use the <codeph>upgradeParameters</codeph> section to permit individual deployments to customize the upgrade timeout, intermediate version for EUS-to-EUS upgrades, or target release.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>clusterVersion.clusterUpgradeTimeout</codeph>
+                    </dt>
+                    <dd>Defines the maximum time allowed for the upgrade to complete.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>clusterVersion.intermediateVersion</codeph>
+                    </dt>
+                    <dd>Specifies an intermediate OpenShift Container Platform version for EUS-to-EUS upgrades. If not specified, the controller auto-selects the highest valid intermediate version from the update graph.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+              <note type="note">
+                <p>Do not configure both <codeph>imageBasedGroupUpgrade</codeph> and <codeph>clusterVersion</codeph> in the same <codeph>ClusterTemplate</codeph> CR. Each template must target a single cluster topology.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Commit the new resources to the GitOps repository and wait for ArgoCD to synchronize them to the hub cluster.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the new <codeph>ClusterTemplate</codeph> CR is validated on the hub cluster by running the following command:
+<codeblock outputclass="language-terminal">$ oc get clustertemplates.clcm.openshift.io -n &lt;template_namespace&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                   AGE   STATE       DETAILS
+sno-ran-du.v4-22-0-1   10m   Validated   Cluster template has been validated</codeblock><p>Verify that the STATE column shows <codeph>Validated</codeph>. If the state shows <codeph>Failed</codeph>, check the DETAILS column for the validation error.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

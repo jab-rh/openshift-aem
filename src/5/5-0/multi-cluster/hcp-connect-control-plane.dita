@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="hcp-connect-control-plane">
+  <title>Connectivity monitoring from the data plane to the control plane</title>
+  <shortdesc>Cluster administrators can monitor network activity between the compute nodes in a data plane and a hosted control plane by using the <codeph>ControlPlaneConnectionAvailable</codeph> condition. This condition is useful for identifying and troubleshooting network connectivity issues in hosted clusters.</shortdesc>
+  <conbody>
+    <p>The <codeph>ControlPlaneConnectionAvailable</codeph> condition detects whether data plane nodes can reach control plane components. The <codeph>hosted-cluster-config-operator</codeph> component evaluates the condition, and a deployment with 3 replicas checks connectivity.</p>
+    <p>The condition monitors the connectivity between the data plane and the control plane by taking the following steps:</p>
+    <ol>
+      <li>Deploys a <codeph>kas-connection-checker</codeph> deployment to the <codeph>kube-system</codeph> namespace on the data plane.</li>
+      <li>Each pod runs a shell script in an infinite loop that transfers data to and from the Kubernetes API server endpoint every 60 seconds. On success, the script patches the <codeph>control-plane-connectivity-check</codeph> config map with a <codeph>lastSucceeded</codeph> timestamp.</li>
+      <li>The <codeph>hosted-cluster-config-operator</codeph> component checks whether the <codeph>control-plane-connectivity-check</codeph> config map exists and whether the <codeph>lastSucceeded</codeph> timestamp is within the last 5 minutes. It does not check pod readiness counts.</li>
+    </ol>
+    <p>The following table details the status and reason values that can be displayed for the condition:</p>
+    <table>
+      <tgroup cols="3">
+        <colspec colname="col_1" colwidth="33.3333*"/>
+        <colspec colname="col_2" colwidth="33.3333*"/>
+        <colspec colname="col_3" colwidth="33.3334*"/>
+        <thead>
+          <row>
+            <entry>Status</entry>
+            <entry>Reason value</entry>
+            <entry>Description</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>
+              <p>
+                <codeph>True</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <codeph>AsExpected</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>All data plane nodes can reach the control plane (<codeph>NumberReady = DesiredNumberScheduled</codeph>).</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>False</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <codeph>KASAccessFailed</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>At least one data plane node cannot reach the control plane. The message shows the ratio of pods that are ready; for example, <codeph>1/3 pods ready</codeph>.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>Unknown</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <codeph>NoWorkerNodesAvailable</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>No compute nodes are available to check connectivity (<codeph>DesiredNumberScheduled = 0</codeph>).</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>Unknown</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <codeph>StatusUnknown</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>The Kubernetes API server connection checker DaemonSet was not found.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>Unknown</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <codeph>ReconcileError</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>An API error blocked the retrieval of the DaemonSet status.</p>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+    <note type="important">
+      <p>This condition has a known limitation with HTTPS proxy environments. In HTTPS proxy environments, the condition might incorrectly report <codeph>False</codeph> because of probe limitations.</p>
+    </note>
+  </conbody>
+</concept>

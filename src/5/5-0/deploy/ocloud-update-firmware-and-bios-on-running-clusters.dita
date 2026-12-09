@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-update-firmware-and-bios-on-running-clusters">
+  <title>Update firmware and BIOS settings on running clusters</title>
+  <shortdesc>To update firmware or BIOS settings, such as enabling or disabling hyperthreading, on a provisioned cluster, create a new <codeph>HardwareProfile</codeph> custom resource (CR) and update the <codeph>ProvisioningRequest</codeph> CR to reference it. The O-Cloud Manager coordinates a rolling update across node groups.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The cluster is fully provisioned with <codeph>provisioningPhase: fulfilled</codeph> on the <codeph>ProvisioningRequest</codeph> CR.</li>
+        <li>The <codeph>ClusterTemplate</codeph> CR defines <codeph>hwMgmtParameters</codeph> in its <codeph>spec.templateParameterSchema</codeph> to accept hardware profile overrides.</li>
+        <li>No other firmware update or upgrade operation is in progress.</li>
+        <li>The firmware download URLs in the new <codeph>HardwareProfile</codeph> CR are accessible from the BMC management network.</li>
+        <li>Optional: Adjust the <codeph>maxUnavailable</codeph> setting on the worker <codeph>MachineConfigPool</codeph> on the spoke cluster to control how many worker nodes are updated in parallel.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The Day 2 firmware update differs from Day 0 provisioning in the following ways:</p>
+      <ul>
+        <li>Node groups are processed by role: control-plane nodes are updated serially first, then worker nodes.</li>
+        <li>Worker nodes can be updated in parallel based on the <codeph>maxUnavailable</codeph> setting from the corresponding <codeph>MachineConfigPool</codeph> on the spoke cluster.</li>
+        <li>On multi-node clusters, each node is cordoned and drained before firmware is applied. On single-node OpenShift Container Platform clusters, cordon and drain are skipped.</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a new <codeph>HardwareProfile</codeph> CR with the desired firmware versions and BIOS settings:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: clcm.openshift.io/v1alpha1
+kind: HardwareProfile
+metadata:
+  name: &lt;new_hardware_profile_name&gt;
+  namespace: oran-o2ims
+spec:
+  bios:
+    attributes:
+      BootMode: Uefi
+      WorkloadProfile: HpcProfile
+  bmcFirmware:
+    version: "&lt;target_bmc_version&gt;"
+  biosFirmware:
+    version: "&lt;target_bios_version&gt;"</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;new_hardware_profile_name&gt;</codeph>
+                </dt>
+                <dd>Specifies a descriptive name for the new hardware profile, such as <codeph>server-type-bios-2.6.3-bmc-7.20.30.50</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;target_bios_version&gt;</codeph>
+                </dt>
+                <dd>Specifies the target BIOS firmware version.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;target_bmc_version&gt;</codeph>
+                </dt>
+                <dd>Specifies the target BMC firmware version.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <note type="note">
+            <p>All firmware fields in the <codeph>HardwareProfile</codeph> CR are optional. Specify only the components you need to update. For example, define only <codeph>spec.bios.attributes</codeph> without any firmware version fields to update BIOS settings without changing firmware versions.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the new <codeph>HardwareProfile</codeph> CR to the hub cluster, or commit it to the GitOps repository for ArgoCD synchronization.</cmd>
+      </step>
+      <step>
+        <cmd>Update the <codeph>ProvisioningRequest</codeph> CR to reference the new <codeph>HardwareProfile</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch provisioningrequests.clcm.openshift.io &lt;uuid&gt; --type merge \
+  -p '{"spec":{"templateParameters":{"hwMgmtParameters":{"nodeGroupData":[{"name":"&lt;node_group&gt;","hwProfile":"&lt;new_hardware_profile_name&gt;"}]}}}}'</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;uuid&gt;</codeph>
+                </dt>
+                <dd>Specifies the UUID of the <codeph>ProvisioningRequest</codeph> CR for the target cluster.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;node_group&gt;</codeph>
+                </dt>
+                <dd>Specifies the node group to update, such as <codeph>controller</codeph> or <codeph>worker</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;new_hardware_profile_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name of the new <codeph>HardwareProfile</codeph> CR.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>The O-Cloud Manager detects the profile change and propagates it through the <codeph>NodeAllocationRequest</codeph> CR to the hardware manager. The hardware manager computes the firmware differences, updates the Metal3 <codeph>HostFirmwareSettings</codeph> and <codeph>HostFirmwareComponents</codeph> CRs, and triggers host reboots to apply the updates.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the firmware update completed successfully by running the following command:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                   DISPLAYNAME   AGE    PROVISIONPHASE   PROVISIONDETAILS
+123e4567-e89b-12d3-a456-426614174000                 150m   fulfilled        Provisioning request has completed successfully</codeblock><p>The <codeph>provisioningPhase</codeph> returns to <codeph>fulfilled</codeph> after all nodes have been updated and validated.</p></li>
+      </ul>
+    </result>
+    <tasktroubleshooting>
+      <ul>
+        <li>If the <codeph>provisioningPhase</codeph> shows <codeph>failed</codeph>, identify which node encountered an error by running the following command:
+<codeblock outputclass="language-terminal">$ oc get allocatednodes.clcm.openshift.io -A \
+  -o custom-columns=NAME:.metadata.name,REASON:.status.conditions[*].reason,MSG:.status.conditions[*].message</codeblock><p>A node with <codeph>reason: Failed</codeph> or <codeph>reason: TimedOut</codeph> indicates the node that requires attention. Check the corresponding <codeph>HostFirmwareComponents</codeph> and <codeph>HostFirmwareSettings</codeph> CRs on the affected <codeph>BareMetalHost</codeph> for further details.</p></li>
+      </ul>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

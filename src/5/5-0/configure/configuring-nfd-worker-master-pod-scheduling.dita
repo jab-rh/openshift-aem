@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-nfd-worker-master-pod-scheduling">
+  <title>Configure Node Feature Discovery worker and controller pod scheduling</title>
+  <shortdesc>You can control where Node Feature Discovery (NFD) worker and controller pods are scheduled by configuring node selectors and tolerations in the <codeph>NodeFeatureDiscovery</codeph> custom resource.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to an OpenShift Container Platform cluster.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have installed the NFD Operator.
+</li>
+      </ul>
+      <note type="note">
+        <p>If you specify <codeph>workerNodeSelector</codeph> without the required <codeph>workerTolerations</codeph>, NFD worker pods are not scheduled on tainted nodes, even when the nodes match the configured node selector.</p>
+      </note>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Label the target node with the label you use in the <codeph>workerNodeSelector</codeph> field by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label node &lt;node_name&gt; special-node=true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit the <codeph>NodeFeatureDiscovery</codeph> custom resource by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit NodeFeatureDiscovery nfd-instance -n openshift-nfd</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the scheduling options:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: nfd.openshift.io/v1
+kind: NodeFeatureDiscovery
+metadata:
+  name: nfd-instance
+  namespace: openshift-nfd
+spec:
+  enableTaints: false
+  instance: ""
+  operand:
+    imagePullPolicy: IfNotPresent
+    servicePort: 12000
+    workerNodeSelector:
+      special-node: "true"
+    workerTolerations:
+      - key: "node-role.kubernetes.io/ai"
+        operator: "Exists"
+        effect: "NoSchedule"
+      - key: "node-role.kubernetes.io/ai"
+        operator: "Exists"
+        effect: "NoExecute"
+    masterTolerations:
+      - key: "node-role.kubernetes.io/master"
+        operator: "Exists"
+        effect: "NoSchedule"
+      - key: "node-role.kubernetes.io/control-plane"
+        operator: "Exists"
+        effect: "NoSchedule"
+  prunerOnDelete: false
+  topologyUpdater: false</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.operand.workerNodeSelector</codeph>
+              </dt>
+              <dd>Controls where the NFD worker DaemonSet is scheduled. Configure this field under <codeph>spec.operand</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.operand.workerTolerations</codeph>
+              </dt>
+              <dd>Allows the NFD worker pods to tolerate taints applied to the selected nodes. Configure this field under <codeph>spec.operand</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.operand.masterTolerations</codeph>
+              </dt>
+              <dd>Allows NFD controller pods to tolerate taints on control plane nodes. The tolerations must match the node taints for the controller pods to schedule successfully.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the NFD worker pods are scheduled on the expected nodes by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -n openshift-nfd -o wide</codeblock></li>
+        <li>Verify the node labels by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get nodes --show-labels</codeblock></li>
+        <li>Verify the node taints by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get node &lt;node_name&gt; -o jsonpath='{.spec.taints}'</codeblock><p>After verification, NFD worker pods should appear on nodes with the <codeph>special-node=true</codeph> label, or with the label you configured in <codeph>workerNodeSelector</codeph>. Controller pods should remain <codeph>Running</codeph> in the <codeph>openshift-nfd</codeph> namespace.</p></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

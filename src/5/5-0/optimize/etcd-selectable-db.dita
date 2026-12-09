@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="etcd-selectable-db">
+  <title>Selectable etcd database size for large clusters</title>
+  <shortdesc>As a cluster administrator, you can increase the etcd backend database quota when large or high-churn workloads approach the default 8 GiB limit. Large and high-churn clusters can exhaust the default 8 GiB etcd backend quota, causing write failures and control plane instability.</shortdesc>
+  <conbody>
+    <p>Starting in OpenShift Container Platform 5.0, you can increase the supported quota through the <codeph>.spec.backendQuotaGiB</codeph> field on the cluster <codeph>etcd</codeph> custom resource without enabling a feature gate.</p>
+    <note type="important">
+      <p>Do not use this feature unless you are near the 8 GiB limit. In your planning to use this feature, ensure that the nodes are sized appropriately. In addition, do not use this feature unless you are sure you will not eventually need to decrease the database quota. You cannot decrease the <codeph>backendQuotaGiB</codeph> setting. The API rejects any attempt to set a value lower than the current configuration with the following error: <codeph>etcd backendQuotaGiB may not be decreased</codeph>.</p>
+      <p>The only way to run at a lower quota after an increase is to restore the cluster from an etcd backup taken before the change. Be aware that any changes made since the backup was taken might be lost.</p>
+    </note>
+    <p>The <codeph>backendQuotaGiB</codeph> field accepts integer values from 8 GiB through 16 GiB. The default value is 8 GiB, which matches the historical etcd backend quota for OpenShift Container Platform.</p>
+    <section id="etcd-selectable-db-behavior">
+      <title>Disk and growth behavior</title>
+      <p>Increasing the <codeph>backendQuotaGiB</codeph> value raises the limit etcd enforces; it does not immediately assign or reserve disk space. The database grows toward the new limit as cluster state changes. Dedicated etcd disk capacity on control plane nodes must exceed the configured quota.</p>
+      <p>If the database reaches the configured quota, etcd enters a <codeph>NOSPACE</codeph> state, and write operations fail. You must delete enough Kubernetes objects so that after compaction removes their historical revisions, the freed space exceeds 45% of the on-disk database size, triggering automatic defragmentation to reclaim disk space.</p>
+    </section>
+    <section id="etcd-selectable-db-memory-sizing">
+      <title>Control plane memory sizing</title>
+      <p>etcd memory-maps the database file. Larger quotas allow higher resident memory during normal operation, startup, write-ahead log (WAL) replay, snapshot recovery, and defragmentation.</p>
+      <dl>
+        <dlentry>
+          <dt>Minimum</dt>
+          <dd>Allocate control plane node memory at least 4 times the configured database size.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Workloads at 16 GiB quota</dt>
+          <dd>Plan for up to 10 times the database size, which is about 64–160 GiB per control plane node depending on churn and object count.</dd>
+        </dlentry>
+      </dl>
+      <table>
+        <title>Control plane memory planning</title>
+        <tgroup cols="4">
+          <colspec colname="col_1" colwidth="20*"/>
+          <colspec colname="col_2" colwidth="20*"/>
+          <colspec colname="col_3" colwidth="20*"/>
+          <colspec colname="col_4" colwidth="40*"/>
+          <thead>
+            <row>
+              <entry>Configured <codeph>backendQuotaGiB</codeph> value</entry>
+              <entry>Minimum memory</entry>
+              <entry>Recommended range</entry>
+              <entry>Notes</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>8 GiB (default)</p>
+              </entry>
+              <entry>
+                <p>32 GiB</p>
+              </entry>
+              <entry>
+                <p>Up to 80 GiB</p>
+              </entry>
+              <entry>
+                <p>Baseline for most clusters</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>12 GiB</p>
+              </entry>
+              <entry>
+                <p>48 GiB</p>
+              </entry>
+              <entry>
+                <p>Up to 120 GiB</p>
+              </entry>
+              <entry>
+                <p>Common intermediate setting for large clusters</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>16 GiB (maximum)</p>
+              </entry>
+              <entry>
+                <p>64 GiB</p>
+              </entry>
+              <entry>
+                <p>Up to 160 GiB</p>
+              </entry>
+              <entry>
+                <p>Validated GA maximum; highest memory demand</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <p>For more information about memory planning, see "Control plane node sizing".</p>
+    </section>
+    <section id="etcd-selectable-db-defrag">
+      <title>Defragmentation and operational impact</title>
+      <p>The <codeph>cluster-etcd-operator</codeph> defragmentation controller triggers when on-disk fragmentation reaches about 45%, which is the gap between <codeph>etcd_mvcc_db_total_size_in_bytes</codeph> and in-use size after compaction. This fragmentation threshold is not derived from the <codeph>backendQuotaGiB</codeph> value. Defragmentation timing depends on compaction and object churn, not quota use.</p>
+      <p>Defragmentation is not considered when on-disk size is below 100 MiB. Defragmentation is rolling, blocking, and performed one etcd member at a time. Duration and transient memory pressure scale with database size. Larger databases also extend write-blocking during defragmentation and increase snapshot sync times during member recovery. Brief write latency during defragmentation is expected.</p>
+    </section>
+  </conbody>
+</concept>

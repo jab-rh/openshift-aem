@@ -1,0 +1,379 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="zero-trust-manager-deploy-spire-federation-multi-cluster">
+  <title>Deploying SPIFFE Runtime Environment with federation on both clusters</title>
+  <shortdesc>Deploy SPIFFE Runtime Environment (SPIRE) operand custom resources (CRs) with federation enabled on Cluster A and Cluster B, wait for operands to become ready, and verify SDS configuration.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have completed preparing the environment for multi-cluster SPIRE federation. For more information, see "Preparing the environment for multi-cluster SPIFFE Runtime Environment federation".</li>
+        <li>The environment variables from the "Preparing the environment for multi-cluster SPIFFE Runtime Environment federation" procedure are set.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Deploy SPIRE with federation enabled on Cluster A:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>ZeroTrustWorkloadIdentityManager</codeph> CR on Cluster A:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: ZeroTrustWorkloadIdentityManager
+metadata:
+  name: cluster
+spec:
+  trustDomain: ${CLUSTER_A_TRUST_DOMAIN}
+  clusterName: ${CLUSTER_A}
+  bundleConfigMap: "spire-bundle"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster A by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_A_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>SpireServer</codeph> CR on Cluster A:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: SpireServer
+metadata:
+  name: cluster
+spec:
+  logLevel: "info"
+  logFormat: "text"
+  jwtIssuer: $JWT_ISSUER_A
+  caValidity: "24h"
+  defaultX509Validity: "1h"
+  defaultJWTValidity: "5m"
+  caKeytype: "rsa-2048"
+  jwtKeyType: "rsa-2048"
+  keyManager: ""
+  caSubject:
+    country: "US"
+    organization: "RH"
+    commonName: "SPIRE Server CA"
+  persistence:
+    size: "5Gi"
+    accessMode: "ReadWriteOnce"
+  datastore:
+    databaseType: "sqlite3"
+    connectionString: "/run/spire/data/datastore.sqlite3"
+    tlsSecretName: ""
+    maxOpenConns: 100
+    maxIdleConns: 10
+    connMaxLifetime: 0
+    disableMigration: "false"
+  federation:
+    bundleEndpoint:
+      profile: "https_spiffe"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster A by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_A_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>SpireAgent</codeph> CR on Cluster A:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: SpireAgent
+metadata:
+  name: cluster
+spec:
+  socketPath: "/run/spire/agent-sockets"
+  logLevel: "info"
+  logFormat: "text"
+  nodeAttestor:
+    k8sPSATEnabled: "true"
+  workloadAttestors:
+    k8sEnabled: "true"
+    workloadAttestorsVerification:
+      type: "auto"
+      hostCertBasePath: "/etc/kubernetes"
+      hostCertFileName: "kubelet-ca.crt"
+    useNewContainerLocator: "true"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster A by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_A_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>SpiffeCSIDriver</codeph> CR on Cluster A:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: SpiffeCSIDriver
+metadata:
+  name: cluster
+spec:
+  agentSocketPath: "/run/spire/agent-sockets"
+  pluginName: csi.spiffe.io</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster A by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_A_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>SpireOIDCDiscoveryProvider</codeph> CR on Cluster A:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: SpireOIDCDiscoveryProvider
+metadata:
+  name: cluster
+spec:
+  logLevel: "info"
+  logFormat: "text"
+  csiDriverName: "csi.spiffe.io"
+  jwtIssuer: $JWT_ISSUER_A
+  replicaCount: 1
+  managedRoute: "true"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster A by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_A_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Deploy SPIRE with federation enabled on Cluster B:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>ZeroTrustWorkloadIdentityManager</codeph> CR on Cluster B:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: ZeroTrustWorkloadIdentityManager
+metadata:
+  name: cluster
+spec:
+  trustDomain: ${CLUSTER_B_TRUST_DOMAIN}
+  clusterName: ${CLUSTER_B}
+  bundleConfigMap: "spire-bundle"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster B by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_B_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>SpireServer</codeph> CR on Cluster B:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: SpireServer
+metadata:
+  name: cluster
+spec:
+  logLevel: "info"
+  logFormat: "text"
+  jwtIssuer: $JWT_ISSUER_B
+  caValidity: "24h"
+  defaultX509Validity: "1h"
+  defaultJWTValidity: "5m"
+  caKeytype: "rsa-2048"
+  jwtKeyType: "rsa-2048"
+  keyManager: ""
+  caSubject:
+    country: "US"
+    organization: "RH"
+    commonName: "SPIRE Server CA"
+  persistence:
+    size: "5Gi"
+    accessMode: "ReadWriteOnce"
+  datastore:
+    databaseType: "sqlite3"
+    connectionString: "/run/spire/data/datastore.sqlite3"
+    tlsSecretName: ""
+    maxOpenConns: 100
+    maxIdleConns: 10
+    connMaxLifetime: 0
+    disableMigration: "false"
+  federation:
+    bundleEndpoint:
+      profile: "https_spiffe"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster B by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_B_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>SpireAgent</codeph> CR on Cluster B:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: SpireAgent
+metadata:
+  name: cluster
+spec:
+  socketPath: "/run/spire/agent-sockets"
+  logLevel: "info"
+  logFormat: "text"
+  nodeAttestor:
+    k8sPSATEnabled: "true"
+  workloadAttestors:
+    k8sEnabled: "true"
+    workloadAttestorsVerification:
+      type: "auto"
+      hostCertBasePath: "/etc/kubernetes"
+      hostCertFileName: "kubelet-ca.crt"
+    useNewContainerLocator: "true"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster B by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_B_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>SpiffeCSIDriver</codeph> CR on Cluster B:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: SpiffeCSIDriver
+metadata:
+  name: cluster
+spec:
+  agentSocketPath: "/run/spire/agent-sockets"
+  pluginName: csi.spiffe.io</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster B by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_B_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>SpireOIDCDiscoveryProvider</codeph> CR on Cluster B:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: SpireOIDCDiscoveryProvider
+metadata:
+  name: cluster
+spec:
+  logLevel: "info"
+  logFormat: "text"
+  csiDriverName: "csi.spiffe.io"
+  jwtIssuer: $JWT_ISSUER_B
+  replicaCount: 1
+  managedRoute: "true"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster B by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_B_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>spire-server</codeph> StatefulSet to become ready on Cluster A by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc rollout status statefulset/spire-server --kubeconfig="${CLUSTER_A_KUBECONFIG}" -n ${ZTWIM_NS} --timeout=300s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>spire-agent</codeph> DaemonSet to become ready on Cluster A by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc rollout status daemonset/spire-agent --kubeconfig="${CLUSTER_A_KUBECONFIG}" -n ${ZTWIM_NS} --timeout=300s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>spire-spiffe-csi-driver</codeph> DaemonSet to become ready on Cluster A by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc rollout status daemonset/spire-spiffe-csi-driver --kubeconfig="${CLUSTER_A_KUBECONFIG}" -n ${ZTWIM_NS} --timeout=300s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>spire-spiffe-oidc-discovery-provider</codeph> deployment to become available on Cluster A by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc wait --for=condition=Available deployment/spire-spiffe-oidc-discovery-provider \
+  --kubeconfig="${CLUSTER_A_KUBECONFIG}" -n ${ZTWIM_NS} --timeout=300s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>spire-server</codeph> StatefulSet to become ready on Cluster B by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc rollout status statefulset/spire-server --kubeconfig="${CLUSTER_B_KUBECONFIG}" -n ${ZTWIM_NS} --timeout=300s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>spire-agent</codeph> DaemonSet to become ready on Cluster B by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc rollout status daemonset/spire-agent --kubeconfig="${CLUSTER_B_KUBECONFIG}" -n ${ZTWIM_NS} --timeout=300s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>spire-spiffe-csi-driver</codeph> DaemonSet to become ready on Cluster B by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc rollout status daemonset/spire-spiffe-csi-driver --kubeconfig="${CLUSTER_B_KUBECONFIG}" -n ${ZTWIM_NS} --timeout=300s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>spire-spiffe-oidc-discovery-provider</codeph> deployment to become available on Cluster B by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc wait --for=condition=Available deployment/spire-spiffe-oidc-discovery-provider \
+  --kubeconfig="${CLUSTER_B_KUBECONFIG}" -n ${ZTWIM_NS} --timeout=300s</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the SDS configuration is available on Cluster A by running the following command:
+<codeblock outputclass="language-terminal">$ oc get cm spire-agent --kubeconfig="${CLUSTER_A_KUBECONFIG}" -n "${ZTWIM_NS}" \
+  -o jsonpath='{.data.agent\.conf}' | grep -A5 '"sds"'</codeblock></li>
+        <li>Verify that the SDS configuration is available on Cluster B by running the following command:
+<codeblock outputclass="language-terminal">$ oc get cm spire-agent --kubeconfig="${CLUSTER_B_KUBECONFIG}" -n "${ZTWIM_NS}" \
+  -o jsonpath='{.data.agent\.conf}' | grep -A5 '"sds"'</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">"sds": {
+  "default_all_bundles_name": "ROOTCA",
+  "default_bundle_name": "null"
+},</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

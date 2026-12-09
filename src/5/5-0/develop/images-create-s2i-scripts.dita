@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="images-create-s2i-scripts">
+  <title>How to write source-to-image scripts</title>
+  <shortdesc>Define mandatory Source-to-image (S2I) scripts, such as <codeph>assemble</codeph> and <codeph>run</codeph> to enable OpenShift Container Platform to build, customize, and execute highly reproducible container images.</shortdesc>
+  <conbody>
+    <p>You can write S2I scripts in any programming language, as long as the scripts are executable inside the builder image. S2I supports multiple options providing <codeph>assemble</codeph>/<codeph>run</codeph>/<codeph>save-artifacts</codeph> scripts. All of these locations are checked on each build in the following order:</p>
+    <ol>
+      <li>A script specified in the build configuration.</li>
+      <li>A script found in the application source <codeph>.s2i/bin</codeph> directory.</li>
+      <li>A script found at the default image URL with the <codeph>io.openshift.s2i.scripts-url</codeph> label.</li>
+    </ol>
+    <p>Both the <codeph>io.openshift.s2i.scripts-url</codeph> label specified in the image and the script specified in a build configuration can take one of the following forms:</p>
+    <ul>
+      <li><codeph>image:///path_to_scripts_dir</codeph>: absolute path inside the image to a directory where the S2I scripts are located.</li>
+      <li><codeph>file:///path_to_scripts_dir</codeph>: relative or absolute path to a directory on the host where the S2I scripts are located.</li>
+      <li><codeph>http(s)://path_to_scripts_dir</codeph>: URL to a directory where the S2I scripts are located.</li>
+    </ul>
+    <table>
+      <title>S2I scripts</title>
+      <tgroup cols="2">
+        <colspec colname="col_1" colwidth="27.2727*"/>
+        <colspec colname="col_2" colwidth="72.7273*"/>
+        <thead>
+          <row>
+            <entry>Script</entry>
+            <entry>Description</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>
+              <p>
+                <codeph>assemble</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>The <codeph>assemble</codeph> script builds the application artifacts from a source and places them into appropriate directories inside the image. This script is required. The workflow for this script is:</p>
+              <ol>
+                <li>Optional: Restore build artifacts. If you want to support incremental builds, make sure to define <codeph>save-artifacts</codeph> as well.</li>
+                <li>Place the application source in the desired location.</li>
+                <li>Build the application artifacts.</li>
+                <li>Install the artifacts into locations appropriate for them to run.</li>
+              </ol>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>run</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>The <codeph>run</codeph> script executes your application. This script is required.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>save-artifacts</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>The <codeph>save-artifacts</codeph> script gathers all dependencies that can speed up the build processes that follow. This script is optional. For example:</p>
+              <ul>
+                <li>For Ruby, <codeph>gems</codeph> installed by Bundler.</li>
+                <li>For Java, <codeph>.m2</codeph> contents.</li>
+              </ul>
+              <p>These dependencies are gathered into a <codeph>tar</codeph> file and streamed to the standard output.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>usage</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>The <codeph>usage</codeph> script allows you to inform the user how to properly use your image. This script is optional.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>test/run</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>The <codeph>test/run</codeph> script allows you to create a process to check if the image is working correctly. This script is optional. The proposed flow of that process is:</p>
+              <ol>
+                <li>Build the image.</li>
+                <li>Run the image to verify the <codeph>usage</codeph> script.</li>
+                <li>Run <codeph>s2i build</codeph> to verify the <codeph>assemble</codeph> script.</li>
+                <li>Optional: Run <codeph>s2i build</codeph> again to verify the <codeph>save-artifacts</codeph> and <codeph>assemble</codeph> scripts save and restore artifacts functionality.</li>
+                <li>Run the image to verify the test application is working.</li>
+              </ol>
+              <note type="note">
+                <p>The suggested location to put the test application built by your <codeph>test/run</codeph> script is the <codeph>test/test-app</codeph> directory in your image repository.</p>
+              </note>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+    <p>
+      <b>Example S2I scripts</b>
+    </p>
+    <p>The following example S2I scripts are written in Bash. Each example assumes its <codeph>tar</codeph> contents are unpacked into the <codeph>/tmp/s2i</codeph> directory.</p>
+    <p>
+      <b><codeph>assemble</codeph> script:</b>
+    </p>
+    <codeblock outputclass="language-bash">#!/bin/bash
+
+# restore build artifacts
+if [ "$(ls /tmp/s2i/artifacts/ 2&gt;/dev/null)" ]; then
+    mv /tmp/s2i/artifacts/* $HOME/.
+fi
+
+# move the application source
+mv /tmp/s2i/src $HOME/src
+
+# build application artifacts
+pushd ${HOME}
+make all
+
+# install the artifacts
+make install
+popd</codeblock>
+    <p>
+      <b><codeph>run</codeph> script:</b>
+    </p>
+    <codeblock outputclass="language-bash">#!/bin/bash
+
+# run the application
+/opt/application/run.sh</codeblock>
+    <p>
+      <b><codeph>save-artifacts</codeph> script:</b>
+    </p>
+    <codeblock outputclass="language-bash">#!/bin/bash
+
+pushd ${HOME}
+if [ -d deps ]; then
+    # all deps contents to tar stream
+    tar cf - deps
+fi
+popd</codeblock>
+    <p>
+      <b><codeph>usage</codeph> script:</b>
+    </p>
+    <codeblock outputclass="language-bash">#!/bin/bash
+
+# inform the user how to use the image
+cat &lt;&lt;EOF
+This is a S2I sample builder image, to use it, install
+https://github.com/openshift/source-to-image
+EOF</codeblock>
+  </conbody>
+  <related-links>
+    <link format="html" href="https://blog.openshift.com/create-s2i-builder-image/" scope="external">
+      <linktext>S2I Image Creation Tutorial</linktext>
+    </link>
+  </related-links>
+</concept>

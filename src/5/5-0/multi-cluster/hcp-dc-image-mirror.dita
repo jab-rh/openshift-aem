@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-dc-image-mirror">
+  <title>Configuring image mirroring for hosted control planes in a disconnected environment</title>
+  <shortdesc>Image mirroring is the process of fetching images from external registries, such as <codeph>registry.redhat.com</codeph> or <codeph>quay.io</codeph>, and storing them in your private registry.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Ensure that the registry server is running before you start the mirroring process.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>In the following procedure, the <codeph>oc-mirror</codeph> tool is used, which is a binary that uses the <codeph>ImageSetConfiguration</codeph> object. In the file, you can specify the following information:</p>
+      <ul>
+        <li>The OpenShift Container Platform versions to mirror. The versions are in <codeph>quay.io</codeph>.</li>
+        <li>The additional Operators to mirror. Select packages individually.</li>
+        <li>The extra images that you want to add to the repository.</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Ensure that your <codeph>${HOME}/.docker/config.json</codeph> file is updated with the registries that you are going to mirror from and with the private registry that you plan to push the images to.</cmd>
+      </step>
+      <step>
+        <cmd>By using the following example, create an <codeph>ImageSetConfiguration</codeph> object to use for mirroring. Replace values as needed to match your environment:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: mirror.openshift.io/v2alpha1
+kind: ImageSetConfiguration
+mirror:
+  platform:
+    channels:
+    - name: candidate-5.0
+      minVersion: &lt;4.x.y-build&gt;
+      maxVersion: &lt;4.x.y-build&gt;
+      type: ocp
+    kubeVirtContainer: true
+    graph: true
+  operators:
+  - catalog: registry.redhat.io/redhat/redhat-operator-index:v5.0
+    packages:
+    - name: lvms-operator
+    - name: local-storage-operator
+    - name: odf-csi-addons-operator
+    - name: odf-operator
+    - name: mcg-operator
+    - name: ocs-operator
+    - name: metallb-operator
+    - name: kubevirt-hyperconverged</codeblock>
+          <ul>
+            <li><codeph>mirror.platform.channels.minVersion</codeph> specifies the supported OpenShift Container Platform version you want to use.</li>
+            <li><codeph>mirror.platform.channels.maxVersion</codeph> specifies the supported (product-title) version you want to use.</li>
+            <li><codeph>kubeVirtContainer</codeph> specifies whether you want to also mirror to the container disk image for the Red Hat Enterprise Linux CoreOS (RHCOS) boot image for the KubeVirt provider. This flag is optional. It is available with oc-mirror v2 only.</li>
+            <li><codeph>mirror.operators.packages.name: kubevirt-hyperconverged</codeph> must be included for deployments that use the KubeVirt provider.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Start the mirroring process by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc-mirror --v2 --config imagesetconfig.yaml \
+  --workspace file://mirror-file docker://&lt;registry&gt;</codeblock>
+          <p>After the mirroring process is finished, you have a new folder named <codeph>mirror-file</codeph>, which contains the <codeph>ImageDigestMirrorSet</codeph> (IDMS), <codeph>ImageTagMirrorSet</codeph> (ITMS), and the catalog sources to apply on the hosted cluster.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Mirror the nightly or CI versions of OpenShift Container Platform by configuring the <codeph>imagesetconfig.yaml</codeph> file as follows:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: mirror.openshift.io/v2alpha1
+kind: ImageSetConfiguration
+mirror:
+  platform:
+    graph: true
+    release: registry.ci.openshift.org/ocp/release:&lt;4.x.y-build&gt;
+    kubeVirtContainer: true
+# ...</codeblock>
+          <ul>
+            <li><codeph>mirror.platform.release</codeph> specifies the supported OpenShift Container Platform version you want to use.</li>
+            <li><codeph>mirror.platform.kubeVirtContainer</codeph> specifies that you want to also mirror the container disk image for the Red Hat Enterprise Linux CoreOS (RHCOS) boot image for the KubeVirt provider. This flag is available with oc-mirror v2 only.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>If you have a partially disconnected environment, mirror the images from the image set configuration to a registry by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc mirror -c imagesetconfig.yaml \
+  --workspace file://&lt;file_path&gt; docker://&lt;mirror_registry_url&gt; --v2</codeblock>
+          <p>For more information, see "Mirroring an image set in a partially disconnected environment".</p>
+        </info>
+      </step>
+      <step>
+        <cmd>If you have a fully disconnected environment, complete the following steps:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Mirror the images from the specified image set configuration to the disk by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc mirror -c imagesetconfig.yaml file://&lt;file_path&gt; --v2</codeblock>
+              <p>For more information, see "Mirroring an image set in a fully disconnected environment".</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Process the image set file on the disk and mirror the contents to a target mirror registry by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc mirror -c imagesetconfig.yaml \
+  --from file://&lt;file_path&gt; docker://&lt;mirror_registry_url&gt; --v2</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Mirror the latest multicluster engine Operator images by following the steps in "Install on disconnected networks".</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

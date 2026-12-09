@@ -1,0 +1,341 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ai-adding-worker-nodes-to-cluster">
+  <title>Adding worker nodes using the Assisted Installer REST API</title>
+  <shortdesc>You can add worker nodes to clusters by writing command-line commands against the Assisted Installer REST API. This method provides an alternative to using the web console.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the OpenShift Cluster Manager CLI (<codeph>ocm</codeph>).</li>
+        <li>Log in to <xref format="html" href="https://console.redhat.com/openshift" scope="external">OpenShift Cluster Manager</xref> as a user with cluster creation privileges.</li>
+        <li>Install <codeph>jq</codeph>.</li>
+        <li>Ensure that all the required DNS records exist for the cluster that you are adding the worker node to.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Authenticate against the Assisted Installer REST API and generate a JSON web token (JWT) for your session. The generated JWT token is valid for 15 minutes only.</cmd>
+      </step>
+      <step>
+        <cmd>Set the <codeph>$API_URL</codeph> variable by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export API_URL=&lt;api_url&gt;</codeblock>
+          <p>Replace <codeph>&lt;api_url&gt;</codeph> with the Assisted Installer API URL, for example, <codeph><xref format="html" href="https://api.openshift.com" scope="external">https://api.openshift.com</xref></codeph></p>
+        </info>
+      </step>
+      <step>
+        <cmd>Import the single-node OpenShift cluster by running the following commands:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Set the <codeph>$OPENSHIFT_CLUSTER_ID</codeph> variable. Log in to the cluster and run the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export OPENSHIFT_CLUSTER_ID=$(oc get clusterversion -o jsonpath='{.items[].spec.clusterID}')</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Set the <codeph>$CLUSTER_REQUEST</codeph> variable that is used to import the cluster:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export CLUSTER_REQUEST=$(jq --null-input --arg openshift_cluster_id "$OPENSHIFT_CLUSTER_ID" '{
+  "api_vip_dnsname": "&lt;api_vip&gt;",
+  "openshift_cluster_id": $openshift_cluster_id,
+  "name": "&lt;openshift_cluster_name&gt;"
+}')</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;api_vip&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the hostname for the cluster’s API server. This can be the DNS domain for the API server or the IP address of the single node which the worker node can reach. For example, <codeph>api.compute-1.example.com</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;openshift_cluster_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the plain text name for the cluster. The cluster name should match the cluster name that was set during the Day 1 cluster installation.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Import the cluster and set the <codeph>$CLUSTER_ID</codeph> variable. Run the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ CLUSTER_ID=$(curl "$API_URL/api/assisted-install/v2/clusters/import" -H "Authorization: Bearer ${JWT_TOKEN}" -H 'accept: application/json' -H 'Content-Type: application/json' \
+  -d "$CLUSTER_REQUEST" | tee /dev/stderr | jq -r '.id')</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Generate the <codeph>InfraEnv</codeph> resource for the cluster and set the <codeph>$INFRA_ENV_ID</codeph> variable by running the following commands:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Download the <xref format="html" href="https://console.redhat.com/openshift/install/pull-secret" scope="external">pull secret from Red Hat OpenShift Cluster Manager</xref>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Set the <codeph>$INFRA_ENV_REQUEST</codeph> variable:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">export INFRA_ENV_REQUEST=$(jq --null-input \
+    --slurpfile pull_secret &lt;path_to_pull_secret_file&gt; \//
+    --arg ssh_pub_key "$(cat &lt;path_to_ssh_pub_key&gt;)" \//
+    --arg cluster_id "$CLUSTER_ID" '{
+  "name": "&lt;infraenv_name&gt;",
+  "pull_secret": $pull_secret[0] | tojson,
+  "cluster_id": $cluster_id,
+  "ssh_authorized_key": $ssh_pub_key,
+  "image_type": "&lt;iso_image_type&gt;"
+}')</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;path_to_pull_secret_file&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the path to the local file containing the downloaded <xref format="html" href="https://console.redhat.com/openshift/install/pull-secret" scope="external">pull secret from Red Hat OpenShift Cluster Manager</xref>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;path_to_ssh_pub_key&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the path to the public SSH key required to access the host. If you do not set this value, you cannot access the host while in discovery mode.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;infraenv_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the plain text name for the <codeph>InfraEnv</codeph> resource.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;iso_image_type&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the ISO image type, either <codeph>full-iso</codeph> or <codeph>minimal-iso</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Post the <codeph>$INFRA_ENV_REQUEST</codeph> to the <xref format="html" href="https://api.openshift.com/?urls.primaryName=assisted-service%20service#/installer/RegisterInfraEnv" scope="external">/v2/infra-envs</xref> API and set the <codeph>$INFRA_ENV_ID</codeph> variable:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ INFRA_ENV_ID=$(curl "$API_URL/api/assisted-install/v2/infra-envs" -H "Authorization: Bearer ${JWT_TOKEN}" -H 'accept: application/json' -H 'Content-Type: application/json' -d "$INFRA_ENV_REQUEST" | tee /dev/stderr | jq -r '.id')</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Get the URL of the discovery ISO for the cluster worker node by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -s "$API_URL/api/assisted-install/v2/infra-envs/$INFRA_ENV_ID" -H "Authorization: Bearer ${JWT_TOKEN}" | jq -r '.download_url'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">https://api.openshift.com/api/assisted-images/images/41b91e72-c33e-42ee-b80f-b5c5bbf6431a?arch=x86_64&amp;image_token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE2NTYwMjYzNzEsInN1YiI6IjQxYjkxZTcyLWMzM2UtNDJlZS1iODBmLWI1YzViYmY2NDMxYSJ9.1EX_VGaMNejMhrAvVRBS7PDPIQtbOOc8LtG8OukE1a4&amp;type=minimal-iso&amp;version=$VERSION</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Download the ISO:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -L -s '&lt;iso_url&gt;' --output rhcos-live-minimal.iso</codeblock>
+          <p>Replace <codeph>&lt;iso_url&gt;</codeph> with the URL for the ISO from the previous step.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Boot the new worker host from the downloaded <codeph>rhcos-live-minimal.iso</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Get the list of hosts in the cluster that are <i>not</i> installed. Keep running the following command until the new host shows up:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -s "$API_URL/api/assisted-install/v2/clusters/$CLUSTER_ID" -H "Authorization: Bearer ${JWT_TOKEN}" | jq -r '.hosts[] | select(.status != "installed").id'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">2294ba03-c264-4f11-ac08-2f1bb2f8c296</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the <codeph>$HOST_ID</codeph> variable for the new worker node, for example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ HOST_ID=&lt;host_id&gt;</codeblock>
+          <p>Replace <codeph>&lt;host_id&gt;</codeph> with the host ID from the previous step.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check that the host is ready to install by running the following command:
+</cmd>
+        <info>
+          <note type="note">
+            <p>Ensure that you copy the entire command including the complete <codeph>jq</codeph> expression.</p>
+          </note>
+          <codeblock outputclass="language-terminal">$ curl -s $API_URL/api/assisted-install/v2/clusters/$CLUSTER_ID -H "Authorization: Bearer ${JWT_TOKEN}" | jq '
+def host_name($host):
+    if (.suggested_hostname // "") == "" then
+        if (.inventory // "") == "" then
+            "Unknown hostname, please wait"
+        else
+            .inventory | fromjson | .hostname
+        end
+    else
+        .suggested_hostname
+    end;
+
+def is_notable($validation):
+    ["failure", "pending", "error"] | any(. == $validation.status);
+
+def notable_validations($validations_info):
+    [
+        $validations_info // "{}"
+        | fromjson
+        | to_entries[].value[]
+        | select(is_notable(.))
+    ];
+
+{
+    "Hosts validations": {
+        "Hosts": [
+            .hosts[]
+            | select(.status != "installed")
+            | {
+                "id": .id,
+                "name": host_name(.),
+                "status": .status,
+                "notable_validations": notable_validations(.validations_info)
+            }
+        ]
+    },
+    "Cluster validations info": {
+        "notable_validations": notable_validations(.validations_info)
+    }
+}
+' -r</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">{
+  "Hosts validations": {
+    "Hosts": [
+      {
+        "id": "97ec378c-3568-460c-bc22-df54534ff08f",
+        "name": "localhost.localdomain",
+        "status": "insufficient",
+        "notable_validations": [
+          {
+            "id": "ntp-synced",
+            "status": "failure",
+            "message": "Host couldn't synchronize with any NTP server"
+          },
+          {
+            "id": "api-domain-name-resolved-correctly",
+            "status": "error",
+            "message": "Parse error for domain name resolutions result"
+          },
+          {
+            "id": "api-int-domain-name-resolved-correctly",
+            "status": "error",
+            "message": "Parse error for domain name resolutions result"
+          },
+          {
+            "id": "apps-domain-name-resolved-correctly",
+            "status": "error",
+            "message": "Parse error for domain name resolutions result"
+          }
+        ]
+      }
+    ]
+  },
+  "Cluster validations info": {
+    "notable_validations": []
+  }
+}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>When the previous command shows that the host is ready, start the installation using the <xref format="html" href="https://api.openshift.com/?urls.primaryName=assisted-service%20service#/installer/v2InstallHost" scope="external">/v2/infra-envs/{infra_env_id}/hosts/{host_id}/actions/install</xref> API by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -X POST -s "$API_URL/api/assisted-install/v2/infra-envs/$INFRA_ENV_ID/hosts/$HOST_ID/actions/install"  -H "Authorization: Bearer ${JWT_TOKEN}"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>As the installation proceeds, the installation generates pending certificate signing requests (CSRs) for the worker node.
+</cmd>
+        <info>
+          <note type="important">
+            <p>You must approve the CSRs to complete the installation.</p>
+          </note>
+          <p>Keep running the following API call to monitor the cluster installation:</p>
+          <codeblock outputclass="language-terminal">$ curl -s "$API_URL/api/assisted-install/v2/clusters/$CLUSTER_ID" -H "Authorization: Bearer ${JWT_TOKEN}" | jq '{
+    "Cluster day-2 hosts":
+        [
+            .hosts[]
+            | select(.status != "installed")
+            | {id, requested_hostname, status, status_info, progress, status_updated_at, updated_at, infra_env_id, cluster_id, created_at}
+        ]
+}'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">{
+  "Cluster day-2 hosts": [
+    {
+      "id": "a1c52dde-3432-4f59-b2ae-0a530c851480",
+      "requested_hostname": "control-plane-1",
+      "status": "added-to-existing-cluster",
+      "status_info": "Host has rebooted and no further updates will be posted. Please check console for progress and to possibly approve pending CSRs",
+      "progress": {
+        "current_stage": "Done",
+        "installation_percentage": 100,
+        "stage_started_at": "2022-07-08T10:56:20.476Z",
+        "stage_updated_at": "2022-07-08T10:56:20.476Z"
+      },
+      "status_updated_at": "2022-07-08T10:56:20.476Z",
+      "updated_at": "2022-07-08T10:57:15.306369Z",
+      "infra_env_id": "b74ec0c3-d5b5-4717-a866-5b6854791bd3",
+      "cluster_id": "8f721322-419d-4eed-aa5b-61b50ea586ae",
+      "created_at": "2022-07-06T22:54:57.161614Z"
+    }
+  ]
+}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Run the following command to see all the events for the cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -s "$API_URL/api/assisted-install/v2/events?cluster_id=$CLUSTER_ID" -H "Authorization: Bearer ${JWT_TOKEN}" | jq -c '.[] | {severity, message, event_time, host_id}'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">{"severity":"info","message":"Host compute-0: updated status from insufficient to known (Host is ready to be installed)","event_time":"2022-07-08T11:21:46.346Z","host_id":"9d7b3b44-1125-4ad0-9b14-76550087b445"}
+{"severity":"info","message":"Host compute-0: updated status from known to installing (Installation is in progress)","event_time":"2022-07-08T11:28:28.647Z","host_id":"9d7b3b44-1125-4ad0-9b14-76550087b445"}
+{"severity":"info","message":"Host compute-0: updated status from installing to installing-in-progress (Starting installation)","event_time":"2022-07-08T11:28:52.068Z","host_id":"9d7b3b44-1125-4ad0-9b14-76550087b445"}
+{"severity":"info","message":"Uploaded logs for host compute-0 cluster 8f721322-419d-4eed-aa5b-61b50ea586ae","event_time":"2022-07-08T11:29:47.802Z","host_id":"9d7b3b44-1125-4ad0-9b14-76550087b445"}
+{"severity":"info","message":"Host compute-0: updated status from installing-in-progress to added-to-existing-cluster (Host has rebooted and no further updates will be posted. Please check console for progress and to possibly approve pending CSRs)","event_time":"2022-07-08T11:29:48.259Z","host_id":"9d7b3b44-1125-4ad0-9b14-76550087b445"}
+{"severity":"info","message":"Host: compute-0, reached installation stage Rebooting","event_time":"2022-07-08T11:29:48.261Z","host_id":"9d7b3b44-1125-4ad0-9b14-76550087b445"}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Log in to the cluster and approve the pending CSRs to complete the installation.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Check that the new worker node was successfully added to the cluster with a status of <codeph>Ready</codeph>:
+<codeblock outputclass="language-terminal">$ oc get nodes</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                           STATUS   ROLES           AGE   VERSION
+control-plane-1.example.com    Ready    master,worker   56m   v1.36.3
+compute-1.example.com          Ready    worker          11m   v1.36.3</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

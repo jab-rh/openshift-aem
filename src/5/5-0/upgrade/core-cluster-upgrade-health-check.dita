@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="core-cluster-upgrade-health-check">
+  <title>Performing health checks before cluster updates</title>
+  <shortdesc>You can perform comprehensive health checks before updating clusters to ensure cluster components are ready for the update.
+These checks validate cluster Operators, etcd health, storage systems, network connectivity, and custom resources specific to your deployment.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to target clusters with cluster-admin privileges.</li>
+        <li>The <codeph>oc</codeph> CLI tool is installed and configured for the target cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Complete these health checks before starting any cluster update to minimize the risk of update failures.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Verify control plane node readiness by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes -l node-role.kubernetes.io/master=</codeblock>
+          <p>The following example shows the output:</p>
+          <codeblock outputclass="language-terminal">NAME                   STATUS   ROLES                  AGE   VERSION
+master-0.example.com   Ready    control-plane,master   30d   v1.33.0
+master-1.example.com   Ready    control-plane,master   30d   v1.33.0
+master-2.example.com   Ready    control-plane,master   30d   v1.33.0</codeblock>
+          <p>All control plane nodes must show <codeph>Ready</codeph> status with no <codeph>SchedulingDisabled</codeph> notation.
+If any nodes show <codeph>NotReady</codeph> or <codeph>SchedulingDisabled</codeph>, investigate and resolve before updating.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify worker node readiness by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes -l node-role.kubernetes.io/worker=</codeblock>
+          <p>All worker nodes must show <codeph>Ready</codeph> status.
+If any nodes show <codeph>NotReady</codeph> or <codeph>SchedulingDisabled</codeph>, investigate and resolve before updating.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check cluster Operator status by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get co</codeblock>
+          <p>The following example shows the output:</p>
+          <codeblock outputclass="language-terminal">NAME                                       VERSION   AVAILABLE   PROGRESSING   DEGRADED   SINCE   MESSAGE
+authentication                             4.20.0    True        False         False      30d
+cloud-controller-manager                   4.20.0    True        False         False      30d
+cluster-autoscaler                         4.20.0    True        False         False      30d</codeblock>
+          <p>All cluster Operators must show the following:</p>
+          <div>
+            <ul>
+              <li><codeph>AVAILABLE</codeph>: <codeph>True</codeph></li>
+              <li><codeph>PROGRESSING</codeph>: <codeph>False</codeph></li>
+              <li><codeph>DEGRADED</codeph>: <codeph>False</codeph></li>
+            </ul>
+          </div>
+          <p>If any Operator is degraded or progressing, resolve the issue before proceeding.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify etcd cluster health by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get etcd -o=jsonpath='{range .items[0].status.conditions[?(@.type=="EtcdMembersAvailable")]}{.message}{"\n"}{end}'</codeblock>
+          <p>The following example shows the output:</p>
+          <codeblock outputclass="language-terminal">3 members are available</codeblock>
+          <p>All etcd members must be available.
+If the output indicates unhealthy members, investigate etcd pod logs before updating.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check your backup storage location for an etcd backup created within the past 24 hours.
+</cmd>
+        <info>
+          <p>If no recent backup exists, create an etcd backup before proceeding.
+For more information, see "Backing up etcd" in the "Additional resources" section.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify machine config pool status by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get mcp</codeblock>
+          <p>The following example shows the output:</p>
+          <codeblock outputclass="language-terminal">NAME     CONFIG                                             UPDATED   UPDATING   DEGRADED   MACHINECOUNT   READYMACHINECOUNT   UPDATEDMACHINECOUNT   DEGRADEDMACHINECOUNT   AGE
+master   rendered-master-abc123                             True      False      False      3              3                   3                     0                      30d
+worker   rendered-worker-def456                             True      False      False      3              3                   3                     0                      30d</codeblock>
+          <p>All machine config pools must show the following:</p>
+          <div>
+            <ul>
+              <li><codeph>UPDATED</codeph>: <codeph>True</codeph></li>
+              <li><codeph>UPDATING</codeph>: <codeph>False</codeph></li>
+              <li><codeph>DEGRADED</codeph>: <codeph>False</codeph></li>
+              <li><codeph>MACHINECOUNT</codeph> must equal <codeph>READYMACHINECOUNT</codeph> and <codeph>UPDATEDMACHINECOUNT</codeph></li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify persistent volume health by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pv</codeblock>
+          <p>All persistent volumes must show <codeph>Bound</codeph> or <codeph>Available</codeph> status.
+Persistent volumes must not show <codeph>Failed</codeph> status.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that a default storage class exists by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get storageclass</codeblock>
+          <p>At least one storage class must be marked as <codeph>(default)</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>If your cluster uses SR-IOV, verify network node policies by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get sriovnetworknodepolicy -n openshift-sriov-network-operator</codeblock>
+          <p>All SR-IOV network node policies must show <codeph>Succeeded</codeph> or <codeph>InProgress</codeph> state.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify OLM Operator health by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get csv -A</codeblock>
+          <p>All <codeph>ClusterServiceVersions</codeph> must show <codeph>Succeeded</codeph> phase.
+If any Operators show <codeph>Failed</codeph> or <codeph>Installing</codeph> phase, investigate before updating.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that no pods are in an unexpected state by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pod -A | grep -E -i -v 'complete|running'</codeblock>
+          <p>The command must produce no output.
+If any pods are listed, review their status before updating.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that pod disruption budgets (PDBs) are configured for all critical cloud-native network function (CNF) workloads by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pdb -A</codeblock>
+          <p>The following example shows the output:</p>
+          <codeblock outputclass="language-terminal">NAME                    MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+cnf-workload-pdb        2               N/A               1                     30d</codeblock>
+          <p>PDBs must allow at least one disruption. Setting <codeph>minAvailable</codeph> to 100% of replicas blocks node drains during updates.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check <codeph>PerformanceProfile</codeph> status by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get performanceprofile</codeblock>
+          <p>The following example shows the output:</p>
+          <codeblock outputclass="language-terminal">NAME               AGE
+core-performance   30d</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the <codeph>PerformanceProfile</codeph> shows <codeph>Applied</codeph> status by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get performanceprofile core-performance -o jsonpath='{.status.conditions[?(@.type=="Applied")].status}'</codeblock>
+          <p>The output must be <codeph>True</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify API server responsiveness by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc version</codeblock>
+          <p>The command should complete within a few seconds.
+If the API server is slow to respond, investigate before updating.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify certificate validity by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-kube-apiserver-operator get secret kube-apiserver-to-kubelet-signer -o jsonpath='{.metadata.annotations.auth\.openshift\.io/certificate-not-after}'</codeblock>
+          <p>Certificates that expire within 30 days must be renewed before updating.
+If <codeph>cert-manager</codeph> is installed in the cluster, you can also run <codeph>oc get certificates -A</codeph> to check additional managed certificates.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check CPU and memory utilization on nodes by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm top nodes</codeblock>
+          <p>The following example shows the output:</p>
+          <codeblock outputclass="language-terminal">NAME                   CPU(cores)   CPU%   MEMORY(bytes)   MEMORY%
+master-0.example.com   500m         25%    8Gi             50%
+worker-0.example.com   1000m        50%    16Gi            60%</codeblock>
+          <p>Nodes should have sufficient headroom for rolling updates.
+CPU usage should be below 80%, and memory usage should be below 85%.</p>
+        </info>
+      </step>
+    </steps>
+    <tasktroubleshooting>
+      <ul>
+        <li>If cluster Operators are degraded, check Operator logs by running the following command:
+<codeblock outputclass="language-terminal">$ oc logs -n openshift-&lt;operator_namespace&gt; &lt;operator_pod_name&gt;</codeblock></li>
+        <li>If etcd members are unhealthy, investigate etcd pod logs by running the following command:
+<codeblock outputclass="language-terminal">$ oc logs -n openshift-etcd &lt;etcd_pod_name&gt;</codeblock></li>
+        <li>If PDBs block updates, review PDB configuration to ensure they allow sufficient disruptions.</li>
+        <li>If nodes show <codeph>NotReady</codeph> status, check the node conditions by running the following command:
+<codeblock outputclass="language-terminal">$ oc describe node &lt;node_name&gt; | grep -A 10 Conditions</codeblock><p>Check kubelet logs by running the following command:</p><codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt; -- chroot /host journalctl -u kubelet</codeblock><p>Common causes for <codeph>NotReady</codeph> nodes include disk pressure, memory pressure, and network connectivity issues.</p></li>
+      </ul>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-dpt-use-case-bsl-spec">
+  <title>Run a data protection test by configuring a backup storage location specification</title>
+  <shortdesc>Configure and run the <codeph>DataProtectionTest</codeph> (DPT) custom resource (CR) by specifying an inline backup storage location (BSL) specification instead of referencing an existing BSL name. This helps you test data upload performance and CSI snapshot readiness without creating a separate BSL resource.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have logged in to the OpenShift Container Platform cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have installed the OADP Operator.</li>
+        <li>You have created the <codeph>DataProtectionApplication</codeph> (DPA) CR.</li>
+        <li>You have configured a bucket to store the backups.</li>
+        <li>You have created the <codeph>Secret</codeph> object to access the bucket storage.</li>
+        <li>You have an application with persistent volume claims (PVCs) running in a separate namespace.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a manifest file for the DPT CR as shown in the example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionTest
+metadata:
+  name: dpt-sample
+  namespace: openshift-adp
+spec:
+  backupLocationSpec:
+    provider: aws
+    default: true
+    objectStorage:
+      bucket: sample-bucket
+      prefix: velero
+    config:
+      region: us-east-1
+      profile: "default"
+      insecureSkipTLSVerify: "true"
+      s3Url: "https://s3.amazonaws.com/sample-bucket"
+    credential:
+      name: cloud-credentials
+      key: cloud
+  uploadSpeedTestConfig:
+    fileSize: 50MB
+    timeout: 120s
+  csiVolumeSnapshotTestConfigs:
+    - volumeSnapshotSource:
+        persistentVolumeClaimName: mongo
+        persistentVolumeClaimNamespace: mongo-persistent
+      snapshotClassName: csi-snapclass
+      timeout: 2m
+  forceRun: true
+  skipTLSVerify: true</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>backupLocationSpec</codeph>
+              </dt>
+              <dd>Configures the BSL spec by specifying details such as the cloud provider.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>sample-bucket</codeph>
+              </dt>
+              <dd>Specifies the bucket name. In this example, the bucket name is <codeph>sample-bucket</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>us-east-1</codeph>
+              </dt>
+              <dd>Specifies the cloud provider region.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>credential</codeph>
+              </dt>
+              <dd>Specifies the cloud credentials for the storage bucket.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>uploadSpeedTestConfig</codeph>
+              </dt>
+              <dd>(Optional) Configures the upload speed test by setting the <codeph>fileSize</codeph> and <codeph>timeout</codeph> fields.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>csiVolumeSnapshotTestConfigs</codeph>
+              </dt>
+              <dd>Configures the CSI volume snapshot test.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>skipTLSVerify</codeph>
+              </dt>
+              <dd>Set to <codeph>true</codeph> to skip the TLS certificate validation during the DPT CR run.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the DPT CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;dpt_file_name&gt;</codeblock>
+          <p>Replace <codeph>&lt;dpt_file_name&gt;</codeph> with the file name of the DPT manifest.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the phase of the DPT CR is <codeph>Complete</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ oc get dpt dpt-sample</codeblock><p>The example output is as following:</p><codeblock outputclass="language-terminal">NAME         PHASE      LASTTESTED   UPLOADSPEED(MBPS)   ENCRYPTION   VERSIONING   SNAPSHOTS    AGE
+dpt-sample   Complete   17m          546                 AES256       Enabled      2/2 passed   17m</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

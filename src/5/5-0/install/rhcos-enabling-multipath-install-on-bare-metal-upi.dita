@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="rhcos-enabling-multipath_install-on-bare-metal-upi">
+  <title>Enabling multipathing with kernel arguments on RHCOS</title>
+  <shortdesc>RHCOS supports multipathing on the primary disk, allowing stronger resilience to hardware failure to achieve higher host availability.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have created the Ignition config files for your cluster.</li>
+        <li>You have reviewed <i>Installing RHCOS and starting the OpenShift Container Platform bootstrap process</i>.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can enable multipathing at installation time for nodes that were provisioned in OpenShift Container Platform 4.8 or later. While postinstallation support is available by activating multipathing through the machine config, Red Hat recommends enabling multipathing during installation.</p>
+      <p>In setups where any I/O to non-optimized paths results in I/O system errors, you must enable multipathing at installation time.</p>
+      <note type="important">
+        <p>On IBM Z® and IBM® LinuxONE, you can enable multipathing only if you configured your cluster for it during installation. For more information, see "Installing RHCOS and starting the OpenShift Container Platform bootstrap process" in <i>Installing a cluster with z/VM on IBM Z® and IBM® LinuxONE</i>.</p>
+      </note>
+      <p>The following procedure enables multipath at installation time and appends kernel arguments to the <codeph>coreos-installer install</codeph> command so that the installed system itself will use multipath beginning from the first boot.</p>
+      <note type="note">
+        <p>OpenShift Container Platform does not support enabling multipathing as a day-2 activity on nodes that have been upgraded from 4.6 or earlier.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>To enable multipath and start the <codeph>multipathd</codeph> daemon, run the following command on the installation host:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ mpathconf --enable &amp;&amp; systemctl start multipathd.service</codeblock>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Optional: If booting the PXE or ISO, you can instead enable multipath by adding <codeph>rd.multipath=default</codeph> from the kernel command line.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Append the kernel arguments by invoking the <codeph>coreos-installer</codeph> program:
+</cmd>
+        <info>
+          <ul>
+            <li>If there is only one multipath device connected to the machine, the device should be available at path <codeph>/dev/mapper/mpatha</codeph>. For example:
+<codeblock outputclass="language-terminal">$ coreos-installer install /dev/mapper/mpatha \
+--ignition-url=http://host/worker.ign \
+--append-karg rd.multipath=default \
+--append-karg root=/dev/disk/by-label/dm-mpath-root \
+--append-karg rw</codeblock><div><ul><li><codeph>/dev/mapper/mpatha</codeph>: Indicates the path of the single multipathed device.</li></ul></div></li>
+            <li>If there are multiple multipath devices connected to the machine, instead of using <codeph>/dev/mapper/mpatha</codeph>, Red Hat recommends using the World Wide Name (WWN) symlink. The symlink is available in <codeph>/dev/disk/by-id</codeph>. For example:
+<codeblock outputclass="language-terminal">$ coreos-installer install /dev/disk/by-id/wwn-&lt;wwn_ID&gt; \
+--ignition-url=http://host/worker.ign \
+--append-karg rd.multipath=default \
+--append-karg root=/dev/disk/by-label/dm-mpath-root \
+--append-karg rw</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;wwn_ID&gt;</codeph></dt><dd><p>Indicates the WWN ID of the target multipathed device. For example, <codeph>0xx194e957fcedb4841</codeph>.</p><p>This symlink can also be used as the <codeph>coreos.inst.install_dev</codeph> kernel argument when using special <codeph>coreos.inst.*</codeph> arguments to direct the live installer. For more information, see "Installing RHCOS and starting the OpenShift Container Platform bootstrap process".</p></dd></dlentry></dl></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Reboot into the installed system.</cmd>
+      </step>
+      <step>
+        <cmd>Check that the kernel arguments worked by going to one of the worker nodes and listing the kernel command-line arguments (in <codeph>/proc/cmdline</codeph> on the host):
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc debug node/ip-10-0-141-105.ec2.internal</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Starting pod/ip-10-0-141-105ec2internal-debug ...
+To use host binaries, run `chroot /host`
+
+sh-4.2# cat /host/proc/cmdline
+...
+rd.multipath=default root=/dev/disk/by-label/dm-mpath-root
+...
+
+sh-4.2# exit</codeblock>
+          <p>You should see the added kernel arguments.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

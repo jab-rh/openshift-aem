@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="installing-gcp-dedicated-manual-modes_install-on-gcp-dedicated">
+  <title>Alternatives to storing administrator-level secrets in the kube-system project</title>
+  <shortdesc>By default, administrator secrets are stored in the <codeph>kube-system</codeph> project. If you configured the <codeph>credentialsMode</codeph> parameter in the <codeph>install-config.yaml</codeph> file to <codeph>Manual</codeph>, you must manage long-term cloud credentials manually.</shortdesc>
+  <conbody>
+    <p outputclass="title">
+      <b>Procedure</b>
+    </p>
+    <ol id="manually-create-iam_install-on-gcp-dedicated">
+      <li>If you have not previously created installation manifest files, do so by running the following command:
+<codeblock outputclass="language-terminal">$ openshift-install create manifests --dir &lt;installation_directory&gt;</codeblock><p>where <codeph>&lt;installation_directory&gt;</codeph> is the directory in which the installation program creates files.</p></li>
+      <li>Set a <codeph>$RELEASE_IMAGE</codeph> variable with the release image from your installation file by running the following command:
+<codeblock outputclass="language-terminal">$ RELEASE_IMAGE=$(./openshift-install version | awk '/release image/ {print $3}')</codeblock></li>
+      <li>Extract the list of <codeph>CredentialsRequest</codeph> custom resources (CRs) from the OpenShift Container Platform release image by running the following command:
+<codeblock outputclass="language-terminal">$ oc adm release extract \
+  --from=$RELEASE_IMAGE \
+  --credentials-requests \
+  --included \
+  --install-config=&lt;path_to_directory_with_installation_configuration&gt;/install-config.yaml \
+  --to=&lt;path_to_directory_for_credentials_requests&gt;</codeblock><p>where:</p><dl><dlentry><dt><codeph>--included</codeph></dt><dd>Specifies only the manifests that your specific cluster configuration requires.</dd></dlentry><dlentry><dt><codeph>&lt;path_to_directory_with_installation_configuration&gt;</codeph></dt><dd>Specifies the location of the <codeph>install-config.yaml</codeph> file.</dd></dlentry><dlentry><dt><codeph>&lt;path_to_directory_for_credentials_requests&gt;</codeph></dt><dd><p>Specifies the path to the directory where you want to store the <codeph>CredentialsRequest</codeph> objects. If the specified directory does not exist, this command creates it.</p><p>This command creates a YAML file for each <codeph>CredentialsRequest</codeph> object.</p><p><b>Sample <codeph>CredentialsRequest</codeph> object</b></p><codeblock outputclass="language-yaml">apiVersion: cloudcredential.openshift.io/v1
+kind: CredentialsRequest
+metadata:
+  name: &lt;component_credentials_request&gt;
+  namespace: openshift-cloud-credential-operator
+  ...
+spec:
+  providerSpec:
+    apiVersion: cloudcredential.openshift.io/v1
+  ...</codeblock></dd></dlentry></dl></li>
+      <li>Create YAML files for secrets in the <codeph>openshift-install</codeph> manifests directory that you generated previously. The secrets must be stored using the namespace and secret name defined in the <codeph>spec.secretRef</codeph> for each <codeph>CredentialsRequest</codeph> object.
+<p><b>Sample <codeph>CredentialsRequest</codeph> object with secrets</b></p><codeblock outputclass="language-yaml">apiVersion: cloudcredential.openshift.io/v1
+kind: CredentialsRequest
+metadata:
+  name: &lt;component_credentials_request&gt;
+  namespace: openshift-cloud-credential-operator
+  ...
+spec:
+  providerSpec:
+    apiVersion: cloudcredential.openshift.io/v1
+      ...
+  secretRef:
+    name: &lt;component_secret&gt;
+    namespace: &lt;component_namespace&gt;
+  ...</codeblock><p><b>Sample <codeph>Secret</codeph> object</b></p><codeblock outputclass="language-yaml">apiVersion: v1
+kind: Secret
+metadata:
+  name: &lt;component_secret&gt;
+  namespace: &lt;component_namespace&gt;</codeblock><note type="important"><p>Before upgrading a cluster that uses manually maintained credentials, you must ensure that the CCO is in an upgradeable state.</p></note></li>
+    </ol>
+  </conbody>
+</concept>

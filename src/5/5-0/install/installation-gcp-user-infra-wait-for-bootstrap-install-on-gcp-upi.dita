@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-gcp-user-infra-wait-for-bootstrap_install-on-gcp-upi">
+  <title>Removing bootstrap resources in Google Cloud</title>
+  <shortdesc>After the bootstrap process completes on your Google Cloud infrastructure, you can remove the bootstrap resources to reclaim the capacity that they consume, because the cluster no longer requires them.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Ensure you defined the variables in the <i>Exporting common variables</i> and <i>Creating load balancers in Google Cloud</i> sections.</li>
+        <li>Create the bootstrap machine.</li>
+        <li>Create the control plane machines.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Change to the directory that includes the installation program and run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./openshift-install wait-for bootstrap-complete --dir &lt;installation_directory&gt; \
+    --log-level info</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;installation_directory&gt;</codeph>
+                </dt>
+                <dd>Specifies the path to the directory where you stored the installation files.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>--log-level</codeph>
+                </dt>
+                <dd>Specifies the log level. To view different installation details, specify <codeph>warn</codeph>, <codeph>debug</codeph>, or <codeph>error</codeph> instead of <codeph>info</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>If the command exits without a <codeph>FATAL</codeph> warning, your production control plane has initialized.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>To remove the bootstrap instance group from the backend services' backends, run the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud compute backend-services remove-backend ${INFRA_ID}-api-internal --region=${REGION} --instance-group=${INFRA_ID}-bootstrap-ig --instance-group-zone=${ZONE_0}</codeblock>
+          <codeblock outputclass="language-terminal">$ ingress_backendservice=$(gcloud compute backend-services list --filter="backends.group~${INFRA_ID}" --format='value(name)' | grep -v "${INFRA_ID}")</codeblock>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>If <codeph>ingress_backendservice</codeph> is not empty, run the following <codeph>describe</codeph> command for the bootstrap group:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gcloud compute backend-services describe ${ingress_backendservice} --region=${REGION}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If the <codeph>describe</codeph> command displays that the bootstrap group is one of its backends, run the following <codeph>remove-backend</codeph> command to remove the bootstrap group from the backends:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gcloud compute backend-services remove-backend ${ingress_backendservice} --region=${REGION} --instance-group=${INFRA_ID}-bootstrap-ig --instance-group-zone=${ZONE_0}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>To remove the bucket and the deployment, run the following commands:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gcloud storage rm "gs://${INFRA_ID}-bootstrap-ignition/bootstrap.ign"</codeblock>
+              <codeblock outputclass="language-terminal">$ gcloud storage rm --recursive "gs://${INFRA_ID}-bootstrap-ignition/"</codeblock>
+              <codeblock outputclass="language-terminal">$ gcloud infra-manager deployments delete &lt;bootstrap_deployment_name&gt; \
+    --project=${PROJECT_NAME} --location=${REGION} --quiet</codeblock>
+              <p>Specify the name of the bootstrap deployment you created for <codeph>&lt;bootstrap_deployment_name&gt;</codeph>.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,362 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="olm-installing-operator-from-software-catalog-using-cli">
+  <title>Install from the software catalog by using the CLI</title>
+  <shortdesc>To install an Operator from the software catalog without using the web console, you can create or update a <codeph>Subscription</codeph> object by using the <codeph>oc</codeph> command in OpenShift Container Platform.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to your OpenShift Container Platform cluster using an account with
+<codeph>cluster-admin</codeph> permissions.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>For <codeph>SingleNamespace</codeph> install mode, you must also ensure an appropriate Operator group exists in the related namespace. An Operator group, defined by an <codeph>OperatorGroup</codeph> object, selects target namespaces in which to generate required RBAC access for all Operators in the same namespace as the Operator group.</p>
+      <p>In most cases, the web console method of this procedure is preferred because it automates tasks in the background, such as handling the creation of <codeph>OperatorGroup</codeph> and <codeph>Subscription</codeph> objects automatically when choosing <codeph>SingleNamespace</codeph> mode.</p>
+      <note type="warning">
+        <p>Failed Operator installations do not automatically remove created permissions. Audit and remove remaining permissions to secure the namespace.</p>
+        <p>For more information, see <xref format="html" href="https://access.redhat.com/articles/7149230" scope="external">Audit and secure delegated Operator installations (Red Hat Knowledgebase)</xref>.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>View the list of Operators available to the cluster from the software catalog:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get packagemanifests -n openshift-marketplace</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                               CATALOG               AGE
+3scale-operator                    Red Hat Operators     91m
+advanced-cluster-management        Red Hat Operators     91m
+amq7-cert-manager                  Red Hat Operators     91m
+# ...
+couchbase-enterprise-certified     Certified Operators   91m
+crunchy-postgres-operator          Certified Operators   91m
+mongodb-enterprise                 Certified Operators   91m
+# ...
+etcd                               Community Operators   91m
+jaeger                             Community Operators   91m
+kubefed                            Community Operators   91m
+# ...</codeblock>
+          <p>Note the catalog for your desired Operator.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Inspect your desired Operator to verify its supported install modes and available channels:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe packagemanifests &lt;operator_name&gt; -n openshift-marketplace</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal"># ...
+Kind:         PackageManifest
+# ...
+      Install Modes:
+        Supported:  true
+        Type:       OwnNamespace
+        Supported:  true
+        Type:       SingleNamespace
+        Supported:  false
+        Type:       MultiNamespace
+        Supported:  true
+        Type:       AllNamespaces
+# ...
+    Entries:
+      Name:       example-operator.v3.7.11
+      Version:    3.7.11
+      Name:       example-operator.v3.7.10
+      Version:    3.7.10
+    Name:         stable-3.7
+# ...
+   Entries:
+      Name:         example-operator.v3.8.5
+      Version:      3.8.5
+      Name:         example-operator.v3.8.4
+      Version:      3.8.4
+    Name:           stable-3.8
+  Default Channel:  stable-3.8</codeblock>
+          <p>In the example output, <codeph>Install Modes</codeph> indicates which install modes are supported; <codeph>Name</codeph> shows example channel names; and <codeph>Default Channel</codeph> is the channel selected by default if one is not specified.</p>
+          <note type="tip">
+            <p>You can print an Operator’s version and channel information in YAML format by running the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc get packagemanifests &lt;operator_name&gt; -n &lt;catalog_namespace&gt; -o yaml</codeblock>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>If more than one catalog is installed in a namespace, run the following command to look up the available versions and channels of an Operator from a specific catalog:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get packagemanifest \
+   --selector=catalog=&lt;catalogsource_name&gt; \
+   --field-selector metadata.name=&lt;operator_name&gt; \
+   -n &lt;catalog_namespace&gt; -o yaml</codeblock>
+          <note type="important">
+            <p>If you do not specify the Operator’s catalog, running the <codeph>oc get packagemanifest</codeph> and <codeph>oc describe packagemanifest</codeph> commands might return a package from an unexpected catalog if the following conditions are met:</p>
+            <ul>
+              <li>Multiple catalogs are installed in the same namespace.</li>
+              <li>The catalogs contain the same Operators or Operators with the same name.</li>
+            </ul>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>If the Operator you intend to install supports the <codeph>AllNamespaces</codeph> install mode, and you choose to use this mode, skip this step, because the <codeph>openshift-operators</codeph> namespace already has an appropriate Operator group in place by default, called <codeph>global-operators</codeph>.
+</cmd>
+        <info>
+          <p>If the Operator you intend to install supports the <codeph>SingleNamespace</codeph> install mode, and you choose to use this mode, you must ensure an appropriate Operator group exists in the related namespace. If one does not exist, you can create create one by following these steps:</p>
+          <note type="important">
+            <p>You can only have one Operator group per namespace. For more information, see "Operator groups".</p>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Create an <codeph>OperatorGroup</codeph> object YAML file, for example <codeph>operatorgroup.yaml</codeph>, for <codeph>SingleNamespace</codeph> install mode:
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>OperatorGroup</codeph> object for <codeph>SingleNamespace</codeph> install mode</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: operators.coreos.com/v1
+kind: OperatorGroup
+metadata:
+  name: &lt;operatorgroup_name&gt;
+  namespace: &lt;namespace&gt;
+spec:
+  targetNamespaces:
+  - &lt;namespace&gt;</codeblock>
+              <p>For <codeph>SingleNamespace</codeph> install mode, use the same <codeph>&lt;namespace&gt;</codeph> value for both the <codeph>metadata.namespace</codeph> and <codeph>spec.targetNamespaces</codeph> fields.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>OperatorGroup</codeph> object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f operatorgroup.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Subscription</codeph> object to subscribe a namespace to an Operator:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file for the <codeph>Subscription</codeph> object, for example <codeph>subscription.yaml</codeph>:
+</cmd>
+            <info>
+              <note type="note">
+                <p>If you want to subscribe to a specific version of an Operator, set the <codeph>startingCSV</codeph> field to the desired version and set the <codeph>installPlanApproval</codeph> field to <codeph>Manual</codeph> to prevent the Operator from automatically upgrading if a later version exists in the catalog. For details, see the following "Example <codeph>Subscription</codeph> object with a specific starting Operator version".</p>
+              </note>
+              <p>
+                <b>Example <codeph>Subscription</codeph> object</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: &lt;subscription_name&gt;
+  namespace: &lt;namespace_per_install_mode&gt;
+spec:
+  channel: &lt;channel_name&gt;
+  name: &lt;operator_name&gt;
+  source: &lt;catalog_name&gt;
+  sourceNamespace: &lt;catalog_source_namespace&gt;
+  config:
+    env:
+    - name: ARGS
+      value: "-v=10"
+    envFrom:
+    - secretRef:
+        name: license-secret
+    volumes:
+    - name: &lt;volume_name&gt;
+      configMap:
+        name: &lt;configmap_name&gt;
+    volumeMounts:
+    - mountPath: &lt;directory_name&gt;
+      name: &lt;volume_name&gt;
+    tolerations:
+    - operator: "Exists"
+    resources:
+      requests:
+        memory: "64Mi"
+        cpu: "250m"
+      limits:
+        memory: "128Mi"
+        cpu: "500m"
+    nodeSelector:
+      foo: bar</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;namespace_per_install_mode&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the namespace for your chosen install mode. For default <codeph>AllNamespaces</codeph> install mode usage, specify the <codeph>openshift-operators</codeph> namespace. Alternatively, you can specify a custom global namespace, if you have created one. For <codeph>SingleNamespace</codeph> install mode usage, specify the relevant single namespace.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;channel_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the channel to subscribe to.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;operator_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the Operator to subscribe to.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;catalog_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the catalog source that provides the Operator.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;catalog_source_namespace&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the namespace of the catalog source. Use <codeph>openshift-marketplace</codeph> for the default software catalog sources.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>config.env</codeph>
+                  </dt>
+                  <dd>Specifies a list of environment variables that must exist in all containers in the pod created by OLM.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>config.envFrom</codeph>
+                  </dt>
+                  <dd>Specifies a list of sources to populate environment variables in the container.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>config.volumes</codeph>
+                  </dt>
+                  <dd>Specifies a list of volumes that must exist on the pod created by OLM.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>config.volumeMounts</codeph>
+                  </dt>
+                  <dd>Specifies a list of volume mounts that must exist in all containers in the pod created by OLM. If a <codeph>volumeMount</codeph> references a <codeph>volume</codeph> that does not exist, OLM fails to deploy the Operator.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>config.tolerations</codeph>
+                  </dt>
+                  <dd>Specifies a list of tolerations for the pod created by OLM.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>config.resources</codeph>
+                  </dt>
+                  <dd>Specifies resource constraints for all the containers in the pod created by OLM.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>config.nodeSelector</codeph>
+                  </dt>
+                  <dd>
+                    <p>Specifies a <codeph>NodeSelector</codeph> for the pod created by OLM.</p>
+                    <p>
+                      <b>Example <codeph>Subscription</codeph> object with a specific starting Operator version</b>
+                    </p>
+                    <codeblock outputclass="language-yaml">apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: example-operator
+  namespace: example-operator
+spec:
+  channel: stable-3.7
+  installPlanApproval: Manual
+  name: example-operator
+  source: custom-operators
+  sourceNamespace: openshift-marketplace
+  startingCSV: example-operator.v3.7.10</codeblock>
+                    <p>where:</p>
+                  </dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>installPlanApproval</codeph>
+                  </dt>
+                  <dd>Specifies the approval strategy. Set to <codeph>Manual</codeph> in case your specified version is superseded by a later version in the catalog. This plan prevents an automatic upgrade to a later version and requires manual approval before the starting CSV can complete the installation.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>startingCSV</codeph>
+                  </dt>
+                  <dd>Specifies a specific version of an Operator CSV.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>For clusters on cloud providers with token authentication enabled, such as Amazon Web Services (AWS) Security Token Service (STS), Microsoft Entra Workload ID, or Google Cloud Platform Workload Identity, configure your <codeph>Subscription</codeph> object by following these steps:
+</cmd>
+            <info>
+              <ol>
+                <li>Ensure the <codeph>Subscription</codeph> object is set to manual update approvals:
+<p><b>Example <codeph>Subscription</codeph> object with manual update approvals</b></p><codeblock outputclass="language-yaml">kind: Subscription
+# ...
+spec:
+  installPlanApproval: Manual</codeblock><p>Set the <codeph>spec.installPlanApproval</codeph> parameter to <codeph>Manual</codeph>. Subscriptions with manual approvals for updates ensure that administrators have the opportunity to verify the permissions of the later version, take any necessary steps, and then update. Subscriptions with automatic approvals for updates are not recommended because there might be permission changes to make before updating.</p></li>
+                <li>Include the relevant cloud provider-specific fields in the <codeph>Subscription</codeph> object’s <codeph>config</codeph> section:
+<p>If the cluster is in AWS STS mode, include the following fields:</p><p><b>Example <codeph>Subscription</codeph> object with AWS STS variables</b></p><codeblock outputclass="language-yaml">kind: Subscription
+# ...
+spec:
+  config:
+    env:
+    - name: ROLEARN
+      value: "&lt;role_arn&gt;"</codeblock><ul><li><codeph>ROLEARN</codeph> is the Amazon Resource Name (ARN) of the role that the Operator assumes.
+<p>If the cluster is in Workload ID mode, include the following fields:</p><p><b>Example <codeph>Subscription</codeph> object with Workload ID variables</b></p><codeblock outputclass="language-yaml">kind: Subscription
+# ...
+spec:
+ config:
+   env:
+   - name: CLIENTID
+     value: "&lt;client_id&gt;"
+   - name: TENANTID
+     value: "&lt;tenant_id&gt;"
+   - name: SUBSCRIPTIONID
+     value: "&lt;subscription_id&gt;"</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;client_id&gt;</codeph></dt><dd>Specifies the client ID.</dd></dlentry><dlentry><dt><codeph>&lt;tenant_id&gt;</codeph></dt><dd>Specifies the tenant ID.</dd></dlentry><dlentry><dt><codeph>&lt;subscription_id&gt;</codeph></dt><dd><p>Specifies the subscription ID.</p><p>If the cluster is in GCP Workload Identity mode, include the following fields:</p><p><b>Example <codeph>Subscription</codeph> object with GCP Workload Identity variables</b></p><codeblock outputclass="language-yaml">kind: Subscription
+# ...
+spec:
+ config:
+   env:
+   - name: AUDIENCE
+     value: "&lt;audience_url&gt;"
+   - name: SERVICE_ACCOUNT_EMAIL
+     value: "&lt;service_account_email&gt;"</codeblock><p>where:</p></dd></dlentry><dlentry><dt><codeph>&lt;audience_url&gt;</codeph></dt><dd><p>Created in Google Cloud by the administrator when they set up GCP Workload Identity, the <codeph>AUDIENCE</codeph> value must be a preformatted URL in the following format:</p><codeblock outputclass="language-text">//iam.googleapis.com/projects/&lt;project_number&gt;/locations/global/workloadIdentityPools/&lt;pool_id&gt;/providers/&lt;provider_id&gt;</codeblock></dd></dlentry><dlentry><dt><codeph>&lt;service_account_email&gt;</codeph></dt><dd><p>Specifies a Google Cloud service account email that is impersonated during Operator operation, for example:</p><codeblock outputclass="language-text">&lt;service_account_name&gt;@&lt;project_id&gt;.iam.gserviceaccount.com</codeblock></dd></dlentry></dl></li></ul></li>
+              </ol>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>Subscription</codeph> object by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f subscription.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If you set the <codeph>installPlanApproval</codeph> field to <codeph>Manual</codeph>, manually approve the pending install plan to complete the Operator installation. For more information, see "Manually approving a pending Operator update".</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>At this point, OLM is now aware of the selected Operator. A cluster service version (CSV) for the Operator should appear in the target namespace, and APIs provided by the Operator should be available for creation.</p>
+      <ol>
+        <li>Check the status of the <codeph>Subscription</codeph> object for your installed Operator by running the following command:
+<codeblock outputclass="language-terminal">$ oc describe subscription &lt;subscription_name&gt; -n &lt;namespace&gt;</codeblock></li>
+        <li>If you created an Operator group for <codeph>SingleNamespace</codeph> install mode, check the status of the <codeph>OperatorGroup</codeph> object by running the following command:
+<codeblock outputclass="language-terminal">$ oc describe operatorgroup &lt;operatorgroup_name&gt; -n &lt;namespace&gt;</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

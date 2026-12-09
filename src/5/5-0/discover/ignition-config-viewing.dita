@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ignition-config-viewing">
+  <title>View Ignition configuration files</title>
+  <shortdesc>You can view Ignition configuration files to inspect how cluster nodes are initialized, verify early-stage manifests and credentials, and troubleshoot bootstrapping issues.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Here are a few things you can learn from the <codeph>bootstrap.ign</codeph> file:</p>
+      <ul>
+        <li>Format: The format of the file is defined in the <xref format="html" href="https://coreos.github.io/ignition/configuration-v3_2/" scope="external">Ignition config spec</xref>. Files of the same format are used later by the Machine Config Operator (MCO) to merge changes into a machine’s configuration.</li>
+        <li>Contents: Because the bootstrap machine serves the Ignition configs for other machines, both master and worker machine Ignition config information is stored in the <codeph>bootstrap.ign</codeph>, along with the bootstrap machine’s configuration.</li>
+        <li>Size: The file is more than 1300 lines long, with paths to various types of resources.</li>
+        <li>The content of each file that gets copied to the machine is actually encoded into data URLs, which tends to make the content a bit clumsy to read. (Use the <codeph>jq</codeph> and <codeph>base64</codeph> commands shown previously to make the content more readable.)</li>
+        <li>Configuration: The different sections of the Ignition config file are generally meant to contain files that are just dropped into a machine’s file system, rather than commands to modify existing files. For example, instead of having a section on NFS that configures that service, you would just add an NFS configuration file, which would then be started by the init process when the system comes up.</li>
+        <li>users: A user named <codeph>core</codeph> is created, with your SSH key assigned to that user. This means that you can log in to the cluster with that user name and your credentials.</li>
+        <li>storage: The storage section identifies files that are added to each machine. A few notable files include <codeph>/root/.docker/config.json</codeph> (which provides credentials your cluster needs to pull from container image registries) and a bunch of manifest files in <codeph>/opt/openshift/manifests</codeph> that are used to configure your cluster.</li>
+        <li>systemd: The <codeph>systemd</codeph> section holds content used to create <codeph>systemd</codeph> unit files. Those files are used to start up services at boot time and manage those services on running systems.</li>
+        <li>Primitives: Ignition also exposes low-level primitives that other tools can build on.</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>To see the Ignition config file used to deploy the bootstrap machine, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openshift-install create ignition-configs --dir $HOME/testconfig</codeblock>
+          <p>After you answer a few questions, the <codeph>bootstrap.ign</codeph>, <codeph>master.ign</codeph>, and <codeph>worker.ign</codeph> files show in the directory you entered.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>To see the contents of the <codeph>bootstrap.ign</codeph> file, pipe the file through the <codeph>jq</codeph> filter.
+</cmd>
+        <info>
+          <p>
+            <b>Example snippet from the bootstrap.ign file</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ cat $HOME/testconfig/bootstrap.ign | jq
+{
+  "ignition": {
+    "version": "3.2.0"
+  },
+  "passwd": {
+    "users": [
+      {
+        "name": "core",
+        "sshAuthorizedKeys": [
+          "ssh-rsa AAAAB3NzaC1yc...."
+        ]
+      }
+    ]
+  },
+  "storage": {
+    "files": [
+      {
+        "overwrite": false,
+        "path": "/etc/motd",
+        "user": {
+          "name": "root"
+        },
+        "append": [
+          {
+            "source": "data:text/plain;charset=utf-8;base64,VGhpcyBpcyB0aGUgYm9vdHN0cmFwIG5vZGU7IGl0IHdpbGwgYmUgZGVzdHJveWVkIHdoZW4gdGhlIG1hc3RlciBpcyBmdWxseSB1cC4KClRoZSBwcmltYXJ5IHNlcnZpY2VzIGFyZSByZWxlYXNlLWltYWdlLnNlcnZpY2UgZm9sbG93ZWQgYnkgYm9vdGt1YmUuc2VydmljZS4gVG8gd2F0Y2ggdGhlaXIgc3RhdHVzLCBydW4gZS5nLgoKICBqb3VybmFsY3RsIC1iIC1mIC11IHJlbGVhc2UtaW1hZ2Uuc2VydmljZSAtdSBib290a3ViZS5zZXJ2aWNlCg=="
+          }
+        ],
+        "mode": 420
+      },
+...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To decode the contents of a file listed in the <codeph>bootstrap.ign</codeph> file, pipe the base64-encoded data string representing the contents of that file to the <codeph>base64-d</codeph> command. The following example uses the contents of the <codeph>/etc/motd</codeph> file added to the bootstrap machine from the output shown above:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ echo VGhpcyBpcyB0aGUgYm9vdHN0cmFwIG5vZGU7IGl0IHdpbGwgYmUgZGVzdHJveWVkIHdoZW4gdGhlIG1hc3RlciBpcyBmdWxseSB1cC4KClRoZSBwcmltYXJ5IHNlcnZpY2VzIGFyZSByZWxlYXNlLWltYWdlLnNlcnZpY2UgZm9sbG93ZWQgYnkgYm9vdGt1YmUuc2VydmljZS4gVG8gd2F0Y2ggdGhlaXIgc3RhdHVzLCBydW4gZS5nLgoKICBqb3VybmFsY3RsIC1iIC1mIC11IHJlbGVhc2UtaW1hZ2Uuc2VydmljZSAtdSBib290a3ViZS5zZXJ2aWNlCg== | base64 --decode</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">This is the bootstrap node; it will be destroyed when the master is fully up.
+
+The primary services are release-image.service followed by bootkube.service. To watch their status, run e.g.
+
+  journalctl -b -f -u release-image.service -u bootkube.service</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Repeat the previous commands on the <codeph>master.ign</codeph> and <codeph>worker.ign</codeph> files to see the source of Ignition config files for each of those machine types. The output includes a line like the following for the <codeph>worker.ign</codeph>, identifying how it gets its Ignition config from the bootstrap machine:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">"source": "https://api.myign.develcluster.example.com:22623/config/worker",</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

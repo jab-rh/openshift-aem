@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="move-etcd-different-disk">
+  <title>Move etcd to a different disk</title>
+  <shortdesc>Move etcd data from a shared disk to a dedicated disk to resolve or prevent performance problems. Isolating etcd storage reduces latency from competing I/O on the control plane.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have a backup of your cluster’s etcd data.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have access to the cluster with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have attached additional disks before uploading the machine configuration.</li>
+        <li>The <codeph>MachineConfigPool</codeph> matches <codeph>metadata.labels[machineconfiguration.openshift.io/role]</codeph>. This applies to a controller, worker, or a custom pool.</li>
+      </ul>
+      <note type="note">
+        <p>This procedure does not move parts of the root file system, such as <codeph>/var/</codeph>, to another disk or partition on an installed node.</p>
+      </note>
+      <note type="important">
+        <p>This procedure is not supported when using control plane machine sets.</p>
+      </note>
+    </prereq>
+    <context>
+      <p>You can move etcd from a shared disk to a separate disk to prevent or resolve performance issues.</p>
+      <p>The Machine Config Operator (MCO) is responsible for mounting a secondary disk for OpenShift Container Platform 5.0 container storage.</p>
+      <note type="note">
+        <p>This encoded script only supports device names for the following device types:</p>
+        <ul>
+          <li>SCSI or SATA: <codeph>/dev/sd*</codeph></li>
+          <li>Virtual device: <codeph>/dev/vd*</codeph></li>
+          <li>NVMe: <codeph>/dev/nvme*[0-9]*n*</codeph></li>
+        </ul>
+      </note>
+      <p>When the new disk is attached to the cluster, the etcd database is part of the root mount. It is not part of the secondary disk or the intended disk when the primary node is recreated. As a result, the primary node does not create a separate <codeph>/var/lib/etcd</codeph> mount.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Attach the new disk to the cluster and verify that the disk is detected in the node by running the <codeph>lsblk</codeph> command in a debug shell:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock>
+          <codeblock outputclass="language-terminal"># lsblk</codeblock>
+          <p>Note the device name of the new disk reported by the <codeph>lsblk</codeph> command.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the following script and name it <codeph>etcd-find-secondary-device.sh</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-bash">#!/bin/bash
+set -uo pipefail
+
+for device in &lt;device_type_glob&gt;; do
+/usr/sbin/blkid "${device}" &amp;&gt; /dev/null
+ if [ $? == 2  ]; then
+    echo "secondary device found ${device}"
+    echo "creating filesystem for etcd mount"
+    mkfs.xfs -L var-lib-etcd -f "${device}" &amp;&gt; /dev/null
+    udevadm settle
+    touch /etc/var-lib-etcd-mount
+    exit
+ fi
+done
+echo "Couldn't find secondary block device!" &gt;&amp;2
+exit 77</codeblock>
+          <p>Replace <codeph>&lt;device_type_glob&gt;</codeph> with a shell glob for your block device type. For SCSI or SATA drives, use <codeph>/dev/sd*</codeph>; for virtual drives, use <codeph>/dev/vd*</codeph>; for NVMe drives, use <codeph>/dev/nvme*[0-9]*n*</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a base64-encoded string from the <codeph>etcd-find-secondary-device.sh</codeph> script and note its contents:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ base64 -w0 etcd-find-secondary-device.sh</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>MachineConfig</codeph> YAML file named <codeph>etcd-mc.yml</codeph> with contents such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: master
+  name: 98-var-lib-etcd
+spec:
+  config:
+    ignition:
+      version: 3.5.0
+    storage:
+      files:
+        - path: /etc/find-secondary-device
+          mode: 0755
+          contents:
+            source: data:text/plain;charset=utf-8;base64,&lt;encoded_etcd_find_secondary_device_script&gt;
+    systemd:
+      units:
+        - name: find-secondary-device.service
+          enabled: true
+          contents: |
+            [Unit]
+            Description=Find secondary device
+            DefaultDependencies=false
+            After=systemd-udev-settle.service
+            Before=local-fs-pre.target
+            ConditionPathExists=!/etc/var-lib-etcd-mount
+
+            [Service]
+            RemainAfterExit=yes
+            ExecStart=/etc/find-secondary-device
+
+            RestartForceExitStatus=77
+
+            [Install]
+            WantedBy=multi-user.target
+        - name: var-lib-etcd.mount
+          enabled: true
+          contents: |
+            [Unit]
+            Before=local-fs.target
+
+            [Mount]
+            What=/dev/disk/by-label/var-lib-etcd
+            Where=/var/lib/etcd
+            Type=xfs
+            TimeoutSec=120s
+
+            [Install]
+            RequiredBy=local-fs.target
+        - name: sync-var-lib-etcd-to-etcd.service
+          enabled: true
+          contents: |
+            [Unit]
+            Description=Sync etcd data if new mount is empty
+            DefaultDependencies=no
+            After=var-lib-etcd.mount var.mount
+            Before=crio.service
+
+            [Service]
+            Type=oneshot
+            RemainAfterExit=yes
+            ExecCondition=/usr/bin/test ! -d /var/lib/etcd/member
+            ExecStart=/usr/sbin/setsebool -P rsync_full_access 1
+            ExecStart=/bin/rsync -ar /sysroot/ostree/deploy/rhcos/var/lib/etcd/ /var/lib/etcd/
+            ExecStart=/usr/sbin/semanage fcontext -a -t container_var_lib_t '/var/lib/etcd(/.*)?'
+            ExecStart=/usr/sbin/setsebool -P rsync_full_access 0
+            TimeoutSec=0
+
+            [Install]
+            WantedBy=multi-user.target graphical.target
+        - name: restorecon-var-lib-etcd.service
+          enabled: true
+          contents: |
+            [Unit]
+            Description=Restore recursive SELinux security contexts
+            DefaultDependencies=no
+            After=var-lib-etcd.mount
+            Before=crio.service
+
+            [Service]
+            Type=oneshot
+            RemainAfterExit=yes
+            ExecStart=/sbin/restorecon -R /var/lib/etcd/
+            TimeoutSec=0
+
+            [Install]
+            WantedBy=multi-user.target graphical.target</codeblock>
+          <p>Replace <codeph>&lt;encoded_etcd_find_secondary_device_script&gt;</codeph> with the encoded script contents that you noted.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the created <codeph>MachineConfig</codeph> YAML file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f etcd-mc.yml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Run the <codeph>grep /var/lib/etcd /proc/mounts</codeph> command in a debug shell for the node to ensure that the disk is mounted:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock><codeblock outputclass="language-terminal"># grep -w "/var/lib/etcd" /proc/mounts</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">/dev/sdb /var/lib/etcd xfs rw,seclabel,relatime,attr2,inode64,logbufs=8,logbsize=32k,noquota 0 0</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

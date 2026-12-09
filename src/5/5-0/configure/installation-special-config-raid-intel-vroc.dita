@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-special-config-raid-intel-vroc">
+  <title>Configuring an Intel® Virtual RAID on CPU (VROC) data volume</title>
+  <shortdesc>Intel® VROC is a type of hybrid RAID, where some of the maintenance is offloaded to the hardware, but shows as software RAID to the operating system. You can configure an Intel® Virtual RAID on CPU (VROC) data volume to deliver direct-to-CPU NVMe throughput for data-intensive workloads.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have a system with Intel® Volume Management Device (VMD) enabled.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The following procedure configures an Intel® VROC-enabled RAID1.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the Intel® Matrix Storage Manager (IMSM) RAID container by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ mdadm -CR /dev/md/imsm0 -e \
+  imsm -n2 /dev/nvme0n1 /dev/nvme1n1</codeblock>
+          <p>The RAID device names. In this example, there are two devices listed. If you provide more than two device names, you must adjust the <codeph>-n</codeph> flag. For example, listing three devices would use the flag <codeph>-n3</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the RAID1 storage inside the container:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a dummy RAID0 volume in front of the real RAID1 volume by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ mdadm -CR /dev/md/dummy -l0 -n2 /dev/md/imsm0 -z10M --assume-clean</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the real RAID1 array by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ mdadm -CR /dev/md/coreos -l1 -n2 /dev/md/imsm0</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Stop both RAID0 and RAID1 member arrays and delete the dummy RAID0 array with the following commands:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ mdadm -S /dev/md/dummy \
+  mdadm -S /dev/md/coreos \
+  mdadm --kill-subarray=0 /dev/md/imsm0</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Restart the RAID1 arrays by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ mdadm -A /dev/md/coreos /dev/md/imsm0</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Install RHCOS on the RAID1 device:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Get the UUID of the IMSM container by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ mdadm --detail --export /dev/md/imsm0</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Install RHCOS and include the <codeph>rd.md.uuid</codeph> kernel argument by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ coreos-installer install /dev/md/coreos \
+  --append-karg rd.md.uuid=&lt;md_UUID&gt;
+  ...</codeblock>
+              <p>Replace <codeph>&lt;md_UUID&gt;</codeph> with the UUID of the IMSM container.</p>
+              <p>Include any additional <codeph>coreos-installer</codeph> arguments you need to install RHCOS.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

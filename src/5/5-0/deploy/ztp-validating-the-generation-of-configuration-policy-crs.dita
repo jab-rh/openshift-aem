@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-validating-the-generation-of-configuration-policy-crs">
+  <title>Validating the generation of configuration policy CRs</title>
+  <shortdesc><codeph>Policy</codeph> custom resources (CRs) are generated in the same namespace as the <codeph>PolicyGenerator</codeph> from which they are created.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The same troubleshooting flow applies to all policy CRs generated from a <codeph>PolicyGenerator</codeph> regardless of whether they are <codeph>ztp-common</codeph>, <codeph>ztp-group</codeph>, or <codeph>ztp-site</codeph> based, as shown using the following commands:</p>
+      <codeblock outputclass="language-terminal">$ export NS=&lt;namespace&gt;</codeblock>
+      <codeblock outputclass="language-terminal">$ oc get policy -n $NS</codeblock>
+      <p>The expected set of policy-wrapped CRs should be displayed.</p>
+      <p>If the policies failed synchronization, use the following troubleshooting steps.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>To display detailed information about the policies, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe -n openshift-gitops application policies</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check for <codeph>Status: Conditions:</codeph> to show the error logs. For example, setting an invalid <codeph>sourceFile</codeph> entry to <codeph>fileName:</codeph> generates the error shown below:
+</cmd>
+        <info>
+          <codeblock outputclass="language-text">Status:
+  Conditions:
+    Last Transition Time:  2021-11-26T17:21:39Z
+    Message:               rpc error: code = Unknown desc = `kustomize build /tmp/https___git.com/ran-sites/policies/ --enable-alpha-plugins` failed exit status 1: 2021/11/26 17:21:40 Error could not find test.yaml under source-crs/: no such file or directory Error: failure in plugin configured via /tmp/kust-plugin-config-52463179; exit status 1: exit status 1
+    Type:  ComparisonError</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check for <codeph>Status: Sync:</codeph>. If there are log errors at <codeph>Status: Conditions:</codeph>, the <codeph>Status: Sync:</codeph> shows <codeph>Unknown</codeph> or <codeph>Error</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-text">Status:
+  Sync:
+    Compared To:
+      Destination:
+        Namespace:  policies-sub
+        Server:     https://kubernetes.default.svc
+      Source:
+        Path:             policies
+        Repo URL:         https://git.com/ran-sites/policies/.git
+        Target Revision:  master
+    Status:               Error</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>When Red Hat Advanced Cluster Management (RHACM) recognizes that policies apply to a <codeph>ManagedCluster</codeph> object, the policy CR objects are applied to the cluster namespace. Check to see if the policies were copied to the cluster namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get policy -n $CLUSTER</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                         REMEDIATION ACTION   COMPLIANCE STATE   AGE
+ztp-common.common-config-policy              inform               Compliant          13d
+ztp-common.common-subscriptions-policy       inform               Compliant          13d
+ztp-group.group-du-sno-config-policy         inform               Compliant          13d
+ztp-group.group-du-sno-validator-du-policy   inform               Compliant          13d
+ztp-site.example-sno-config-policy           inform               Compliant          13d</codeblock>
+          <p>RHACM copies all applicable policies into the cluster namespace. The copied policy names have the format: <codeph>&lt;PolicyGenerator.Namespace&gt;.&lt;PolicyGenerator.Name&gt;-&lt;policyName&gt;</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the placement rule for any policies not copied to the cluster namespace. The <codeph>matchSelector</codeph> in the <codeph>Placement</codeph> for those policies should match labels on the <codeph>ManagedCluster</codeph> object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get Placement -n $NS</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Note the <codeph>Placement</codeph> name appropriate for the missing policy, common, group, or site, using the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get Placement -n $NS &lt;placement_rule_name&gt; -o yaml</codeblock>
+          <ul>
+            <li>The status-decisions should include your cluster name.</li>
+            <li>The key-value pair of the <codeph>matchSelector</codeph> in the spec must match the labels on your managed cluster.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the labels on the <codeph>ManagedCluster</codeph> object by using the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get ManagedCluster $CLUSTER -o jsonpath='{.metadata.labels}' | jq</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check to see what policies are compliant by using the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get policy -n $CLUSTER</codeblock>
+          <p>If the <codeph>Namespace</codeph>, <codeph>OperatorGroup</codeph>, and <codeph>Subscription</codeph> policies are compliant but the Operator configuration policies are not, it is likely that the Operators did not install on the managed cluster. This causes the Operator configuration policies to fail to apply because the CRD is not yet applied to the spoke.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

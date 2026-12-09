@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-mutual-tls-auth">
+  <title>Configuring mutual TLS authentication</title>
+  <shortdesc>You can configure the Ingress Controller to enable mutual TLS (mTLS) authentication by setting a <codeph>spec.clientTLS</codeph> value.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have a PEM-encoded CA certificate bundle.</li>
+        <li>If your CA bundle references a CRL distribution point, you must have also included the end-entity or leaf certificate to the client CA bundle. This certificate must have included an HTTP URI under <codeph>CRL Distribution Points</codeph>, as described in RFC 5280. For example:
+<codeblock outputclass="language-terminal"> Issuer: C=US, O=Example Inc, CN=Example Global G2 TLS RSA SHA256 2020 CA1
+         Subject: SOME SIGNED CERT            X509v3 CRL Distribution Points:
+                Full Name:
+                  URI:http://crl.example.com/example.crl</codeblock></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The <codeph>clientTLS</codeph> value configures the Ingress Controller to verify client certificates. This configuration includes setting a <codeph>clientCA</codeph> value, which is a reference to a config map. The config map contains the PEM-encoded CA certificate bundle that is used to verify a client’s certificate. Optionally, you can also configure a list of certificate subject filters.</p>
+      <p>If the <codeph>clientCA</codeph> value specifies an X509v3 certificate revocation list (CRL) distribution point, the Ingress Operator downloads and manages a CRL config map based on the HTTP URI X509v3 <codeph>CRL Distribution Point</codeph> specified in each provided certificate. The Ingress Controller uses this config map during mTLS/TLS negotiation. Requests that do not provide valid certificates are rejected.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>In the <codeph>openshift-config</codeph> namespace, create a config map from your CA bundle:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create configmap \
+  router-ca-certs-default \
+  --from-file=ca-bundle.pem=client-ca.crt \//
+  -n openshift-config</codeblock>
+          <p>The config map data key must be <codeph>ca-bundle.pem</codeph>, and the data value must be a CA certificate in PEM format.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit the <codeph>IngressController</codeph> resource in the <codeph>openshift-ingress-operator</codeph> project:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit IngressController default -n openshift-ingress-operator</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the <codeph>spec.clientTLS</codeph> field and subfields to configure mutual TLS:
+</cmd>
+        <info>
+          <p>
+            <b>Sample <codeph>IngressController</codeph> CR for a <codeph>clientTLS</codeph> profile that specifies filtering patterns</b>
+          </p>
+          <codeblock outputclass="language-yaml">  apiVersion: operator.openshift.io/v1
+  kind: IngressController
+  metadata:
+    name: default
+    namespace: openshift-ingress-operator
+  spec:
+    clientTLS:
+      clientCertificatePolicy: Required
+      clientCA:
+        name: router-ca-certs-default
+      allowedSubjectPatterns:
+      - "^/CN=example.com/ST=NC/C=US/O=Security/OU=OpenShift$"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional, get the Distinguished Name (DN) for <codeph>allowedSubjectPatterns</codeph> by entering the following command.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openssl  x509 -in custom-cert.pem  -noout -subject
+subject= /CN=example.com/ST=NC/C=US/O=Security/OU=OpenShift</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-configuring-the-hub-cluster-for-backup-and-restore">
+  <title>Configure the hub cluster for backup and restore</title>
+  <shortdesc>You can use GitOps ZTP to configure a set of policies to back up <codeph>BareMetalHost</codeph> resources.
+This allows you to recover data from a failed hub cluster and deploy a replacement cluster using Red Hat Advanced Cluster Management (RHACM).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a policy to add the <codeph>cluster.open-cluster-management.io/backup=cluster-activation</codeph> label to all <codeph>BareMetalHost</codeph> resources that have the <codeph>infraenvs.agent-install.openshift.io</codeph> label.
+Save the policy as <codeph>BareMetalHostBackupPolicy.yaml</codeph>.
+</cmd>
+        <info>
+          <p>The following example adds the <codeph>cluster.open-cluster-management.io/backup</codeph> label to all <codeph>BareMetalHost</codeph> resources that have the <codeph>infraenvs.agent-install.openshift.io</codeph> label:</p>
+          <p>
+            <b>Example Policy</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: bmh-cluster-activation-label
+  annotations:
+    policy.open-cluster-management.io/description: Policy used to add the cluster.open-cluster-management.io/backup=cluster-activation label to all BareMetalHost resources
+spec:
+  disabled: false
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: set-bmh-backup-label
+        spec:
+          object-templates-raw: |
+            {{- /* Set cluster-activation label on all BMH resources */ -}}
+            {{- $infra_label := "infraenvs.agent-install.openshift.io" }}
+            {{- range $bmh := (lookup "metal3.io/v1alpha1" "BareMetalHost" "" "" $infra_label).items }}
+                - complianceType: musthave
+                  objectDefinition:
+                    kind: BareMetalHost
+                    apiVersion: metal3.io/v1alpha1
+                    metadata:
+                      name: {{ $bmh.metadata.name }}
+                      namespace: {{ $bmh.metadata.namespace }}
+                      labels:
+                        cluster.open-cluster-management.io/backup: cluster-activation
+            {{- end }}
+          remediationAction: enforce
+          severity: high
+---
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Placement
+metadata:
+  name: bmh-cluster-activation-label-pr
+spec:
+  predicates:
+    - requiredClusterSelector:
+        labelSelector:
+          matchExpressions:
+            - key: name
+              operator: In
+              values:
+                - local-cluster
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: PlacementBinding
+metadata:
+  name: bmh-cluster-activation-label-binding
+placementRef:
+  name: bmh-cluster-activation-label-pr
+  apiGroup: cluster.open-cluster-management.io
+  kind: Placement
+subjects:
+  - name: bmh-cluster-activation-label
+    apiGroup: policy.open-cluster-management.io
+    kind: Policy
+---
+apiVersion: cluster.open-cluster-management.io/v1beta2
+kind: ManagedClusterSetBinding
+metadata:
+  name: default
+  namespace: default
+spec:
+  clusterSet: default</codeblock>
+          <p>If you apply the <codeph>cluster.open-cluster-management.io/backup: cluster-activation</codeph> label to <codeph>BareMetalHost</codeph> resources, the RHACM cluster backs up those resources.
+You can restore the <codeph>BareMetalHost</codeph> resources if the active cluster becomes unavailable, when restoring the hub activation resources.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the policy by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f BareMetalHostBackupPolicy.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Find all <codeph>BareMetalHost</codeph> resources with the label <codeph>infraenvs.agent-install.openshift.io</codeph>  by running the following command:
+<codeblock outputclass="language-terminal">$ oc get BareMetalHost -A -l infraenvs.agent-install.openshift.io</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">NAMESPACE      NAME             STATE   CONSUMER   ONLINE   ERROR   AGE
+baremetal-ns   baremetal-name                      false            50s</codeblock></li>
+        <li>Verify that the policy has applied the label <codeph>cluster.open-cluster-management.io/backup=cluster-activation</codeph> to all these resources, by running the following command:
+<codeblock outputclass="language-terminal">$ oc get BareMetalHost -A -l infraenvs.agent-install.openshift.io,cluster.open-cluster-management.io/backup=cluster-activation</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">NAMESPACE      NAME             STATE   CONSUMER   ONLINE   ERROR   AGE
+baremetal-ns   baremetal-name                      false            50s</codeblock><p>The output must show the same list as in the previous step, which listed all <codeph>BareMetalHost</codeph> resources with the label <codeph>infraenvs.agent-install.openshift.io</codeph>.
+This confirms that all the <codeph>BareMetalHost</codeph> resources with the <codeph>infraenvs.agent-install.openshift.io</codeph> label also have the <codeph>cluster.open-cluster-management.io/backup: cluster-activation</codeph> label.</p><p>The following example shows a <codeph>BareMetalHost</codeph> resource with the <codeph>infraenvs.agent-install.openshift.io</codeph> label.
+The resource must also have the <codeph>cluster.open-cluster-management.io/backup: cluster-activation</codeph> label, which was added by the policy created in step 1.</p><codeblock outputclass="language-yaml">apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  labels:
+    cluster.open-cluster-management.io/backup: cluster-activation
+    infraenvs.agent-install.openshift.io: value
+  name: baremetal-name
+  namespace: baremetal-ns</codeblock></li>
+      </ol>
+      <p>You can now use Red Hat Advanced Cluster Management to restore a managed cluster.</p>
+      <note type="important">
+        <p>When you restore <codeph>BareMetalHost</codeph> resources as part of restoring the cluster activation data, you must restore the <codeph>BareMetalHost</codeph> status.
+The following RHACM <codeph>Restore</codeph> resource example restores activation resources, including <codeph>BareMetalHost</codeph>, and also restores the status for the <codeph>BareMetalHost</codeph> resources:</p>
+        <codeblock outputclass="language-yaml">apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Restore
+metadata:
+  name: restore-acm-bmh
+  namespace: open-cluster-management-backup
+spec:
+  cleanupBeforeRestore: CleanupRestored
+  veleroManagedClustersBackupName: latest
+  veleroCredentialsBackupName: latest
+  veleroResourcesBackupName: latest
+  restoreStatus:
+    includedResources:
+      - BareMetalHosts</codeblock>
+        <ul>
+          <li>Set <codeph>veleroManagedClustersBackupName: latest</codeph> to restore activation resources.</li>
+          <li>Restores the status for <codeph>BareMetalHost</codeph> resources.</li>
+        </ul>
+      </note>
+    </result>
+  </taskbody>
+</task>

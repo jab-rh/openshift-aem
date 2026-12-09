@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="gathering-application-diagnostic-data">
+  <title>Gather application diagnostic data to investigate application failures</title>
+  <shortdesc>Application failures can occur within running application pods. In these situations, you can retrieve diagnostic information with these strategies:</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li product="openshift-rosa openshift-dedicated">You have access to the cluster as a user with the <codeph>dedicated-admin</codeph> role.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <ul>
+        <li>Review events relating to the application pods.</li>
+        <li>Review the logs from the application pods, including application-specific log files that are not collected by the OpenShift Logging framework.</li>
+        <li>Test application functionality interactively and run diagnostic tools in an application container.</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>List events relating to a specific application pod. The following example retrieves events for an application pod named <codeph>my-app-1-akdlg</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe pod/my-app-1-akdlg</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Review logs from an application pod:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc logs -f pod/my-app-1-akdlg</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Query specific logs within a running application pod. Logs that are sent to stdout are collected by the OpenShift Logging framework and are included in the output of the preceding command. The following query is only required for logs that are not sent to stdout.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>If an application log can be accessed without root privileges within a pod, concatenate the log file as follows:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc exec my-app-1-akdlg -- cat /var/log/my-application.log</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If root access is required to view an application log, you can start a debug container with root privileges and then view the log file from within the container. Start the debug container from the project’s <codeph>DeploymentConfig</codeph> object. Pod users typically run with non-root privileges, but running troubleshooting pods with temporary root privileges can be useful during issue investigation:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc debug dc/my-deployment-configuration --as-root -- cat /var/log/my-application.log</codeblock>
+              <note type="note">
+                <p>You can access an interactive shell with root access within the debug pod if you run <codeph>oc debug dc/&lt;deployment_configuration&gt; --as-root</codeph> without appending <codeph>-- &lt;command&gt;</codeph>.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Test application functionality interactively and run diagnostic tools, in an application container with an interactive shell.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Start an interactive shell on the application container:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc exec -it my-app-1-akdlg /bin/bash</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Test application functionality interactively from within the shell. For example, you can run the container’s entry point command and observe the results. Then, test changes from the command line directly, before updating the source code and rebuilding the application container through the S2I process.</cmd>
+          </substep>
+          <substep>
+            <cmd>Run diagnostic binaries available within the container.
+</cmd>
+            <info>
+              <note type="note">
+                <p>Root privileges are required to run some diagnostic binaries. In these situations you can start a debug pod with root access, based on a problematic pod’s <codeph>DeploymentConfig</codeph> object, by running <codeph>oc debug dc/&lt;deployment_configuration&gt; --as-root</codeph>. Then, you can run diagnostic binaries as root from within the debug pod.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>
+          <ph product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">If diagnostic binaries are not available within a container, you can run a host’s diagnostic binaries within a container’s namespace by using <codeph>nsenter</codeph>. The following example runs <codeph>ip ad</codeph> within a container’s namespace, using the host`s <codeph>ip</codeph> binary.</ph>
+        </cmd>
+        <substeps>
+          <substep>
+            <cmd>
+              <ph product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">Enter into a debug session on the target node. This step instantiates a debug pod called <codeph>&lt;node_name&gt;-debug</codeph>:</ph>
+            </cmd>
+            <info>
+              <codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">$ oc debug node/my-cluster-node</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>
+              <ph product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">Set <codeph>/host</codeph> as the root directory within the debug shell. The debug pod mounts the host’s root file system in <codeph>/host</codeph> within the pod. By changing the root directory to <codeph>/host</codeph>, you can run binaries contained in the host’s executable paths:</ph>
+            </cmd>
+            <info>
+              <codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift"># chroot /host</codeblock>
+              <note product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift" type="note">
+                <p>OpenShift Container Platform 5.0 cluster nodes running Red Hat Enterprise Linux CoreOS (RHCOS) are immutable and rely on Operators to apply cluster changes. Accessing cluster nodes by using SSH is not recommended. However, if the OpenShift Container Platform API is not available, or the kubelet is not properly functioning on the target node, <codeph>oc</codeph> operations will be impacted. In such situations, it is possible to access nodes using <codeph>ssh core@&lt;node&gt;.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeph> instead.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>
+              <ph product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">Determine the target container ID:</ph>
+            </cmd>
+            <info>
+              <codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift"># crictl ps</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>
+              <ph product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">Determine the container’s process ID. In this example, the target container ID is <codeph>a7fe32346b120</codeph>:</ph>
+            </cmd>
+            <info>
+              <codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift"># crictl inspect a7fe32346b120 --output yaml | grep 'pid:' | awk '{print $2}'</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>
+              <ph product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">Run <codeph>ip ad</codeph> within the container’s namespace, using the host’s <codeph>ip</codeph> binary. This example uses <codeph>31150</codeph> as the container’s process ID. The <codeph>nsenter</codeph> command enters the namespace of a target process and runs a command in its namespace. Because the target process in this example is a container’s process ID, the <codeph>ip ad</codeph> command is run in the container’s namespace from the host:</ph>
+            </cmd>
+            <info>
+              <codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift"># nsenter -n -t 31150 -- ip ad</codeblock>
+              <note product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift" type="note">
+                <p>Running a host’s diagnostic binaries within a container’s namespace is only possible if you are using a privileged container such as a debug node.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

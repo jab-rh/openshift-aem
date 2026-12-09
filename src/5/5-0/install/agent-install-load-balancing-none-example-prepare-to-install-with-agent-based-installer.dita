@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="agent-install-load-balancing-none-example_prepare-to-install-with-agent-based-installer">
+  <title>Example load balancer configuration for platform "none" clusters</title>
+  <conbody>
+    <p>This section provides an example API and application Ingress load balancer configuration that meets the load balancing requirements for clusters using the platform <codeph>none</codeph> option. The sample is an <codeph>/etc/haproxy/haproxy.cfg</codeph> configuration for an HAProxy load balancer. The example is not meant to provide advice for choosing one load balancing solution over another.</p>
+    <p>In the example, the same load balancer is used for the Kubernetes API and application ingress traffic. In production scenarios, you can deploy the API and application ingress load balancers separately so that you can scale the load balancer infrastructure for each in isolation.</p>
+    <note type="note">
+      <p>If you are using HAProxy as a load balancer and SELinux is set to <codeph>enforcing</codeph>, you must ensure that the HAProxy service can bind to the configured TCP port by running <codeph>setsebool -P haproxy_connect_any=1</codeph>.</p>
+    </note>
+    <p>
+      <b>Sample API and application Ingress load balancer configuration</b>
+    </p>
+    <codeblock outputclass="language-text">global
+  log         127.0.0.1 local2
+  pidfile     /var/run/haproxy.pid
+  maxconn     4000
+  daemon
+defaults
+  mode                    http
+  log                     global
+  option                  dontlognull
+  option http-server-close
+  option                  redispatch
+  retries                 3
+  timeout http-request    10s
+  timeout queue           1m
+  timeout connect         10s
+  timeout client          1m
+  timeout server          1m
+  timeout http-keep-alive 10s
+  timeout check           10s
+  maxconn                 3000
+listen api-server-6443
+  bind *:6443
+  mode tcp
+  server master0 master0.ocp4.example.com:6443 check inter 1s
+  server master1 master1.ocp4.example.com:6443 check inter 1s
+  server master2 master2.ocp4.example.com:6443 check inter 1s
+listen machine-config-server-22623
+  bind *:22623
+  mode tcp
+  server master0 master0.ocp4.example.com:22623 check inter 1s
+  server master1 master1.ocp4.example.com:22623 check inter 1s
+  server master2 master2.ocp4.example.com:22623 check inter 1s
+listen ingress-router-443
+  bind *:443
+  mode tcp
+  balance source
+  server worker0 worker0.ocp4.example.com:443 check inter 1s
+  server worker1 worker1.ocp4.example.com:443 check inter 1s
+listen ingress-router-80
+  bind *:80
+  mode tcp
+  balance source
+  server worker0 worker0.ocp4.example.com:80 check inter 1s
+  server worker1 worker1.ocp4.example.com:80 check inter 1s</codeblock>
+    <ul>
+      <li>Port <codeph>6443</codeph> handles the Kubernetes API traffic and points to the control plane machines. You must configure health checks on this port to ensure that the API server is available before routing traffic.</li>
+      <li>Port <codeph>22623</codeph> handles the machine config server traffic and points to the control plane machines.</li>
+      <li>Port <codeph>443</codeph> handles the HTTPS traffic and points to the machines that run the Ingress Controller pods. The Ingress Controller pods run on the compute machines by default.</li>
+      <li>Port <codeph>80</codeph> handles the HTTP traffic and points to the machines that run the Ingress Controller pods. The Ingress Controller pods run on the compute machines by default.
+<note type="note"><p>If you are deploying a compact three-node cluster with zero compute nodes, the Ingress Controller pods run on the control plane nodes. In three-node cluster deployments, you must configure your application Ingress load balancer to route HTTP and HTTPS traffic to the control plane nodes.</p></note></li>
+    </ul>
+    <note type="tip">
+      <p>If you are using HAProxy as a load balancer, you can check that the <codeph>haproxy</codeph> process is listening on ports <codeph>6443</codeph>, <codeph>22623</codeph>, <codeph>443</codeph>, and <codeph>80</codeph> by running <codeph>netstat -nltupe</codeph> on the HAProxy node.</p>
+    </note>
+  </conbody>
+</concept>

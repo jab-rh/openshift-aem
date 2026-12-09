@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-creating-gcp-control-plane_install-on-gcp-upi">
+  <title>Creating the control plane machines in Google Cloud</title>
+  <shortdesc>You must create the control plane machines in Google Cloud for your cluster to use. One way to create these machines is to modify the provided Infrastructure Manager template.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You defined the variables in the <i>Exporting common variables</i>, <i>Creating load balancers in Google Cloud</i>, <i>Creating IAM roles in Google Cloud</i>, and <i>Creating the bootstrap machine in Google Cloud</i> sections.</li>
+        <li>You created the bootstrap machine.</li>
+        <li>You created the Ignition configuration files.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>If you do not use the provided template to create your control plane machines, you must review the provided information and manually create the infrastructure. If your cluster does not initialize correctly, you might have to contact Red Hat support with your installation logs.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Copy the template from the <b>Infrastructure Manager template for control plane machines</b> section of this topic and save it as <codeph>05_control_plane.tf</codeph> in a folder called <codeph>05_control_plane</codeph> on your computer. This template describes the control plane machines that your cluster requires.
+</cmd>
+        <info>
+          <ul>
+            <li>You can edit the <codeph>05_control_plane.tf</codeph> file to add additional tags to the control plane machines, by modifying the existing <codeph>tags</codeph> stanza. The following example adds a custom tag to the first control plane machine, which is named <codeph>master_0</codeph>:
+<codeblock outputclass="language-bash">resource "google_compute_instance" "master_0" {
+# ...
+  tags = [
+    "${var.infra_id}-master",
+    "custom_tag_example"
+  ]
+# ...
+}</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Copy the <codeph>master.ign</codeph> file from your installation directory into the <codeph>05_control_plane</codeph> folder by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cp &lt;installation_directory&gt;/master.ign 05_control_plane/master.ign</codeblock>
+          <p><codeph>&lt;installation_directory&gt;</codeph> specifies the directory where you created the Ignition configuration files.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the control plane deployment by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud infra-manager deployments apply &lt;control_plane_deployment&gt; \
+  --location=${REGION} \
+  --project=${PROJECT_NAME} \
+  --local-source=./05_control_plane \
+  --input-values=infra_id=${INFRA_ID},project=${PROJECT_NAME},region=${REGION},zone_0=${ZONE_0},zone_1=${ZONE_1},zone_2=${ZONE_2},subnet=${CONTROL_SUBNET},image=${CLUSTER_IMAGE},service_account_email=${MASTER_SERVICE_ACCOUNT} \
+  --service-account=${INSTALL_SERVICE_ACCOUNT}</codeblock>
+          <p><codeph>&lt;control_plane_deployment&gt;</codeph> specifies the name of the control plane deployment.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the temporary ignition file from the <codeph>05_control_plane</codeph> folder by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ rm 05_control_plane/master.ign</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>The templates do not manage load balancer membership due to limitations of Infrastructure Manager, so you must add the control plane machines manually.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Add the first control plane machine to an internal load balancer instance group by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gcloud compute instance-groups unmanaged add-instances ${INFRA_ID}-master-${ZONE_0}-ig --zone=${ZONE_0} --instances=${INFRA_ID}-master-0</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add the second control plane machine to an internal load balancer instance group by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gcloud compute instance-groups unmanaged add-instances ${INFRA_ID}-master-${ZONE_1}-ig --zone=${ZONE_1} --instances=${INFRA_ID}-master-1</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add the third control plane machine to an internal load balancer instance group by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gcloud compute instance-groups unmanaged add-instances ${INFRA_ID}-master-${ZONE_2}-ig --zone=${ZONE_2} --instances=${INFRA_ID}-master-2</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>For an external cluster, you must also add the control plane machines to external load balancer target pools.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Add the first control plane machine to an external load balancer pool by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gcloud compute target-pools add-instances ${INFRA_ID}-api-target-pool --instances-zone="${ZONE_0}" --instances=${INFRA_ID}-master-0</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add the second control plane machine to an external load balancer pool by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gcloud compute target-pools add-instances ${INFRA_ID}-api-target-pool --instances-zone="${ZONE_1}" --instances=${INFRA_ID}-master-1</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add the third control plane machine to an external load balancer pool by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gcloud compute target-pools add-instances ${INFRA_ID}-api-target-pool --instances-zone="${ZONE_2}" --instances=${INFRA_ID}-master-2</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify the deployment is active by running the following command:
+<codeblock outputclass="language-terminal">$ gcloud infra-manager deployments describe &lt;deployment_name&gt; --format='value(state)'</codeblock><p>Replace <codeph>&lt;deployment_name&gt;</codeph> with the name of the deployment you created.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">ACTIVE</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

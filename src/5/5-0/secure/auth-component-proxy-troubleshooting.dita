@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="auth-component-proxy-troubleshooting">
+  <title>Troubleshooting authentication proxy connectivity</title>
+  <shortdesc>If you encounter issues with the component-scoped proxy, you can diagnose and resolve them by reviewing operator conditions, events, and pod environment variables.</shortdesc>
+  <refbody>
+    <section>
+      <dl>
+        <dlentry>
+          <dt>Proxy-related operator events</dt>
+          <dd>
+            <p>The authentication operator emits events when proxy configuration changes cause failures. Check recent events by running the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc get events -n openshift-authentication-operator --sort-by=.lastTimestamp</codeblock>
+            <p>Look for events with <codeph>reason: OperatorStatusChanged</codeph> that reference proxy connection errors. Verify that the proxy URL is correct, the proxy server is running, and the cluster nodes can reach the proxy.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Authentication operator reports proxy errors</dt>
+          <dd>
+            <p>A proxy-level failure such as connection refused, DNS resolution failure, or TLS handshake error causes the <codeph>Available</codeph> condition to report <codeph>False</codeph>. The <codeph>Degraded</codeph> condition message includes diagnostic details from the <codeph>ProxyConfigController</codeph> sub-controller even though the <codeph>Degraded</codeph> status remains <codeph>False</codeph>. Check the operator status by running the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc get clusteroperator authentication -o jsonpath='{.status.conditions}' | jq .</codeblock>
+            <p>
+              <b>Example output</b>
+            </p>
+            <codeblock outputclass="language-json">[
+  {
+    "type": "Available",
+    "status": "False",
+    "reason": "OAuthServerRouteEndpointAccessibleController_EndpointUnavailable",
+    "message": "OAuthServerRouteEndpointAccessibleControllerAvailable: Get \"https://oauth-openshift.apps.example.com/healthz\": proxyconnect tcp: dial tcp: lookup proxy.example.com: no such host"
+  },
+  {
+    "type": "Progressing",
+    "status": "True",
+    "reason": "OAuthServerDeployment_PodsUpdating",
+    "message": "deployment/oauth-openshift: 3/3 pods have been updated to the latest generation and 1/3 pods are available"
+  },
+  {
+    "type": "Degraded",
+    "status": "False",
+    "reason": "AsExpected",
+    "message": "ProxyConfigControllerDegraded: failed to reach endpoint with error: Get \"https://oauth-openshift.apps.example.com/healthz\": proxyconnect tcp: dial tcp: lookup proxy.example.com: no such host"
+  }
+]</codeblock>
+            <p>The <codeph>Available</codeph> condition shows <codeph>False</codeph> when the proxy is unreachable. The <codeph>Degraded</codeph> condition remains <codeph>False</codeph> but includes proxy error details from the <codeph>ProxyConfigController</codeph> in its message. Check both conditions when diagnosing proxy issues.</p>
+            <p>Verify that the proxy server is running, the proxy URL and port are correct, and the <codeph>trustedCA</codeph> config map contains valid PEM-encoded certificates.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>All users locked out after proxy misconfiguration</dt>
+          <dd>
+            <p>A misconfigured proxy can lock out all OAuth-authenticated users. To recover access:</p>
+            <ol>
+              <li>Log in by using <codeph>kubeadmin</codeph> credentials or client certificate authentication, both of which bypass OAuth.</li>
+              <li>Correct the proxy configuration by running the following command:
+<codeblock outputclass="language-terminal">$ oc edit authentication.operator.openshift.io cluster</codeblock></li>
+              <li>Verify that the authentication operator returns to a healthy state by running the following command:
+<codeblock outputclass="language-terminal">$ oc get clusteroperator authentication</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME             VERSION   AVAILABLE   PROGRESSING   DEGRADED   SINCE   MESSAGE
+authentication   5.0.0     True        False         False      10m</codeblock></li>
+            </ol>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>CA bundle not trusted by OAuth server</dt>
+          <dd>
+            <p>If the OAuth server cannot verify the proxy TLS certificate, check the following:</p>
+            <ul>
+              <li>The config map exists in <codeph>openshift-config</codeph> with valid PEM-encoded certificates under the key <codeph>ca-bundle.crt</codeph>.</li>
+              <li>The <codeph>spec.proxy.trustedCA.name</codeph> value matches the actual config map name.</li>
+              <li>The CA certificate chain is complete, including intermediate certificates.
+<p>The operator syncs the config map from <codeph>openshift-config</codeph> to <codeph>openshift-authentication</codeph> automatically.</p></li>
+            </ul>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Brief authentication outage on single-node OpenShift Container Platform</dt>
+          <dd>
+            <p>Changing the proxy URL triggers an OAuth server redeployment. On single-node deployments, this causes a brief outage because only one replica is available. Make proxy URL changes during a maintenance window. Updates to <codeph>trustedCA</codeph> config map content are hot-reloaded without redeployment.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>LDAP group sync failing through proxy</dt>
+          <dd>
+            <p>LDAP group sync <codeph>CronJob</codeph> resources are not managed by the authentication operator. Configure proxy environment variables on the <codeph>CronJob</codeph> pod specification independently. For example:</p>
+            <codeblock outputclass="language-yaml">apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ldap-group-sync
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: sync
+            env:
+            - name: HTTPS_PROXY
+              value: "http://proxy.example.com:3128"</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Cluster-wide proxy and component-scoped proxy both configured</dt>
+          <dd>
+            <p>The component-scoped proxy fully replaces the cluster-wide proxy for authentication components. To verify which proxy is active, inspect the OAuth server pod environment variables by running the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc get deployment oauth-openshift -n openshift-authentication -o jsonpath='{.spec.template.spec.containers[0].env}' | jq .</codeblock>
+            <p>
+              <b>Example output</b>
+            </p>
+            <codeblock outputclass="language-json">[
+  {
+    "name": "HTTP_PROXY",
+    "value": "http://proxy.example.com:3128"
+  },
+  {
+    "name": "HTTPS_PROXY",
+    "value": "http://proxy.example.com:3128"
+  },
+  {
+    "name": "NO_PROXY",
+    "value": ".cluster.local,.example.com,.svc,127.0.0.1,172.30.0.1,idp.internal.example.com,localhost"
+  }
+]</codeblock>
+            <p>The <codeph>NO_PROXY</codeph> value includes your configured entries and automatically appended cluster-internal defaults.</p>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+  </refbody>
+</reference>

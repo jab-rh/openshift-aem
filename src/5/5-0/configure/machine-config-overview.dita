@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="machine-config-overview">
+  <title>Machine config overview</title>
+  <shortdesc>You should understand what the Machine Config Operator (MCO) does and how it interacts with other components before making advanced, system-level changes to an OpenShift Container Platform cluster.</shortdesc>
+  <conbody>
+    <p>The Machine Config Operator (MCO) manages updates to systemd, CRI-O and Kubelet, the kernel, Network Manager, and other system features. It also offers a <codeph>MachineConfig</codeph> CRD that can write configuration files onto the host.</p>
+    <p>You should know the following details about the MCO, machine configs, and how they are used:</p>
+    <ul>
+      <li>A machine config can make a specific change to a file or service on the operating system of each system representing a pool of OpenShift Container Platform nodes.</li>
+      <li>MCO applies changes to operating systems in pools of machines. All OpenShift Container Platform clusters start with worker and control plane node pools. By adding more role labels, you can configure custom pools of nodes. For example, you can set up a custom pool of worker nodes that includes particular hardware features needed by an application. However, examples in this section focus on changes to the default pool types.
+        <note type="important">
+          <p>A node can have multiple labels applied that indicate its type, such as <codeph>master</codeph> or <codeph>worker</codeph>, however it can be a member of only a <b>single</b> machine config pool.</p>
+        </note>
+      </li>
+      <li>Machine configs are processed alphabetically, in lexicographically increasing order, by their name. The render controller uses the first machine config in the list as the base and appends the rest to the base machine config into a rendered machine config, which is then applied to the appropriate nodes.</li>
+      <li>When you create a machine config for the worker nodes, the changes are also applied to the nodes in all custom pools.
+        <p>However, as of OpenShift Container Platform 4.15, any machine configs that target custom pools always override worker machine configs if the worker machine configs contain definitions for the same fields.</p>
+      </li>
+      <li>After a machine config change, the MCO updates the affected nodes alphabetically by zone, based on the <codeph>topology.kubernetes.io/zone</codeph> label. If a zone has more than one node, the oldest nodes are updated first. For nodes that do not use zones, such as in bare metal deployments, the nodes are upgraded by age, with the oldest nodes updated first. The MCO updates the number of nodes as specified by the <codeph>maxUnavailable</codeph> field on the machine configuration pool at a time.</li>
+      <li>Some machine configuration must be in place before OpenShift Container Platform is installed to disk. In most cases, this can be accomplished by creating a machine config that is injected directly into the OpenShift Container Platform installer process, instead of running as a postinstallation machine config. In other cases, you might need to do bare metal installation where you pass kernel arguments at OpenShift Container Platform installer startup, to do such things as setting per-node individual IP addresses or advanced disk partitioning.</li>
+      <li>MCO manages items that are set in machine configs. Manual changes you do to your systems will not be overwritten by MCO, unless MCO is explicitly told to manage a conflicting file. In other words, MCO only makes specific updates you request, it does not claim control over the whole node.</li>
+      <li>Manual changes to nodes are strongly discouraged. If you need to decommission a node and start a new one, those direct changes would be lost.</li>
+      <li>MCO is only supported for writing to files in <codeph>/etc</codeph> and <codeph>/var</codeph> directories, although there are symbolic links to some directories that can be writeable by being symbolically linked to one of those areas. The <codeph>/opt</codeph> and <codeph>/usr/local</codeph> directories are examples.</li>
+      <li>Ignition is the configuration format used in MachineConfigs. For details, see "Configuration Specification v3.5.0 (Ignition documentation)".</li>
+      <li>Although Ignition config settings can be delivered directly at OpenShift Container Platform installation time, and are formatted in the same way that MCO delivers Ignition configs, MCO has no way of seeing what those original Ignition configs are. Therefore, you should wrap Ignition config settings into a machine config before deploying them.</li>
+      <li>When a file managed by MCO changes outside of MCO, the Machine Config Daemon (MCD) sets the node as <codeph>degraded</codeph>. It will not overwrite the offending file, however, and should continue to operate in a <codeph>degraded</codeph> state.</li>
+      <li>A key reason for using a machine config is that it will be applied when you spin up new nodes for a pool in your OpenShift Container Platform cluster. The <codeph>machine-api-operator</codeph> provisions a new machine and MCO configures it.</li>
+    </ul>
+    <p>MCO uses Ignition as the configuration format. OpenShift Container Platform 4.6 moved from Ignition config specification version 2 to version 3. For more information, see the "Configuration Specification v3.5.0 (Ignition documentation)" in the <i>Additional resources</i> section.</p>
+    <section id="_what_can_you_change_with_machine_configs">
+      <title>What can you change with machine configs?</title>
+      <p>The kinds of components that MCO can change include:</p>
+      <ul>
+        <li><b>config</b>: Create Ignition config objects to do things like modify files, systemd services, and other features on OpenShift Container Platform machines, including:
+          <ul>
+            <li><b>Configuration files</b>: Create or overwrite files in the <codeph>/var</codeph> or <codeph>/etc</codeph> directory.</li>
+            <li><b>systemd units</b>: Create and set the status of a systemd service or add to an existing systemd service by dropping in additional settings.</li>
+            <li><b>users and groups</b>: Change SSH keys in the passwd section postinstallation.
+              <note type="important">
+                <ul>
+                  <li>Changing SSH keys by using a machine config is supported only for the <codeph>core</codeph> user.</li>
+                  <li>Adding new users by using a machine config is not supported.</li>
+                </ul>
+              </note>
+            </li>
+          </ul>
+        </li>
+        <li><b>kernelArguments</b>: Add arguments to the kernel command line when OpenShift Container Platform nodes boot.</li>
+        <li><b>kernelType</b>: Optionally identify a non-standard kernel to use instead of the standard kernel. Use <codeph>realtime</codeph> to use the RT kernel (for RAN). This is only supported on select platforms. Use the <codeph>64k-pages</codeph> parameter to enable the 64k page size kernel. This setting is exclusive to machines with 64-bit ARM architectures.</li>
+        <li product="openshift-enterprise openshift-dedicated openshift-rosa openshift-rosa-hcp microshift"><b>fips</b>: Enable FIPS mode. FIPS should be set at installation-time setting and not a postinstallation procedure. For more information, see "Using system-wide cryptographic policies" in the <i>Additional resources</i> section.
+          <div product="openshift-enterprise openshift-dedicated openshift-rosa openshift-rosa-hcp microshift">
+            <note type="important">
+              <p>To enable FIPS mode for your cluster, you must run the installation program from a Red Hat Enterprise Linux (RHEL) computer configured to operate in FIPS mode. For more information about configuring FIPS mode on RHEL, see "Switching RHEL to FIPS mode".</p>
+              <p>When running Red Hat Enterprise Linux (RHEL) or Red Hat Enterprise Linux CoreOS (RHCOS) booted in FIPS mode, OpenShift Container Platform core components use the RHEL cryptographic libraries that have been submitted to NIST for FIPS 140-2/140-3 Validation on only the x86_64, ppc64le, and s390x architectures.</p>
+            </note>
+          </div>
+        </li>
+        <li><b>extensions</b>: Extend RHCOS features by adding selected pre-packaged software. For this feature, available extensions include usbguard and kernel modules. For more information, see "Protecting systems against intrusive USB devices" in the <i>Additional resources</i> section.</li>
+        <li><b>Custom resources (for <codeph>ContainerRuntime</codeph> and <codeph>Kubelet</codeph>)</b>: Outside of machine configs, MCO manages two special custom resources for modifying CRI-O container runtime settings (<codeph>ContainerRuntime</codeph> CR) and the Kubelet service (<codeph>Kubelet</codeph> CR).</li>
+      </ul>
+      <p>The MCO is not the only Operator that can change operating system components on OpenShift Container Platform nodes. Other Operators can modify operating system-level features as well. One example is the Node Tuning Operator, which allows you to do node-level tuning through Tuned daemon profiles.</p>
+      <p>Tasks for the MCO configuration that can be done after installation are included in the following procedures. See descriptions of RHCOS bare metal installation for system configuration tasks that must be done during or before OpenShift Container Platform installation. By default, many of the changes you make with the MCO require a reboot.</p>
+      <ul>
+        <li>When the MCO detects any of the following changes, it applies the update without draining or rebooting the node:
+          <ul>
+            <li>Changes to the SSH key in the <codeph>spec.config.passwd.users.sshAuthorizedKeys</codeph> parameter of a machine config.</li>
+            <li>Changes to the global pull secret or pull secret in the <codeph>openshift-config</codeph> namespace.</li>
+            <li>Automatic rotation of the <codeph>/etc/kubernetes/kubelet-ca.crt</codeph> certificate authority (CA) by the Kubernetes API Server Operator.</li>
+          </ul>
+        </li>
+        <li>When the MCO detects changes to the <codeph>/etc/containers/registries.conf</codeph> file, such as editing an <codeph>ImageDigestMirrorSet</codeph>, <codeph>ImageTagMirrorSet</codeph>, or <codeph>ImageContentSourcePolicy</codeph> object, it drains the corresponding nodes, applies the changes, and uncordons the nodes. The node drain does not happen for the following changes:
+          <ul>
+            <li>The addition of a registry with the <codeph>pull-from-mirror = "digest-only"</codeph> parameter set for each mirror.</li>
+            <li>The addition of a mirror with the <codeph>pull-from-mirror = "digest-only"</codeph> parameter set in a registry.</li>
+            <li>The addition of items to the <codeph>unqualified-search-registries</codeph> list.</li>
+          </ul>
+        </li>
+      </ul>
+      <p>In other cases, you can mitigate the disruption to your workload when the MCO makes changes by using <i>node disruption policies</i>. For information, see <i>Understanding node restart behaviors after machine config changes</i>.</p>
+      <p>There might be situations where the configuration on a node does not fully match what the currently-applied machine config specifies. This state is called <i>configuration drift</i>. The Machine Config Daemon (MCD) regularly checks the nodes for configuration drift. If the MCD detects configuration drift, the MCO marks the node <codeph>degraded</codeph> until an administrator corrects the node configuration. A degraded node is online and operational, but, it cannot be updated. For more information on configuration drift, see <i>Understanding configuration drift detection</i>.</p>
+    </section>
+  </conbody>
+  <related-links>
+    <link format="html" href="https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/security_hardening/switching-rhel-to-fips-mode_security-hardening" scope="external">
+      <linktext>Switching RHEL to FIPS mode</linktext>
+    </link>
+  </related-links>
+</concept>

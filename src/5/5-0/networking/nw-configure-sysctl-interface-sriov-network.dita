@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-sysctl-on-sriov-network">
+  <title>Configure sysctl on a SR-IOV network</title>
+  <shortdesc>You can set interface specific <codeph>sysctl</codeph> settings on virtual interfaces created by SR-IOV by adding the tuning configuration to the optional <codeph>metaPlugins</codeph> parameter of the <codeph>SriovNetwork</codeph> resource.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the OpenShift Container Platform CLI (oc).</li>
+        <li>Log in to the OpenShift Container Platform cluster as a user with cluster-admin privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The SR-IOV Network Operator manages additional network definitions. When you specify an additional SR-IOV network to create, the SR-IOV Network Operator creates the <codeph>NetworkAttachmentDefinition</codeph> custom resource (CR) automatically.</p>
+      <note type="note">
+        <p>Do not edit <codeph>NetworkAttachmentDefinition</codeph> custom resources that the SR-IOV Network Operator manages. Doing so might disrupt network traffic on your additional network.</p>
+      </note>
+      <p>To change the interface-level network <codeph>net.ipv4.conf.IFNAME.accept_redirects</codeph><codeph>sysctl</codeph> settings, create an additional SR-IOV network with the Container Network Interface (CNI) tuning plugin.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>SriovNetwork</codeph> custom resource (CR) for the additional SR-IOV network attachment and insert the <codeph>metaPlugins</codeph> configuration, as in the following example CR. Save the YAML as the file <codeph>sriov-network-interface-sysctl.yaml</codeph>.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetwork
+metadata:
+  name: onevalidflag
+  namespace: openshift-sriov-network-operator
+spec:
+  resourceName: policyoneflag
+  networkNamespace: sysctl-tuning-test
+  ipam: '{ "type": "static" }'
+  capabilities: '{ "mac": true, "ips": true }'
+  metaPlugins : |
+    {
+      "type": "tuning",
+      "capabilities":{
+        "mac":true
+      },
+      "sysctl":{
+         "net.ipv4.conf.IFNAME.accept_redirects": "1"
+      }
+    }</codeblock>
+          <div>
+            <ul>
+              <li><codeph>&lt;name&gt;</codeph> specifies a name for the object. The SR-IOV Network Operator creates a NetworkAttachmentDefinition object with same name.</li>
+              <li><codeph>&lt;namespace&gt;</codeph> specifies the namespace where the SR-IOV Network Operator is installed.</li>
+              <li><codeph>&lt;resourceName&gt;</codeph> specifies the value for the <codeph>spec.resourceName</codeph> parameter from the <codeph>SriovNetworkNodePolicy</codeph> object that defines the SR-IOV hardware for this additional network.</li>
+              <li><codeph>&lt;networkNamespace&gt;</codeph> specifies the target namespace for the <codeph>SriovNetwork</codeph> object. Only pods in the target namespace can attach to the additional network.</li>
+              <li><codeph>&lt;ipam&gt;</codeph> specifies a configuration object for the IPAM CNI plugin as a YAML block scalar. The plugin manages IP address assignment for the attachment definition.</li>
+              <li><codeph>&lt;capabilities&gt;</codeph> specifies optional capabilities for the additional network. You can specify <codeph>"{ "ips": true }"</codeph> to enable IP address support or <codeph>"{ "mac": true }"</codeph> to enable MAC address support.</li>
+              <li><codeph>&lt;metaPlugins&gt;</codeph> specifies optional additional capabilities for the device. In this use case set the <codeph>type</codeph> field to <codeph>tuning</codeph>. Specify the interface-level network <codeph>sysctl</codeph> you want to set in the <codeph>sysctl</codeph> field.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetwork</codeph> resource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f sriov-network-interface-sysctl.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Confirm that the SR-IOV Network Operator created the <codeph>NetworkAttachmentDefinition</codeph> CR by running the following command:
+<codeblock outputclass="language-terminal">$ oc get network-attachment-definitions -n &lt;namespace&gt;</codeblock><div><ul><li>Replace <codeph>&lt;namespace&gt;</codeph> with the value for <codeph>networkNamespace</codeph> that you specified in the <codeph>SriovNetwork</codeph> object. For example, <codeph>sysctl-tuning-test</codeph>. The expected output shows the name of the NAD CRD and the creation age in minutes.</li></ul></div><note type="note"><p>There might be a delay before the SR-IOV Network Operator creates the CR.</p></note><ol><li>Create a <codeph>Pod</codeph> CR. Save the following YAML as the file <codeph>examplepod.yaml</codeph>:
+<codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: tunepod
+  namespace: sysctl-tuning-test
+  annotations:
+    k8s.v1.cni.cncf.io/networks: |-
+      [
+        {
+          "name": "onevalidflag",
+          "mac": "0a:56:0a:83:04:0c",
+          "ips": ["10.100.100.200/24"]
+       }
+      ]
+spec:
+  containers:
+  - name: podexample
+    image: centos
+    command: ["/bin/bash", "-c", "sleep INF"]
+    securityContext:
+      runAsUser: 2000
+      runAsGroup: 3000
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault</codeblock><div><ul><li><codeph>&lt;name&gt;</codeph> specifies the name of the SR-IOV network attachment definition CR.</li><li><codeph>&lt;mac&gt;</codeph> is optional. The MAC address for the SR-IOV device that is allocated from the resource type defined in the SR-IOV network attachment definition CR. To use this feature, you also must specify <codeph>{ "mac": true }</codeph> in the SriovNetwork object.</li><li><codeph>&lt;ips&gt;</codeph> is optional. IP addresses for the SR-IOV device that are allocated from the resource type defined in the SR-IOV network attachment definition CR. Both IPv4 and IPv6 addresses are supported. To use this feature, you also must specify <codeph>{ "ips": true }</codeph> in the <codeph>SriovNetwork</codeph> object.</li></ul></div></li><li>Create the <codeph>Pod</codeph> CR:
+<codeblock outputclass="language-terminal">$ oc apply -f examplepod.yaml</codeblock></li><li>Verify that the pod is created by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pod -n sysctl-tuning-test</codeblock><p>The following is example output:</p><codeblock outputclass="language-terminal">NAME      READY   STATUS    RESTARTS   AGE
+tunepod   1/1     Running   0          47s</codeblock></li><li>Log in to the pod by running the following command:
+<codeblock outputclass="language-terminal">$ oc rsh -n sysctl-tuning-test tunepod</codeblock></li><li>Verify the values of the configured sysctl flag. Find the value  <codeph>net.ipv4.conf.IFNAME.accept_redirects</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ sysctl net.ipv4.conf.net1.accept_redirects</codeblock></li></ol></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

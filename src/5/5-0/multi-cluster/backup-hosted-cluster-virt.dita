@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="backup-hosted-cluster-virt">
+  <title>Backing up a hosted cluster on OpenShift Virtualization</title>
+  <shortdesc>When you back up a hosted cluster on OpenShift Virtualization, the hosted cluster can remain running. The backup contains the hosted control plane components and the etcd for the hosted cluster.</shortdesc>
+  <taskbody>
+    <context>
+      <p>When the hosted cluster is not running compute nodes on external infrastructure, hosted cluster workload data that is stored in persistent volume claims (PVCs) that are provisioned by KubeVirt CSI are also backed up. The backup does not contain any KubeVirt virtual machines (VMs) that are used as compute nodes. Those VMs are automatically re-created after the restore process is completed.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a Velero backup resource by creating a YAML file that is similar to the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  name: hc-clusters-hosted-backup
+  namespace: openshift-adp
+  labels:
+    velero.io/storage-location: default
+spec:
+  includedNamespaces:
+  - clusters
+  - clusters-hosted
+  includedResources:
+  - sa
+  - role
+  - rolebinding
+  - deployment
+  - statefulset
+  - pv
+  - pvc
+  - bmh
+  - configmap
+  - infraenv
+  - priorityclasses
+  - pdb
+  - hostedcluster
+  - nodepool
+  - secrets
+  - hostedcontrolplane
+  - cluster
+  - datavolume
+  - service
+  - route
+  excludedResources: [ ]
+  labelSelector:
+    matchExpressions:
+    - key: 'hypershift.openshift.io/is-kubevirt-rhcos'
+      operator: 'DoesNotExist'
+  storageLocation: default
+  preserveNodePorts: true
+  ttl: 4h0m0s
+  snapshotMoveData: true
+  datamover: "velero"
+  defaultVolumesToFsBackup: false</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>includedNamespaces</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the namespaces from the objects to back up. Include namespaces from both the hosted cluster and the hosted control plane. In this example, <codeph>clusters</codeph> is a namespace from the hosted cluster and <codeph>clusters-hosted</codeph> is a namespace from the hosted control plane.</p>
+                <note type="important">
+                  <p>If you store all hosted cluster information in a shared namespace and then back up and restore a hosted cluster, you might unintentionally change other hosted clusters. To avoid this issue, do not store all hosted cluster information in a shared namespace. Alternatively, you can back up and restore resources based on labels.</p>
+                </note>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>labelSelector</codeph>
+              </dt>
+              <dd>Specifies the boot image of the VMs that are used as the hosted cluster nodes are stored in large PVCs. To reduce backup time and storage size, you can filter those PVCs out of the backup by adding this label selector.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>snapshotMoveData</codeph>
+              </dt>
+              <dd>Along with the <codeph>datamover</codeph> field, specifies that the CSI <codeph>VolumeSnapshots</codeph> are automatically uploaded to remote cloud storage.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>datamover</codeph>
+              </dt>
+              <dd>Along with the <codeph>snapshotMoveData</codeph> field, specifies that the CSI <codeph>VolumeSnapshots</codeph> are automatically uploaded to remote cloud storage.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>defaultVolumesToFsBackup</codeph>
+              </dt>
+              <dd>Specifies whether pod volume file system backup is used for all volumes by default. Set this value to <codeph>false</codeph> to back up the PVCs that you want.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the changes to the YAML file by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;backup_file_name&gt;.yaml</codeblock>
+          <p>Replace <codeph>&lt;backup_file_name&gt;</codeph> with the name of your file.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the backup process in the backup object status and in the Velero logs.
+</cmd>
+        <info>
+          <ul>
+            <li>To monitor the backup object status, enter the following command:
+<codeblock outputclass="language-terminal">$ watch "oc get backups.velero.io -n openshift-adp &lt;backup_file_name&gt; -o jsonpath='{.status}' | jq"</codeblock></li>
+            <li>To monitor the Velero logs, enter the following command:
+<codeblock outputclass="language-terminal">$ oc logs -n openshift-adp -ldeploy=velero -f</codeblock></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>When the <codeph>status.phase</codeph> field is <codeph>Completed</codeph>, the backup process is considered complete.</li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

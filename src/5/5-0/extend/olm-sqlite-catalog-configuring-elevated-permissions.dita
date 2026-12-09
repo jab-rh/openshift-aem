@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="olm-sqlite-catalog-elevated-privileges">
+  <title>Configuring catalogs to run with elevated permissions</title>
+  <shortdesc>If you do not want to update your SQLite database catalog image or migrate your catalog to the file-based catalog format, you can set the catalog security mode to legacy and label the catalog source namespace for baseline or privileged pod security enforcement.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have a SQLite database catalog source.</li>
+        <li product="openshift-enterprise openshift-origin microshift">You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li product="openshift-dedicated openshift-rosa openshift-rosa-hcp">You have access to the cluster as a user with the <codeph>dedicated-admin</codeph> role.</li>
+        <li>You have a target namespace that supports running pods with the elevated pod security admission standard of <codeph>baseline</codeph> or <codeph>privileged</codeph>.</li>
+      </ul>
+    </prereq>
+    <context>
+      <ul>
+        <li>Manually setting the catalog security mode to legacy in your catalog source definition ensures your catalog runs with legacy permissions even if the default catalog security mode changes to restricted.</li>
+        <li>Labeling the catalog source namespace for baseline or privileged pod security enforcement ensures your catalog runs with the elevated pod security admission standard.</li>
+      </ul>
+      <note type="note">
+        <p>The SQLite database catalog format is deprecated, but still supported by Red Hat. In a future release, the SQLite database format will not be supported, and catalogs will need to migrate to the file-based catalog format. File-based catalogs are compatible with restricted pod security enforcement.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Edit the <codeph>CatalogSource</codeph> definition by setting the <codeph>spec.grpcPodConfig.securityContextConfig</codeph> label to <codeph>legacy</codeph>, as shown in the following example:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>CatalogSource</codeph> definition</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: operators.coreos.com/v1alpha1
+kind: CatalogSource
+metadata:
+  name: my-catsrc
+  namespace: my-ns
+spec:
+  sourceType: grpc
+  grpcPodConfig:
+    securityContextConfig: legacy
+  image: my-image:latest</codeblock>
+          <note type="tip">
+            <p><ph product="openshift-enterprise openshift-origin microshift">In OpenShift Container Platform 5.0, the <codeph>spec.grpcPodConfig.securityContextConfig</codeph> field is set to <codeph>legacy</codeph> by default.</ph><ph product="openshift-dedicated openshift-rosa openshift-rosa-hcp">In OpenShift Container Platform the <codeph>spec.grpcPodConfig.securityContextConfig</codeph> field is set to <codeph>legacy</codeph> by default.</ph>
+In a future release of OpenShift Container Platform, it is planned that the default setting will change to <codeph>restricted</codeph>. If your catalog cannot run under restricted enforcement, it is recommended that you manually set this field to <codeph>legacy</codeph>.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit your <codeph>&lt;namespace&gt;.yaml</codeph> file to add elevated pod security admission standards to your catalog source namespace, as shown in the following example:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>&lt;namespace&gt;.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Namespace
+metadata:
+...
+  labels:
+    security.openshift.io/scc.podSecurityLabelSync: "false"
+    openshift.io/cluster-monitoring: "true"
+    pod-security.kubernetes.io/enforce: baseline
+  name: "&lt;namespace_name&gt;"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.labels.security.openshift.io/scc.podSecurityLabelSync</codeph>
+              </dt>
+              <dd>Turns off pod security label synchronization when set to <codeph>"false"</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.labels.pod-security.kubernetes.io/enforce</codeph>
+              </dt>
+              <dd>Specifies the pod security admission enforcement level. Set to <codeph>baseline</codeph> or <codeph>privileged</codeph>. Use the <codeph>baseline</codeph> profile unless other workloads in the namespace require a <codeph>privileged</codeph> profile.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

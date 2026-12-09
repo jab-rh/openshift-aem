@@ -1,0 +1,411 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="restore-replace-stopped-baremetal-etcd-member">
+  <title>Replacing an unhealthy bare metal etcd member whose machine is not running or whose node is not ready</title>
+  <shortdesc>Replace an unhealthy bare metal etcd member when the machine is not running or the node is not ready. Restoring the member returns the control plane to a healthy state.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You identified the unhealthy bare metal etcd member.</li>
+        <li>You verified that either the machine is not running or the node is not ready.</li>
+        <li>You confirmed access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You created an etcd backup.
+<note type="important"><p>You must take an etcd backup before performing this procedure so that your cluster can be restored if you encounter any issues.</p></note></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>If you are running installer-provisioned infrastructure or you used the Machine API to create your machines, follow these steps. Otherwise you must create the new control plane node using the same method that was used to originally create it.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Verify and remove the unhealthy member.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Choose a pod that is not on the affected node by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc -n openshift-etcd get pods -l k8s-app=etcd -o wide</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">etcd-openshift-control-plane-0   5/5   Running   11   3h56m   192.168.10.9   openshift-control-plane-0  &lt;none&gt;           &lt;none&gt;
+etcd-openshift-control-plane-1   5/5   Running   0    3h54m   192.168.10.10   openshift-control-plane-1   &lt;none&gt;           &lt;none&gt;
+etcd-openshift-control-plane-2   5/5   Running   0    3h58m   192.168.10.11   openshift-control-plane-2   &lt;none&gt;           &lt;none&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Connect to the running etcd container, passing in the name of a pod that is not on the affected node by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc rsh -n openshift-etcd etcd-openshift-control-plane-0</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>View the member list by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.2# etcdctl member list -w table</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">+------------------+---------+--------------------+---------------------------+---------------------------+---------------------+
+| ID               | STATUS  | NAME                      | PEER ADDRS                  | CLIENT ADDRS                | IS LEARNER |
++------------------+---------+--------------------+---------------------------+---------------------------+---------------------+
+| 7a8197040a5126c8 | started | openshift-control-plane-2 | https://192.168.10.11:2380/ | https://192.168.10.11:2379/ | false |
+| 8d5abe9669a39192 | started | openshift-control-plane-1 | https://192.168.10.10:2380/ | https://192.168.10.10:2379/ | false |
+| cc3830a72fc357f9 | started | openshift-control-plane-0 | https://192.168.10.9:2380/ | https://192.168.10.9:2379/   | false |
++------------------+---------+--------------------+---------------------------+---------------------------+---------------------+</codeblock>
+              <p>Take note of the ID and the name of the unhealthy etcd member, because these values are required later in the procedure. The <codeph>etcdctl endpoint health</codeph> command lists the removed member until the replacement procedure is completed and the new member is added.</p>
+              <note type="warning">
+                <p>Be sure to remove the correct etcd member. Removing a good etcd member might lead to quorum loss.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Remove the unhealthy etcd member by providing the ID to the <codeph>etcdctl member remove</codeph> command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.2# etcdctl member remove 7a8197040a5126c8</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">Member 7a8197040a5126c8 removed from cluster b23536c33f2cdd1b</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>View the member list again and verify that the member was removed by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.2# etcdctl member list -w table</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">+------------------+---------+--------------------+---------------------------+---------------------------+-------------------------+
+| ID               | STATUS  | NAME                      | PEER ADDRS                  | CLIENT ADDRS                | IS LEARNER |
++------------------+---------+--------------------+---------------------------+---------------------------+-------------------------+
+| cc3830a72fc357f9 | started | openshift-control-plane-2 | https://192.168.10.11:2380/ | https://192.168.10.11:2379/ | false |
+| 8d5abe9669a39192 | started | openshift-control-plane-1 | https://192.168.10.10:2380/ | https://192.168.10.10:2379/ | false |
++------------------+---------+--------------------+---------------------------+---------------------------+-------------------------+</codeblock>
+              <p>You can now exit the node shell.</p>
+              <note type="important">
+                <p>After you remove the member, the cluster might be unreachable for a short time while the remaining etcd instances reboot.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Turn off the quorum guard by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch etcd/cluster --type=merge -p '{"spec": {"unsupportedConfigOverrides": {"useUnsupportedUnsafeNonHANonProductionUnstableEtcd": true}}}'</codeblock>
+          <p>This command ensures that you can successfully re-create secrets and roll out the static pods.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove the old secrets for the unhealthy etcd member that was removed.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>List the secrets for the unhealthy etcd member that was removed by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get secrets -n openshift-etcd | grep openshift-control-plane-2</codeblock>
+              <p>Pass in the name of the unhealthy etcd member that you took note of earlier in this procedure.</p>
+              <p>There is a peer, serving, and metrics secret as shown in the following output:</p>
+              <codeblock outputclass="language-terminal">etcd-peer-openshift-control-plane-2             kubernetes.io/tls   2   134m
+etcd-serving-metrics-openshift-control-plane-2  kubernetes.io/tls   2   134m
+etcd-serving-openshift-control-plane-2          kubernetes.io/tls   2   134m</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete the secrets for the unhealthy etcd member by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete secret etcd-peer-openshift-control-plane-2 -n openshift-etcd</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">secret "etcd-peer-openshift-control-plane-2" deleted</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete the serving secret by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete secret etcd-serving-metrics-openshift-control-plane-2 -n openshift-etcd</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">secret "etcd-serving-metrics-openshift-control-plane-2" deleted</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete the metrics secret by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete secret etcd-serving-openshift-control-plane-2 -n openshift-etcd</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">secret "etcd-serving-openshift-control-plane-2" deleted</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Obtain the machine for the unhealthy member by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machines -n openshift-machine-api -o wide</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                              PHASE     TYPE   REGION   ZONE   AGE     NODE                               PROVIDERID                                                                                              STATE
+examplecluster-control-plane-0    Running                          3h11m   openshift-control-plane-0   baremetalhost:///openshift-machine-api/openshift-control-plane-0/da1ebe11-3ff2-41c5-b099-0aa41222964e   externally provisioned
+examplecluster-control-plane-1    Running                          3h11m   openshift-control-plane-1   baremetalhost:///openshift-machine-api/openshift-control-plane-1/d9f9acbc-329c-475e-8d81-03b20280a3e1   externally provisioned
+examplecluster-control-plane-2    Running                          3h11m   openshift-control-plane-2   baremetalhost:///openshift-machine-api/openshift-control-plane-2/3354bdac-61d8-410f-be5b-6a395b056135   externally provisioned
+examplecluster-compute-0          Running                          165m    openshift-compute-0         baremetalhost:///openshift-machine-api/openshift-compute-0/3d685b81-7410-4bb3-80ec-13a31858241f         provisioned
+examplecluster-compute-1          Running                          165m    openshift-compute-1         baremetalhost:///openshift-machine-api/openshift-compute-1/0fdae6eb-2066-4241-91dc-e7ea72ab13b9         provisioned</codeblock>
+          <p><codeph>examplecluster-control-plane-2</codeph> is the control plane machine for the unhealthy node <codeph>openshift-control-plane-2</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Ensure that the Bare Metal Operator is available by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get clusteroperator baremetal</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME        VERSION   AVAILABLE   PROGRESSING   DEGRADED   SINCE   MESSAGE
+baremetal   5.0.0    True        False         False      3d15h</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove the old <codeph>BareMetalHost</codeph> object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete bmh openshift-control-plane-2 -n openshift-machine-api</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">baremetalhost.metal3.io "openshift-control-plane-2" deleted</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the machine of the unhealthy member by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete machine -n openshift-machine-api examplecluster-control-plane-2</codeblock>
+          <p>After you remove the <codeph>BareMetalHost</codeph> and <codeph>Machine</codeph> objects, then the <codeph>Machine</codeph> controller automatically deletes the <codeph>Node</codeph> object.</p>
+          <p>If deletion of the machine is delayed for any reason or the command is obstructed and delayed, you can force deletion by removing the machine object finalizer field.</p>
+          <note type="important">
+            <p>Do not interrupt machine deletion by pressing <codeph>Ctrl+c</codeph>. You must allow the command to proceed to completion. Open a new terminal window to edit and delete the finalizer fields.</p>
+          </note>
+          <p>A new machine is automatically provisioned after deleting the machine of the unhealthy member.</p>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Edit the machine configuration by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc edit machine -n openshift-machine-api examplecluster-control-plane-2</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete the following fields in the <codeph>Machine</codeph> custom resource, and then save the updated file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">finalizers:
+- machine.machine.openshift.io</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">machine.machine.openshift.io/examplecluster-control-plane-2 edited</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Verify that the machine was deleted by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machines -n openshift-machine-api -o wide</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                              PHASE     TYPE   REGION   ZONE   AGE     NODE                                 PROVIDERID                                                                                       STATE
+examplecluster-control-plane-0    Running                          3h11m   openshift-control-plane-0   baremetalhost:///openshift-machine-api/openshift-control-plane-0/da1ebe11-3ff2-41c5-b099-0aa41222964e   externally provisioned
+examplecluster-control-plane-1    Running                          3h11m   openshift-control-plane-1   baremetalhost:///openshift-machine-api/openshift-control-plane-1/d9f9acbc-329c-475e-8d81-03b20280a3e1   externally provisioned
+examplecluster-compute-0          Running                          165m    openshift-compute-0         baremetalhost:///openshift-machine-api/openshift-compute-0/3d685b81-7410-4bb3-80ec-13a31858241f         provisioned
+examplecluster-compute-1          Running                          165m    openshift-compute-1         baremetalhost:///openshift-machine-api/openshift-compute-1/0fdae6eb-2066-4241-91dc-e7ea72ab13b9         provisioned</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the node has been deleted by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                     STATUS ROLES   AGE   VERSION
+openshift-control-plane-0 Ready master 3h24m v1.36.3
+openshift-control-plane-1 Ready master 3h24m v1.36.3
+openshift-compute-0       Ready worker 176m v1.36.3
+openshift-compute-1       Ready worker 176m v1.36.3</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the new <codeph>BareMetalHost</codeph> object and the secret to store the Baseboard Management Controller (BMC) credentials by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat &lt;&lt;EOF | oc apply -f -
+apiVersion: v1
+kind: Secret
+metadata:
+  name: openshift-control-plane-2-bmc-secret
+  namespace: openshift-machine-api
+data:
+  password: &lt;password&gt;
+  username: &lt;username&gt;
+type: Opaque
+---
+apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: openshift-control-plane-2
+  namespace: openshift-machine-api
+spec:
+  automatedCleaningMode: disabled
+  bmc:
+    address: redfish://10.46.61.18:443/redfish/v1/Systems/1
+    credentialsName: openshift-control-plane-2-bmc-secret
+    disableCertificateVerification: true
+  bootMACAddress: 48:df:37:b0:8a:a0
+  bootMode: UEFI
+  externallyProvisioned: false
+  online: true
+  rootDeviceHints:
+    deviceName: /dev/disk/by-id/scsi-&lt;serial_number&gt;
+  userData:
+    name: master-user-data-managed
+    namespace: openshift-machine-api
+EOF</codeblock>
+          <note type="note">
+            <p>The username and password can be found from the secrets of the other bare-metal host. The protocol to use in <codeph>bmc:address</codeph> can be taken from other bmh objects.</p>
+          </note>
+          <note type="important">
+            <p>If you reuse the <codeph>BareMetalHost</codeph> object definition from an existing control plane host, do not leave the <codeph>externallyProvisioned</codeph> field set to <codeph>true</codeph>.</p>
+            <p>Existing control plane <codeph>BareMetalHost</codeph> objects may have the <codeph>externallyProvisioned</codeph> flag set to <codeph>true</codeph> if they were provisioned by the OpenShift Container Platform installation program.</p>
+          </note>
+          <p>After the inspection is complete, the <codeph>BareMetalHost</codeph> object is created and available to be provisioned.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the creation process using available <codeph>BareMetalHost</codeph> objects by completing the following steps:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Verify that a new machine has been created by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get machines -n openshift-machine-api -o wide</codeblock>
+              <p>The new machine is ready when the phase changes from <codeph>Provisioning</codeph> to <codeph>Running</codeph>.</p>
+              <p>It should take a few minutes for the new machine to be created. The etcd cluster Operator automatically syncs when the machine or node returns to a healthy state.</p>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                                   PHASE     TYPE   REGION   ZONE   AGE     NODE                              PROVIDERID                                                                                            STATE
+examplecluster-control-plane-0         Running                          3h11m   openshift-control-plane-0   baremetalhost:///openshift-machine-api/openshift-control-plane-0/da1ebe11-3ff2-41c5-b099-0aa41222964e   externally provisioned
+examplecluster-control-plane-1         Running                          3h11m   openshift-control-plane-1   baremetalhost:///openshift-machine-api/openshift-control-plane-1/d9f9acbc-329c-475e-8d81-03b20280a3e1   externally provisioned
+examplecluster-control-plane-3         Running                          11m     openshift-control-plane-2   baremetalhost:///openshift-machine-api/openshift-control-plane-2/dac4335b-5c81-a641-395b-5631f0a9a545   externally provisioned
+examplecluster-compute-0               Running                          165m    openshift-compute-0         baremetalhost:///openshift-machine-api/openshift-compute-0/3d685b81-7410-4bb3-80ec-13a31858241f         provisioned
+examplecluster-compute-1               Running                          165m    openshift-compute-1         baremetalhost:///openshift-machine-api/openshift-compute-1/0fdae6eb-2066-4241-91dc-e7ea72ab13b9         provisioned</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the bare metal host becomes provisioned and no error reported by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get bmh -n openshift-machine-api</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                      STATE                  CONSUMER                       ONLINE ERROR AGE
+openshift-control-plane-0 externally provisioned examplecluster-control-plane-0 true         4h48m
+openshift-control-plane-1 externally provisioned examplecluster-control-plane-1 true         4h48m
+openshift-control-plane-2 provisioned            examplecluster-control-plane-3 true          47m
+openshift-compute-0       provisioned            examplecluster-compute-0       true         4h48m
+openshift-compute-1       provisioned            examplecluster-compute-1       true         4h48m</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the new node is added and in a ready state by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get nodes</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                     STATUS ROLES   AGE   VERSION
+openshift-control-plane-0 Ready master 4h26m v1.36.3
+openshift-control-plane-1 Ready master 4h26m v1.36.3
+openshift-control-plane-2 Ready master 12m   v1.36.3
+openshift-compute-0       Ready worker 3h58m v1.36.3
+openshift-compute-1       Ready worker 3h58m v1.36.3</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Turn the quorum guard back on by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch etcd/cluster --type=merge -p '{"spec": {"unsupportedConfigOverrides": null}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>You can verify that the <codeph>unsupportedConfigOverrides</codeph> section is removed from the object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get etcd/cluster -oyaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>If you are using single-node OpenShift, restart the node. Otherwise, you might encounter the following error in the etcd cluster Operator:
+</cmd>
+        <info>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">EtcdCertSignerControllerDegraded: [Operation cannot be fulfilled on secrets "etcd-peer-sno-0": the object has been modified; please apply your changes to the latest version and try again, Operation cannot be fulfilled on secrets "etcd-serving-sno-0": the object has been modified; please apply your changes to the latest version and try again, Operation cannot be fulfilled on secrets "etcd-serving-metrics-sno-0": the object has been modified; please apply your changes to the latest version and try again]</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that all etcd pods are running properly by running the following command:
+<codeblock outputclass="language-terminal">$ oc -n openshift-etcd get pods -l k8s-app=etcd</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">etcd-openshift-control-plane-0      5/5     Running     0     105m
+etcd-openshift-control-plane-1      5/5     Running     0     107m
+etcd-openshift-control-plane-2      5/5     Running     0     103m</codeblock><p>If the output from the previous command only lists two pods, you can manually force an etcd redeployment. In a terminal that has access to the cluster as a <codeph>cluster-admin</codeph> user, run the following command:</p><codeblock outputclass="language-terminal">$ oc patch etcd cluster -p='{"spec": {"forceRedeploymentReason": "recovery-'"$( date --rfc-3339=ns )"'"}}' --type=merge</codeblock><p>The <codeph>forceRedeploymentReason</codeph> value must be unique, which is why a timestamp is appended.</p><p>To verify there are exactly three etcd members, connect to the running etcd container, passing in the name of a pod that was not on the affected node. In a terminal that has access to the cluster as a <codeph>cluster-admin</codeph> user, run the following command:</p><codeblock outputclass="language-terminal">$ oc rsh -n openshift-etcd etcd-openshift-control-plane-0</codeblock></li>
+        <li>View the member list by running the following command:
+<codeblock outputclass="language-terminal">sh-4.2# etcdctl member list -w table</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">+------------------+---------+--------------------+---------------------------+---------------------------+-----------------+
+|        ID        | STATUS  |        NAME        |        PEER ADDRS         |       CLIENT ADDRS        |    IS LEARNER    |
++------------------+---------+--------------------+---------------------------+---------------------------+-----------------+
+| 7a8197040a5126c8 | started | openshift-control-plane-2 | https://192.168.10.11:2380 | https://192.168.10.11:2379 |   false |
+| 8d5abe9669a39192 | started | openshift-control-plane-1 | https://192.168.10.10:2380 | https://192.168.10.10:2379 |   false |
+| cc3830a72fc357f9 | started | openshift-control-plane-0 | https://192.168.10.9:2380 | https://192.168.10.9:2379 |     false |
++------------------+---------+--------------------+---------------------------+---------------------------+-----------------+</codeblock><note type="note"><p>If the output from the previous command lists more than three etcd members, you must carefully remove the unwanted member.</p></note></li>
+        <li>Verify that all etcd members are healthy by running the following command:
+<codeblock outputclass="language-terminal"># etcdctl endpoint health --cluster</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">https://192.168.10.10:2379 is healthy: successfully committed proposal: took = 8.973065ms
+https://192.168.10.9:2379 is healthy: successfully committed proposal: took = 11.559829ms
+https://192.168.10.11:2379 is healthy: successfully committed proposal: took = 11.665203ms</codeblock></li>
+        <li>Validate that all nodes are at the latest revision by running the following command:
+<codeblock outputclass="language-terminal">$ oc get etcd -o=jsonpath='{range.items[0].status.conditions[?(@.type=="NodeInstallerProgressing")]}{.reason}{"\n"}{.message}{"\n"}'</codeblock><codeblock>AllNodesAtLatestRevision</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

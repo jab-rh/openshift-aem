@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-pods-vertical-autoscaler-custom">
+  <title>Use an alternative recommender</title>
+  <shortdesc>You can use your own recommender to autoscale based on your own algorithms. If you do not specify an alternative recommender, OpenShift Container Platform uses the default recommender, which suggests CPU and memory requests based on historical usage.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Because there is no universal recommendation policy that applies to all types of workloads, you might want to create and deploy different recommenders for specific workloads.</p>
+      <p>For example, the default recommender might not accurately predict future resource usage when containers exhibit certain resource behaviors. Examples are cyclical patterns that alternate between usage spikes and idling as used by monitoring applications, or recurring and repeating patterns used with deep learning applications. Using the default recommender with these usage behaviors might result in significant over-provisioning and Out of Memory (OOM) kills for your applications.</p>
+      <note type="note">
+        <p>Instructions for how to create a recommender are beyond the scope of this documentation.</p>
+      </note>
+      <p>The following procedure shows how to use an alternative recommender for your pods.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a service account for the alternative recommender and bind that service account to the required cluster role:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alt-vpa-recommender-sa
+  namespace: &lt;namespace_name&gt;
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: system:example-metrics-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:metrics-reader
+subjects:
+- kind: ServiceAccount
+  name: alt-vpa-recommender-sa
+  namespace: &lt;namespace_name&gt;
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: system:example-vpa-actor
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:vpa-actor
+subjects:
+- kind: ServiceAccount
+  name: alt-vpa-recommender-sa
+  namespace: &lt;namespace_name&gt;
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: system:example-vpa-target-reader-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:vpa-target-reader
+subjects:
+- kind: ServiceAccount
+  name: alt-vpa-recommender-sa
+  namespace: &lt;namespace_name&gt;</codeblock>
+          <div>
+            <ul>
+              <li>The <codeph>alt-vpa-recommender-sa</codeph> object creates a service account for the recommender in the namespace that displays the recommender.</li>
+              <li>The <codeph>system:metrics-reader</codeph> object binds the recommender service account to the <codeph>metrics-reader</codeph> role. Specify the namespace for where to deploy the recommender.</li>
+              <li>The <codeph>system:example-vpa-actor</codeph> object binds the recommender service account to the <codeph>vpa-actor</codeph> role. Specify the namespace for where to deploy the recommender.</li>
+              <li>The <codeph>system:example-vpa-target-reader-binding</codeph> object binds the recommender service account to the <codeph>vpa-target-reader</codeph> role. Specify the namespace for where to display the recommender.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>To add the alternative recommender to the cluster, create a <codeph>Deployment</codeph> object similar to the following:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alt-vpa-recommender
+  namespace: &lt;namespace_name&gt;
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: alt-vpa-recommender
+  template:
+    metadata:
+      labels:
+        app: alt-vpa-recommender
+    spec:
+      containers:
+      - name: recommender
+        image: quay.io/example/alt-recommender:latest
+        imagePullPolicy: Always
+        resources:
+          limits:
+            cpu: 200m
+            memory: 1000Mi
+          requests:
+            cpu: 50m
+            memory: 500Mi
+        ports:
+        - name: prometheus
+          containerPort: 8942
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+          seccompProfile:
+            type: RuntimeDefault
+      serviceAccountName: alt-vpa-recommender-sa
+      securityContext:
+        runAsNonRoot: true</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>spec.template.spec.containers</codeph>
+                </dt>
+                <dd>Specifies a container for your alternative recommender.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.template.spec.containers.image</codeph>
+                </dt>
+                <dd>Specifies your recommender image.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.template.spec.serviceAccountName</codeph>
+                </dt>
+                <dd>Specifies the service account that you created for the recommender.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>A new pod is created for the alternative recommender in the same namespace.</p>
+          <codeblock outputclass="language-terminal">$ oc get pods</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                        READY   STATUS    RESTARTS   AGE
+frontend-845d5478d-558zf                    1/1     Running   0          4m25s
+frontend-845d5478d-7z9gx                    1/1     Running   0          4m25s
+frontend-845d5478d-b7l4j                    1/1     Running   0          4m25s
+vpa-alt-recommender-55878867f9-6tp5v        1/1     Running   0          9s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure a Vertical Pod Autoscaler Operator (VPA) custom resource (CR) that includes the name of the alternative recommender <codeph>Deployment</codeph> object.
+</cmd>
+        <info>
+          <p>
+            <b>Example VPA CR to include the alternative recommender</b>
+          </p>
+          <codeblock outputclass="language-yml">apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: vpa-recommender
+  namespace: &lt;namespace_name&gt;
+spec:
+  recommenders:
+    - name: alt-vpa-recommender
+  targetRef:
+    apiVersion: "apps/v1"
+    kind:       Deployment
+    name:       frontend</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.recommenders.name</codeph>
+              </dt>
+              <dd>Specifies the name of the alternative recommender deployment.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.targetRef.kind</codeph>
+              </dt>
+              <dd>Specifies the name of an existing workload object you want this VPA to manage.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

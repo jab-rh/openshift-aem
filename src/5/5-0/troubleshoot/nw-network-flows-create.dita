@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-network-flows-create">
+  <title>Adding destinations for network flows collectors</title>
+  <shortdesc>As a cluster administrator, you can configure the Cluster Network Operator (CNO) to send network flows metadata about the pod network to a network flows collector.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You are logged in to the cluster with a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have a network flows collector and know the IP address and port that it listens on.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a patch file that specifies the network flows collector type and the IP address and port information of the collectors:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">spec:
+  exportNetworkFlows:
+    netFlow:
+      collectors:
+        - 192.168.1.99:2056</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the CNO with the network flows collectors:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch network.operator cluster --type merge -p "$(cat &lt;file_name&gt;.yaml)"</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">network.operator.openshift.io/cluster patched</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>Verification is not typically necessary. You can run the following command to confirm that Open vSwitch (OVS) on each node is configured to send network flows records to one or more collectors.</p>
+      <ol>
+        <li>View the Operator configuration to confirm that the <codeph>exportNetworkFlows</codeph> field is configured:
+<codeblock outputclass="language-terminal">$ oc get network.operator cluster -o jsonpath="{.spec.exportNetworkFlows}"</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">{"netFlow":{"collectors":["192.168.1.99:2056"]}}</codeblock></li>
+        <li>View the network flows configuration in OVS from each node:
+<codeblock outputclass="language-terminal">$ for pod in $(oc get pods -n openshift-ovn-kubernetes -l app=ovnkube-node -o jsonpath='{range@.items[*]}{.metadata.name}{"\n"}{end}');
+  do ;
+    echo;
+    echo $pod;
+    oc -n openshift-ovn-kubernetes exec -c ovnkube-controller $pod \
+      -- bash -c 'for type in ipfix sflow netflow ; do ovs-vsctl find $type ; done';
+done</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">ovnkube-node-xrn4p
+_uuid               : a4d2aaca-5023-4f3d-9400-7275f92611f9
+active_timeout      : 60
+add_id_to_interface : false
+engine_id           : []
+engine_type         : []
+external_ids        : {}
+targets             : ["192.168.1.99:2056"]
+
+ovnkube-node-z4vq9
+_uuid               : 61d02fdb-9228-4993-8ff5-b27f01a29bd6
+active_timeout      : 60
+add_id_to_interface : false
+engine_id           : []
+engine_type         : []
+external_ids        : {}
+targets             : ["192.168.1.99:2056"]-
+
+...</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

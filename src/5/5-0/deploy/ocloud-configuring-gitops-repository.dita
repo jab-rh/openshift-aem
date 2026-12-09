@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-configuring-gitops-repository">
+  <title>Configure the GitOps repository for O-Cloud Manager resources</title>
+  <shortdesc>Configure a Git repository with the directory layout required by the O-Cloud Manager, including cluster templates, configuration policies, hardware profiles, and server inventory. ArgoCD synchronizes the repository content to the hub cluster for cluster provisioning.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The O-Cloud Manager Operator is installed on the hub cluster.</li>
+        <li>The Red Hat OpenShift GitOps Operator is installed.</li>
+        <li>You have a Git repository accessible by ArgoCD on the hub cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>This repository layout differs from the GitOps Zero Touch Provisioning (ZTP) GitOps layout. In GitOps ZTP, the Git repository contains a <codeph>ClusterInstance</codeph> CR for each site, representing the full cluster definition. In the O-Cloud Manager flow, the repository contains reusable templates, defaults, and policies. Individual clusters are instantiated by creating a <codeph>ProvisioningRequest</codeph> CR that references a template and supplies site-specific parameters. The <codeph>ProvisioningRequest</codeph> CR can be applied directly to the hub cluster or managed through a separate GitOps repository.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create your Git repository. See the following recommended directory layout:
+</cmd>
+        <info>
+          <codeblock outputclass="language-text">├── clustertemplates/
+│   ├── hardwareprofiles/
+│   ├── inventory/
+│   └── version_4.Y.Z/
+│       ├── sno-ran-du/
+│       │   ├── clusterinstance-defaults-v1.yaml
+│       │   ├── policytemplates-defaults-v1.yaml
+│       │   ├── pull-secret.yaml
+│       │   ├── extra-manifest/
+│       │   ├── ns.yaml
+│       │   └── sno-ran-du-v4-Y-Z-1.yaml
+│       └── std-ran-du/
+│           ├── clusterinstance-defaults-v1.yaml
+│           ├── policytemplates-defaults-v1.yaml
+│           ├── pull-secret.yaml
+│           ├── ns.yaml
+│           └── std-ran-du-v4-Y-Z-1.yaml
+└── policytemplates/
+    └── version_4.Y.Z/
+        ├── sno-ran-du/
+        │   ├── ns.yaml
+        │   ├── msc-binding.yaml
+        │   └── sno-ran-du-pg-v4-Y-Z-v1.yaml
+        ├── std-ran-du/
+        │   ├── ns.yaml
+        │   ├── msc-binding.yaml
+        │   └── std-ran-du-pg-v4-Y-Z-v1.yaml
+        └── source-crs/</codeblock>
+          <ul>
+            <li><codeph>clustertemplates/</codeph> contains CRs that define how clusters are provisioned:
+<ul><li><codeph>hardwareprofiles/</codeph> contains <codeph>HardwareProfile</codeph> custom CRs that define firmware levels and BIOS settings for classes of bare-metal servers.</li><li><codeph>inventory/</codeph> contains <codeph>BareMetalHost</codeph> CRs for sites where server inventory is managed through GitOps.</li><li><codeph>version_4.Y.Z/</codeph> organizes content by the target OpenShift Container Platform release version.</li><li><codeph>sno-ran-du/</codeph> and <codeph>std-ran-du/</codeph> are template directories for single-node and standard multi-node cluster topologies respectively.</li><li><codeph>sno-ran-du-v4-Y-Z-1.yaml</codeph> is a <codeph>ClusterTemplate</codeph> CR that defines the cluster blueprint, including the parameter schema, node group definitions, and references to default ConfigMaps.</li><li><codeph>clusterinstance-defaults-v1.yaml</codeph> is a <codeph>ConfigMap</codeph> containing default values for cluster installation parameters such as network configuration, image sets, and node settings. The <codeph>ProvisioningRequest</codeph> can override or supplement these values with site-specific parameters.</li><li><codeph>policytemplates-defaults-v1.yaml</codeph> is a <codeph>ConfigMap</codeph> containing default values for Day 2 configuration policy parameters such as CPU allocation, hugepages, and SR-IOV settings.</li><li><codeph>extra-manifest/</codeph> contains additional manifests applied during cluster installation.</li></ul></li>
+            <li><codeph>policytemplates/</codeph> contains <codeph>PolicyGenerator</codeph> CRs that define Day 2 configuration policies applied to managed clusters after provisioning:
+<ul><li><codeph>sno-ran-du-pg-v4-Y-Z-v1.yaml</codeph> is a <codeph>PolicyGenerator</codeph> CR that references source CRs and generates the policies enforced on the spoke cluster.</li><li><codeph>source-crs/</codeph> contains the source CRs, such as subscriptions, performance profiles, and SR-IOV configurations, referenced by the policy generators.</li></ul></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an ArgoCD <codeph>Application</codeph> CR for cluster templates that points to the <codeph>clustertemplates/</codeph> directory in your Git repository, for example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: clusters
+  namespace: openshift-gitops
+spec:
+  destination:
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    path: clustertemplates
+    repoURL: https://git.example.com/your-org/ocloud-templates.git
+    targetRevision: main
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+  ignoreDifferences:
+  - group: metal3.io
+    jsonPointers:
+    - /spec/preprovisioningNetworkDataName
+    - /spec/online
+    kind: BareMetalHost</codeblock>
+          <ul>
+            <li><codeph>spec.source.repoURL</codeph> specifies the URL of the Git repository containing your cluster templates and configuration resources. Replace with the URL of your repository.</li>
+            <li><codeph>spec.source.path</codeph> points to the <codeph>clustertemplates/</codeph> directory that contains <codeph>ClusterTemplate</codeph> CRs, defaults, and hardware profiles.</li>
+            <li><codeph>spec.source.targetRevision</codeph> specifies the Git branch, tag, or commit to track. Set to the branch that contains your production-ready templates.</li>
+            <li><codeph>spec.syncPolicy.automated</codeph> enables automatic synchronization. The <codeph>prune</codeph> option removes resources from the cluster that are no longer in Git, and <codeph>selfHeal</codeph> reverts manual changes made on the cluster back to the Git-defined state.</li>
+            <li><codeph>spec.ignoreDifferences</codeph> prevents ArgoCD from reverting fields on <codeph>BareMetalHost</codeph> CRs that the Bare Metal Operator updates dynamically during provisioning.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an ArgoCD <codeph>Application</codeph> CR for policy templates that points to the <codeph>policytemplates/</codeph> directory:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: policies
+  namespace: openshift-gitops
+spec:
+  destination:
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    path: policytemplates
+    repoURL: https://git.example.com/your-org/ocloud-templates.git
+    targetRevision: main
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true</codeblock>
+          <ul>
+            <li><codeph>spec.source.repoURL</codeph> specifies the URL of the Git repository. This can be the same repository as the cluster templates application if both directories exist in a single repository.</li>
+            <li><codeph>spec.source.path</codeph> points to the <codeph>policytemplates/</codeph> directory that contains Red Hat Advanced Cluster Management (RHACM) policy generator resources and source CRs applied to managed clusters after provisioning.</li>
+            <li><codeph>spec.syncPolicy.automated</codeph> enables automatic synchronization with pruning and self-healing, ensuring the hub cluster always reflects the latest policy definitions from Git.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the ArgoCD application CRs by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;clusters_application_filename&gt;.yaml
+$ oc apply -f &lt;policies_application_filename&gt;.yaml</codeblock>
+          <ul>
+            <li>Replace <codeph>&lt;clusters_application_filename&gt;.yaml</codeph> and <codeph>&lt;policies_application_filename&gt;.yaml</codeph> with the names of the application CRs.</li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that ArgoCD has synchronized the cluster templates to the hub cluster:
+<codeblock outputclass="language-terminal">$ oc get clustertemplates.clcm.openshift.io -A</codeblock><p>The output lists the <codeph>ClusterTemplate</codeph> CRs with their validation status. A <codeph>ClusterTemplateValidated</codeph> condition of <codeph>True</codeph> indicates that the template is ready for use.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

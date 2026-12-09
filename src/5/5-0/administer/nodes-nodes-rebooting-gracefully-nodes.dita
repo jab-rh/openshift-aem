@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-nodes-rebooting-gracefully-nodes">
+  <title>Rebooting a node gracefully</title>
+  <shortdesc>You can perform a graceful restart of a node, where all workloads are moved to other nodes, without data loss or service disruption.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Before rebooting a node, it is recommended to backup etcd data to avoid any data loss on the node.</p>
+      <note type="note">
+        <p>For single-node OpenShift clusters that require users to perform the <codeph>oc login</codeph> command rather than having the certificates in <codeph>kubeconfig</codeph> file to manage the cluster, the <codeph>oc adm</codeph> commands might not be available after cordoning and draining the node. This is because the <codeph>openshift-oauth-apiserver</codeph> pod is not running due to the cordon. You can use SSH to access the nodes as indicated in the following procedure.</p>
+        <p>In a single-node OpenShift cluster, pods cannot be rescheduled when cordoning and draining. However, doing so gives the pods, especially your workload pods, time to properly stop and release associated resources.</p>
+      </note>
+      <p>The following procedure demonstrates how to perform a graceful restart of a node.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Mark the node as unschedulable:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm cordon &lt;node1&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Drain the node to remove all the running pods:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm drain &lt;node1&gt; --ignore-daemonsets --delete-emptydir-data --force</codeblock>
+          <p>You might receive errors that pods associated with custom pod disruption budgets (PDB) cannot be evicted.</p>
+          <p>
+            <b>Example error</b>
+          </p>
+          <codeblock outputclass="language-terminal">error when evicting pods/"rails-postgresql-example-1-72v2w" -n "rails" (will retry after 5s): Cannot evict pod as it would violate the pod's disruption budget.</codeblock>
+          <p>In this case, run the drain command again, adding the <codeph>disable-eviction</codeph> flag, which bypasses the PDB checks:</p>
+          <codeblock outputclass="language-terminal">$ oc adm drain &lt;node1&gt; --ignore-daemonsets --delete-emptydir-data --force --disable-eviction</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Access the node in debug mode:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc debug node/&lt;node1&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Change your root directory to <codeph>/host</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ chroot /host</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Restart the node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ systemctl reboot</codeblock>
+          <p>In a moment, the node enters the <codeph>NotReady</codeph> state.</p>
+          <note type="note">
+            <p>With some single-node OpenShift clusters, the <codeph>oc</codeph> commands might not be available after you cordon and drain the node because the <codeph>openshift-oauth-apiserver</codeph> pod is not running. You can use SSH to connect to the node and perform the reboot.</p>
+            <codeblock outputclass="language-terminal">$ ssh core@&lt;master-node&gt;.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeblock>
+            <codeblock outputclass="language-terminal">$ sudo systemctl reboot</codeblock>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>After the reboot is complete, mark the node as schedulable by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm uncordon &lt;node1&gt;</codeblock>
+          <note type="note">
+            <p>With some single-node OpenShift clusters, the <codeph>oc</codeph> commands might not be available after you cordon and drain the node because the <codeph>openshift-oauth-apiserver</codeph> pod is not running. You can use SSH to connect to the node and uncordon it.</p>
+            <codeblock outputclass="language-terminal">$ ssh core@&lt;target_node&gt;</codeblock>
+            <codeblock outputclass="language-terminal">$ sudo oc adm uncordon &lt;node&gt; --kubeconfig /etc/kubernetes/static-pod-resources/kube-apiserver-certs/secrets/node-kubeconfigs/localhost.kubeconfig</codeblock>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the node is ready:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get node &lt;node1&gt;</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME    STATUS  ROLES    AGE     VERSION
+&lt;node1&gt; Ready   worker   6d22h   v1.18.3+b0068a8</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

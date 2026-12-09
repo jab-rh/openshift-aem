@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="talo-platform-update">
+  <title>Performing a platform update with PolicyGenerator CRs</title>
+  <shortdesc>To upgrade the OpenShift Container Platform platform on managed clusters using TALM, you can create <codeph>PolicyGenerator</codeph> CRs that specify the required platform version and update policies. The TALM progressively rolls out the platform upgrade across target clusters.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the Topology Aware Lifecycle Manager (TALM).</li>
+        <li>Update GitOps Zero Touch Provisioning (ZTP) to the latest version.</li>
+        <li>Provision one or more managed clusters with GitOps ZTP.</li>
+        <li>Mirror the required image repository.</li>
+        <li>Log in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>Create RHACM policies in the hub cluster.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>PolicyGenerator</codeph> CR for the platform update:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Save the following <codeph>PolicyGenerator</codeph> CR in the <codeph>du-upgrade.yaml</codeph> file:
+</cmd>
+            <info>
+              <div>
+                <p>The following example shows the <codeph>PolicyGenerator</codeph> CR for platform update:</p>
+                <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+    name: du-upgrade
+placementBindingDefaults:
+    name: du-upgrade-placement-binding
+policyDefaults:
+    namespace: ztp-group-du-sno
+    placement:
+        labelSelector:
+            matchExpressions:
+                - key: group-du-sno
+                  operator: Exists
+    remediationAction: inform
+    severity: low
+    namespaceSelector:
+        exclude:
+            - kube-*
+        include:
+            - '*'
+    evaluationInterval:
+        compliant: 10m
+        noncompliant: 10s
+policies:
+    - name: du-upgrade-platform-upgrade
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "100"
+      manifests:
+        - path: source-crs/ClusterVersion.yaml
+          patches:
+            - metadata:
+                name: version
+              spec:
+                channel: stable-5.0
+                desiredUpdate:
+                    version: 5.0.4
+                upstream: http://upgrade.example.com/images/upgrade-graph_stable-5.0
+              status:
+                history:
+                    - state: Completed
+                      version: 5.0.4
+    - name: du-upgrade-platform-upgrade-prep
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "1"
+      manifests:
+        - path: source-crs/ImageSignature.yaml
+        - path: source-crs/DisconnectedICSP.yaml
+          patches:
+            - metadata:
+                name: disconnected-internal-icsp-for-ocp
+              spec:
+                repositoryDigestMirrors:
+                    - mirrors:
+                        - quay-intern.example.com/ocp4/openshift-release-dev
+                      source: quay.io/openshift-release-dev/ocp-release
+                    - mirrors:
+                        - quay-intern.example.com/ocp4/openshift-release-dev
+                      source: quay.io/openshift-release-dev/ocp-v4.0-art-dev</codeblock>
+                <ul>
+                  <li><codeph>source-crs/ClusterVersion.yaml</codeph> - Shows the <codeph>ClusterVersion</codeph> CR to trigger the update. The <codeph>channel</codeph>, <codeph>upstream</codeph>, and <codeph>desiredVersion</codeph> fields are all required for image precaching.</li>
+                  <li><codeph>source-crs/ImageSignature.yaml</codeph> - Contains the image signature of the required release image. The image signature is used to verify the image before applying the platform update.</li>
+                  <li><codeph>repositoryDigestMirrors</codeph> - Shows the mirror repository that contains the required OpenShift Container Platform image. Get the mirrors from the <codeph>imageContentSources.yaml</codeph> file that you saved when following the procedures in the "Setting up the environment" section.</li>
+                </ul>
+                <p>The <codeph>PolicyGenerator</codeph> CR generates two policies:</p>
+                <ul>
+                  <li>The <codeph>du-upgrade-platform-upgrade-prep</codeph> policy does the preparation work for the platform update. It creates the <codeph>ConfigMap</codeph> CR for the required release image signature, creates the image content source of the mirrored release image repository, and updates the cluster version with the required update channel and the update graph reachable by the managed cluster in the disconnected environment.</li>
+                  <li>The <codeph>du-upgrade-platform-upgrade</codeph> policy is used to perform platform upgrade.</li>
+                </ul>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add the <codeph>du-upgrade.yaml</codeph> file contents to the <codeph>kustomization.yaml</codeph> file located in the GitOps ZTP Git repository for the <codeph>PolicyGenerator</codeph> CRs and push the changes to the Git repository.
+</cmd>
+            <info>
+              <p>ArgoCD pulls the changes from the Git repository and generates the policies on the hub cluster.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Check the created policies by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get policies -A | grep platform-upgrade</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ClusterGroupUpdate</codeph> CR for the platform update with the <codeph>spec.enable</codeph> field set to <codeph>false</codeph>.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Save the content of the platform update <codeph>ClusterGroupUpdate</codeph> CR with the <codeph>du-upgrade-platform-upgrade-prep</codeph> and the <codeph>du-upgrade-platform-upgrade</codeph> policies and the target clusters to the <codeph>cgu-platform-upgrade.yml</codeph> file, as shown in the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: cgu-platform-upgrade
+  namespace: default
+spec:
+  managedPolicies:
+  - du-upgrade-platform-upgrade-prep
+  - du-upgrade-platform-upgrade
+  preCaching: false
+  clusters:
+  - spoke1
+  remediationStrategy:
+    maxConcurrency: 1
+  enable: false</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>ClusterGroupUpdate</codeph> CR to the hub cluster by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f cgu-platform-upgrade.yml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Optional: Precache the images for the platform update.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Enable precaching in the <codeph>ClusterGroupUpdate</codeph> CR by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc --namespace=default patch clustergroupupgrade.ran.openshift.io/cgu-platform-upgrade \
+--patch '{"spec":{"preCaching": true}}' --type=merge</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Monitor the update process and wait for the pre-caching to complete. Check the status of pre-caching by running the following command on the hub cluster:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get cgu cgu-platform-upgrade -o jsonpath='{.status.precaching.status}'</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Start the platform update:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Enable the <codeph>cgu-platform-upgrade</codeph> policy and disable pre-caching by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc --namespace=default patch clustergroupupgrade.ran.openshift.io/cgu-platform-upgrade \
+--patch '{"spec":{"enable":true, "preCaching": false}}' --type=merge</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Monitor the process. Upon completion, ensure that the policy is compliant by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get policies --all-namespaces</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

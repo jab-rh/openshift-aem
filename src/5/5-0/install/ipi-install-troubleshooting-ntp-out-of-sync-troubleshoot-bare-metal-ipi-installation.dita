@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ipi-install-troubleshooting-ntp-out-of-sync_troubleshoot-bare-metal-ipi-installation">
+  <title>Addressing the NTP out of sync error</title>
+  <shortdesc>The deployment of OpenShift Container Platform clusters depends on NTP synchronized clocks among the cluster nodes. Without synchronized clocks, the deployment may fail due to clock drift if the time difference is greater than two seconds.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Check for differences in the <codeph>AGE</codeph> of the cluster nodes by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                         STATUS   ROLES    AGE   VERSION
+master-0.cloud.example.com   Ready    master   145m   v1.36.3
+master-1.cloud.example.com   Ready    master   135m   v1.36.3
+master-2.cloud.example.com   Ready    master   145m   v1.36.3
+worker-2.cloud.example.com   Ready    worker   100m   v1.36.3</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check for inconsistent timing delays due to clock drift by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get bmh -n openshift-machine-api</codeblock>
+          <p>
+            <b>Example output showing registration error due to clock drift</b>
+          </p>
+          <codeblock outputclass="language-terminal">master-1   error registering master-1  ipmi://&lt;out_of_band_ip&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check <codeph>System clock synchronized</codeph> on a node by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo timedatectl</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">               Local time: Tue 2020-03-10 18:20:02 UTC
+           Universal time: Tue 2020-03-10 18:20:02 UTC
+                 RTC time: Tue 2020-03-10 18:36:53
+                Time zone: UTC (UTC, +0000)
+System clock synchronized: no
+              NTP service: active
+          RTC in local TZ: no</codeblock>
+          <p>Ensure that the <codeph>System clock synchronized</codeph> value is <b>yes</b> before proceeding with the installation.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Resolve clock drift based on your deployment stage:
+</cmd>
+        <info>
+          <ul>
+            <li>
+              <b>Addressing clock synchronization for clock drift in an existing cluster:</b>
+              <ol>
+                <li>Create a Butane config file including the contents of the <codeph>chrony.conf</codeph> file to be delivered to the nodes. In the following example, create <codeph>99-master-chrony.bu</codeph> to add the file to the control plane nodes. You can modify the file for compute nodes or repeat this procedure for the compute role.
+<note type="note"><p>See "Creating machine configs with Butane" for information about Butane.</p></note><codeblock outputclass="language-yaml">variant: openshift
+version: 5.0.0
+metadata:
+  name: 99-master-chrony
+  labels:
+    machineconfiguration.openshift.io/role: master
+storage:
+  files:
+  - path: /etc/chrony.conf
+    mode: 0644
+    overwrite: true
+    contents:
+      inline: |
+        server &lt;NTP_server&gt; iburst
+        stratumweight 0
+        driftfile /var/lib/chrony/drift
+        rtcsync
+        makestep 10 3
+        bindcmdaddress 127.0.0.1
+        bindcmdaddress ::1
+        keyfile /etc/chrony.keys
+        commandkey 1
+        generatecommandkey
+        noclientlog
+        logchange 0.5
+        logdir /var/log/chrony</codeblock><p>Replace <codeph>&lt;NTP_server&gt;</codeph> with the IP address of the NTP server.</p></li>
+                <li>Use Butane to generate a <codeph>MachineConfig</codeph> object file, <codeph>99-master-chrony.yaml</codeph>, containing the configuration to be delivered to the nodes by running the following command:
+<codeblock outputclass="language-terminal">$ butane 99-master-chrony.bu -o 99-master-chrony.yaml</codeblock></li>
+                <li>Apply the <codeph>MachineConfig</codeph> object file by running the following command:
+<codeblock outputclass="language-terminal">$ oc apply -f 99-master-chrony.yaml</codeblock></li>
+                <li>Ensure the <codeph>System clock synchronized</codeph> value is <b>yes</b> by running the following command:
+<codeblock outputclass="language-terminal">$ sudo timedatectl</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">               Local time: Tue 2020-03-10 19:10:02 UTC
+           Universal time: Tue 2020-03-10 19:10:02 UTC
+                 RTC time: Tue 2020-03-10 19:36:53
+                Time zone: UTC (UTC, +0000)
+System clock synchronized: yes
+              NTP service: active
+          RTC in local TZ: no</codeblock></li>
+              </ol>
+            </li>
+            <li>
+              <b>Addressing clock synchronization for clock drift before deployment:</b>
+              <ol>
+                <li>Generate the manifest files and add this file to the <codeph>openshift</codeph> directory.
+<p>For example:</p><codeblock outputclass="language-terminal">$ cp chrony-masters.yaml ~/clusterconfigs/openshift/99_masters-chrony-configuration.yaml</codeblock></li>
+                <li>Continue to create the cluster.</li>
+              </ol>
+            </li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

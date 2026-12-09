@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-metallb-configure-address-pool">
+  <title>View the <codeph>IPAddressPool</codeph> status</title>
+  <shortdesc>Check IP address allocation from your MetalLB pools by viewing the <codeph>IPAddressPool</codeph> status. This status shows the number of addresses assigned to services and the number remaining available for assignment.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have an OpenShift Container Platform cluster with the MetalLB Operator installed.</li>
+        <li>You have deployed a MetalLB instance.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>As a cluster administrator, you can add address pools to your cluster to control the IP addresses that MetalLB can assign to load-balancer services. This example shows how to create an <codeph>IPAddressPool</codeph> custom resource (CR) and view its status. The configuration sets the advertisement mode to Layer 2 (L2).</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an IP address pool.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file, named for example <codeph>ipaddresspool.yaml</codeph>, with content such as the following:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: doc-example-l2
+  namespace: metallb-system
+spec:
+  addresses:
+  - 192.168.122.200-192.168.122.220
+  autoAssign: true
+  avoidBuggyIPs: false</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration for the IP address pool:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f ipaddresspool.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>View the status of the IP address pool by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get ipaddresspool doc-example-l2 -n metallb-system -o yaml</codeblock>
+          <p>The output is similar to the following:</p>
+          <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"metallb.io/v1beta1","kind":"IPAddressPool","metadata":{"annotations":{},"name":"doc-example-l2","namespace":"metallb-system"},"spec":{"addresses":["192.168.122.200-192.168.122.220"],"autoAssign":true,"avoidBuggyIPs":false}}
+  creationTimestamp: "2025-07-17T10:13:37Z"
+  generation: 1
+  name: doc-example-l2
+  namespace: metallb-system
+  resourceVersion: "29080"
+  uid: 8df1c303-03ac-4d31-8970-6dacdb173dc2
+spec:
+  addresses:
+  - 192.168.122.200-192.168.122.220
+  autoAssign: true
+  avoidBuggyIPs: false
+status:
+  assignedIPv4: 0
+  assignedIPv6: 0
+  availableIPv4: 21
+  availableIPv6: 0</codeblock>
+          <ul>
+            <li><codeph>assignedIPv4</codeph> represents the total number of IPv4 addresses that MetalLB has successfully assigned from this pool to <codeph>LoadBalancer</codeph> services.</li>
+            <li><codeph>assignedIPv6</codeph> represents the total number of IPv6 addresses that MetalLB has successfully assigned from this pool to <codeph>LoadBalancer</codeph> services.</li>
+            <li><codeph>availableIPv4</codeph> indicates the total number of IPv4 addresses remaining and available for assignment within this pool. MetalLB calculates this value by subtracting <codeph>assignedIPv4</codeph> from the total theoretical IPv4 addresses in the <codeph>spec.addresses</codeph> ranges, potentially accounting for <codeph>avoidBuggyIPs</codeph> if enabled.</li>
+            <li><codeph>availableIPv6</codeph> indicates the total number of IPv6 addresses remaining and available for assignment within this pool. The system calculates this value similarly to <codeph>availableIPv4</codeph>, using the total theoretical IPv6 addresses in the <codeph>spec.addresses</codeph> ranges.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an <codeph>L2Advertisement</codeph> CR for Layer 2 mode with the following sample YAML:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: L2Advertisement
+metadata:
+  name: l2advertisement
+  namespace: metallb-system
+spec:
+  ipAddressPools:
+  - doc-example-l2</codeblock>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Apply the configuration for the L2 advertisement by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f l2advertisement.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Deploy an application and expose it with a <codeph>LoadBalancer</codeph> service.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file, like <codeph>nginx.yaml</codeph>, with the following content to deploy an Nginx application:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-deployment
+  labels:
+    app: nginx
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: nginx
+  template:
+    metadata:
+      labels:
+        app: nginx
+    spec:
+      containers:
+      - name: nginx
+        image: quay.io/openshifttest/hello-openshift:multiarch
+        ports:
+        - containerPort: 8080</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f nginx.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Expose the deployment as a <codeph>LoadBalancer</codeph> service by creating a file, such as <codeph>nginx-service.yaml</codeph>, with content like the following:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Service
+metadata:
+  name: nginx-service
+  namespace: default
+  annotations:
+    metallb.universe.tf/address-pool: doc-example-l2
+spec:
+  selector:
+    app: nginx
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 8080
+  type: LoadBalancer</codeblock>
+              <note type="important">
+                <p>The service must be in the same namespace as your application deployment. The <codeph>metallb.universe.tf/address-pool</codeph> annotation tells MetalLB which <codeph>IPAddressPool</codeph> to use for IP allocation.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the service configuration by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f nginx-service.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>View the updated <codeph>IPAddressPool</codeph> status to see the assigned and available IP addresses by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get ipaddresspool doc-example-l2 -n metallb-system -o yaml</codeblock>
+          <p>The output is similar to the following:</p>
+          <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"metallb.io/v1beta1","kind":"IPAddressPool","metadata":{"annotations":{},"name":"doc-example-l2","namespace":"metallb-system"},"spec":{"addresses":["192.168.122.200-192.168.122.220"],"autoAssign":true,"avoidBuggyIPs":false}}
+  creationTimestamp: "2025-07-17T10:13:37Z"
+  generation: 1
+  name: doc-example-l2
+  namespace: metallb-system
+  resourceVersion: "30250"
+  uid: 8df1c303-03ac-4d31-8970-6dacdb173dc2
+spec:
+  addresses:
+  - 192.168.122.200-192.168.122.220
+  autoAssign: true
+  avoidBuggyIPs: false
+status:
+  assignedIPv4: 1
+  assignedIPv6: 0
+  availableIPv4: 20
+  availableIPv6: 0</codeblock>
+          <p>The <codeph>assignedIPv4</codeph> value of <codeph>1</codeph> indicates that one IPv4 address from this pool has been successfully assigned by MetalLB to your <codeph>nginx-service</codeph><codeph>LoadBalancer</codeph>.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

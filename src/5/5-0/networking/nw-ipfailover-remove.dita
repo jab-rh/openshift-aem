@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-ipfailover-remove">
+  <title>Remove IP failover</title>
+  <shortdesc>To remove IP failover from your OpenShift Container Platform cluster and clean up iptables rules and virtual IP addresses, you can delete the deployment and service account, then run a cleanup job on each configured node.</shortdesc>
+  <taskbody>
+    <context>
+      <p>When IP failover is initially configured, the worker nodes in the cluster are modified with an <codeph>iptables</codeph> rule that explicitly allows multicast packets on <codeph>224.0.0.18</codeph> for Keepalived. Because of the change to the nodes, removing IP failover requires running a job to remove the <codeph>iptables</codeph> rule and removing the virtual IP addresses used by Keepalived.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Optional: Identify and delete any check and notify scripts that are stored as config maps:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Identify whether any pods for IP failover use a config map as a volume:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get pod -l ipfailover \
+  -o jsonpath="\
+{range .items[?(@.spec.volumes[*].configMap)]}
+{'Namespace: '}{.metadata.namespace}
+{'Pod:       '}{.metadata.name}
+{'Volumes that use config maps:'}
+{range .spec.volumes[?(@.configMap)]}  {'volume:    '}{.name}
+  {'configMap: '}{.configMap.name}{'\n'}{end}
+{end}"</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock>Namespace: default
+Pod:       keepalived-worker-59df45db9c-2x9mn
+Volumes that use config maps:
+  volume:    config-volume
+  configMap: mycustomcheck</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If the preceding step provided the names of config maps that are used as volumes, delete the config maps:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete configmap &lt;configmap_name&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Identify an existing deployment for IP failover:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get deployment -l ipfailover</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAMESPACE   NAME         READY   UP-TO-DATE   AVAILABLE   AGE
+default     ipfailover   2/2     2            2           105d</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the deployment:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete deployment &lt;ipfailover_deployment_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove the <codeph>ipfailover</codeph> service account:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete sa ipfailover</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run a job that removes the IP tables rule that was added when IP failover was initially configured:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file such as <codeph>remove-ipfailover-job.yaml</codeph> with contents that are similar to the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: remove-ipfailover-
+  labels:
+    app: remove-ipfailover
+spec:
+  template:
+    metadata:
+      name: remove-ipfailover
+    spec:
+      containers:
+      - name: remove-ipfailover
+        image: registry.redhat.io/openshift4/ose-keepalived-ipfailover-rhel9:v5.0
+        command: ["/var/lib/ipfailover/keepalived/remove-failover.sh"]
+      nodeSelector:
+        kubernetes.io/hostname: &lt;host_name&gt;
+      restartPolicy: Never</codeblock>
+              <ul>
+                <li>The <codeph>nodeSelector</codeph> is likely the same as the selector used in the old IP failover deployment.</li>
+                <li>Run the job for each node in your cluster that was configured for IP failover and replace the hostname each time.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Run the job:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f remove-ipfailover-job.yaml</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock>job.batch/remove-ipfailover-2h8dm created</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Confirm that the job removed the initial configuration for IP failover.
+<codeblock outputclass="language-terminal">$ oc logs job/remove-ipfailover-2h8dm</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">remove-failover.sh: OpenShift IP Failover service terminating.
+  - Removing ip_vs module ...
+  - Cleaning up ...
+  - Releasing VIPs  (interface eth0) ...</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nodes-nodes-jobs-about">
+  <title>Understanding jobs and cron jobs</title>
+  <shortdesc>Jobs run one-time tasks and track completion status, while cron jobs schedule recurring tasks using cron expressions, supporting non-parallel, parallel with fixed completion count, and work queue execution patterns.</shortdesc>
+  <conbody>
+    <p>A job tracks the overall progress of a task and updates its status with information
+about active, succeeded, and failed pods. Deleting a job cleans up any pods it created.
+Jobs are part of the Kubernetes API, which can be managed
+with <codeph>oc</codeph> commands like other object types.</p>
+    <p>There are two possible resource types that allow creating run-once objects in OpenShift Container Platform:</p>
+    <dl>
+      <dlentry>
+        <dt>Job</dt>
+        <dd>
+          <p>A regular job is a run-once object that creates a task and ensures the job finishes.</p>
+          <p>There are three main types of task suitable to run as a job:</p>
+          <ul>
+            <li>Non-parallel jobs:
+<ul><li>A job that starts only one pod, unless the pod fails.</li><li>The job is complete as soon as its pod terminates successfully.</li></ul></li>
+            <li>Parallel jobs with a fixed completion count:
+<ul><li>a job that starts multiple pods.</li><li>The job represents the overall task and is complete when there is one successful pod for each value in the range <codeph>1</codeph> to the <codeph>completions</codeph> value.</li></ul></li>
+            <li>Parallel jobs with a work queue:
+<ul><li>A job with multiple parallel worker processes in a given pod.</li><li>OpenShift Container Platform coordinates pods to determine what each should work on or use an external queue service.</li><li>Each pod is independently capable of determining whether all peer pods are complete and that the entire job is done.</li><li>When any pod from the job terminates with success, no new pods are created.</li><li>When at least one pod has terminated with success and all pods are terminated, the job is successfully completed.</li><li>When any pod has exited with success, no other pod should be doing any work for this task or writing any output. Pods should all be in the process of exiting.</li></ul></li>
+          </ul>
+        </dd>
+      </dlentry>
+      <dlentry>
+        <dt>Cron job</dt>
+        <dd>
+          <p>A job can be scheduled to run multiple times, using a cron job.</p>
+          <p>You can use a cron job to specify how the job runs. Cron jobs are part of the Kubernetes API, which can be managed with <codeph>oc</codeph> commands like other object types.</p>
+          <p>Cron jobs are useful for creating periodic and recurring tasks, such as running backups or sending emails.
+Cron jobs can also schedule individual tasks for a specific time, such as if you want to schedule a job for a low activity period. A cron job creates a <codeph>Job</codeph> object based on the time zone configured on the control plane node that runs the cronjob controller.</p>
+          <note type="warning">
+            <p>A cron job creates a <codeph>Job</codeph> object approximately once per execution time of its
+schedule, but there are circumstances in which it fails to create a job or
+two jobs might be created. Therefore, jobs must be idempotent and you must
+configure history limits.</p>
+          </note>
+        </dd>
+      </dlentry>
+    </dl>
+    <section id="jobs-create">
+      <title>Understanding how to create jobs</title>
+      <p>Both resource types require a job configuration that consists of the following key parts:</p>
+      <ul>
+        <li>A pod template, which describes the pod that OpenShift Container Platform creates.</li>
+        <li>The <codeph>parallelism</codeph> parameter, which specifies how many pods running in parallel at any point in time should execute a job.
+<ul><li>For non-parallel jobs, leave unset. When unset, defaults to <codeph>1</codeph>.</li></ul></li>
+        <li>The <codeph>completions</codeph> parameter, specifying how many successful pod completions are needed to finish a job.
+<ul><li>For non-parallel jobs, leave unset. When unset, defaults to <codeph>1</codeph>.</li><li>For parallel jobs with a fixed completion count, specify a value.</li><li>For parallel jobs with a work queue, leave unset. When unset defaults to the <codeph>parallelism</codeph> value.</li></ul></li>
+      </ul>
+    </section>
+    <section id="jobs-set-max">
+      <title>Understanding how to set a maximum duration for jobs</title>
+      <p>When defining a job, you can define its maximum duration by setting
+the <codeph>activeDeadlineSeconds</codeph> field. It is specified in seconds and is not
+set by default. When not set, there is no maximum duration enforced.</p>
+      <p>The maximum duration is counted from the time when a first pod gets scheduled in
+the system, and defines how long a job can be active. It tracks overall time of
+an execution. After reaching the specified timeout, the job is terminated by OpenShift Container Platform.</p>
+    </section>
+    <section id="jobs-set-backoff">
+      <title>Understanding how to set a job back off policy for pod failure</title>
+      <p>A job can be considered failed, after a set amount of retries due to a
+logical error in configuration or other similar reasons. Failed pods associated with the job are recreated by the controller with
+an exponential back off delay (<codeph>10s</codeph>, <codeph>20s</codeph>, <codeph>40s</codeph> …) capped at six minutes. The
+limit is reset if no new failed pods appear between controller checks.</p>
+      <p>Use the <codeph>spec.backoffLimit</codeph> parameter to set the number of retries for a job.</p>
+    </section>
+    <section id="jobs-artifacts">
+      <title>Understanding how to configure a cron job to remove artifacts</title>
+      <p>Cron jobs can leave behind artifact resources such as jobs or pods.  As a user it is important
+to configure history limits so that old jobs and their pods are properly cleaned.  There are two fields within cron job’s spec responsible for that:</p>
+      <ul>
+        <li><codeph>.spec.successfulJobsHistoryLimit</codeph>. The number of successful finished jobs to retain (defaults to 3).</li>
+        <li><codeph>.spec.failedJobsHistoryLimit</codeph>. The number of failed finished jobs to retain (defaults to 1).</li>
+      </ul>
+      <note product="openshift-enterprise openshift-origin microshift" type="tip">
+        <ul>
+          <li>Delete cron jobs that you no longer need:
+<codeblock outputclass="language-terminal">$ oc delete cronjob/&lt;cron_job_name&gt;</codeblock><p>Doing this prevents them from generating unnecessary artifacts.</p></li>
+          <li>You can suspend further executions by setting the <codeph>spec.suspend</codeph> to true.  All subsequent executions are suspended until you reset to <codeph>false</codeph>.</li>
+        </ul>
+      </note>
+    </section>
+    <section id="jobs-ttl">
+      <title>Understanding how to automatically remove completed jobs</title>
+      <p>You can specify that OpenShift Container Platform should delete jobs when they are finished, either <codeph>Complete</codeph> or <codeph>Failed</codeph>, in order to limit the number of objects in your cluster.</p>
+      <p>By default, for jobs that are not associated with a cron job or other controlling object, OpenShift Container Platform does not delete the job or its related pods when the job is finished. If you keep these artifacts in your cluster, you can view the status of finished jobs or view job logs for errors, warnings, or other diagnostic output.</p>
+      <p>However, having too many of these objects in the cluster can lead to etcd issues, latency issues, performance degradation, and other problems.</p>
+      <p>You can configure a time-to-live (TTL) duration for jobs without a controlling object by setting the <codeph>ttlSecondsAfterFinished</codeph> parameter in the job spec. When set, OpenShift Container Platform deletes the jobs and any related pods immediately after the job is finished or after a specified period of time in seconds.</p>
+    </section>
+    <section id="jobs-limits">
+      <title>Known limitations</title>
+      <p>The job specification restart policy only applies to the <i>pods</i>, and not the <i>job controller</i>. However, the job controller is hard-coded to keep retrying jobs to completion.</p>
+      <p>As such, <codeph>restartPolicy: Never</codeph> or <codeph>--restart=Never</codeph> results in the same behavior as <codeph>restartPolicy: OnFailure</codeph> or <codeph>--restart=OnFailure</codeph>. That is, when a job fails it is restarted automatically until it succeeds (or is manually discarded). The policy only sets which subsystem performs the restart.</p>
+      <p>With the <codeph>Never</codeph> policy, the <i>job controller</i> performs the restart. With each attempt, the job controller increments the number of failures in the job status and creates new pods. This means that with each failed attempt, the number of pods increases.</p>
+      <p>With the <codeph>OnFailure</codeph> policy, <i>kubelet</i> performs the restart. Each attempt does not increment the number of failures in the job status. In addition, kubelet retries failed jobs starting pods on the same nodes.</p>
+    </section>
+  </conbody>
+  <related-links>
+    <link format="html" href="https://kubernetes.io/docs/concepts/workloads/controllers/job/#job-patterns" scope="external">
+      <linktext>Job patterns (Kubernetes documentation)</linktext>
+    </link>
+    <link format="html" href="https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/" scope="external">
+      <linktext>Cron jobs (Kubernetes documentation)</linktext>
+    </link>
+  </related-links>
+</concept>

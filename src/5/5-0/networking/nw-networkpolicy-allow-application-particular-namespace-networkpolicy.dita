@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-networkpolicy-allow-traffic-from-a-namespace">
+  <title>Create a network policy allowing traffic to an application from a namespace</title>
+  <shortdesc>You can configure a policy that allows traffic to a pod with the label <codeph>app=web</codeph> from a particular namespace.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li product="openshift-enterprise openshift-origin openshift-dedicated openshift-rosa openshift-rosa-hcp">Your cluster uses a network plugin that supports <codeph>NetworkPolicy</codeph> objects, such as the OVN-Kubernetes network plugin, with <codeph>mode: NetworkPolicy</codeph> set.</li>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li product="openshift-enterprise openshift-origin openshift-dedicated openshift-rosa openshift-rosa-hcp">You logged in to the cluster with a user with <codeph>admin</codeph> privileges.</li>
+        <li>You are working in the namespace that the network policy applies to.</li>
+      </ul>
+      <note type="warning">
+        <p>Do not apply the <codeph>network.openshift.io/policy-group: ingress</codeph> label to custom namespace or projects. This label is Operator-managed and reserved for OpenShift Container Platform networking functions. It should not be altered on system-created namespaces.</p>
+        <p>Using this label can result in intermittent network connectivity drops, unintended application of system <codeph>NetworkPolicies</codeph> resource, or configuration drift as the Operator attempts to reconcile the state. For custom traffic grouping, always use unique, user-defined labels as shown in the following procedure.</p>
+      </note>
+    </prereq>
+    <context>
+      <p>This configuration is useful in the following use cases:</p>
+      <ul>
+        <li>Restrict traffic to a production database only to namespaces that have production workloads deployed.</li>
+        <li>Enable monitoring tools deployed to a particular namespace to scrape metrics from the current namespace.</li>
+      </ul>
+      <note product="openshift-enterprise openshift-origin openshift-dedicated openshift-rosa openshift-rosa-hcp" type="note">
+        <p>If you log in with a user with the <codeph>cluster-admin</codeph> role, then you can create a network policy in any namespace in the cluster.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a policy that allows traffic from all pods in a particular namespaces with a label <codeph>purpose=production</codeph>. Save the YAML in the <codeph>web-allow-prod.yaml</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">kind: NetworkPolicy
+apiVersion: networking.k8s.io/v1
+metadata:
+  name: web-allow-prod
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app: web
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          purpose: production</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>app</codeph>
+              </dt>
+              <dd>Applies the policy only to <codeph>app:web</codeph> pods in the default namespace.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>purpose</codeph>
+              </dt>
+              <dd>Restricts traffic to only pods in namespaces that have the label <codeph>purpose=production</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the policy by entering the following command. Successful output lists the name of the policy object and the <codeph>created</codeph> status.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f web-allow-prod.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Start a web service in the <codeph>default</codeph> namespace by entering the following command:
+<codeblock outputclass="language-terminal">$ oc run web --namespace=default --image=nginx --labels="app=web" --expose --port=80</codeblock></li>
+        <li>Run the following command to create the <codeph>prod</codeph> namespace:
+<codeblock outputclass="language-terminal">$ oc create namespace prod</codeblock></li>
+        <li>Run the following command to label the <codeph>prod</codeph> namespace:
+<codeblock outputclass="language-terminal">$ oc label namespace/prod purpose=production</codeblock></li>
+        <li>Run the following command to create the <codeph>dev</codeph> namespace:
+<codeblock outputclass="language-terminal">$ oc create namespace dev</codeblock></li>
+        <li>Run the following command to label the <codeph>dev</codeph> namespace:
+<codeblock outputclass="language-terminal">$ oc label namespace/dev purpose=testing</codeblock></li>
+        <li>Run the following command to deploy an <codeph>alpine</codeph> image in the <codeph>dev</codeph> namespace and to start a shell:
+<codeblock outputclass="language-terminal">$ oc run test-$RANDOM --namespace=dev --rm -i -t --image=alpine -- sh</codeblock></li>
+        <li>Run the following command in the shell and observe the reason for the blocked request. For example, expected output states <codeph>wget: download timed out</codeph>.
+<codeblock outputclass="language-terminal"># wget -qO- --timeout=2 http://web.default</codeblock></li>
+        <li>Run the following command to deploy an <codeph>alpine</codeph> image in the <codeph>prod</codeph> namespace and start a shell:
+<codeblock outputclass="language-terminal">$ oc run test-$RANDOM --namespace=prod --rm -i -t --image=alpine -- sh</codeblock></li>
+        <li>Run the following command in the shell and observe that the request is allowed:
+<codeblock outputclass="language-terminal"># wget -qO- --timeout=2 http://web.default</codeblock><codeblock outputclass="language-terminal">&lt;!DOCTYPE html&gt;
+&lt;html&gt;
+&lt;head&gt;
+&lt;title&gt;Welcome to nginx!&lt;/title&gt;
+&lt;style&gt;
+html { color-scheme: light dark; }
+body { width: 35em; margin: 0 auto;
+font-family: Tahoma, Verdana, Arial, sans-serif; }
+&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;h1&gt;Welcome to nginx!&lt;/h1&gt;
+&lt;p&gt;If you see this page, the nginx web server is successfully installed and
+working. Further configuration is required.&lt;/p&gt;
+
+&lt;p&gt;For online documentation and support please refer to
+&lt;a href="http://nginx.org/"&gt;nginx.org&lt;/a&gt;.&lt;br/&gt;
+Commercial support is available at
+&lt;a href="http://nginx.com/"&gt;nginx.com&lt;/a&gt;.&lt;/p&gt;
+
+&lt;p&gt;&lt;em&gt;Thank you for using nginx.&lt;/em&gt;&lt;/p&gt;
+&lt;/body&gt;
+&lt;/html&gt;</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

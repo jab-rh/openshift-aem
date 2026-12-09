@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-running-workloads-dpu">
+  <title>Run a workload on the host with DPU</title>
+  <shortdesc>You can deploy workloads on the host with DPU to offload specialized infrastructure tasks and improve performance while freeing up host CPU resources.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The OpenShift CLI (<codeph>oc</codeph>) is installed.</li>
+        <li>An account with <codeph>cluster-admin</codeph> privileges is available.</li>
+        <li>The DPU Operator is installed.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Running workloads on a DPU enables offloading specialized infrastructure tasks such as networking, security, and storage to a dedicated processing unit. This improves performance, enforces a stronger security boundary between infrastructure and application workloads, and frees up host CPU resources.</p>
+      <p>Follow these steps to deploy a workload on the host with DPU. This is the standard deployment model where the application runs on the host’s x86 CPU but utilizes the DPU for network acceleration and offload.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a sample workload designed to run on the host-side worker node by using the following YAML. Save the file as <codeph>workload-host.yaml</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: my-pod
+  namespace: default
+  annotations:
+    k8s.v1.cni.cncf.io/networks: default-sriov-net
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: worker-237
+  containers:
+  - name: appcntr1
+    image: registry.access.redhat.com/ubi9/ubi:latest
+    command: ['/bin/sh', '-c', 'sleep infinity']
+    imagePullPolicy: Always
+    securityContext:
+      priviledged: true
+      runAsNonRoot: false
+      runAsUser: 0
+      seccompProfile:
+        type: RuntimeDefault
+    resources:
+      requests:
+        openshift.io/dpu: '1'
+      limits:
+        openshift.io/dpu: '1'</codeblock>
+          <p><codeph>spec.nodeSelector</codeph>: The node selector schedules the pod on the node with the DPU resource. You can use any standard Kubernetes selector for this, such as <codeph>kubernetes.io/hostname</codeph>, to target a specific node as shown in the example YAML.</p>
+          <note type="note">
+            <p>For flexible scheduling, the DPU Operator creates the label dpu.config.openshift.io/dpuside: "dpu-host". This label enables the default scheduler to place the workload on any host with a DPU. The workload automatically joins that DPU secondary network.
+When the label on the node is <codeph>dpu.config.openshift.io/dpuside: "dpu"</codeph>, this signifies that the node is the DPU itself. The DPU Operator creates and manages the <codeph>dpu.config.openshift.io/dpuside</codeph> label .</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the workload by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f workload-host.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

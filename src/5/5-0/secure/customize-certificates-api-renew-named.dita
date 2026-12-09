@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="customize-certificates-api-renew-named">
+  <title>Update or renew an existing API server named certificate</title>
+  <shortdesc>Update or renew an expired or expiring named certificate that has already been configured in your cluster to avoid API availability issues. The API server pods dynamically detect and reload the updated certificate asset without disruption.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have the renewed certificate chain and private key files in PEM format.</li>
+        <li>The secret containing the old certificate already exists in the <codeph>openshift-config</codeph> namespace and is actively referenced by the <codeph>apiserver/cluster</codeph> configuration.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>When an existing API server named certificate is renewed by updating its corresponding secret, a new revision of the Kubernetes API server pods does not roll out. Node reboots are not required.</p>
+      </note>
+      <note type="warning">
+        <p>If the renewed certificate is signed by a different root CA than the previous certificate, internal applications or custom pods that communicate with the API server might encounter X509 certificate validation errors. If these client workloads do not automatically hot-reload their truststores, you must manually restart them to force them to pick up the new certificate chain.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Log in to the CLI as the <codeph>kubeadmin</codeph> user.</cmd>
+      </step>
+      <step>
+        <cmd>Update the existing secret resource in the <codeph>openshift-config</codeph> namespace with the newly issued certificate and private key:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create secret tls &lt;existing_secret_name&gt; \
+     --cert=&lt;path_to_new_cert&gt;.crt \
+     --key=&lt;path_to_new_key&gt;.key \
+     -n openshift-config \
+     --dry-run=client -o yaml | oc replace -f -</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;existing_secret_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the target name of the existing active secret that you are replacing.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;path_to_new_cert&gt;.crt</codeph>
+                </dt>
+                <dd>Specifies the absolute local file system path to the renewed certificate chain file.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;path_to_new_key&gt;.key</codeph>
+                </dt>
+                <dd>Specifies the absolute local file system path to the corresponding unencrypted private key file.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>kube-apiserver</codeph> pods successfully hot-reload the updated assets without initiating a new cluster deployment revision:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get clusteroperators kube-apiserver</codeblock>
+          <p>Confirm that the <codeph>PROGRESSING</codeph> status column remains <codeph>False</codeph>. If the status changes to <codeph>True</codeph>, verify that your underlying <codeph>apiserver/cluster</codeph> resource parameters were not modified structural layout changes during the substitution.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

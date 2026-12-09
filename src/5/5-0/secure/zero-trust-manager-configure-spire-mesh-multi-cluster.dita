@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="zero-trust-manager-configure-spire-mesh-multi-cluster">
+  <title>Configuring Red Hat OpenShift Service Mesh for multi-cluster SPIFFE Runtime Environment integration</title>
+  <shortdesc>Configure Red Hat OpenShift Service Mesh on each cluster with federation settings, east-west gateways, and remote secrets to enable cross-cluster service communication by using SPIRE-issued certificates.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You deployed SPIFFE Runtime Environment (SPIRE) with federation for multi-cluster integration. For more information, see "Deploying SPIFFE Runtime Environment with federation on both clusters".</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Verify that the federation routes are created on Cluster A by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get route -n ${ZTWIM_NS} --kubeconfig="${CLUSTER_A_KUBECONFIG}" | grep federation</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the federation routes are created on Cluster B by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get route -n ${ZTWIM_NS} --kubeconfig="${CLUSTER_B_KUBECONFIG}" | grep federation</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>On Cluster A, create a <codeph>ClusterFederatedTrustDomain</codeph> object pointing to Cluster B by running the following command:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>ClusterFederatedTrustDomain</codeph> CR on Cluster A:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterFederatedTrustDomain
+metadata:
+  name: federation-to-cluster-b
+spec:
+  trustDomain: ${CLUSTER_B_TRUST_DOMAIN}
+  bundleEndpointURL: ${FEDERATION_ENDPOINT_B}
+  bundleEndpointProfile:
+    type: https_spiffe
+    endpointSPIFFEID: spiffe://${CLUSTER_B_TRUST_DOMAIN}/spire/server</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster A by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_A_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>On Cluster B, create a <codeph>ClusterFederatedTrustDomain</codeph> object pointing to Cluster A by running the following command:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>ClusterFederatedTrustDomain</codeph> CR on Cluster B:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterFederatedTrustDomain
+metadata:
+  name: federation-to-cluster-a
+spec:
+  trustDomain: ${CLUSTER_A_TRUST_DOMAIN}
+  bundleEndpointURL: ${FEDERATION_ENDPOINT_A}
+  bundleEndpointProfile:
+    type: https_spiffe
+    endpointSPIFFEID: spiffe://${CLUSTER_A_TRUST_DOMAIN}/spire/server</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file on Cluster B by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_B_KUBECONFIG}" -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the SPIRE Server on Cluster A has the trust bundle from Cluster B by running the following command:
+<codeblock outputclass="language-terminal">$ oc exec --kubeconfig="${CLUSTER_A_KUBECONFIG}" -n ${ZTWIM_NS} spire-server-0 -c spire-server -- \
+  spire-server bundle list -socketPath /tmp/spire-server/private/api.sock -format spiffe 2&gt;&amp;1 | head -5</codeblock><p>The output must show public keys for <codeph>${CLUSTER_B_TRUST_DOMAIN}</codeph>.</p><p><b>Example output</b></p><codeblock outputclass="language-text">{
+  "trust_domains": {
+    "${CLUSTER_B_TRUST_DOMAIN}": {
+      "keys": [</codeblock></li>
+        <li>Verify that the SPIRE Server on Cluster B has the trust bundle from Cluster A by running the following command:
+<codeblock outputclass="language-terminal">$ oc exec --kubeconfig="${CLUSTER_B_KUBECONFIG}" -n ${ZTWIM_NS} spire-server-0 -c spire-server -- \
+  spire-server bundle list -socketPath /tmp/spire-server/private/api.sock -format spiffe 2&gt;&amp;1 | head -5</codeblock><p>The output must show public keys for <codeph>${CLUSTER_A_TRUST_DOMAIN}</codeph>.</p><p><b>Example output</b></p><codeblock outputclass="language-text">{
+  "trust_domains": {
+    "${CLUSTER_A_TRUST_DOMAIN}": {
+      "keys": [</codeblock></li>
+        <li>Verify that the federation endpoint on Cluster A is reachable by running the following command:
+<codeblock outputclass="language-terminal">$ curl -sk "${FEDERATION_ENDPOINT_A}" | python3 -c "import sys,json; print(f'Keys: {len(json.load(sys.stdin).get(\"keys\",[]))}')"</codeblock><p>The output must show at least one <codeph>x509-svid</codeph> key and one <codeph>jwt-svid</codeph> key.</p><p><b>Example output</b></p><codeblock outputclass="language-text">Keys: 2</codeblock></li>
+        <li>Verify that the federation endpoint on Cluster B is reachable by running the following command:
+<codeblock outputclass="language-terminal">$ curl -sk "${FEDERATION_ENDPOINT_B}" | python3 -c "import sys,json; print(f'Keys: {len(json.load(sys.stdin).get(\"keys\",[]))}')"</codeblock><p>The output must show at least one <codeph>x509-svid</codeph> key and one <codeph>jwt-svid</codeph> key.</p><p><b>Example output</b></p><codeblock outputclass="language-text">Keys: 2</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

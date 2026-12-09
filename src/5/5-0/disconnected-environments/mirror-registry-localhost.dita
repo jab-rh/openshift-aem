@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="mirror-registry-localhost">
+  <title>Install mirror registry for Red Hat OpenShift</title>
+  <shortdesc>You can install the <i>mirror registry for Red Hat OpenShift</i> on a local host by using the <codeph>mirror-registry install</codeph> command. This creates a registry running on port 8443 for the purpose of storing a mirror of Red Hat OpenShift images.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>A Red Hat OpenShift subscription.</li>
+        <li>Red Hat Enterprise Linux (RHEL) 9 or later.</li>
+        <li>Podman 4.4 or later.</li>
+        <li>A fully qualified domain name (FQDN) or IP address for the registry host. When using auto-detection, the hostname must be a FQDN. If you pass a hostname explicitly with <codeph>-hostname</codeph>, an IP address is also supported. The hostname or IP address must resolve by DNS or be present in <codeph>/etc/hosts</codeph> on each client machine that will access the registry.</li>
+        <li>About 50 GB or more of available disk space for mirrored Red Hat OpenShift images, depending on the number of releases you mirror.
+          <note type="note">
+            <p>Up to 1 TB per stream or more is suggested. Storage requirements can vary based on your organization’s needs. To remove unnecessary images and free up space, use <codeph>skopeo delete</codeph> to delete individual tags or <codeph>oc-mirror delete</codeph> for bulk cleanup of mirrored Red Hat OpenShift content. The registry reclaims space automatically through its built-in garbage collector.</p>
+          </note>
+        </li>
+        <li>A valid Red Hat OpenShift pull secret from <xref format="html" href="https://console.redhat.com/openshift/install/pull-secret" scope="external">console.redhat.com</xref>.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>After installation, a systemd service (<codeph>quay.service</codeph>) is created and started. The registry runs as a Podman container managed by a systemd Quadlet unit file. All access credentials and the registry URL are printed at the end of the install routine.</p>
+      <note type="note">
+        <p>The <codeph>mirror-registry install</codeph> command is for new installations only. If a registry is already installed on the host, use <codeph>mirror-registry upgrade</codeph> to update it or <codeph>mirror-registry uninstall</codeph> to remove it.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Download the <codeph>mirror-registry</codeph> bundle for the latest version of the <i>mirror registry for Red Hat OpenShift</i> found on the <xref format="html" href="https://console.redhat.com/openshift/downloads#tool-mirror-registry" scope="external">OpenShift console <b>Downloads</b></xref> page.</cmd>
+      </step>
+      <step>
+        <cmd>Extract the bundle and make the binary executable by running the following commands:</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ tar -xzf mirror-registry-amd64.tar.gz</codeblock>
+          <codeblock outputclass="language-terminal">$ chmod +x mirror-registry</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Install the <i>mirror registry for Red Hat OpenShift</i> on your local host by using the <codeph>mirror-registry</codeph> tool. For a full list of available flags, see "Mirror registry for Red Hat OpenShift flags".</cmd>
+        <info>
+          <ul>
+            <li>For an air-gapped environment, specify the path to the included container image archive:
+              <codeblock outputclass="language-terminal">$ ./mirror-registry install \
+  -data-dir /var/lib/quay \
+  -image-archive image-archive.tar</codeblock>
+            </li>
+            <li>For a non-root installation, use a user-writable path for the data directory.
+              <ul>
+                <li>Non-root installations require cgroups v2. RHEL 9 uses cgroups v2 by default. Verify that cgroups v2 is enabled by running the following command:
+                  <codeblock outputclass="language-terminal">$ podman info --format '{{.Host.CgroupsVersion}}'</codeblock>
+                </li>
+                <li>Install the registry as a non-root user by running the following command:
+                  <codeblock outputclass="language-terminal">$ ./mirror-registry install \
+  -data-dir ~/quay-data \
+  -image-archive image-archive.tar</codeblock>
+                </li>
+                <li>Optional: The installation program automatically detects the system hostname. To specify a hostname, pass the <codeph>-hostname</codeph> flag by entering the following command:
+                  <codeblock outputclass="language-terminal">$ ./mirror-registry install \
+  -data-dir &lt;data_dir&gt; \
+  -hostname &lt;host_example_com&gt; \
+  -image-archive image-archive.tar</codeblock>
+                </li>
+              </ul>
+            </li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Use the username and password generated during installation to log in to the registry by running the following command:</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ podman login -u admin \
+  -p $(cat &lt;data_dir&gt;/auth/admin-password) \
+  &lt;host_example_com&gt;:8443 \
+  --tls-verify=false</codeblock>
+          <ul>
+            <li>Substitute <codeph>&lt;data_dir&gt;</codeph> with the data directory you specified during installation.
+              <p>You can avoid running <codeph>--tls-verify=false</codeph> by adding <codeph>/ssl.cert</codeph> to your system’s trusted certificate store. For example:</p>
+              <codeblock outputclass="language-terminal">$ sudo cp &lt;data_dir&gt;/ssl.cert /etc/pki/ca-trust/source/anchors/ &amp;&amp; sudo update-ca-trust</codeblock>
+            </li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Mirror Red Hat OpenShift images after logging in. Depending on your needs, see either the "Mirroring the Red Hat OpenShift image repository" or the "Mirroring Operator catalogs for use with disconnected clusters" sections of this document.</cmd>
+        <info>
+          <note type="note">
+            <p>If there are issues with images stored by the <i>mirror registry for Red Hat OpenShift</i> due to storage layer problems, you can re-mirror the Red Hat OpenShift images, or reinstall the mirror registry on more stable storage.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

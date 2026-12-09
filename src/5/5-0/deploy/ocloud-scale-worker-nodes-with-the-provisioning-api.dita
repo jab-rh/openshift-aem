@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-scale-worker-nodes-with-the-provisioning-api">
+  <title>Scale worker nodes with the Provisioning API</title>
+  <shortdesc>You can scale worker nodes through the Provisioning REST API by sending an update request with a modified <codeph>nodeGroups</codeph> array. To add a worker, append a new node entry to the worker group’s <codeph>nodes</codeph> list. To remove a worker, remove its entry from the list.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You authenticated to the O-Cloud Manager REST API and set the <codeph>MY_TOKEN</codeph> environment variable.</li>
+        <li>The cluster is fully provisioned and reports the <codeph>provisioningPhase: fulfilled</codeph> status.</li>
+        <li>The <codeph>ClusterTemplate</codeph> CR in use includes a <codeph>worker</codeph> entry in both <codeph>hwMgmtDefaults.nodeGroupData</codeph> and the <codeph>clusterinstance-defaults</codeph> ConfigMap.</li>
+        <li>If adding workers, available <codeph>BareMetalHost</codeph> resources exist in the resource pool matching the worker node group’s <codeph>resourceSelector</codeph> field.</li>
+        <li>No upgrade operation is in progress on the cluster.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Get the O-Cloud Manager API hostname by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export API_HOST=$(oc get routes -n oran-o2ims -o jsonpath='{.items[0].spec.host}')</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the Provisioning API base URL by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export PROV_URL="https://${API_HOST}/O2ims_infrastructureProvisioning/v1"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Retrieve the current provisioning request by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -ks -H "Authorization: Bearer ${MY_TOKEN}" \
+  "${PROV_URL}/provisioningRequests/&lt;uuid&gt;" | jq '.provisioningRequestData' &gt; current-request.json</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;uuid&gt;</codeph>
+              </dt>
+              <dd>Specifies the UUID of the provisioning request for the target cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>provisioningRequestData</codeph>
+              </dt>
+              <dd>The <codeph>provisioningRequestData</codeph> filter extracts the request payload from the API response envelope. The output is saved to <codeph>current-request.json</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Modify the <codeph>current-request.json</codeph> file to add or remove entries in the <codeph>templateParameters.clusterInstanceParameters.nodeGroups[].nodes</codeph> array. The following example adds a third worker node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-json">{
+  "name": "cluster1-provisioning-request",
+  "description": "Multi-node RAN DU cluster at site-east-1",
+  "provisioningRequestId": "&lt;uuid&gt;",
+  "templateName": "std-ran-du",
+  "templateVersion": "v4-Y-Z-1",
+  "templateParameters": {
+    "nodeClusterName": "cluster1",
+    "oCloudSiteId": "site-east-1",
+    "clusterInstanceParameters": {
+      "clusterName": "cluster1",
+      "nodeGroups": [
+        {
+          "name": "master",
+          "nodes": [
+            { "hostName": "master-1.example.com", "nodeNetwork": { "interfaces": [{ "name": "ens1f0", "addresses": { "ipv4": ["192.0.2.11/24"] } }] } },
+            { "hostName": "master-2.example.com", "nodeNetwork": { "interfaces": [{ "name": "ens1f0", "addresses": { "ipv4": ["192.0.2.12/24"] } }] } },
+            { "hostName": "master-3.example.com", "nodeNetwork": { "interfaces": [{ "name": "ens1f0", "addresses": { "ipv4": ["192.0.2.13/24"] } }] } }
+          ]
+        },
+        {
+          "name": "worker",
+          "nodes": [
+            { "hostName": "worker-1.example.com", "nodeNetwork": { "interfaces": [{ "name": "ens3f0", "addresses": { "ipv4": ["192.0.2.21/24"] } }] } },
+            { "hostName": "worker-2.example.com", "nodeNetwork": { "interfaces": [{ "name": "ens3f0", "addresses": { "ipv4": ["192.0.2.22/24"] } }] } },
+            { "hostName": "worker-3.example.com", "nodeNetwork": { "interfaces": [{ "name": "ens3f0", "addresses": { "ipv4": ["192.0.2.23/24"] } }] } }
+          ]
+        }
+      ]
+    }
+  }
+}</codeblock>
+          <ul>
+            <li><codeph>worker-3.example.com</codeph> is the new worker node hostname in this example. Each node must include a <codeph>nodeNetwork</codeph> section with interface addresses.
+<note type="note"><p>The <codeph>PUT</codeph> request replaces the entire provisioning request. Retrieve the current state first, then send the complete modified payload. Do not send partial updates.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Send the updated provisioning request by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -ks -X PUT \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${MY_TOKEN}" \
+  "${PROV_URL}/provisioningRequests/&lt;uuid&gt;" \
+  -d @current-request.json | jq</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;uuid&gt;</codeph>
+              </dt>
+              <dd>Specifies the UUID of the provisioning request for the target cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>@current-request.json</codeph>
+              </dt>
+              <dd>Specifies the path to the file containing the updated provisioning request.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Query the provisioning request status and verify that <codeph>provisioningPhase</codeph> returns to <codeph>fulfilled</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ curl -ks -H "Authorization: Bearer ${MY_TOKEN}" \
+  "${PROV_URL}/provisioningRequests/&lt;uuid&gt;" | jq -r '.status.provisioningPhase'</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

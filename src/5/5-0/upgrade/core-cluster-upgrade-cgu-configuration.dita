@@ -1,0 +1,305 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="core-cluster-upgrade-cgu-configuration">
+  <title>ClusterGroupUpgrade custom resource configuration</title>
+  <shortdesc>You can configure <codeph>ClusterGroupUpgrade</codeph> custom resources (CRs) to orchestrate cluster updates with Topology Aware Lifecycle Manager (TALM).
+A <codeph>ClusterGroupUpgrade</codeph> CR defines which clusters to update, which policies to apply, and how to manage batching and concurrency.</shortdesc>
+  <refbody>
+    <section>
+      <note type="important">
+        <p>RHACM policies used for updates must be set to <codeph>inform</codeph> mode. The <codeph>ClusterGroupUpgrade</codeph> CR temporarily changes these policies to <codeph>enforce</codeph> mode at the scheduled update time, applying them to the target clusters. When the <codeph>ClusterGroupUpgrade</codeph> CR completes or times out, the policies automatically revert to <codeph>inform</codeph> mode. This ensures that update policies are only enforced at the specific time you intend, rather than immediately when the policy is created.</p>
+      </note>
+    </section>
+    <section id="_basic_clustergroupupgrade_cr">
+      <title>Basic ClusterGroupUpgrade CR</title>
+      <p>The following example shows a basic <codeph>ClusterGroupUpgrade</codeph> CR:</p>
+      <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: &lt;cgu_name&gt;
+  namespace: &lt;namespace&gt;
+spec:
+  clusters:
+  - &lt;cluster_name_1&gt;
+  - &lt;cluster_name_2&gt;
+  managedPolicies:
+  - &lt;policy_name&gt;
+  enable: false
+  remediationStrategy:
+    maxConcurrency: &lt;max_concurrency&gt;
+    timeout: &lt;timeout_minutes&gt;</codeblock>
+      <table>
+        <title>ClusterGroupUpgrade CR fields</title>
+        <tgroup cols="2">
+          <colspec colname="col_1" colwidth="33.3333*"/>
+          <colspec colname="col_2" colwidth="66.6667*"/>
+          <thead>
+            <row>
+              <entry>Field</entry>
+              <entry>Description</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>
+                  <codeph>name</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies a name for your <codeph>ClusterGroupUpgrade</codeph> CR, for example <codeph>core-zstream-upgrade-4.20.1</codeph>.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>namespace</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the namespace for the resource, for example <codeph>openshift-upgrade-policies</codeph>.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>clusters</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the names of your target clusters.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>managedPolicies</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the names of your update policies.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>enable</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Set to <codeph>false</codeph> to create the resource without starting the update. Set to <codeph>true</codeph> to start the update immediately.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>maxConcurrency</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the number of clusters to update simultaneously. Use <codeph>1</codeph> for canary testing, <codeph>2-5</codeph> for production rollouts, or higher for large fleets with proven procedures.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>timeout</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the maximum time in minutes to wait for each cluster update. See the timeout guidelines that follow.</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+    </section>
+    <section id="_timeout_guidelines">
+      <title>Timeout guidelines</title>
+      <p>Calculate appropriate timeout values based on your environment:</p>
+      <ul>
+        <li>Base timeout: 60 minutes for z-stream updates, 120 minutes for y-stream updates.</li>
+        <li>Add 30 minutes for each additional worker node beyond 3.</li>
+        <li>Add 60 minutes for disconnected environments.</li>
+        <li>Add 30 minutes for clusters with large image registries.</li>
+      </ul>
+    </section>
+    <section id="_optional_configuration_fields">
+      <title>Optional configuration fields</title>
+      <p>You can add the following optional fields to the <codeph>spec</codeph> section to customize the update behavior:</p>
+      <ul>
+        <li>Canary cluster testing</li>
+        <li>Pre-update blocking checks</li>
+        <li>Post-update label management</li>
+      </ul>
+    </section>
+    <section id="_canary_cluster_testing">
+      <title>Canary cluster testing</title>
+      <p>To test the update on a canary cluster before rolling it out to the full fleet, add a <codeph>canaries</codeph> list under <codeph>remediationStrategy</codeph> and use <codeph>clusterSelector</codeph> instead of <codeph>clusters</codeph> to target clusters by label:</p>
+      <codeblock outputclass="language-yaml">  clusterSelector:
+  - &lt;label_selector&gt;
+  remediationStrategy:
+    canaries:
+    - &lt;canary_cluster_name&gt;
+    maxConcurrency: 1</codeblock>
+      <p>where:</p>
+      <ul>
+        <li><codeph>&lt;label_selector&gt;</codeph>: Specifies a label selector for the target clusters, for example <codeph>upgrade-wave=1</codeph>.</li>
+        <li><codeph>&lt;canary_cluster_name&gt;</codeph>: Specifies the name of the canary cluster to update first. TALM updates the canary cluster first, waits for success, and then proceeds with other clusters.</li>
+      </ul>
+    </section>
+    <section id="_pre_update_blocking_checks">
+      <title>Pre-update blocking checks</title>
+      <p>To require pre-update checks to pass before the update begins, add <codeph>blockingCRs</codeph> and <codeph>beforeEnable</codeph> fields:</p>
+      <codeblock outputclass="language-yaml">  beforeEnable:
+    addClusterLabels:
+      pre-upgrade-check: pending
+  blockingCRs:
+  - name: &lt;blocking_cr_name&gt;
+    namespace: &lt;blocking_cr_namespace&gt;
+    kind: ConfigMap
+    conditions:
+    - type: &lt;condition_type&gt;
+      status: "True"</codeblock>
+      <p>where:</p>
+      <ul>
+        <li><codeph>&lt;blocking_cr_name&gt;</codeph>: Specifies the name of the blocking custom resource, for example <codeph>etcd-backup</codeph>.</li>
+        <li><codeph>&lt;condition_type&gt;</codeph>: Specifies the condition that must be met before the update can proceed, for example <codeph>BackupComplete</codeph>.</li>
+      </ul>
+    </section>
+    <section id="_post_update_label_management">
+      <title>Post-update label management</title>
+      <p>To update cluster labels after the update completes, add an <codeph>afterCompletion</codeph> field:</p>
+      <codeblock outputclass="language-yaml">  afterCompletion:
+    addClusterLabels:
+      upgraded-to: "&lt;target_version&gt;"
+      upgrade-status: complete
+    removeClusterLabels:
+    - pre-upgrade-check</codeblock>
+      <p>where <codeph>&lt;target_version&gt;</codeph> is the target version, for example <codeph>4.20</codeph>.</p>
+    </section>
+    <section id="_chained_clustergroupupgrade_crs_for_eus_to_eus_updates">
+      <title>Chained ClusterGroupUpgrade CRs for EUS-to-EUS updates</title>
+      <p>For Extended Update Support (EUS) to EUS updates, you can create chained <codeph>ClusterGroupUpgrade</codeph> CRs that use <codeph>blockingCRs</codeph> and <codeph>actions</codeph> to orchestrate a multi-step update:</p>
+      <codeblock outputclass="language-yaml">---
+apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: upgrade-20to21
+  namespace: openshift-upgrade-policies
+spec:
+  actions:
+    afterCompletion:
+      deleteClusterLabels:
+        upgrade-version-to-4-21: ""
+      deleteObjects: true
+      addClusterLabels:
+        unpause-workers-4-22: ""
+  backup: false
+  clusters:
+  - &lt;cluster_name&gt;
+  enable: true
+  managedPolicies:
+    - prep-20to22
+    - upgrade-ocp-20to21
+    - upgrade-olm-20to21
+    - upgrade-validate-21
+  preCaching: false
+  preCachingConfigRef: {}
+  remediationStrategy:
+    maxConcurrency: 1
+    timeout: 480
+---
+apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: upgrade-21to22
+  namespace: openshift-upgrade-policies
+spec:
+  actions:
+    afterCompletion:
+      deleteClusterLabels:
+        upgrade-version-4-22: ""
+        unpause-workers-4-22: ""
+      deleteObjects: true
+  backup: false
+  clusters:
+  - &lt;cluster_name&gt;
+  enable: true
+  managedPolicies:
+    - upgrade-ocp-21to22
+    - upgrade-olm-21to22
+    - upgrade-validate-22
+    - upgrade-worker-1
+    - upgrade-worker-2
+  preCaching: false
+  preCachingConfigRef: {}
+  remediationStrategy:
+    maxConcurrency: 1
+    timeout: 480
+  blockingCRs:
+  - name: upgrade-20to21
+    namespace: openshift-upgrade-policies</codeblock>
+      <p>where:</p>
+      <ul>
+        <li><codeph>&lt;cluster_name&gt;</codeph>: Specifies the name of the target cluster.</li>
+        <li><codeph>actions</codeph>: Changes cluster labels as each step completes. This removes temporary update labels and unbinds completed update policies from the cluster.</li>
+        <li><codeph>blockingCRs</codeph>: Requires the first <codeph>ClusterGroupUpgrade</codeph> CR to complete before the second <codeph>ClusterGroupUpgrade</codeph> CR begins enforcing its policies.</li>
+        <li><codeph>upgrade-worker-1</codeph>, <codeph>upgrade-worker-2</codeph>: Separate unpause policies for each <codeph>MachineConfigPool</codeph> resource. Your cluster might have more machine config pools, requiring additional policies.</li>
+      </ul>
+    </section>
+    <section id="_applying_and_monitoring_a_clustergroupupgrade_cr">
+      <title>Applying and monitoring a ClusterGroupUpgrade CR</title>
+      <p>After creating a <codeph>ClusterGroupUpgrade</codeph> CR, apply and enable it by running the following commands:</p>
+      <codeblock outputclass="language-terminal">$ oc apply -f &lt;cgu_cr_filename&gt;.yaml
+$ oc patch cgu &lt;cgu_name&gt; \
+  -n &lt;namespace&gt; \
+  --type merge \
+  -p '{"spec":{"enable":true}}'</codeblock>
+      <p>Monitor the <codeph>ClusterGroupUpgrade</codeph> status by running the following commands:</p>
+      <codeblock outputclass="language-terminal">$ oc get cgu &lt;cgu_name&gt; -n &lt;namespace&gt; -o yaml
+$ oc get cgu &lt;cgu_name&gt; -n &lt;namespace&gt; -w</codeblock>
+      <p>Check the <codeph>status</codeph> section for update progress:</p>
+      <p>The following example shows the output:</p>
+      <p>+</p>
+      <codeblock outputclass="language-yaml">status:
+  conditions:
+  - message: Upgrade is progressing
+    reason: InProgress
+    status: "True"
+    type: Progressing
+  managedPoliciesForUpgrade:
+  - name: core-upgrade-4.20.1-policy
+    namespace: openshift-upgrade-policies
+  remediationPlan:
+  - - spoke1
+    - spoke2
+  status:
+    spoke1: complete
+    spoke2: inprogress</codeblock>
+      <p>Verify the <codeph>ClusterGroupUpgrade</codeph> CR entered the expected state by running the following commands:</p>
+      <codeblock outputclass="language-terminal">$ oc get cgu -n &lt;namespace&gt;
+$ oc get cgu &lt;cgu_name&gt; -n &lt;namespace&gt; -o jsonpath='{.status.clusters}'</codeblock>
+      <p>The following example shows the output:</p>
+      <p>+</p>
+      <codeblock outputclass="language-terminal">NAME                             AGE   STATE        DETAILS
+core-zstream-upgrade-4.20.1     5m    InProgress   Remediating non-compliant policies</codeblock>
+      <p>When the cluster is fully updated and the state of all <codeph>ClusterGroupUpgrade</codeph> CRs shows <codeph>Completed</codeph>, verify that all policies show <codeph>Compliant</codeph> by running the following command:</p>
+      <codeblock outputclass="language-terminal">$ oc get policies -n &lt;cluster_name&gt;</codeblock>
+      <p>The following example shows the output:</p>
+      <p>+</p>
+      <codeblock outputclass="language-terminal">NAME                        REMEDIATION ACTION   COMPLIANCE STATE   AGE
+upgrade.upgrade-ocp-21to22  inform               Compliant          1h
+upgrade.upgrade-olm-21to22  inform               Compliant          10m</codeblock>
+      <p>Delete the completed <codeph>ClusterGroupUpgrade</codeph> CRs from the update namespace by running the following command:</p>
+      <codeblock outputclass="language-terminal">$ oc delete cgu -n &lt;namespace&gt; &lt;cgu_name&gt;</codeblock>
+    </section>
+    <section id="_troubleshooting">
+      <title>Troubleshooting</title>
+      <ul>
+        <li>If the <codeph>ClusterGroupUpgrade</codeph> CR is stuck in <codeph>Preparing</codeph> state, verify that all managed policies exist and are bound to target clusters.</li>
+        <li>If the <codeph>ClusterGroupUpgrade</codeph> CR fails with a timeout error, increase the <codeph>timeout</codeph> value in the <codeph>remediationStrategy</codeph> section.</li>
+      </ul>
+    </section>
+  </refbody>
+</reference>

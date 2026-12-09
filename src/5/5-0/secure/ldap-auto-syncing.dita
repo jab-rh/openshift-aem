@@ -1,0 +1,298 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ldap-auto-syncing">
+  <title>Automatically syncing LDAP groups</title>
+  <shortdesc>Configure a cron job to automatically sync LDAP groups with OpenShift Container Platform so you can keep group membership up to date without running manual sync commands.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You configured an LDAP identity provider (IDP).</li>
+        <li>You created an LDAP secret named <codeph>ldap-secret</codeph> and a config map named <codeph>ca-config-map</codeph>.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a project where the cron job runs by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project ldap-sync</codeblock>
+          <p>This procedure uses a project called <codeph>ldap-sync</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Locate the secret and config map that you created when configuring the LDAP identity provider and copy them to this new project.
+</cmd>
+        <info>
+          <p>The secret and config map exist in the <codeph>openshift-config</codeph> project and must be copied to the new <codeph>ldap-sync</codeph> project.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Define a service account:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">kind: ServiceAccount
+apiVersion: v1
+metadata:
+  name: ldap-group-syncer
+  namespace: ldap-sync</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the service account by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f ldap-sync-service-account.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Define a cluster role:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ldap-group-syncer
+rules:
+  - apiGroups:
+      - user.openshift.io
+    resources:
+      - groups
+    verbs:
+      - get
+      - list
+      - create
+      - update</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the cluster role by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f ldap-sync-cluster-role.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Define a cluster role binding to bind the cluster role to the service account:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">kind: ClusterRoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: ldap-group-syncer
+subjects:
+  - kind: ServiceAccount
+    name: ldap-group-syncer
+    namespace: ldap-sync
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ldap-group-syncer</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>subjects.name</codeph>
+              </dt>
+              <dd>Specifies the service account created earlier in this procedure.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>roleRef.name</codeph>
+              </dt>
+              <dd>Specifies the cluster role created earlier in this procedure.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the cluster role binding by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f ldap-sync-cluster-role-binding.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Define a config map that specifies the sync configuration file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: ldap-group-syncer
+  namespace: ldap-sync
+data:
+  sync.yaml:
+    kind: LDAPSyncConfig
+    apiVersion: v1
+    url: ldaps://10.0.0.0:636
+    insecure: false
+    bindDN: cn=admin,dc=example,dc=com
+    bindPassword:
+      file: "/etc/secrets/bindPassword"
+    ca: /etc/ldap-ca/ca.crt
+    rfc2307:
+      groupsQuery:
+        baseDN: "ou=groups,dc=example,dc=com"
+        scope: sub
+        filter: "(objectClass=groupOfMembers)"
+        derefAliases: never
+        pageSize: 0
+      groupUIDAttribute: dn
+      groupNameAttributes: [ cn ]
+      groupMembershipAttributes: [ member ]
+      usersQuery:
+        baseDN: "ou=users,dc=example,dc=com"
+        scope: sub
+        derefAliases: never
+        pageSize: 0
+      userUIDAttribute: dn
+      userNameAttributes: [ uid ]
+      tolerateMemberNotFoundErrors: false
+      tolerateMemberOutOfScopeErrors: false</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>data.sync.yaml</codeph>
+              </dt>
+              <dd>Specifies the sync configuration file.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>data.sync.yaml.url</codeph>
+              </dt>
+              <dd>Specifies the URL.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>data.sync.yaml.bindDN</codeph>
+              </dt>
+              <dd>Specifies the <codeph>bindDN</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>data.sync.yaml.rfc2307</codeph>
+              </dt>
+              <dd>Specifies the RFC 2307 schema. Adjust the values as necessary. You can also use a different schema.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>data.sync.yaml.rfc2307.groupsQuery.baseDN</codeph>
+              </dt>
+              <dd>Specifies the <codeph>baseDN</codeph> for <codeph>groupsQuery</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>data.sync.yaml.rfc2307.usersQuery.baseDN</codeph>
+              </dt>
+              <dd>Specifies the <codeph>baseDN</codeph> for <codeph>usersQuery</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the config map by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f ldap-sync-config-map.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Define a cron job:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">kind: CronJob
+apiVersion: batch/v1
+metadata:
+  name: ldap-group-syncer
+  namespace: ldap-sync
+spec:
+  schedule: "*/30 * * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 1800
+      template:
+        spec:
+          containers:
+            - name: ldap-group-sync
+              image: "registry.redhat.io/openshift4/ose-cli:latest"
+              command:
+                - "/bin/bash"
+                - "-c"
+                - "oc adm groups sync --sync-config=/etc/config/sync.yaml --confirm"
+              volumeMounts:
+                - mountPath: "/etc/config"
+                  name: "ldap-sync-volume"
+                - mountPath: "/etc/secrets"
+                  name: "ldap-bind-password"
+                - mountPath: "/etc/ldap-ca"
+                  name: "ldap-ca"
+          volumes:
+            - name: "ldap-sync-volume"
+              configMap:
+                name: "ldap-group-syncer"
+            - name: "ldap-bind-password"
+              secret:
+                secretName: "ldap-secret"
+            - name: "ldap-ca"
+              configMap:
+                name: "ca-config-map"
+          restartPolicy: "Never"
+          terminationGracePeriodSeconds: 30
+          activeDeadlineSeconds: 500
+          dnsPolicy: "ClusterFirst"
+          serviceAccountName: "ldap-group-syncer"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec</codeph>
+              </dt>
+              <dd>Specifies the configuration settings for the cron job. See "Creating cron jobs" for more information on cron job settings.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.schedule</codeph>
+              </dt>
+              <dd>Specifies the schedule for the job specified in <xref format="html" href="https://en.wikipedia.org/wiki/Cron" scope="external">cron format</xref>. This example cron job runs every 30 minutes. Adjust the frequency as necessary, making sure to take into account how long the sync takes to run.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.jobTemplate.spec.ttlSecondsAfterFinished</codeph>
+              </dt>
+              <dd>Specifies how long, in seconds, to keep finished jobs. This should match the period of the job schedule in order to clean old failed jobs and prevent unnecessary alerts. For more information, see <xref format="html" href="https://kubernetes.io/docs/concepts/workloads/controllers/ttlafterfinished" scope="external">Automatic Cleanup for Finished Jobs (Kubernetes documentation)</xref>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.jobTemplate.spec.template.spec.containers.command</codeph>
+              </dt>
+              <dd>Specifies the LDAP sync command for the cron job to run. Passes in the sync configuration file that was defined in the config map.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.jobTemplate.spec.template.spec.volumes.secret.secretName</codeph>
+              </dt>
+              <dd>Specifies the name of the secret that you created when the LDAP IDP was configured.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.jobTemplate.spec.template.spec.volumes.configMap.name</codeph>
+              </dt>
+              <dd>Specifies the name of the config map that you created  when the LDAP IDP was configured.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the cron job by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f ldap-sync-cron-job.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

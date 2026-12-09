@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="migration-configuring-aws-s3">
+  <title>Configure Amazon Web Services</title>
+  <shortdesc>Configure Amazon Web Services (AWS) S3 storage and Identity and Access Management (IAM) credentials for backup storage with OADP. This provides the necessary permissions and storage infrastructure for data protection operations.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You must have the <xref format="html" href="https://docs.aws.amazon.com/cli/latest/userguide/cli-chap-welcome.html" scope="external">AWS CLI</xref> installed.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Set the <codeph>BUCKET</codeph> variable:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ BUCKET=&lt;your_bucket&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the <codeph>REGION</codeph> variable:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ REGION=&lt;your_region&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an AWS S3 bucket:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws s3api create-bucket \
+    --bucket $BUCKET \
+    --region $REGION \
+    --create-bucket-configuration LocationConstraint=$REGION</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>LocationConstraint</codeph>
+              </dt>
+              <dd>Specifies the bucket configuration location constraint. <codeph>us-east-1</codeph> does not support <codeph>LocationConstraint</codeph>. If your region is <codeph>us-east-1</codeph>, omit <codeph>--create-bucket-configuration LocationConstraint=$REGION</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an IAM user:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws iam create-user --user-name velero</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>velero</codeph>
+              </dt>
+              <dd>Specifies the user name. If you want to use Velero to back up multiple clusters with multiple S3 buckets, create a unique user name for each cluster.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>velero-policy.json</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat &gt; velero-policy.json &lt;&lt;EOF
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Action": [
+                "ec2:DescribeVolumes",
+                "ec2:DescribeSnapshots",
+                "ec2:CreateTags",
+                "ec2:CreateVolume",
+                "ec2:CreateSnapshot",
+                "ec2:DeleteSnapshot"
+            ],
+            "Resource": "*"
+        },
+        {
+            "Effect": "Allow",
+            "Action": [
+                "s3:GetObject",
+                "s3:DeleteObject",
+                "s3:PutObject",
+                "s3:AbortMultipartUpload",
+                "s3:ListMultipartUploadParts"
+            ],
+            "Resource": [
+                "arn:aws:s3:::${BUCKET}/*"
+            ]
+        },
+        {
+            "Effect": "Allow",
+            "Action": [
+                "s3:ListBucket",
+                "s3:GetBucketLocation",
+                "s3:ListBucketMultipartUploads"
+            ],
+            "Resource": [
+                "arn:aws:s3:::${BUCKET}"
+            ]
+        }
+    ]
+}
+EOF</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Attach the policies to give the <codeph>velero</codeph> user the minimum necessary permissions:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws iam put-user-policy \
+  --user-name velero \
+  --policy-name velero \
+  --policy-document file://velero-policy.json</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an access key for the <codeph>velero</codeph> user:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws iam create-access-key --user-name velero</codeblock>
+          <codeblock outputclass="language-terminal">{
+  "AccessKey": {
+        "UserName": "velero",
+        "Status": "Active",
+        "CreateDate": "2017-07-31T22:24:41.576Z",
+        "SecretAccessKey": &lt;AWS_SECRET_ACCESS_KEY&gt;,
+        "AccessKeyId": &lt;AWS_ACCESS_KEY_ID&gt;
+  }
+}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>credentials-velero</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat &lt;&lt; EOF &gt; ./credentials-velero
+[default]
+aws_access_key_id=&lt;AWS_ACCESS_KEY_ID&gt;
+aws_secret_access_key=&lt;AWS_SECRET_ACCESS_KEY&gt;
+EOF</codeblock>
+          <p>You use the <codeph>credentials-velero</codeph> file to create a <codeph>Secret</codeph> object for AWS before you install the Data Protection Application.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

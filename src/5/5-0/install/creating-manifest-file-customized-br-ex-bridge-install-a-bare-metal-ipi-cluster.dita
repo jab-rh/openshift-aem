@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="creating-manifest-file-customized-br-ex-bridge_install-a-bare-metal-ipi-cluster">
+  <title>Creating a manifest object that includes a customized br-ex bridge</title>
+  <shortdesc>Override the default automatic configuration of the Open vSwitch (OVS) <codeph>br-ex</codeph> bridge on bare-metal nodes in OpenShift Container Platform by creating a <codeph>MachineConfig</codeph> with an NMState configuration file.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Optional: You have installed the <xref format="html" href="https://nmstate.io/user/quick_guide.html" scope="external"><codeph>nmstatectl</codeph></xref> CLI tool to validate your NMState configuration.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>You can use Butane to create machine configs. For more information, see "Creating a MachineConfig object by using Butane".</p>
+      </note>
+      <p>Consider using the customized <codeph>br-ex</codeph> bridge configuration for any of the following tasks:</p>
+      <ul>
+        <li>You need to modify the <codeph>br-ex</codeph> bridge after you installed the cluster.</li>
+        <li>You need to modify the maximum transmission unit (MTU) for your cluster.</li>
+        <li>You need to update DNS values.</li>
+        <li>You need to modify attributes for a different bond interface. Examples include MIImon (Media Independent Interface Monitor), bonding mode or Quality of Service (QoS).</li>
+        <li>You need to enable Link Layer Discovery Protocol (LLDP) to discover and troubleshoot switch connectivity.</li>
+      </ul>
+      <note type="note">
+        <p>Use the default OVS <codeph>br-ex</codeph> bridge for standard environments.</p>
+        <p>Use the default OVS <codeph>br-ex</codeph> bridge mechanism for single network interface controller (NIC) environments with default network settings.</p>
+      </note>
+      <p>After you install Red Hat Enterprise Linux CoreOS (RHCOS) and the system reboots, the Machine Config Operator injects Ignition configuration files into each node. This operation ensures that each node receives the <codeph>br-ex</codeph> bridge network configuration. To prevent configuration conflicts, the default OVS <codeph>br-ex</codeph> bridge mechanism is disabled.</p>
+      <note type="warning">
+        <p>The following list of interface names are reserved and you cannot use the names with NMstate configurations:</p>
+        <ul>
+          <li> <codeph>br-ext</codeph> </li>
+          <li> <codeph>br-int</codeph> </li>
+          <li> <codeph>br-local</codeph> </li>
+          <li> <codeph>br-nexthop</codeph> </li>
+          <li> <codeph>br0</codeph> </li>
+          <li> <codeph>ext-vxlan</codeph> </li>
+          <li> <codeph>ext</codeph> </li>
+          <li> <codeph>genev_sys_*</codeph> </li>
+          <li> <codeph>int</codeph> </li>
+          <li> <codeph>k8s-*</codeph> </li>
+          <li> <codeph>ovn-k8s-*</codeph> </li>
+          <li> <codeph>patch-br-*</codeph> </li>
+          <li> <codeph>tun0</codeph> </li>
+          <li> <codeph>vxlan_sys_*</codeph> </li>
+        </ul>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an NMState configuration file and define a customized <codeph>br-ex</codeph> bridge network configuration in the file: </cmd>
+        <info>
+          <p> <b>Example of an NMState configuration for a customized <codeph>br-ex</codeph> bridge network</b> </p>
+          <codeblock outputclass="language-yaml">interfaces:
+- name: enp2s0
+  type: ethernet
+  state: up
+  mtu: 9000
+  ipv4:
+    enabled: false
+  ipv6:
+    enabled: false
+- name: br-ex
+  type: ovs-bridge
+  state: up
+  ipv4:
+    enabled: false
+    dhcp: false
+  ipv6:
+    enabled: false
+    dhcp: false
+  bridge:
+    options:
+      mcast-snooping-enable: true
+    port:
+    - name: enp2s0
+    - name: br-ex
+- name: br-ex
+  type: ovs-interface
+  state: up
+  copy-mac-from: enp2s0
+  mtu: 9000
+  ipv4:
+    enabled: true
+    dhcp: true
+    auto-route-metric: 48
+  ipv6:
+    enabled: true
+    dhcp: true
+    auto-route-metric: 48
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt> <codeph>interfaces.name</codeph> </dt>
+              <dd>Specifies the name of the interface.</dd>
+            </dlentry>
+            <dlentry>
+              <dt> <codeph>interfaces.type</codeph> </dt>
+              <dd>Specifies the type of ethernet.</dd>
+            </dlentry>
+            <dlentry>
+              <dt> <codeph>interfaces.state</codeph> </dt>
+              <dd>Specifies the requested state for the interface after creation.</dd>
+            </dlentry>
+            <dlentry>
+              <dt> <codeph>mtu</codeph> </dt>
+              <dd>To ensure network stability and performance, you must explicitly declare the MTU in the manifest for every interface. Do not rely on automatic MTU configuration. The MTU configured on a bridge port or VLAN-tagged interface must not exceed the maximum frame size supported by the attached physical medium. A mismatch causes packet fragmentation or connectivity loss.</dd>
+            </dlentry>
+            <dlentry>
+              <dt> <codeph>ipv4.enabled</codeph> </dt>
+              <dd>Disables IPv4 and IPv6 in this example.</dd>
+            </dlentry>
+            <dlentry>
+              <dt> <codeph>port.name</codeph> </dt>
+              <dd>Specifies the node NIC to which the bridge attaches.</dd>
+            </dlentry>
+            <dlentry>
+              <dt> <codeph>auto-route-metric</codeph> </dt>
+              <dd>Sets the parameter to <codeph>48</codeph> to ensure the <codeph>br-ex</codeph> default route always has the highest precedence (lowest metric). This configuration prevents routing conflicts with any other interfaces that are automatically configured by the <codeph>NetworkManager</codeph> service.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Use the <codeph>cat</codeph> command to base64-encode the contents of the NMState configuration: </cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat &lt;nmstate_configuration&gt;.yml | base64</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt> <codeph>&lt;nmstate_configuration&gt;</codeph> </dt>
+              <dd>Replace <codeph>&lt;nmstate_configuration&gt;</codeph> with the name of your NMState resource YAML file.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>MachineConfig</codeph> manifest file and define a customized <codeph>br-ex</codeph> bridge network configuration analogous to the following example. The installation program automatically applies the updates from the <codeph>MachineConfig</codeph> object to your cluster. </cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: worker
+  name: 10-br-ex-worker
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+    storage:
+      files:
+      - contents:
+          source: data:text/plain;charset=utf-8;base64,&lt;base64_encoded_nmstate_configuration&gt;
+        mode: 0644
+        overwrite: true
+        path: /etc/nmstate/openshift/worker-0.yml
+      - contents:
+          source: data:text/plain;charset=utf-8;base64,&lt;base64_encoded_nmstate_configuration&gt;
+        mode: 0644
+        overwrite: true
+        path: /etc/nmstate/openshift/worker-1.yml
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt> <codeph>metadata.name</codeph> </dt>
+              <dd>Specifies the name of the policy.</dd>
+            </dlentry>
+            <dlentry>
+              <dt> <codeph>contents.source</codeph> </dt>
+              <dd>Writes the encoded base64 information to the specified path.</dd>
+            </dlentry>
+            <dlentry>
+              <dt> <codeph>path</codeph> </dt>
+              <dd>
+                <p>For each node in your cluster, specify the hostname path to your node and the base-64 encoded Ignition configuration file data for the machine type. The <codeph>worker</codeph> role is the default role for nodes in your cluster. You must use the <codeph>.yml</codeph> extension for configuration files. For example, use <codeph>$(hostname -s).yml</codeph> when specifying the short hostname path for each node or all nodes in the <codeph>MachineConfig</codeph> manifest file.</p>
+                <p>You can apply a single global configuration to all nodes in your cluster by using the <codeph>/etc/nmstate/openshift/cluster.yml</codeph> configuration file. In this case, you do not need to specify the short hostname path for each node, such as <codeph>/etc/nmstate/openshift/&lt;node_hostname&gt;.yml</codeph>. For example:</p>
+                <p> <b>Example /etc/nmstate/openshift/cluster.yml configuration file</b> </p>
+                <codeblock outputclass="language-yaml"># ...
+      - contents:
+          source: data:text/plain;charset=utf-8;base64,&lt;base64_encoded_nmstate_configuration&gt;
+        mode: 0644
+        overwrite: true
+        path: /etc/nmstate/openshift/cluster.yml
+# ...</codeblock>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <postreq>
+      <ul>
+        <li>Scaling compute nodes to apply the manifest object that includes a customized <codeph>br-ex</codeph> bridge to each compute node that exists in your cluster. For more information, see "Expanding the cluster".</li>
+      </ul>
+    </postreq>
+  </taskbody>
+</task>

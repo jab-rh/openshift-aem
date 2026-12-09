@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-dns-forward">
+  <title>Use DNS forwarding</title>
+  <shortdesc>Configure DNS forwarding servers and upstream resolvers for the cluster.</shortdesc>
+  <taskbody>
+    <context>
+      <p>You can use DNS forwarding to override the default forwarding configuration in the <codeph>/etc/resolv.conf</codeph> file in the following ways:</p>
+      <ul>
+        <li>Specify name servers (<codeph>spec.servers</codeph>) for every zone. If the forwarded zone is the ingress domain managed by OpenShift Container Platform, then the upstream name server must be authorized for the domain.
+<div product="openshift-dedicated openshift-rosa openshift-rosa-hcp"><note type="important"><p>You must specify at least one zone. Otherwise, your cluster can lose functionality.</p></note></div></li>
+        <li>Provide a list of upstream DNS servers (<codeph>spec.upstreamResolvers</codeph>).</li>
+        <li>Change the default forwarding policy.</li>
+      </ul>
+      <p>A DNS forwarding configuration for the default domain can have both the default servers specified in the <codeph>/etc/resolv.conf</codeph> file and the upstream DNS servers.</p>
+      <note type="important">
+        <p>During pod creation, Kubernetes uses the <codeph>/etc/resolv.conf</codeph> file that exists on a node. If you modify the <codeph>/etc/resolv.conf</codeph> file on a host node, the changes do not propagate to the <codeph>/etc/resolv.conf</codeph> file that exists in a container. You must re-create the container for changes to take effect.</p>
+      </note>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>Modify the DNS Operator object named <codeph>default</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit dns.operator/default</codeblock>
+          <p>After you issue the previous command, the Operator creates and updates the config map named <codeph>dns-default</codeph> with additional server configuration blocks based on <codeph>spec.servers</codeph>.</p>
+          <div product="openshift-dedicated openshift-rosa openshift-rosa-hcp">
+            <note type="important">
+              <p>When specifying values for the <codeph>zones</codeph> parameter, ensure that you only forward to specific zones, such as your intranet. You must specify at least one zone. Otherwise, your cluster can lose functionality.</p>
+            </note>
+          </div>
+          <p>If none of the servers have a zone that matches the query, then name resolution falls back to the upstream DNS servers.</p>
+          <p>
+            <b>Configuring DNS forwarding</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: DNS
+metadata:
+  name: default
+spec:
+  cache:
+    negativeTTL: 0s
+    positiveTTL: 0s
+  logLevel: Normal
+  nodePlacement: {}
+  operatorLogLevel: Normal
+  servers:
+  - name: example-server
+    zones:
+    - example.com
+    forwardPlugin:
+      policy: Random
+      upstreams:
+      - 1.1.1.1
+      - 2.2.2.2:5353
+  upstreamResolvers:
+    policy: Random
+    protocolStrategy: ""
+    transportConfig: {}
+    upstreams:
+    - type: SystemResolvConf
+    - type: Network
+      address: 1.2.3.4
+      port: 53
+    status:
+      clusterDomain: cluster.local
+      clusterIP: x.y.z.10
+      conditions:
+...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.servers.name</codeph>
+              </dt>
+              <dd>Must comply with the <codeph>rfc6335</codeph> service name syntax.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.servers.zones</codeph>
+              </dt>
+              <dd>Must conform to the <codeph>rfc1123</codeph> subdomain syntax. The cluster domain <codeph>cluster.local</codeph> is invalid for <codeph>zones</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.servers.forwardPlugin.policy</codeph>
+              </dt>
+              <dd>Specifies the upstream selection policy. Defaults to <codeph>Random</codeph>; allowed values are <codeph>RoundRobin</codeph> and <codeph>Sequential</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.servers.forwardPlugin.upstreams</codeph>
+              </dt>
+              <dd>Must provide no more than 15 <codeph>upstreams</codeph> entries per <codeph>forwardPlugin</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamResolvers.upstreams</codeph>
+              </dt>
+              <dd>Specifies an <codeph>upstreamResolvers</codeph> to override the default forwarding policy and forward DNS resolution to the specified DNS resolvers (upstream resolvers) for the default domain. You can use this field when you need custom upstream resolvers; otherwise queries use the servers declared in  <codeph>/etc/resolv.conf</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamResolvers.policy</codeph>
+              </dt>
+              <dd>Specifies the upstream selection order. Defaults to <codeph>Sequential</codeph>; allowed values are <codeph>Random</codeph>, <codeph>RoundRobin</codeph>, and <codeph>Sequential</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamResolvers.protocolStrategy</codeph>
+              </dt>
+              <dd>Specify <codeph>TCP</codeph> to force the protocol to use for upstream DNS requests, even if the request uses UDP. Valid values are <codeph>TCP</codeph> and omitted. When omitted, the platform chooses a default, normally the protocol of the original client request.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamResolvers.transportConfig</codeph>
+              </dt>
+              <dd>Specifies the transport type, server name, and optional custom CA or CA bundle to use when forwarding DNS requests to an upstream resolver.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamResolvers.upstreams.type</codeph>
+              </dt>
+              <dd>Specifies two types of <codeph>upstreams</codeph>: <codeph>SystemResolvConf</codeph> or <codeph>Network</codeph>. <codeph>SystemResolvConf</codeph> configures the upstream to use <codeph>/etc/resolv.conf</codeph> and <codeph>Network</codeph> defines a <codeph>Networkresolver</codeph>. You can specify one or both.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamResolvers.upstreams.address</codeph>
+              </dt>
+              <dd>Specifies a valid IPv4 or IPv6 address when type is <codeph>Network</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamResolvers.upstreams.port</codeph>
+              </dt>
+              <dd>Specifies an optional field to provide a port number. Valid values are between <codeph>1</codeph> and <codeph>65535</codeph>; defaults to 853 when omitted.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps-unordered>
+  </taskbody>
+  <related-links>
+    <link format="html" href="https://coredns.io/plugins/forward/" scope="external">
+      <linktext>CoreDNS forward documentation</linktext>
+    </link>
+  </related-links>
+</task>

@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="mco-update-boot-images">
+  <title>About boot image management</title>
+  <shortdesc>With boot image management enabled, the Machine Config Operator (MCO) manages and updates the Red Hat Enterprise Linux CoreOS (RHCOS) version of the boot image in the machine sets for your control plane or worker nodes.</shortdesc>
+  <conbody>
+    <p>This means that the MCO updates the boot image whenever you update your cluster. Without boot image management enabled, if your cluster was originally created with an older OpenShift Container Platform version, the boot image that the MCO would use to create new nodes is an older Red Hat Enterprise Linux CoreOS (RHCOS) version, even if your cluster is at a later OpenShift Container Platform version.</p>
+    <p>New nodes created after enabling the feature use the updated boot image. This feature has no effect on existing nodes.</p>
+      <p>The following table lists the platforms on which boot image management is available:</p>
+      <table>
+        <tgroup cols="3">
+          <colspec colname="col_1" colwidth="33.3333*"/>
+          <colspec colname="col_2" colwidth="33.3333*"/>
+          <colspec colname="col_3" colwidth="33.3334*"/>
+          <thead>
+            <row>
+              <entry>Platform</entry>
+              <entry>Worker machine sets</entry>
+              <entry>Control plane machine sets</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>Google Cloud</p>
+              </entry>
+              <entry>
+                <p>Enabled by default</p>
+              </entry>
+              <entry>
+                <p>Disabled by default</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Amazon Web Services (AWS)</p>
+              </entry>
+              <entry>
+                <p>Enabled by default</p>
+              </entry>
+              <entry>
+                <p>Disabled by default</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Microsoft Azure</p>
+              </entry>
+              <entry>
+                <p>Enabled by default</p>
+              </entry>
+              <entry>
+                <p>Disabled by default</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>VMware vSphere</p>
+              </entry>
+              <entry>
+                <p>Enabled by default</p>
+              </entry>
+              <entry>
+                <p>Not supported</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+        <note type="note">
+      <p>On VMware vSphere, the Machine Config Operator (MCO) manages boot images by matching each machine set to a failure domain defined in the Infrastructure resource, <codeph>infrastructures.config.openshift.io/cluster</codeph>. If no failure domain matches, the MCO derives the required topology information, such as compute cluster and network objects, from the provider specification of the machine set.</p>
+      <p>In rare situations, the MCO cannot manage boot images for a machine set. The following examples detail the cause of these rare situations:</p>
+      <ul>
+        <li>You did not specify a resource pool or you specified a resource pool path that does not follow the standard <codeph>/&lt;datacenter&gt;/host/&lt;cluster&gt;/Resources/...</codeph> format in the <codeph>providerSpec.resourcePool</codeph> field of the machine set configuration.</li>
+        <li>You did not specify any network device under the <codeph>providerSpec</codeph> stanza of the machine set.</li>
+      </ul>
+      <p>A skipped machine set is not degraded but is logged with a warning. You must manage boot images manually for a skipped machine set or the boot image skew widens over time. For information on manual boot image updates, see "Manually updating the boot image".</p>
+    </note>
+      <p>For all other platforms, the MCO does not automatically update the boot image with each cluster update. Images from the Google Cloud Marketplace are not automatically updated.</p>
+      <p>For clusters where automatic updates are disabled or not supported, you can manually update the boot image on your cluster. See "Manually updating the boot image" for information. The method to update or specify the image varies by platform.</p>
+    <p>For example, with the feature disabled, if your cluster was originally created with OpenShift Container Platform 4.16, the boot image that the MCO would use to create new nodes is the same RHCOS version that was installed for the cluster, even if your cluster is currently at a later OpenShift Container Platform version.</p>
+    <p>Using an older boot image could cause the following issues:</p>
+    <ul>
+      <li>Extra time to start nodes</li>
+      <li>Certificate expiration issues</li>
+      <li>Version skew issues</li>
+    </ul>
+    <p>You can disable the boot image management feature, if needed. When the feature is disabled, the boot image version no longer updates with the cluster. For example, you could disable the boot image management feature in order to use a custom boot image that you do not want changed. For information on how to disable this feature, see "Disabling boot image management". If you disable this feature, you can re-enable the feature at any time. For information, see "Enabling boot image management".</p>
+    <p>How the cluster behaves after disabling or re-enabling the feature, depends upon when you made the change, including the following scenarios:</p>
+    <ul>
+      <li>If you disable the feature before updating to a new OpenShift Container Platform version:
+        <ul>
+          <li>The boot image version used by the machine sets remains the same OpenShift Container Platform version as when the feature was disabled.</li>
+          <li>When you scale up nodes, the new nodes use that same OpenShift Container Platform version.</li>
+        </ul>
+      </li>
+      <li>If you disable the feature after updating to a new OpenShift Container Platform version:
+        <ul>
+          <li>The boot image version used by the machine sets is updated to match the updated OpenShift Container Platform version.</li>
+          <li>When you scale up nodes, the new nodes use the updated OpenShift Container Platform version.</li>
+          <li>If you update to a later OpenShift Container Platform version, the boot image version in the machine sets remains at the current version and is not updated with the cluster.</li>
+        </ul>
+      </li>
+      <li>If you enable the feature after disabling:
+        <ul>
+          <li>The boot image version used by the machine sets is updated to the current OpenShift Container Platform version, if different.</li>
+          <li>When you scale up nodes, the new nodes use the current OpenShift Container Platform version in the cluster.</li>
+        </ul>
+      </li>
+    </ul>
+    <note type="note">
+      <p>Because a boot image is used only when a node is scaled up, this feature has no effect on existing nodes.</p>
+    </note>
+    <p>To view the current Red Hat Enterprise Linux CoreOS (RHCOS) boot image version used in your cluster, you can view the <codeph>/sysroot/.coreos-aleph-version.json</codeph> file on that node.</p>
+    <p> <b>Example coreos-aleph-version.json file with an older boot image</b> </p>
+    <codeblock outputclass="language-yaml">{
+# ...
+    "ref": "docker://ostree-image-signed:oci-archive:/rhcos-418.94.202511191518-0-ostree.x86_64.ociarchive",
+    "version": "418.94.202511191518-0"
+}</codeblock>
+    <p>where:</p>
+    <dl>
+      <dlentry>
+        <dt> <codeph>&lt;version&gt;</codeph> </dt>
+        <dd>Specifies the Red Hat Enterprise Linux CoreOS (RHCOS) boot image version. In this example, the boot image is from the originally-installed OpenShift Container Platform 4.18 version, regardless of the current version of the cluster.</dd>
+      </dlentry>
+    </dl>
+    <note type="important">
+      <p>If any of the machine sets for which you want to enable boot image management use a <codeph>*-user-data</codeph> secret that is based on Ignition version 2.2.0, the Machine Config Operator converts the Ignition version to 3.4.0 when you enable the feature. OpenShift Container Platform versions 4.5 and lower use Ignition version 2.2.0. If this conversion fails, the MCO or your cluster could degrade. An error message that includes <i>err: converting ignition stub failed: failed to parse Ignition config</i> is added to the output of the <codeph>oc get ClusterOperator machine-config</codeph> command. You can use the following general steps to correct the problem:</p>
+      <ol>
+        <li>Disable the boot image management feature. For information, see "Disabling boot image management".</li>
+        <li>Manually update the <codeph>*-user-data</codeph> secret to use Ignition version to 3.2.0.</li>
+        <li>Enable the boot image management feature. For information, see "Enabling boot image management".</li>
+      </ol>
+    </note>
+  </conbody>
+</concept>

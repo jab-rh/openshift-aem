@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="local-volume-cr">
+  <title>Provisioning local volumes by using the Local Storage Operator</title>
+  <shortdesc>Provision local volumes for persistent storage by creating a <codeph>LocalVolume</codeph> resource that defines nodes and device paths, because local volumes cannot be created by dynamic provisioning and must be statically provisioned by the Local Storage Operator (LSO).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The LSO is installed.</li>
+        <li>You have a local disk that meets the following conditions:
+<ul><li>It is attached to a node.</li><li>It is not mounted.</li><li>It does not contain partitions.</li></ul></li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create the local volume resource. This resource must define the nodes and paths to the local volumes.
+</cmd>
+        <info>
+          <note type="important">
+            <ul>
+              <li>Editing the <codeph>LocalVolume</codeph> object does not change the <codeph>fsType</codeph> or <codeph>volumeMode</codeph> of existing persistent volumes because doing so might result in a destructive operation.</li>
+              <li>Do not use different storage class names for the same device. Doing so creates multiple persistent volumes (PVs).</li>
+            </ul>
+          </note>
+          <p>
+            <b>Example: Filesystem</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: "local.storage.openshift.io/v1"
+kind: "LocalVolume"
+metadata:
+  name: "local-disks"
+  namespace: "openshift-local-storage"
+spec:
+  nodeSelector:
+    nodeSelectorTerms:
+    - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - ip-10-0-140-183
+          - ip-10-0-158-139
+          - ip-10-0-164-33
+  storageClassDevices:
+    - storageClassName: "local-sc"
+      forceWipeDevicesAndDestroyAllData: false
+      volumeMode: Filesystem
+      fsType: xfs
+      devicePaths:
+        - /path/to/device</codeblock>
+          <ul>
+            <li><codeph>metadata.namespace</codeph>: Specifies the namespace where the LSO is installed.</li>
+            <li><codeph>spec.nodeSelector</codeph>: (Optional) A node selector containing a list of nodes where the local storage volumes are attached. This example uses the node hostnames, obtained from <codeph>oc get node</codeph>. If a value is not defined, then the LSO will attempt to find matching disks on all available nodes.</li>
+            <li><codeph>spec.storageClassDevices.storageClassName</codeph>: Specifies the name of the storage class to use when creating persistent volume objects. The LSO automatically creates the storage class if it does not exist. Be sure to use a storage class that uniquely identifies this set of local volumes.</li>
+            <li><codeph>spec.storageClassDevices.forceWipeDevicesAndDestroyAllData</codeph>: This setting defines whether or not to call <codeph>wipefs</codeph>, which removes partition table signatures (magic strings) making the disk ready to use for LSO provisioning. No other data besides signatures is erased. The default is "false" (<codeph>wipefs</codeph> is not invoked). Setting <codeph>forceWipeDevicesAndDestroyAllData</codeph> to "true" can be useful in scenarios where previous data can remain on disks that need to be re-used. In these scenarios, setting this field to true eliminates the need for administrators to erase the disks manually. Such cases can include single-node OpenShift cluster environments where a node can be redeployed multiple times or when using OpenShift Data Foundation, where previous data can remain on the disks planned to be consumed as object storage devices (OSDs).</li>
+            <li><codeph>spec.storageClassDevices.volumeMode</codeph>: Specifies the volume mode, either <codeph>Filesystem</codeph> or <codeph>Block</codeph>, that defines the type of local volumes.
+<note type="note"><p>A raw block volume (<codeph>volumeMode: Block</codeph>) is not formatted with a file system. Use this mode only if any application running on the pod can use raw block devices.</p></note></li>
+            <li><codeph>spec.storageClassDevices.fsType</codeph>: The file system that is created when the local volume is mounted for the first time.</li>
+            <li><codeph>spec.storageClassDevices.devicePaths</codeph>: The path containing a list of local storage devices to choose from. Replace this value with your actual local disks filepath to the <codeph>LocalVolume</codeph> resource <codeph>by-id</codeph>, such as <codeph>/dev/disk/by-id/wwn</codeph>. PVs are created for these local disks when the provisioner is deployed successfully.
+<note type="note"><p>If you are running OpenShift Container Platform with RHEL KVM, you must assign a serial number to your VM disk. Otherwise, the VM disk can not be identified after reboot. You can use the <codeph>virsh edit &lt;VM&gt;</codeph> command to add the <codeph>&lt;serial&gt;mydisk&lt;/serial&gt;</codeph> definition.</p></note><p><b>Example: Block</b></p><codeblock outputclass="language-yaml">apiVersion: "local.storage.openshift.io/v1"
+kind: "LocalVolume"
+metadata:
+  name: "local-disks"
+  namespace: "openshift-local-storage"
+spec:
+  nodeSelector:
+    nodeSelectorTerms:
+    - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - ip-10-0-136-143
+          - ip-10-0-140-255
+          - ip-10-0-144-180
+  storageClassDevices:
+    - storageClassName: "local-sc"
+      forceWipeDevicesAndDestroyAllData: false
+      volumeMode: Block
+      devicePaths:
+        - /path/to/device</codeblock></li>
+            <li><codeph>metadata.namespace</codeph>: Specifies the namespace where the LSO is installed.</li>
+            <li><codeph>spec.nodeSelector</codeph>: (Optional) A node selector containing a list of nodes where the local storage volumes are attached. This example uses the node hostnames, obtained from <codeph>oc get node</codeph>. If a value is not defined, then the LSO will attempt to find matching disks on all available nodes.</li>
+            <li><codeph>spec.storageClassDevices.storageClassName</codeph>: Specifies the name of the storage class to use when creating persistent volume objects.</li>
+            <li><codeph>spec.storageClassDevices.forceWipeDevicesAndDestroyAllData</codeph>: This setting defines whether or not to call <codeph>wipefs</codeph>, which removes partition table signatures (magic strings) making the disk ready to use for LSO provisioning. No other data besides signatures is erased. The default is "false" (<codeph>wipefs</codeph> is not invoked). Setting <codeph>forceWipeDevicesAndDestroyAllData</codeph> to "true" can be useful in scenarios where previous data can remain on disks that need to be re-used. In these scenarios, setting this field to true eliminates the need for administrators to erase the disks manually. Such cases can include single-node OpenShift cluster environments where a node can be redeployed multiple times or when using OpenShift Data Foundation, where previous data can remain on the disks planned to be consumed as object storage devices (OSDs).</li>
+            <li><codeph>spec.storageClassDevices.volumeMode</codeph>: Specifies the volume mode, either <codeph>Filesystem</codeph> or <codeph>Block</codeph>, that defines the type of local volumes.</li>
+            <li><codeph>spec.storageClassDevices.devicePaths</codeph>: Specifies the path containing a list of local storage devices to choose from. Replace this value with your actual local disks filepath to the <codeph>LocalVolume</codeph> resource <codeph>by-id</codeph>, such as <codeph>dev/disk/by-id/wwn</codeph>. PVs are created for these local disks when the provisioner is deployed successfully.
+<note type="note"><p>If you are running OpenShift Container Platform with RHEL KVM, you must assign a serial number to your VM disk. Otherwise, the VM disk can not be identified after reboot. You can use the <codeph>virsh edit &lt;VM&gt;</codeph> command to add the <codeph>&lt;serial&gt;mydisk&lt;/serial&gt;</codeph> definition.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the local volume resource in your OpenShift Container Platform cluster. Specify the file you just created:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;local-volume&gt;.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the provisioner was created and that the corresponding daemon sets were created:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get all -n openshift-local-storage</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                          READY   STATUS    RESTARTS   AGE
+pod/diskmaker-manager-9wzms                   1/1     Running   0          5m43s
+pod/diskmaker-manager-jgvjp                   1/1     Running   0          5m43s
+pod/diskmaker-manager-tbdsj                   1/1     Running   0          5m43s
+pod/local-storage-operator-7db4bd9f79-t6k87   1/1     Running   0          14m
+
+NAME                                     TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)             AGE
+service/local-storage-operator-metrics   ClusterIP   172.30.135.36   &lt;none&gt;        8383/TCP,8686/TCP   14m
+
+NAME                               DESIRED   CURRENT   READY   UP-TO-DATE   AVAILABLE   NODE SELECTOR   AGE
+daemonset.apps/diskmaker-manager   3         3         3       3            3           &lt;none&gt;          5m43s
+
+NAME                                     READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/local-storage-operator   1/1     1            1           14m
+
+NAME                                                DESIRED   CURRENT   READY   AGE
+replicaset.apps/local-storage-operator-7db4bd9f79   1         1         1       14m</codeblock>
+          <p>Note the desired and current number of daemon set processes. A desired count of <codeph>0</codeph> indicates that the label selectors were invalid.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the persistent volumes were created by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pv</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                CAPACITY   ACCESS MODES   RECLAIM POLICY   STATUS      CLAIM   STORAGECLASS   REASON   AGE
+local-pv-1cec77cf   100Gi      RWO            Delete           Available           local-sc                88m
+local-pv-2ef7cd2a   100Gi      RWO            Delete           Available           local-sc                82m
+local-pv-3fa1c73    100Gi      RWO            Delete           Available           local-sc                48m</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

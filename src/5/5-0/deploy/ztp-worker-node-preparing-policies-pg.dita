@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-additional-worker-policies-PolicyGenerator">
+  <title>Using PolicyGenerator CRs to apply worker node policies to the worker node</title>
+  <shortdesc>You can create policies for the additional worker node by using <codeph>PolicyGenerator</codeph> CRs.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Create the following <codeph>PolicyGenerator</codeph> CR:
+</cmd>
+        <info>
+          <div>
+            <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+    name: example-sno-workers
+placementBindingDefaults:
+    name: example-sno-workers-placement-binding
+policyDefaults:
+    namespace: example-sno
+    placement:
+        labelSelector:
+            matchExpressions:
+                - key: sites
+                  operator: In
+                  values:
+                    - example-sno
+    remediationAction: inform
+    severity: low
+    namespaceSelector:
+        exclude:
+            - kube-*
+        include:
+            - '*'
+    evaluationInterval:
+        compliant: 10m
+        noncompliant: 10s
+policies:
+    - name: example-sno-workers-config-policy
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "10"
+      manifests:
+        - path: source-crs/PerformanceProfile-MCP-worker.yaml
+          patches:
+            - metadata:
+                name: openshift-worker-node-performance-profile
+              spec:
+                cpu:
+                    isolated: 4-47
+                    reserved: 0-3
+                hugepages:
+                    defaultHugepagesSize: 1G
+                    pages:
+                        - count: 32
+                          size: 1G
+                realTimeKernel:
+                    enabled: true
+        - path: source-crs/TunedPerformancePatch-MCP-worker.yaml
+          patches:
+            - metadata:
+                name: performance-patch-worker
+              spec:
+                profile:
+                    - data: |
+                      [main]
+                      summary=Configuration changes profile inherited from performance created tuned
+                      include=openshift-node-performance-openshift-worker-node-performance-profile
+                      [bootloader]
+                      cmdline_crash=nohz_full=4-47
+                      [sysctl]
+                      kernel.timer_migration=1
+                      [scheduler]
+                      group.ice-ptp=0:f:10:*:ice-ptp.*
+                      [service]
+                      service.stalld=start,enable
+                      service.chronyd=stop,disable
+                      name: performance-patch-worker
+                recommend:
+                    - profile: performance-patch-worker</codeblock>
+            <ul>
+              <li><codeph>policyDefaults.placement.labelSelector.matchExpressions</codeph> — The policies are applied to all clusters with this label.</li>
+              <li><codeph>spec.cpu.isolated</codeph> and <codeph>spec.cpu.reserved</codeph> in the <codeph>PerformanceProfile-MCP-worker.yaml</codeph> manifest — These fields must be configured for each specific hardware platform.</li>
+              <li><codeph>cmdline_crash</codeph> in the <codeph>TunedPerformancePatch-MCP-worker.yaml</codeph> manifest — The <codeph>nohz_full</codeph> CPU set must match the <codeph>cpu.isolated</codeph> set in the <codeph>PerformanceProfile</codeph> section.</li>
+            </ul>
+            <p>You can generate the content of <codeph>crio</codeph> and <codeph>kubelet</codeph> configuration files.</p>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the created policy template to the Git repository monitored by the ArgoCD <codeph>policies</codeph> application.</cmd>
+      </step>
+      <step>
+        <cmd>Add the policy in the <codeph>kustomization.yaml</codeph> file.</cmd>
+      </step>
+      <step>
+        <cmd>Commit the changes in Git, and then push to the Git repository being monitored by the GitOps ZTP ArgoCD application.</cmd>
+      </step>
+      <step>
+        <cmd>To remediate the new policies to your spoke cluster, create a TALM custom resource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat &lt;&lt;EOF | oc apply -f -
+apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: example-sno-worker-policies
+  namespace: default
+spec:
+  backup: false
+  clusters:
+  - example-sno
+  enable: true
+  managedPolicies:
+  - group-du-sno-config-policy
+  - example-sno-workers-config-policy
+  - example-sno-config-policy
+  preCaching: false
+  remediationStrategy:
+    maxConcurrency: 1
+EOF</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

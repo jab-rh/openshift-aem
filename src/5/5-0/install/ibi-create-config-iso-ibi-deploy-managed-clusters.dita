@@ -1,0 +1,522 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ibi-create-config-iso_ibi-deploy-managed-clusters">
+  <title>Deploying a managed single-node OpenShift cluster using the IBI Operator</title>
+  <shortdesc>Create the site-specific configuration resources in the hub cluster to initiate the image-based deployment of a preinstalled host.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You preinstalled a host with single-node OpenShift using an image-based installation.</li>
+        <li>You logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You deployed a Red Hat Advanced Cluster Management (RHACM) hub cluster or you deployed the multicluster engine for Kubernetes operator (MCE).</li>
+        <li>You installed the IBI Operator on the hub cluster.</li>
+        <li>You created a pull secret to authenticate pull requests. For more information, see "Using image pull secrets".</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>When you create these configuration resources in the hub cluster, the Image Based Install (IBI) Operator generates a configuration ISO and attaches it to the target host to begin the site-specific configuration  process. When the configuration process completes, the single-node OpenShift cluster is ready.</p>
+      <note type="note">
+        <p>For more information about the configuration resources that you must configure in the hub cluster, see "Cluster configuration resources for deploying a preinstalled host".</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>ibi-ns</codeph> namespace by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create namespace ibi-ns</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Secret</codeph> resource for your image registry:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>Secret</codeph> resource for your image registry:
+</cmd>
+            <info>
+              <p>Example <codeph>secret-image-registry.yaml</codeph> file:</p>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Secret
+metadata:
+  name: ibi-image-pull-secret
+  namespace: ibi-ns
+stringData:
+  .dockerconfigjson: &lt;base64_docker_auth_code&gt;
+type: kubernetes.io/dockerconfigjson</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;base64_docker_auth_code&gt;</codeph>
+                  </dt>
+                  <dd>Specifies base64-encoded credential details. See the "Additional resources" section for more information about using image pull secrets.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>Secret</codeph> resource for your image registry by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f secret-image-registry.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Optional: Configure static networking for the host:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a <codeph>Secret</codeph> resource containing the static network configuration in <codeph>nmstate</codeph> format:
+</cmd>
+            <info>
+              <p>Example <codeph>host-network-config-secret.yaml</codeph> file:</p>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Secret
+metadata:
+ name: &lt;network_secret_name&gt;
+ namespace: ibi-ns
+type: Opaque
+stringData:
+ nmstate: |
+  interfaces:
+    - name: &lt;interface_name&gt;
+      type: ethernet
+      state: up
+      ipv4:
+        enabled: true
+        address:
+          - ip: 192.168.200.25
+            prefix-length: 24
+        dhcp: false
+      ipv6:
+        enabled: false
+  dns-resolver:
+    config:
+      server:
+        - &lt;dns_server_1&gt;
+        - 192.168.15.48
+  routes:
+    config:
+      - destination: 0.0.0.0/0
+        metric: 150
+        next-hop-address: 192.168.200.254
+        next-hop-interface: &lt;interface_name&gt;
+        table-id: 254</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;network_secret_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name for the <codeph>Secret</codeph> resource, for example <codeph>host-network-config-secret</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>nmstate</codeph>
+                  </dt>
+                  <dd>Specifies the static network configuration in <codeph>nmstate</codeph> format.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;interface_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the interface on the host, for example <codeph>ens1f0</codeph>. The name of the interface must match the actual NIC name as shown in the operating system. To use your MAC address for NIC matching, set the <codeph>identifier</codeph> field to <codeph>mac-address</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>dhcp: false</codeph>
+                  </dt>
+                  <dd>Specifies that DHCP is disabled to ensure <codeph>nmstate</codeph> assigns the static IP address to the interface.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;dns_server_1&gt;</codeph>
+                  </dt>
+                  <dd>Specifies one or more DNS servers that the system will use to resolve domain names, for example <codeph>192.168.15.47</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>config</codeph>
+                  </dt>
+                  <dd>Specifies the default route through the <codeph>ens1f0</codeph> interface to the next hop IP address <codeph>192.168.200.254</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the <codeph>BareMetalHost</codeph> and <codeph>Secret</codeph> resources:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>BareMetalHost</codeph> and <codeph>Secret</codeph> resources:
+</cmd>
+            <info>
+              <p>Example <codeph>ibi-bmh.yaml</codeph> file:</p>
+              <codeblock outputclass="language-yaml">apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: &lt;baremetalhost_name&gt;
+  namespace: ibi-ns
+spec:
+  online: &lt;online_status&gt;
+  bootMACAddress: &lt;boot_mac_address&gt;
+  bmc:
+    address: &lt;bmc_address&gt;
+    credentialsName: &lt;bmh_secret_name&gt;
+  preprovisioningNetworkDataName: &lt;network_secret_name&gt;
+  automatedCleaningMode: disabled
+  externallyProvisioned: true
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: &lt;bmh_secret_name&gt;
+  namespace: ibi-ns
+type: Opaque
+data:
+  username: &lt;username&gt;
+  password: &lt;password&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;baremetalhost_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name for the <codeph>BareMetalHost</codeph> resource, for example <codeph>ibi-bmh</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;online_status&gt;</codeph>
+                  </dt>
+                  <dd>Specifies if the host should be online, for example <codeph>false</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;boot_mac_address&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the host boot MAC address, for example <codeph>00:a5:12:55:62:64</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;bmc_address&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the BMC address, for example <codeph>redfish-virtualmedia+http://192.168.111.1:8000/redfish/v1/Systems/8a5babac-94d0-4c20-b282-50dc3a0a32b5</codeph>. You can only use bare-metal host drivers that support virtual media networking booting, for example redfish-virtualmedia and idrac-virtualmedia.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;bmh_secret_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the bare-metal host <codeph>Secret</codeph> resource, for example <codeph>ibi-bmh-bmc-secret</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;network_secret_name&gt;</codeph>
+                  </dt>
+                  <dd>(Optional) Specifies the name of the <codeph>Secret</codeph> resource containing the static network configuration for the host, for example <codeph>host-network-config-secret</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>automatedCleaningMode: disabled</codeph>
+                  </dt>
+                  <dd>Specifies that automated cleaning is disabled to prevent the provisioning service from deleting all preinstallation artifacts, such as the seed image, during disk inspection.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>externallyProvisioned: true</codeph>
+                  </dt>
+                  <dd>Specifies that the host is externally provisioned to enable it to boot from the preinstalled disk, instead of the configuration ISO.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;username&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the username for BMC authentication.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;password&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the password for BMC authentication.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>BareMetalHost</codeph> and <codeph>Secret</codeph> resources by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f ibi-bmh.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ClusterImageSet</codeph> resource:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>ClusterImageSet</codeph> resource:
+</cmd>
+            <info>
+              <p>Example <codeph>ibi-cluster-image-set.yaml</codeph> file:</p>
+              <codeblock outputclass="language-yaml">apiVersion: hive.openshift.io/v1
+kind: ClusterImageSet
+metadata:
+  name: &lt;clusterimageset_name&gt;
+spec:
+  releaseImage: &lt;release_image&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;clusterimageset_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name for the <codeph>ClusterImageSet</codeph> resource, for example <codeph>ibi-img-version-arch</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;release_image&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the address for the release image to use for the deployment, for example <codeph>ibi.example.com:path/to/release/images:version-arch</codeph>. If you use a different image registry compared to the image registry used during seed image generation, ensure that the OpenShift Container Platform version for the release image remains the same.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>ClusterImageSet</codeph> resource by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f ibi-cluster-image-set.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ImageClusterInstall</codeph> resource:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>ImageClusterInstall</codeph> resource:
+</cmd>
+            <info>
+              <p>Example <codeph>ibi-image-cluster-install.yaml</codeph> file:</p>
+              <codeblock outputclass="language-yaml">apiVersion: extensions.hive.openshift.io/v1alpha1
+kind: ImageClusterInstall
+metadata:
+  name: &lt;imageclusterinstall_name&gt;
+  namespace: ibi-ns
+spec:
+  bareMetalHostRef:
+    name: &lt;baremetalhost_name&gt;
+    namespace: ibi-ns
+  clusterDeploymentRef:
+    name: &lt;clusterdeployment_name&gt;
+  hostname: &lt;cluster_hostname&gt;
+  imageSetRef:
+    name: &lt;clusterimageset_name&gt;
+  machineNetworks:
+  - cidr: 10.0.0.0/24
+  #- cidr: fd01::/64
+  proxy:
+    httpProxy: "http://proxy.example.com:8080"
+    #httpsProxy: "http://proxy.example.com:8080"
+    #noProxy: "no_proxy.example.com"</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;imageclusterinstall_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name for the <codeph>ImageClusterInstall</codeph> resource, for example <codeph>ibi-image-install</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;baremetalhost_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the <codeph>BareMetalHost</codeph> resource that you want to target for the image-based installation, for example <codeph>ibi-bmh</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;clusterdeployment_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the <codeph>ClusterDeployment</codeph> resource that you want to use for the image-based installation of the target host, for example <codeph>ibi-cluster-deployment</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;cluster_hostname&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the hostname for the cluster, for example <codeph>ibi-host</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;clusterimageset_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the <codeph>ClusterImageSet</codeph> resource you used to define the container release images to use for deployment, for example <codeph>ibi-img-version-arch</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>machineNetworks</codeph>
+                  </dt>
+                  <dd>Specifies the public Classless Inter-Domain Routing (CIDR) of the external network. For dual-stack networking, you can specify both IPv4 and IPv6 CIDRs using a list format. The first CIDR in the list is the primary address family and must match the primary address family of the seed cluster.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>proxy</codeph>
+                  </dt>
+                  <dd>
+                    <p>(Optional) Specifies a proxy to use for the cluster deployment.</p>
+                    <note type="important">
+                      <p>If your cluster deployment requires a proxy configuration, you must do the following:</p>
+                      <ul>
+                        <li>Create a seed image from a seed cluster featuring a proxy configuration. The proxy configurations do not have to match.</li>
+                        <li>Configure the <codeph>machineNetwork</codeph> field in your installation manifest.</li>
+                      </ul>
+                    </note>
+                  </dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>ImageClusterInstall</codeph> resource by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f ibi-image-cluster-install.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ClusterDeployment</codeph> resource:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>ClusterDeployment</codeph> resource:
+</cmd>
+            <info>
+              <p>Example <codeph>ibi-cluster-deployment.yaml</codeph> file:</p>
+              <codeblock outputclass="language-yaml">apiVersion: hive.openshift.io/v1
+kind: ClusterDeployment
+metadata:
+  name: &lt;clusterdeployment_name&gt;
+  namespace: &lt;namespace&gt;
+spec:
+  baseDomain: &lt;base_domain&gt;
+  clusterInstallRef:
+    group: extensions.hive.openshift.io
+    kind: ImageClusterInstall
+    name: &lt;imageclusterinstall_name&gt;
+    version: v1alpha1
+  clusterName: &lt;cluster_name&gt;
+  platform:
+    none: {}
+  pullSecretRef:
+    name: &lt;pull_secret_name&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;clusterdeployment_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name for the <codeph>ClusterDeployment</codeph> resource, for example <codeph>ibi-cluster-deployment</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;namespace&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the namespace for the <codeph>ClusterDeployment</codeph> resource, for example <codeph>ibi-ns</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;base_domain&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the base domain that the cluster should belong to, for example <codeph>example.com</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;imageclusterinstall_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the <codeph>ImageClusterInstall</codeph> in which you defined the container images to use for the image-based installation of the target host, for example <codeph>ibi-image-install</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;cluster_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies a name for the cluster, for example <codeph>ibi-cluster</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;pull_secret_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the secret to use for pulling images from your image registry, for example <codeph>ibi-image-pull-secret</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>ClusterDeployment</codeph> resource by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f ibi-cluster-deployment.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ManagedCluster</codeph> resource:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>ManagedCluster</codeph> resource:
+</cmd>
+            <info>
+              <p>Example <codeph>ibi-managed.yaml</codeph> file:</p>
+              <codeblock outputclass="language-yaml">apiVersion: cluster.open-cluster-management.io/v1
+kind: ManagedCluster
+metadata:
+  name: &lt;managedcluster_name&gt;
+spec:
+  hubAcceptsClient: &lt;hub_accepts_client&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;managedcluster_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name for the <codeph>ManagedCluster</codeph> resource, for example <codeph>sno-ibi</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;hub_accepts_client&gt;</codeph>
+                  </dt>
+                  <dd>Specifies whether RHACM manages the cluster. Set to <codeph>true</codeph> to enable management.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>ManagedCluster</codeph> resource by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f ibi-managed.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Check the status of the <codeph>ImageClusterInstall</codeph> in the hub cluster to monitor the progress of the target host installation by running the following command:
+<codeblock outputclass="language-terminal">$ oc get imageclusterinstall</codeblock><p>Example output:</p><codeblock outputclass="language-terminal">NAME       REQUIREMENTSMET           COMPLETED                     BAREMETALHOSTREF
+target-0   HostValidationSucceeded   ClusterInstallationSucceeded  ibi-bmh</codeblock><note type="warning"><p>If the <codeph>ImageClusterInstall</codeph> resource is deleted, the IBI Operator reattaches the <codeph>BareMetalHost</codeph> resource and reboots the machine.</p></note></li>
+        <li>When the installation completes, you can retrieve the <codeph>kubeconfig</codeph> secret to log in to the managed cluster by running the following command:
+<codeblock outputclass="language-terminal">$ oc extract secret/&lt;cluster_name&gt;-admin-kubeconfig -n &lt;cluster_namespace&gt;  --to - &gt; &lt;directory&gt;/&lt;cluster_name&gt;-kubeconfig</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;cluster_name&gt;</codeph></dt><dd>Specifies the name of the cluster.</dd></dlentry><dlentry><dt><codeph>&lt;cluster_namespace&gt;</codeph></dt><dd>Specifies the namespace of the cluster.</dd></dlentry><dlentry><dt><codeph>&lt;directory&gt;</codeph></dt><dd>Specifies the directory in which to create the file.</dd></dlentry></dl></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="preparing-disk-encryption-sets_prepare-to-install-on-azure">
+  <title>Preparing an Azure Disk Encryption Set</title>
+  <shortdesc>To use an existing Disk Encryption Set with a user-managed key in OpenShift Container Platform on Azure, you must create a Disk Encryption Set in Azure and provide the key to the installation program.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Set the environment variables for the Azure resource group by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export RESOURCEGROUP="&lt;resource_group&gt;" \
+    LOCATION="&lt;location&gt;"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;resource_group&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the Azure resource group where you create the Disk Encryption Set and encryption key. To prevent losing access to your keys when you delete the cluster, create the Disk Encryption Set in a separate resource group from the one where you install the cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;location&gt;</codeph>
+              </dt>
+              <dd>Specifies the Azure location where you create the resource group.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the environment variables for the Azure Key Vault and Disk Encryption Set by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export KEYVAULT_NAME="&lt;keyvault_name&gt;" \
+    KEYVAULT_KEY_NAME="&lt;keyvault_key_name&gt;" \
+    DISK_ENCRYPTION_SET_NAME="&lt;disk_encryption_set_name&gt;"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;keyvault_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the Azure Key Vault that you create.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;keyvault_key_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the encryption key that you create.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;disk_encryption_set_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the disk encryption set that you create.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the environment variable for the ID of your Azure service principal by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export CLUSTER_SP_ID="&lt;service_principal_id&gt;"</codeblock>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;service_principal_id&gt;</codeph>
+              </dt>
+              <dd>Specifies the ID of the service principal that you use for installation.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Enable host-level encryption in Azure by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ az feature register --namespace "Microsoft.Compute" --name "EncryptionAtHost"</codeblock>
+          <codeblock outputclass="language-terminal">$ az feature show --namespace Microsoft.Compute --name EncryptionAtHost</codeblock>
+          <codeblock outputclass="language-terminal">$ az provider register -n Microsoft.Compute</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an Azure resource group to hold the disk encryption set and associated resources by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ az group create --name $RESOURCEGROUP --location $LOCATION</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an Azure Key Vault by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ az keyvault create -n $KEYVAULT_NAME -g $RESOURCEGROUP -l $LOCATION \
+    --enable-purge-protection true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an encryption key in the key vault by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ az keyvault key create --vault-name $KEYVAULT_NAME -n $KEYVAULT_KEY_NAME \
+    --protection software</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Capture the ID of the key vault by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ KEYVAULT_ID=$(az keyvault show --name $KEYVAULT_NAME --query "[id]" -o tsv)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Capture the key URL in the key vault by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ KEYVAULT_KEY_URL=$(az keyvault key show --vault-name $KEYVAULT_NAME --name \
+    $KEYVAULT_KEY_NAME --query "[key.kid]" -o tsv)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a disk encryption set by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ az disk-encryption-set create -n $DISK_ENCRYPTION_SET_NAME -l $LOCATION -g \
+    $RESOURCEGROUP --source-vault $KEYVAULT_ID --key-url $KEYVAULT_KEY_URL</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Grant the <codeph>DiskEncryptionSet</codeph> resource access to the key vault by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ DES_IDENTITY=$(az disk-encryption-set show -n $DISK_ENCRYPTION_SET_NAME -g \
+    $RESOURCEGROUP --query "[identity.principalId]" -o tsv)</codeblock>
+          <codeblock outputclass="language-terminal">$ az keyvault set-policy -n $KEYVAULT_NAME -g $RESOURCEGROUP --object-id \
+    $DES_IDENTITY --key-permissions wrapkey unwrapkey get</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Grant the Azure service principal permission to read the Disk Encryption Set by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ DES_RESOURCE_ID=$(az disk-encryption-set show -n $DISK_ENCRYPTION_SET_NAME -g \
+    $RESOURCEGROUP --query "[id]" -o tsv)</codeblock>
+          <codeblock outputclass="language-terminal">$ az role assignment create --assignee $CLUSTER_SP_ID --role "&lt;reader_role&gt;" \
+    --scope $DES_RESOURCE_ID -o jsonc</codeblock>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;reader_role&gt;</codeph>
+              </dt>
+              <dd>Specifies an Azure role with read permissions to the disk encryption set. You can use the <codeph>Owner</codeph> role or a custom role with the necessary permissions.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

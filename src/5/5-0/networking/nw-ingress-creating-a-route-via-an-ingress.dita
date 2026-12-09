@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-ingress-creating-a-route-via-an-ingress">
+  <title>Create a route through an Ingress object</title>
+  <shortdesc>To integrate ecosystem components that require Ingress resources, configure an Ingress object. OpenShift Container Platform automatically manages the lifecycle of the corresponding route objects, creating and deleting them to ensure seamless connectivity.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>If clients must receive a full certificate chain, you must combine the PEM-encoded leaf certificate and intermediates into a single file. Place the leaf certificate first, followed by each issuer in chain order.</li>
+        <li>You confirmed the private key matches the leaf certificate in the <codeph>tls.crt</codeph> key.</li>
+        <li>You confirmed the <codeph>tls.key</codeph> key has only the private key for the leaf certificate.</li>
+        <li>The certificate Subject Alternative Name (SAN), or the subject CN if no SAN is present, covers every hostname set in <codeph>spec.rules[].host</codeph> and <codeph>spec.tls[].hosts</codeph>. These values must match for the same host.</li>
+        <li>The private key is not password-encrypted. You must decrypt the key before you create the TLS secret so that OpenShift Container Platform can read the key material.</li>
+        <li>You created a <codeph>Secret</codeph> of type <codeph>kubernetes.io/tls</codeph> in the same namespace as the <codeph>Ingress</codeph>. The <codeph>secretName</codeph> must match the <codeph>spec.tls[].secretName</codeph> field. If you have not created the secret, you must do so before you apply the <codeph>Ingress</codeph> object.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Define an Ingress object in the OpenShift Container Platform console or by entering the <codeph>oc create</codeph> command:
+</cmd>
+        <info>
+          <p>
+            <b>YAML Definition of an Ingress</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: frontend
+  annotations:
+    route.openshift.io/termination: "reencrypt"
+    route.openshift.io/destination-ca-certificate-secret: secret-ca-cert
+spec:
+  rules:
+  - host: www.example.com
+    http:
+      paths:
+      - backend:
+          service:
+            name: frontend
+            port:
+              number: 443
+        path: /
+        pathType: Prefix
+  tls:
+  - hosts:
+    - www.example.com
+    secretName: example-com-tls-certificate
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>route.openshift.io/termination</codeph>
+              </dt>
+              <dd>Specifies the <codeph>route.openshift.io/termination</codeph> annotation. You can configure the <codeph>spec.tls.termination</codeph> parameter of the <codeph>Route</codeph> because <codeph>Ingress</codeph> does not have this parameter. The accepted values are <codeph>edge</codeph>, <codeph>passthrough</codeph>, and <codeph>reencrypt</codeph>. All other values are silently ignored. When  the annotation value is unset, <codeph>edge</codeph> is the default route. The TLS certificate details must be defined in the template file to implement the default edge route.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>rules.host</codeph>
+              </dt>
+              <dd>Specifies an explicit hostname for the <codeph>Ingress</codeph> object. Mandatory parameter. You can use the <codeph>&lt;host_name&gt;.&lt;cluster_ingress_domain&gt;</codeph> syntax, for example <codeph>apps.openshiftdemos.com</codeph>, to take advantage of the <codeph>*.&lt;cluster_ingress_domain&gt;</codeph> wildcard DNS record and serving certificate for the cluster. Otherwise, you must ensure that there is a DNS record for the chosen hostname.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>destination-ca-certificate-secret</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the <codeph>route.openshift.io/destination-ca-certificate-secret</codeph> annotation. The annotation can be used on an Ingress object to define a route with a custom destination certificate (CA). The annotation references a kubernetes secret, <codeph>secret-ca-cert</codeph> that will be inserted into the generated route.</p>
+                <ol>
+                  <li>If you specify the <codeph>passthrough</codeph> value in the <codeph>route.openshift.io/termination</codeph> annotation, set <codeph>path</codeph> to <codeph>''</codeph> and <codeph>pathType</codeph> to <codeph>ImplementationSpecific</codeph> in the spec:
+<codeblock outputclass="language-yaml">apiVersion: networking.k8s.io/v1
+kind: Ingress
+# ...
+  spec:
+    rules:
+    - host: www.example.com
+      http:
+        paths:
+        - path: ''
+          pathType: ImplementationSpecific
+          backend:
+            service:
+              name: frontend
+              port:
+                number: 443
+# ...</codeblock><codeblock outputclass="language-terminal">$ oc apply -f ingress.yaml</codeblock></li>
+                  <li>To specify a route object with a destination CA from an ingress object, you must create a <codeph>kubernetes.io/tls</codeph> or <codeph>Opaque</codeph> type secret with a certificate in PEM-encoded format in the <codeph>data.tls.crt</codeph> specifier of the secret.</li>
+                </ol>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>List your routes:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get routes</codeblock>
+          <p>The result includes an autogenerated route whose name starts with <codeph>frontend-</codeph>:</p>
+          <codeblock outputclass="language-terminal">NAME             HOST/PORT         PATH    SERVICES    PORT    TERMINATION          WILDCARD
+frontend-gnztq   www.example.com           frontend    443     reencrypt/Redirect   None</codeblock>
+          <p>
+            <b>YAML definition example of an autogenerated route</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: frontend-gnztq
+  ownerReferences:
+  - apiVersion: networking.k8s.io/v1
+    controller: true
+    kind: Ingress
+    name: frontend
+    uid: 4e6c59cc-704d-4f44-b390-617d879033b6
+spec:
+  host: www.example.com
+  path: /
+  port:
+    targetPort: https
+  tls:
+    certificate: |
+      -----BEGIN CERTIFICATE-----
+      [...]
+      -----END CERTIFICATE-----
+    insecureEdgeTerminationPolicy: Redirect
+    key: |
+      -----BEGIN RSA PRIVATE KEY-----
+      [...]
+      -----END RSA PRIVATE KEY-----
+    termination: reencrypt
+    destinationCACertificate: |
+      -----BEGIN CERTIFICATE-----
+      [...]
+      -----END CERTIFICATE-----
+  to:
+    kind: Service
+    name: frontend</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

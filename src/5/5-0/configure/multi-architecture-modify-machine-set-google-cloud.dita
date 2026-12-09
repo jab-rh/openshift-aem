@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="multi-architecture-modify-machine-set-google-cloud">
+  <title>Adding a multi-architecture compute machine set to your Google Cloud cluster</title>
+  <shortdesc>After creating a multi-architecture cluster, you can add nodes with different architectures.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You used the installation program to create a 64-bit ARM or 64-bit x86 single-architecture cluster with the multi-architecture installer binary.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can add multi-architecture compute machines to a multi-architecture cluster in the following ways:</p>
+      <ul>
+        <li>Adding 64-bit x86 compute machines to a cluster that uses 64-bit ARM control plane machines and already includes 64-bit ARM compute machines. In this case, 64-bit x86 is considered the secondary architecture.</li>
+        <li>Adding 64-bit ARM compute machines to a cluster that uses 64-bit x86 control plane machines and already includes 64-bit x86 compute machines. In this case, 64-bit ARM is considered the secondary architecture.</li>
+      </ul>
+      <note type="note">
+        <p>Before adding a secondary architecture node to your cluster, it is recommended to install the Multiarch Tuning Operator, and deploy a <codeph>ClusterPodPlacementConfig</codeph> custom resource. For more information, see "Managing workloads on multi-architecture clusters by using the Multiarch Tuning Operator".</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Log in to the OpenShift CLI (<codeph>oc</codeph>).</cmd>
+      </step>
+      <step>
+        <cmd>Create a YAML file and add the configuration to create a compute machine set to control the 64-bit ARM or 64-bit x86 compute nodes in your cluster.
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>MachineSet</codeph> object for a Google Cloud 64-bit ARM or 64-bit x86 compute node</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+metadata:
+  labels:
+    machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+  name: &lt;infrastructure_id&gt;-w-a
+  namespace: openshift-machine-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+      machine.openshift.io/cluster-api-machineset: &lt;infrastructure_id&gt;-w-a
+  template:
+    metadata:
+      creationTimestamp: null
+      labels:
+        machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+        machine.openshift.io/cluster-api-machine-role: &lt;role&gt;
+        machine.openshift.io/cluster-api-machine-type: &lt;role&gt;
+        machine.openshift.io/cluster-api-machineset: &lt;infrastructure_id&gt;-w-a
+    spec:
+      metadata:
+        labels:
+          node-role.kubernetes.io/&lt;role&gt;: ""
+      providerSpec:
+        value:
+          apiVersion: gcpprovider.openshift.io/v1beta1
+          canIPForward: false
+          credentialsSecret:
+            name: gcp-cloud-credentials
+          deletionProtection: false
+          disks:
+          - autoDelete: true
+            boot: true
+            image: &lt;path_to_image&gt;
+            labels: null
+            sizeGb: 128
+            type: pd-ssd
+          gcpMetadata:
+          - key: &lt;custom_metadata_key&gt;
+            value: &lt;custom_metadata_value&gt;
+          kind: GCPMachineProviderSpec
+          machineType: n1-standard-4
+          metadata:
+            creationTimestamp: null
+          networkInterfaces:
+          - network: &lt;infrastructure_id&gt;-network
+            subnetwork: &lt;infrastructure_id&gt;-worker-subnet
+          projectID: &lt;project_name&gt;
+          region: us-central1
+          serviceAccounts:
+          - email: &lt;infrastructure_id&gt;-w@&lt;project_name&gt;.iam.gserviceaccount.com
+            scopes:
+            - https://www.googleapis.com/auth/cloud-platform
+          tags:
+            - &lt;infrastructure_id&gt;-worker
+          userDataSecret:
+            name: worker-user-data
+          zone: us-central1-a</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;infrastructure_id&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the infrastructure ID that is based on the cluster ID that you set when you provisioned the cluster. You can obtain the infrastructure ID by running the following command:</p>
+                <codeblock outputclass="language-terminal">$ oc get -o jsonpath='{.status.infrastructureName}{"\n"}' infrastructure cluster</codeblock>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;role&gt;</codeph>
+              </dt>
+              <dd>Specifies the role node label to add.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;path_to_image&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the path to the image that is used in current compute machine sets. You need the project and image name for your path to image.</p>
+                <p>To access the project and image name, run the following command:</p>
+                <codeblock outputclass="language-terminal">$ oc get configmap/coreos-bootimages \
+  -n openshift-machine-config-operator \
+  -o jsonpath='{.data.stream}' | jq \
+  -r '.architectures.aarch64.images.gcp'</codeblock>
+                <p>
+                  <b>Example output</b>
+                </p>
+                <codeblock outputclass="language-terminal">  "gcp": {
+    "release": "415.92.202309142014-0",
+    "project": "rhcos-cloud",
+    "name": "rhcos-415-92-202309142014-0-gcp-aarch64"
+  }</codeblock>
+                <p>Use the <codeph>project</codeph> and <codeph>name</codeph> parameters from the output to create the path to image field in your machine set. The path to the image should follow the following format:</p>
+                <codeblock outputclass="language-terminal">$ projects/&lt;project&gt;/global/images/&lt;image_name&gt;</codeblock>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>gcpMetadata</codeph>
+              </dt>
+              <dd>Optional parameter. Specifies custom metadata in the form of a <codeph>key:value</codeph> pair. For example use cases, see "Setting custom metadata".</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>machineType</codeph>
+              </dt>
+              <dd>Specifies a machine type that aligns with the CPU architecture of the chosen OS image. For more information, see "Tested instance types for Google Cloud on 64-bit ARM infrastructures".</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>projectID</codeph>
+              </dt>
+              <dd>Specifies the name of the Google Cloud project that you use for your cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>region</codeph>
+              </dt>
+              <dd>Specifies the region. For example, <codeph>us-central1</codeph>. Ensure that the zone you select has machines with the required architecture.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the compute machine set by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;file_name&gt;</codeblock>
+          <ul>
+            <li>Replace <codeph>&lt;file_name&gt;</codeph> with the name of the YAML file with compute machine set configuration. For example: <codeph>gcp-arm64-machine-set-0.yaml</codeph>, or <codeph>gcp-amd64-machine-set-0.yaml</codeph>.</li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the new machines are running by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machineset -n openshift-machine-api</codeblock><p>The output must include the machine set that you created.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                                DESIRED  CURRENT  READY  AVAILABLE  AGE
+&lt;infrastructure_id&gt;-gcp-machine-set-0                   2        2      2          2  10m</codeblock></li>
+        <li>You can check if the nodes are ready and schedulable by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nodes</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

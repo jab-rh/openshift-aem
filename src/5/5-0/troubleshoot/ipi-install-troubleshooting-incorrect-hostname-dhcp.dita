@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ipi-install-troubleshooting-incorrect-hostname-dhcp">
+  <title>Addressing the cluster nodes not getting the correct hostname over DHCP error</title>
+  <shortdesc>During IPv6 deployment, cluster nodes must get their hostname over DHCP. Sometimes the <codeph>NetworkManager</codeph> does not assign the hostname immediately.</shortdesc>
+  <taskbody>
+    <context>
+      <p>A control plane node might report an error such as:</p>
+      <codeblock outputclass="language-text">Failed Units: 2
+  NetworkManager-wait-online.service
+  nodeip-configuration.service</codeblock>
+      <p>This error indicates that the cluster node likely booted without first receiving a hostname from the DHCP server, which causes <codeph>kubelet</codeph> to boot
+with a <codeph>localhost.localdomain</codeph> hostname. To address the error, force the node to renew the hostname.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Retrieve the <codeph>hostname</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">[core@master-X ~]$ hostname</codeblock>
+          <p>If the hostname is <codeph>localhost</codeph>, proceed with the following steps:</p>
+          <note type="note">
+            <p>Where <codeph>X</codeph> is the control plane node number.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Force the cluster node to renew the DHCP lease by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">[core@master-X ~]$ sudo nmcli con up "&lt;bare_metal_nic&gt;"</codeblock>
+          <p>Replace <codeph>&lt;bare_metal_nic&gt;</codeph> with the wired connection corresponding to the <codeph>baremetal</codeph> network.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check <codeph>hostname</codeph> again by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">[core@master-X ~]$ hostname</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>If the hostname is still <codeph>localhost.localdomain</codeph>, restart <codeph>NetworkManager</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">[core@master-X ~]$ sudo systemctl restart NetworkManager</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>If the hostname is still <codeph>localhost.localdomain</codeph>, wait a few minutes and check again. If the hostname remains  <codeph>localhost.localdomain</codeph>, repeat the previous steps.</cmd>
+      </step>
+      <step>
+        <cmd>Restart the <codeph>nodeip-configuration</codeph> service by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">[core@master-X ~]$ sudo systemctl restart nodeip-configuration.service</codeblock>
+          <p>This service will reconfigure the <codeph>kubelet</codeph> service with the correct hostname references.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Reload the unit files definition since the kubelet changed in the previous step by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">[core@master-X ~]$ sudo systemctl daemon-reload</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Restart the <codeph>kubelet</codeph> service by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">[core@master-X ~]$ sudo systemctl restart kubelet.service</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Ensure <codeph>kubelet</codeph> booted with the correct hostname by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">[core@master-X ~]$ sudo journalctl -fu kubelet.service</codeblock>
+          <p>If the cluster node is not getting the correct hostname over DHCP after the cluster is up and running, such as during a reboot, the cluster will have a pending <codeph>csr</codeph>. <b>Do not</b> approve a <codeph>csr</codeph>, or other issues might arise.</p>
+          <ul>
+            <li>
+              <b>Addressing a <codeph>csr</codeph></b>
+              <ol>
+                <li>Get CSRs on the cluster by running the following command:
+<codeblock outputclass="language-terminal">$ oc get csr</codeblock></li>
+                <li>Verify if a pending <codeph>csr</codeph> contains <codeph>Subject Name: localhost.localdomain</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ oc get csr &lt;pending_csr&gt; -o jsonpath='{.spec.request}' | base64 --decode | openssl req -noout -text</codeblock></li>
+                <li>Remove any <codeph>csr</codeph> that contains <codeph>Subject Name: localhost.localdomain</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ oc delete csr &lt;wrong_csr&gt;</codeblock></li>
+              </ol>
+            </li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

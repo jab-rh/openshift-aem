@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="images-configuration-allowed">
+  <title>Adding specific registries to an allowlist</title>
+  <shortdesc>You can add an allowlist of registries, or an individual repository, within a registry for image pull and push actions by editing the <codeph>image.config.openshift.io/cluster</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <context>
+      <p>OpenShift Container Platform applies the changes to this CR to all nodes in the cluster.</p>
+      <p>When pulling or pushing images, the container runtime searches the registries listed under the <codeph>registrySources</codeph> parameter in the <codeph>image.config.openshift.io/cluster</codeph> CR. If you created a list of registries under the <codeph>allowedRegistries</codeph> parameter, the container runtime searches only those registries. Registries not in your allowlist are blocked.</p>
+      <note type="warning">
+        <p>When you define the <codeph>allowedRegistries</codeph> parameter, all registries, including <codeph>registry.redhat.io</codeph>, <codeph>quay.io</codeph>, and the default OpenShift image registry, are blocked unless explicitly listed. You must add all of the registries that your payload images require to the <codeph>allowedRegistries</codeph> list. For example, list <codeph>registry.redhat.io</codeph>, <codeph>quay.io</codeph>, and the <codeph>internalRegistryHostname</codeph> registries. For disconnected clusters, you must also add your mirror registries. Otherwise, you risk pod failure.</p>
+      </note>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>Edit the <codeph>image.config.openshift.io/cluster</codeph> custom resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit image.config.openshift.io/cluster</codeblock>
+          <p>The following is an example <codeph>image.config.openshift.io/cluster</codeph> CR with an allowed list:</p>
+          <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: Image
+metadata:
+  annotations:
+    release.openshift.io/create-only: "true"
+  creationTimestamp: "2019-05-17T13:44:26Z"
+  generation: 1
+  name: cluster
+  resourceVersion: "8302"
+  selfLink: /apis/config.openshift.io/v1/images/cluster
+  uid: e34555da-78a9-11e9-b92b-06d6c7da38dc
+spec:
+  registrySources:
+    allowedRegistries:
+    - example.com
+    - quay.io
+    - registry.redhat.io
+    - reg1.io/myrepo/myapp:latest
+    - image-registry.openshift-image-registry.svc:5000
+status:
+  internalRegistryHostname: image-registry.openshift-image-registry.svc:5000</codeblock>
+        </info>
+        <substeps>
+          <substep product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">
+            <cmd>After you make your configuration updates, list your nodes by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get nodes</codeblock>
+              <p>Example output</p>
+              <codeblock outputclass="language-terminal">NAME               STATUS   ROLES                  AGE   VERSION
+&lt;node_name&gt;        Ready    control-plane,master   37m   v1.27.8+4fab27b</codeblock>
+            </info>
+          </substep>
+          <substep product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">
+            <cmd>Enter debug mode on the node by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock>
+              <p>Replace &lt;node_name&gt; with the name of your node.</p>
+            </info>
+          </substep>
+          <substep product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">
+            <cmd>When prompted, enter <codeph>chroot /host</codeph> into the terminal:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.4# chroot /host</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps-unordered>
+    <result>
+      <ol product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">
+        <li>Check that the registries are in the policy file by running the following command:
+<codeblock outputclass="language-terminal">sh-5.1# cat /etc/containers/policy.json | jq '.'</codeblock><p>The following policy indicates that only images from the <codeph>example.com</codeph>, <codeph>quay.io</codeph>, and <codeph>registry.redhat.io</codeph> registries are accessible for image pulls and pushes:</p><p><b>Example image signature policy file</b></p><codeblock outputclass="language-text">{
+   "default":[
+      {
+         "type":"reject"
+      }
+   ],
+   "transports":{
+      "atomic":{
+         "example.com":[
+            {
+               "type":"insecureAcceptAnything"
+            }
+         ],
+         "image-registry.openshift-image-registry.svc:5000":[
+            {
+               "type":"insecureAcceptAnything"
+            }
+         ],
+         "insecure.com":[
+            {
+               "type":"insecureAcceptAnything"
+            }
+         ],
+         "quay.io":[
+            {
+               "type":"insecureAcceptAnything"
+            }
+         ],
+         "reg4.io/myrepo/myapp:latest":[
+            {
+               "type":"insecureAcceptAnything"
+            }
+         ],
+         "registry.redhat.io":[
+            {
+               "type":"insecureAcceptAnything"
+            }
+         ]
+      },
+      "docker":{
+         "example.com":[
+            {
+               "type":"insecureAcceptAnything"
+            }
+         ],
+         "image-registry.openshift-image-registry.svc:5000":[
+            {
+               "type":"insecureAcceptAnything"
+            }
+         ],
+         "insecure.com":[
+            {
+               "type":"insecureAcceptAnything"
+            }
+         ],
+         "quay.io":[
+            {
+               "type":"insecureAcceptAnything"
+            }
+         ],
+         "reg4.io/myrepo/myapp:latest":[
+            {
+               "type":"insecureAcceptAnything"
+            }
+         ],
+         "registry.redhat.io":[
+            {
+               "type":"insecureAcceptAnything"
+            }
+         ]
+      },
+      "docker-daemon":{
+         "":[
+            {
+               "type":"insecureAcceptAnything"
+            }
+         ]
+      }
+   }
+}</codeblock></li>
+      </ol>
+      <div>
+        <note type="note">
+          <p>If your cluster uses the <codeph>registrySources.insecureRegistries</codeph> parameter, ensure that any insecure registries are included in the allowed list.</p>
+          <p>For example:</p>
+          <codeblock outputclass="language-yaml">spec:
+  registrySources:
+    insecureRegistries:
+    - insecure.com
+    allowedRegistries:
+    - example.com
+    - quay.io
+    - registry.redhat.io
+    - insecure.com
+    - image-registry.openshift-image-registry.svc:5000</codeblock>
+        </note>
+      </div>
+    </result>
+  </taskbody>
+</task>

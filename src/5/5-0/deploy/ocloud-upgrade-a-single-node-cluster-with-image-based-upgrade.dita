@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-upgrade-a-single-node-cluster-with-image-based-upgrade">
+  <title>Upgrade a single-node cluster with image-based upgrade</title>
+  <shortdesc>You can upgrade a single-node cluster by updating the <codeph>ProvisioningRequest</codeph> custom resource (CR) to reference a new <codeph>ClusterTemplate</codeph> CR version configured for image-based upgrade. The O-Cloud Manager creates an <codeph>ImageBasedGroupUpgrade</codeph> CR to orchestrate the upgrade from a seed image.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The OpenShift API for Data Protection (OADP) Operator and the Lifecycle Agent (LCA) Operator are installed on the spoke cluster, deployed through Red Hat Advanced Cluster Management (RHACM) policies in the <codeph>PolicyGenerator</codeph>.</li>
+        <li>A compatible seed image for the target OpenShift Container Platform version has been created, and both the target cluster and the seed image have a shared container partition configured for image-based upgrade.</li>
+        <li>The spoke cluster is fully provisioned with <codeph>provisioningPhase: fulfilled</codeph> on the <codeph>ProvisioningRequest</codeph> CR.</li>
+        <li>A new <codeph>ClusterTemplate</codeph> CR version is prepared for the target release with <codeph>upgradeDefaults.imageBasedGroupUpgrade</codeph> configured and the <codeph>templateParameterSchema.upgradeParameters</codeph> schema defined.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Update the <codeph>ProvisioningRequest</codeph> CR to reference the new <codeph>ClusterTemplate</codeph> version by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch provisioningrequests.clcm.openshift.io &lt;uuid&gt; --type merge \
+  -p '{"spec":{"templateName":"&lt;template_name&gt;","templateVersion":"&lt;new_version&gt;"}}'</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;uuid&gt;</codeph>
+                </dt>
+                <dd>Specifies the UUID of the <codeph>ProvisioningRequest</codeph> CR for the target cluster.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;template_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the template name, such as <codeph>sno-ran-du</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;new_version&gt;</codeph>
+                </dt>
+                <dd>Specifies the new <codeph>ClusterTemplate</codeph> version for the target release, such as <codeph>v4-Y-Z+1-1</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>The O-Cloud Manager detects the version change and creates an <codeph>ImageBasedGroupUpgrade</codeph> CR to orchestrate the upgrade.</p>
+          <note type="note">
+            <p>The <codeph>upgradeDefaults</codeph> in the <codeph>ClusterTemplate</codeph> CR define default image-based group upgrade parameters including the seed image, OADP content references, rollback timeout, and the stage rollout plan.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the upgrade completed successfully by running the following command on the hub cluster:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                   DISPLAYNAME   AGE    PROVISIONPHASE   PROVISIONDETAILS
+123e4567-e89b-12d3-a456-426614174000                 120m   fulfilled        Upgrade is completed</codeblock></li>
+        <li>Verify the upgrade progress on the spoke cluster by running the following commands:
+<ol><li>Get the status of the upgrade by running the following command:
+<codeblock outputclass="language-terminal">$ oc get ibu</codeblock></li><li>Get the status of the machine config pools by running the following command:
+<codeblock outputclass="language-terminal">$ oc get mcp</codeblock></li></ol></li>
+      </ol>
+    </result>
+    <tasktroubleshooting>
+      <ul>
+        <li>If the <codeph>provisioningPhase</codeph> shows <codeph>failed</codeph>, check the <codeph>UpgradeCompleted</codeph> condition for failure details by running the following command:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt; \
+  -o jsonpath='{.status.conditions[?(@.type=="UpgradeCompleted")]}'</codeblock><p>The <codeph>reason</codeph> field categorizes the failure: <codeph>TimedOut</codeph> indicates the upgrade exceeded the configured timeout, <codeph>PreconditionChecksFailed</codeph> indicates unmet requirements such as schema validation or version mismatch, and <codeph>Failed</codeph> indicates a runtime error. The <codeph>message</codeph> field provides specific details about the cause.</p></li>
+      </ul>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

@@ -1,0 +1,440 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-vmfr-end-to-end-workflow">
+  <title>Test the VM file restore workflow</title>
+  <shortdesc>Complete an end-to-end workflow that creates a VM, backs it up, and restores individual files through SSH to test the VM file restore feature or verify your configuration.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are logged in to the cluster with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the OADP Operator.</li>
+        <li>OpenShift Virtualization is installed and running on the cluster.</li>
+        <li>You have installed the <codeph>virtctl</codeph> CLI tool to access the VM.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a secret for the cloud storage credentials by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create secret generic &lt;secret_name&gt; -n openshift-adp --from-file cloud=&lt;credentials_file_path&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;secret_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the cloud credentials secret.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;credentials_file_path&gt;</codeph>
+              </dt>
+              <dd>Specifies the path to the file that contains the cloud storage credentials.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>DataProtectionApplication</codeph> (DPA) CR with the VMFR feature enabled and the <codeph>kubevirt</codeph> plugin:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+metadata:
+  name: vmfr-dpa
+  namespace: openshift-adp
+spec:
+  backupLocations:
+    - velero:
+        credential:
+          key: cloud
+          name: &lt;secret_name&gt;
+        default: true
+        objectStorage:
+          bucket: &lt;bucket_name&gt;
+          prefix: velero
+        provider: &lt;provider&gt;
+  configuration:
+    velero:
+      defaultPlugins:
+        - csi
+        - openshift
+        - kubevirt
+        - &lt;provider&gt;
+      disableFsBackup: false
+    nodeAgent:
+      enable: true
+      uploaderType: kopia
+  vmFileRestore:
+    enable: true</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;secret_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the cloud credentials secret you created.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;bucket_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the object storage bucket.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;provider&gt;</codeph>
+              </dt>
+              <dd>Specifies the cloud provider plugin, such as <codeph>aws</codeph>, <codeph>gcp</codeph>, or <codeph>azure</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>vmFileRestore</codeph>
+              </dt>
+              <dd>Enables the VMFR feature by setting the <codeph>enable</codeph> field to <codeph>true</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the DPA configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;dpa_cr_filename&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the DPA is reconciled and the VMFR feature is enabled by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get dpa -n openshift-adp -o yaml</codeblock>
+          <p>In the output, verify that the <codeph>status.conditions</codeph> section includes a condition with <codeph>type: VMFileRestoreReady</codeph> and <codeph>status: "True"</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>velero</codeph>, <codeph>nodeAgent</codeph>, and <codeph>oadp-vm-file-restore-controller-manager</codeph> pods are running by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pod -n openshift-adp</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Generate an SSH key pair for accessing the VM:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ssh-keygen -t ed25519 -f ~/.ssh/&lt;vm_key_name&gt; -C "&lt;vm_key_name&gt;"</codeblock>
+          <p>Replace <codeph>&lt;vm_key_name&gt;</codeph> with a name for the SSH folder and the key file.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a namespace for the VM by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create ns &lt;vm_namespace&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a Kubernetes secret with the SSH public key in the VM namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create secret generic &lt;ssh_secret_name&gt; \
+  --from-file=key=&lt;path_to_public_key&gt; \
+  -n &lt;vm_namespace&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;ssh_secret_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the secret that contains the SSH public key.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;path_to_public_key&gt;</codeph>
+              </dt>
+              <dd>Specifies the path to the SSH public key file you created in an earlier step. For example, <codeph>$HOME/.ssh/vm-key.pub</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;vm_namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace for the VM.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>VirtualMachine</codeph> CR by using the built-in VM template <codeph>fedora-server-small</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc process -n openshift fedora-server-small -p NAME=&lt;vm_name&gt; | oc apply -n &lt;vm_namespace&gt; -f -</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;vm_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the VM.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;vm_namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace for the VM.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the VM to be ready:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc wait --for=condition=Ready vmi/&lt;vm_name&gt; -n &lt;vm_namespace&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Patch the VM configuration <codeph>accessCredentials</codeph> object with the SSH public key:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch vm &lt;vm_name&gt; -n &lt;vm_namespace&gt; --type=merge -p '{"spec":{"template":{"spec":{"accessCredentials":[{"sshPublicKey":{"propagationMethod":{"noCloud":{}},"source":{"secret":{"secretName":"&lt;ssh_secret_name&gt;"}}}}]}}}}'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;vm_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the VM.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;vm_namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace for the VM.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;ssh_secret_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the secret that contains the SSH public key.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>SSH to the VM and create a test file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ virtctl ssh &lt;vm_user&gt;@vmi/&lt;vm_name&gt; \
+  -n &lt;vm_namespace&gt; \
+  --identity-file=$HOME/.ssh/&lt;vm_key_name&gt; \
+  --local-ssh-opts="-o StrictHostKeyChecking=no" \
+  -c "echo 'Test file for VMFR validation - $(date)' &gt; /home/fedora/test-vmfr-file.txt"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;vm_user&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the VM user. For the in-built VM template, the user name is <codeph>fedora</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Backup</codeph> CR to back up the VM namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  name: &lt;backup_name&gt;
+  namespace: openshift-adp
+spec:
+  includedNamespaces:
+    - &lt;vm_namespace&gt;
+  snapshotMoveData: true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>Backup</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;backup_cr_filename&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the backup is complete by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get backup.velero &lt;backup_name&gt; -n openshift-adp -o jsonpath='{.status.phase}'</codeblock>
+          <p>The output should display <codeph>Completed</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>VirtualMachineBackupsDiscovery</codeph> CR to identify which backups contain the target VM:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: VirtualMachineBackupsDiscovery
+metadata:
+  name: &lt;vmbd_name&gt;
+  namespace: openshift-adp
+spec:
+  virtualMachineName: &lt;vm_name&gt;
+  virtualMachineNamespace: &lt;vm_namespace&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the VMBD CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;vmbd_cr_filename&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the discovery is complete by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get vmbd &lt;vmbd_name&gt; -n openshift-adp</codeblock>
+          <p>The <codeph>PHASE</codeph> column should display <codeph>Completed</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>VirtualMachineFileRestore</codeph> CR with SSH access to restore files from the discovered backups:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: VirtualMachineFileRestore
+metadata:
+  name: &lt;vmfr_name&gt;
+  namespace: openshift-adp
+spec:
+  backupsDiscoveryRef: &lt;vmbd_name&gt;
+  fileAccess:
+    ssh: {}</codeblock>
+          <p>The <codeph>ssh: {}</codeph> configuration instructs the controller to autogenerate an SSH key pair and store it in a Kubernetes secret. The default SSH username is <codeph>oadp</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the VMFR CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;vmfr_cr_filename&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the VMFR phase to complete:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get vmfr &lt;vmfr_name&gt; -n openshift-adp</codeblock>
+          <p>The <codeph>PHASE</codeph> column should display <codeph>Completed</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Retrieve the SSH access information by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get vmfr &lt;vmfr_name&gt; -o jsonpath='{.status.fileServingInfo.ssh}' | jq</codeblock>
+          <p>The output includes the <codeph>clusterAccess</codeph> URL and the <codeph>credentialsSecretRef</codeph> containing the name and namespace of the auto generated SSH key secret.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Retrieve the private key from the auto generated secret and save it to a file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get secret &lt;secret_name&gt; -n &lt;secret_namespace&gt; -o jsonpath='{.data.privateKey}' | base64 -d &gt; id-rsa</codeblock>
+          <p>Replace <codeph>&lt;secret_name&gt;</codeph> and <codeph>&lt;secret_namespace&gt;</codeph> with the values from the <codeph>status.fileServingInfo.ssh.credentialsSecretRef</codeph> field.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Copy the private key to the VM so that you can use it for <codeph>scp</codeph> from within the VM:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ virtctl scp id-rsa \
+  &lt;vm_user&gt;@vmi/&lt;vm_name&gt;:/home/&lt;vm_user&gt;/id-rsa \
+  -n &lt;vm_namespace&gt; \
+  --identity-file=$HOME/.ssh/&lt;vm_key_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the file permissions on the private key inside the VM:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ virtctl ssh &lt;vm_user&gt;@vmi/&lt;vm_name&gt; \
+  -n &lt;vm_namespace&gt; \
+  --identity-file=$HOME/.ssh/&lt;vm_key_name&gt; \
+  --local-ssh-opts="-o StrictHostKeyChecking=no" \
+  -c "chmod 600 /home/&lt;vm_user&gt;/id-rsa"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the name of the file server service created in the VMFR namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ SVC=$(oc get svc -n &lt;created_namespace&gt; | grep fileserver | awk '{print $1}')</codeblock>
+          <p>Replace <codeph>&lt;created_namespace&gt;</codeph> with the value from the <codeph>status.createdNamespace</codeph> field of the VMFR CR.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Restore the file by using <codeph>scp</codeph> from within the VM. The remote path format is <codeph>/restores/&lt;date&gt;/&lt;backup_name&gt;/&lt;vm_name&gt;/&lt;path_to_file&gt;</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ virtctl ssh &lt;vm_user&gt;@vmi/&lt;vm_name&gt; \
+  -n &lt;vm_namespace&gt; \
+  --identity-file=$HOME/.ssh/&lt;vm_key_name&gt; \
+  --local-ssh-opts="-o StrictHostKeyChecking=no" \
+  -c "scp -P 2222 \
+  -i /home/&lt;vm_user&gt;/id-rsa \
+  -o StrictHostKeyChecking=no \
+  -o UserKnownHostsFile=/dev/null \
+  oadp@&lt;fileserver_svc&gt;.&lt;created_namespace&gt;.svc.cluster.local:&lt;remote_path&gt; \
+  /tmp/restored.txt"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;fileserver_svc&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the file server service you retrieved in an earlier step.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;created_namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace from the <codeph>status.createdNamespace</codeph> field.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;remote_path&gt;</codeph>
+              </dt>
+              <dd>Specifies the path to the file in the format <codeph>/restores/&lt;date&gt;/&lt;backup_name&gt;/&lt;vm_name&gt;/&lt;path_to_file&gt;</codeph>. For example, <codeph>"/restores/2026-02-10/test-backup/fedora-vm-test/home/fedora/test-vmfr-file.txt"</codeph></dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the restored file is intact by comparing MD5 checksums:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ virtctl ssh &lt;vm_user&gt;@vmi/&lt;vm_name&gt; \
+  -n &lt;vm_namespace&gt; \
+  --identity-file=$HOME/.ssh/&lt;vm_key_name&gt; \
+  --local-ssh-opts="-o StrictHostKeyChecking=no" \
+  -c "echo '===MD5 Checksums===' &amp;&amp; md5sum /home/fedora/test-vmfr-file.txt /tmp/restored.txt"</codeblock>
+          <p>The checksums of the original and restored files should match. You should see an output as shown in the following example:</p>
+          <codeblock outputclass="language-terminal">===MD5 Checksums===
+92245490c552e83baf5f2a2e898d9fff  /home/fedora/test-vmfr-file.txt
+92245490c552e83baf5f2a2e898d9fff  /tmp/restored.txt</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>After you have recovered the files, delete the VMFR CR to clean up resources:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete vmfr &lt;vmfr_name&gt; -n openshift-adp</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

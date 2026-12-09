@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="adminnetworkpolicy-actions-for-rules">
+  <title>AdminNetworkPolicy actions for rules</title>
+  <shortdesc>You can set the <codeph>action</codeph> field to <codeph>Allow</codeph>, <codeph>Deny</codeph>, or <codeph>Pass</codeph> on each <codeph>AdminNetworkPolicy</codeph>(ANP) custom resource rule so OVN-Kubernetes tiered ACLs apply administrative decisions before lower-tier networkpolicies can take effect.</shortdesc>
+  <conbody>
+    <p>Because OVN-Kubernetes uses tiered ACLs to evaluate network traffic rules, an ANP CR lets you define strong policy rules that can only be changed by an administrator modifying them, deleting the rule, or overriding them by setting a higher priority rule.</p>
+    <section id="adminnetworkpolicy-allow-example">
+      <title>AdminNetworkPolicy Allow example</title>
+      <p>The following ANP that is defined at priority 9 ensures all ingress traffic is allowed from the <codeph>monitoring</codeph> namespace towards any tenant (all other namespaces) in the cluster.</p>
+      <p>
+        <b>Example YAML file for a strong <codeph>Allow</codeph> ANP</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: policy.networking.k8s.io/v1alpha1
+kind: AdminNetworkPolicy
+metadata:
+  name: allow-monitoring
+spec:
+  priority: 9
+  subject:
+    namespaces: {} # Use the empty selector with caution because it also selects OpenShift namespaces as well.
+  ingress:
+  - name: "allow-ingress-from-monitoring"
+    action: "Allow"
+    from:
+    - namespaces:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+# ...</codeblock>
+      <p>This is an example of a strong <codeph>Allow</codeph> ANP because it is non-overridable by all the parties involved. No tenants can block themselves from being monitored using <codeph>NetworkPolicy</codeph> objects and the monitoring tenant also has no say in what it can or cannot monitor.</p>
+    </section>
+    <section id="adminnetworkpolicy-deny-example">
+      <title>AdminNetworkPolicy Deny example</title>
+      <p>The following ANP that is defined at priority 5 ensures all ingress traffic from the <codeph>monitoring</codeph> namespace is blocked towards restricted tenants (namespaces that have labels <codeph>security: restricted</codeph>).</p>
+      <p>
+        <b>Example YAML file for a strong <codeph>Deny</codeph> ANP</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: policy.networking.k8s.io/v1alpha1
+kind: AdminNetworkPolicy
+metadata:
+  name: block-monitoring
+spec:
+  priority: 5
+  subject:
+    namespaces:
+      matchLabels:
+        security: restricted
+  ingress:
+  - name: "deny-ingress-from-monitoring"
+    action: "Deny"
+    from:
+    - namespaces:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+# ...</codeblock>
+      <p>This is a strong <codeph>Deny</codeph> ANP that is non-overridable by all the parties involved. The restricted tenant owners cannot authorize themselves to allow monitoring traffic, and the infrastructure’s monitoring service cannot scrape anything from these sensitive namespaces.</p>
+      <p>When combined with the strong <codeph>Allow</codeph> example, the <codeph>block-monitoring</codeph> ANP has a lower priority value giving it higher precedence, which ensures <codeph>restricted</codeph> tenants are never monitored.</p>
+    </section>
+    <section id="adminnetworkpolicy-pass-example">
+      <title>AdminNetworkPolicy Pass example</title>
+      <p>The following ANP that is defined at priority 7 ensures all ingress traffic from the <codeph>monitoring</codeph> namespace towards internal infrastructure tenants (namespaces that have labels <codeph>security: internal</codeph>) are passed on to tier 2 of the ACLs and evaluated by the namespaces’ <codeph>NetworkPolicy</codeph> objects.</p>
+      <p>
+        <b>Example YAML file for a strong <codeph>Pass</codeph> ANP</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: policy.networking.k8s.io/v1alpha1
+kind: AdminNetworkPolicy
+metadata:
+  name: pass-monitoring
+spec:
+  priority: 7
+  subject:
+    namespaces:
+      matchLabels:
+        security: internal
+  ingress:
+  - name: "pass-ingress-from-monitoring"
+    action: "Pass"
+    from:
+    - namespaces:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+# ...</codeblock>
+      <p>This example is a strong <codeph>Pass</codeph> action ANP because it delegates the decision to <codeph>NetworkPolicy</codeph> objects defined by tenant owners. This <codeph>pass-monitoring</codeph> ANP allows all tenant owners grouped at security level <codeph>internal</codeph> to choose if their metrics should be scraped by the infrastructures' monitoring service using namespace scoped <codeph>NetworkPolicy</codeph> objects.</p>
+    </section>
+  </conbody>
+</concept>

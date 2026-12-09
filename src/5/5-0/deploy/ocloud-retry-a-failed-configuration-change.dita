@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-retry-a-failed-configuration-change">
+  <title>Retry a failed configuration change</title>
+  <shortdesc>When a Day 2 configuration change fails due to transient issues such as network connectivity, policy rendering errors, or firmware download timeouts, you can retry by updating the <codeph>ProvisioningRequest</codeph> custom resource (CR). The O-Cloud Manager detects the change and starts a new attempt.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>A Day 2 configuration change on the <codeph>ProvisioningRequest</codeph> CR has failed or timed out (<codeph>HardwareConfigured</codeph> or <codeph>ConfigurationApplied</codeph> condition shows <codeph>reason: TimedOut</codeph> or <codeph>reason: Failed</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>Configuration timeouts and failures can be retried by updating the relevant fields in the <codeph>ProvisioningRequest</codeph> CR. However, provisioning timeouts and failures cannot be retried. If a provisioning timeout or failure occurs, the <codeph>ProvisioningRequest</codeph> CR must be deleted and recreated.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Check the status conditions by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt; -o yaml</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;uuid&gt;</codeph>
+                </dt>
+                <dd>Specifies the UUID of the <codeph>ProvisioningRequest</codeph> CR for the target cluster.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>Look for the <codeph>HardwareConfigured</codeph> or <codeph>ConfigurationApplied</codeph> condition with <codeph>reason: TimedOut</codeph> or <codeph>reason: Failed</codeph> and review the <codeph>message</codeph> field for details.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>For hardware configuration failures, check the <codeph>BareMetalHost</codeph> state before retrying by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get bmh -n &lt;bmh_namespace&gt;</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;bmh_namespace&gt;</codeph>
+                </dt>
+                <dd>Specifies the namespace containing the <codeph>BareMetalHost</codeph> resources.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <note type="important">
+            <p>If a <codeph>BareMetalHost</codeph> is in <codeph>servicing</codeph> state, wait for it to complete before retrying. If a <codeph>BareMetalHost</codeph> is in <codeph>servicing error</codeph> state, the retry might not succeed, especially for persistent power management errors.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the <codeph>ProvisioningRequest</codeph> spec to trigger a new configuration attempt by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit provisioningrequests.clcm.openshift.io &lt;uuid&gt;</codeblock>
+          <p>Make any spec change to the <codeph>ProvisioningRequest</codeph> CR, such as updating the <codeph>hwMgmtParameters</codeph> to reference a corrected <codeph>HardwareProfile</codeph> CR or adjusting <codeph>policyTemplateParameters</codeph> values.</p>
+          <p>The O-Cloud Manager increments the internal <codeph>ConfigTransactionId</codeph>, clears the terminal state, and starts a new configuration attempt.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the configuration attempt succeeds by monitoring the relevant condition by running the following command:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt; -w</codeblock><p>The <codeph>provisioningPhase</codeph> transitions from <codeph>failed</codeph> to <codeph>pending</codeph> to <codeph>progressing</codeph> and back to <codeph>fulfilled</codeph> on successful completion.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

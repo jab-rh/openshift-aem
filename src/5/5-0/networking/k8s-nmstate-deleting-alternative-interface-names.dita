@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="k8s-nmstate-deleting-alternative-interface-names">
+  <title>Delete alternative interface names</title>
+  <shortdesc>You can remove alternative names from network interfaces when they are no longer needed.
+Removing alternative names requires explicitly marking them for deletion in a <codeph>NodeNetworkConfigurationPolicy</codeph> resource.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The Kubernetes NMState Operator is installed.</li>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You configured alternative names on the target interface.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="warning">
+        <p>Alternative names used as bond ports (<codeph>link-aggregation.port.name</codeph>), VLAN base interfaces (<codeph>vlan.base-iface</codeph>), bridge ports (<codeph>linux-bridge.port.name</codeph>), or route next-hop interfaces might cause those configurations to fail if the name is removed.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create or update a <codeph>NodeNetworkConfigurationPolicy</codeph> custom resource (CR) to remove specific alternative names by using one of the following methods:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>To target an interface by interface name, create a file named <codeph>remove-alt-names.yaml</codeph> with content similar to the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: remove-alt-names-policy
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: &lt;node_name&gt;
+  desiredState:
+    interfaces:
+      - name: &lt;interface_name&gt;
+        type: ethernet
+        state: up
+        alt-names:
+          - name: &lt;alternative_name_to_remove&gt;
+            state: absent
+          - name: &lt;another_alternative_name_to_remove&gt;
+            state: absent</codeblock>
+              <p>where:</p>
+              <ul>
+                <li><codeph>&lt;node_name&gt;</codeph> is the target node name. To target multiple nodes, use a different label selector such as <codeph>node-role.kubernetes.io/worker: ""</codeph>.</li>
+                <li><codeph>&lt;interface_name&gt;</codeph> is the target interface name.</li>
+                <li><codeph>&lt;alternative_name_to_remove&gt;</codeph> is the alternative name you want to delete.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>To target an interface by MAC address, create a file named <codeph>remove-alt-names.yaml</codeph> with content similar to the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: remove-alt-names-policy
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: &lt;node_name&gt;
+  desiredState:
+    interfaces:
+      - name: &lt;interface_name&gt;
+        type: ethernet
+        identifier: mac-address
+        mac-address: &lt;mac_address&gt;
+        state: up
+        alt-names:
+          - name: &lt;alternative_name_to_remove&gt;
+            state: absent
+          - name: &lt;another_alternative_name_to_remove&gt;
+            state: absent</codeblock>
+              <p>where:</p>
+              <ul>
+                <li><codeph>&lt;node_name&gt;</codeph> is the target node name.</li>
+                <li><codeph>&lt;interface_name&gt;</codeph> is any identifier because the interface is matched by MAC address.</li>
+                <li><codeph>&lt;mac_address&gt;</codeph> is the MAC address of the target interface.</li>
+                <li><codeph>&lt;alternative_name_to_remove&gt;</codeph> is the alternative name you want to delete.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>To target an interface by PCI address, create a file named <codeph>remove-alt-names.yaml</codeph> with content similar to the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: remove-alt-names-policy
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: &lt;node_name&gt;
+  desiredState:
+    interfaces:
+      - name: &lt;interface_name&gt;
+        type: ethernet
+        identifier: pci-address
+        pci-address: &lt;pci_address&gt;
+        state: up
+        alt-names:
+          - name: &lt;alternative_name_to_remove&gt;
+            state: absent
+          - name: &lt;another_alternative_name_to_remove&gt;
+            state: absent</codeblock>
+              <p>where:</p>
+              <ul>
+                <li><codeph>&lt;node_name&gt;</codeph> is the target node name.</li>
+                <li><codeph>&lt;interface_name&gt;</codeph> is any identifier because the interface is matched by PCI address.</li>
+                <li><codeph>&lt;pci_address&gt;</codeph> is the PCI address of the target interface in the format <codeph>domain:bus:device.function</codeph> (for example, <codeph>0000:01:00.0</codeph>).</li>
+                <li><codeph>&lt;alternative_name_to_remove&gt;</codeph> is the alternative name you want to delete.</li>
+              </ul>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Apply the policy to remove the alternative names by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f remove-alt-names.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the policy was applied successfully:
+<codeblock outputclass="language-terminal">$ oc get nncp remove-alt-names-policy -o yaml</codeblock><p>Check the <codeph>status</codeph> section to confirm the policy state is <codeph>Available</codeph>:</p><codeblock outputclass="language-yaml">status:
+  conditions:
+  - lastTransitionTime: "2026-03-31T12:00:00Z"
+    message: 1/1 nodes successfully configured
+    reason: SuccessfullyConfigured
+    status: "True"
+    type: Available</codeblock></li>
+        <li>Access the target node:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock></li>
+        <li>Verify that the alternative name was removed:
+<codeblock outputclass="language-terminal">sh-4.4# ip link show &lt;interface_name&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">2: eth0: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000
+    link/ether 00:11:22:33:44:55 brd ff:ff:ff:ff:ff:ff
+    altname production-network
+    altname external-interface</codeblock><p>The removed alternative name (for example, <codeph>deprecated-name</codeph>) should no longer appear in the <codeph>altname</codeph> entries.</p><note type="note"><ul><li>If you remove an alternative name from the policy YAML without setting <codeph>state: absent</codeph>, the NMState Operator does not delete it from the interface.
+Alternative names use an incremental change model where applying a policy appends new names.
+You must explicitly mark names for deletion with <codeph>state: absent</codeph>.</li><li>If you delete the entire interface configuration, all associated alternative names are also deleted.</li></ul></note></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

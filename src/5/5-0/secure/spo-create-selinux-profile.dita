@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="spo-create-selinux-profile">
+  <title>Create SELinux profiles</title>
+  <shortdesc>Use the <codeph>SelinuxProfile</codeph> object to create SELinux profiles.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The <codeph>SelinuxProfile</codeph> object has several features that allow for better security hardening and readability:</p>
+      <ul>
+        <li>Restricts the profiles to inherit from to the current namespace or a system-wide profile. Because there are typically many profiles installed on the system, but only a subset should be used by cluster workloads, the inheritable system profiles are listed in the <codeph>spod</codeph> instance in <codeph>spec.selinuxOptions.allowedSystemProfiles</codeph>.</li>
+        <li>Performs basic validation of the permissions, classes and labels.</li>
+        <li>Adds a new keyword <codeph>@self</codeph> that describes the process using the policy. This allows reusing a policy between workloads and namespaces easily, as the usage of the policy is based on the name and namespace.</li>
+        <li>Adds features for better security hardening and readability compared to writing a profile directly in the SELinux CIL language.</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a project by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project nginx-deploy</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a policy that can be used with a non-privileged workload by creating the following <codeph>SelinuxProfile</codeph> object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: security-profiles-operator.x-k8s.io/v1alpha2
+kind: SelinuxProfile
+metadata:
+  name: nginx-secure
+spec:
+  allow:
+    '@self':
+      tcp_socket:
+      - listen
+    http_cache_port_t:
+      tcp_socket:
+      - name_bind
+    node_t:
+      tcp_socket:
+      - node_bind
+  inherit:
+  - kind: System
+    name: container</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for <codeph>selinuxd</codeph> to install the policy by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc wait --for=condition=ready selinuxprofile nginx-secure</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">selinuxprofile.security-profiles-operator.x-k8s.io/nginx-secure condition met</codeblock>
+          <p>The policies are placed into an <codeph>emptyDir</codeph> in the container owned by the Security Profiles Operator. The policies are saved in Common Intermediate Language (CIL) format in <codeph>/etc/selinux.d/&lt;name&gt;_&lt;namespace&gt;.cil</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Access the pod by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-security-profiles rsh -c selinuxd ds/spod</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>View the file contents with <codeph>cat</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ cat /etc/selinux.d/nginx-secure.cil</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">(block nginx-secure
+(blockinherit container)
+(allow process nginx-secure.process ( tcp_socket ( listen )))
+(allow process http_cache_port_t ( tcp_socket ( name_bind )))
+(allow process node_t ( tcp_socket ( node_bind )))
+)</codeblock></li>
+        <li>Verify that a policy has been installed by running the following command:
+<codeblock outputclass="language-terminal">$ semodule -l | grep nginx-secure</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">nginx-secure</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

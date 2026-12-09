@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-scheduling-backups">
+  <title>Scheduling backups using Schedule CR</title>
+  <shortdesc>Schedule backup operations by creating a <codeph>Schedule</codeph> custom resource (CR) with a Cron expression. This helps you to automate recurring backups of your application data at regular intervals.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You must install the OpenShift API for Data Protection (OADP) Operator.</li>
+        <li>The <codeph>DataProtectionApplication</codeph> CR must be in a <codeph>Ready</codeph> state.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You schedule backups by creating a <codeph>Schedule</codeph> custom resource (CR) instead of a <codeph>Backup</codeph> CR.</p>
+      <note type="warning">
+        <p>Leave enough time in your backup schedule for a backup to finish before another backup is created.</p>
+        <p>For example, if a backup of a namespace typically takes 10 minutes, do not schedule backups more frequently than every 15 minutes.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Retrieve the <codeph>backupStorageLocations</codeph> CRs:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get backupStorageLocations -n openshift-adp</codeblock>
+          <codeblock outputclass="language-terminal">NAMESPACE       NAME              PHASE       LAST VALIDATED   AGE   DEFAULT
+openshift-adp   velero-sample-1   Available   11s              31m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Schedule</codeph> CR, as in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">$ cat &lt;&lt; EOF | oc apply -f -
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: &lt;schedule&gt;
+  namespace: openshift-adp
+spec:
+  schedule: 0 7 * * *
+  template:
+    hooks: {}
+    includedNamespaces:
+    - &lt;namespace&gt;
+    storageLocation: &lt;velero-sample-1&gt;
+    defaultVolumesToFsBackup: true
+    ttl: 720h0m0s
+EOF</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>schedule: 0 7 * * *</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the <codeph>cron</codeph> expression to schedule the backup, for example, <codeph>0 7 * * *</codeph> to perform a backup every day at 7:00.</p>
+                <note type="note">
+                  <p>To schedule a backup at specific intervals, enter the <codeph>&lt;duration_in_minutes&gt;</codeph> in the following format:</p>
+                  <codeblock outputclass="language-terminal">  schedule: "*/10 * * * *"</codeblock>
+                  <p>Enter the minutes value between quotation marks (<codeph>" "</codeph>).</p>
+                </note>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies an array of namespaces to back up.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;velero-sample-1&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the <codeph>backupStorageLocations</codeph> CR.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>defaultVolumesToFsBackup: true</codeph>
+              </dt>
+              <dd>Optional: In OADP version 1.2 and later, add the <codeph>defaultVolumesToFsBackup: true</codeph> key-value pair to your configuration when performing backups of volumes with Restic. In OADP version 1.1, add the <codeph>defaultVolumesToRestic: true</codeph> key-value pair when you back up volumes with Restic.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the status of the <codeph>Schedule</codeph> CR is <codeph>Completed</codeph> after the scheduled backup runs:
+<codeblock outputclass="language-terminal">$ oc get schedule -n openshift-adp &lt;schedule&gt; -o jsonpath='{.status.phase}'</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

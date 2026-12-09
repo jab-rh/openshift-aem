@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="mco-update-boot-skew-mgmt-configuring">
+  <title>Configuring boot image skew enforcement</title>
+  <shortdesc>You can configure the current boot image skew enforcement mode that the Machine Config Operator (MCO) uses. By configuring the boot image skew enforcement mode, you can determine if the boot image version in the <codeph>MachineConfiguration</codeph> object is updated automatically or manually.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Alternatively, you can disable boot image skew enforcement by setting the <codeph>mode</codeph> to <codeph>None</codeph>. When disabled, the MCO does not monitor for boot image skew, and older boot images could be used, possibly introducing issues when scaling new nodes.</p>
+      <p>In OpenShift Container Platform 4.22, the automatic mode is available only for AWS, Google Cloud, Azure, and vSphere clusters and is the default for these platforms. If you modify a cluster from the automatic mode to the manual or none mode, you can revert a cluster back to automatic mode only by removing the <codeph>bootImageSkewEnforcement</codeph> stanza from the <codeph>MachineConfiguration</codeph> object.</p>
+      <p>All other platforms default to manual mode with the OpenShift Container Platform version set as the boot image version in the <codeph>MachineConfiguration</codeph> object. In manual mode, you are expected to manually update the <codeph>MachineConfiguration</codeph> object with new boot image version whenever you update the boot image.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>For manual mode, you can obtain the current boot image on a node by using the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc debug node/&lt;new-node&gt; -- chroot /host cat /sysroot/.coreos-aleph-version.json</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal"># ...
+    "ref": "docker://ostree-image-signed:oci-archive:/rhcos-9.6.20251023-0-ostree.x86_64.ociarchive",
+    "version": "9.6.20251023-0"</codeblock>
+          <p>You should use the newest node on the cluster, because the boot image might have been updated after the older nodes were created. Ideally, test the newest node from each machine set and use the oldest boot image among them.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Specify the boot image skew enforcement mode and set the boot image version as needed:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: MachineConfiguration
+metadata:
+  name: cluster
+spec:
+# ...
+  bootImageSkewEnforcement:
+    mode: Manual
+    manual:
+      mode: RHCOSVersion
+      rhcosVersion: 9.6.20251023-0
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.bootImageSkewEnforcement.mode</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the boot image enforcement mode, one of the following values:</p>
+                <div>
+                  <ul>
+                    <li><codeph>Manual</codeph>. Specifies that boot image skew management is in manual mode. You must specify the <codeph>spec.bootImageSkewEnforcement.manual</codeph> parameters.</li>
+                    <li><codeph>None</codeph>. Specifies that boot image skew management is disabled. You do not need to specify the <codeph>spec.bootImageSkewEnforcement.manual</codeph> parameters.</li>
+                  </ul>
+                </div>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.bootImageSkewEnforcement.manual.mode</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the version you want to represent the current boot image, either <codeph>OCPVersion</codeph> or <codeph>RHCOSVersion</codeph>. You must include one of the following parameters:</p>
+                <div>
+                  <ul>
+                    <li>For <codeph>RHCOSVersion</codeph>, use <codeph>spec.bootImageSkewEnforcement.manual.rhcosVersion</codeph> to specify the RHCOS version that is being used as a boot image in the <codeph>[major].[minor].[datestamp(YYYYMMDD)]-[buildnumber]</codeph> or <codeph>[major].[minor].[timestamp(YYYYMMDDHHmm)]-[buildnumber]</codeph> format. This field must be between 14 and 21 characters.</li>
+                    <li>For <codeph>OCPVersion</codeph>, use <codeph>spec.bootImageSkewEnforcement.manual.ocpVersion</codeph> to specify the OpenShift Container Platform version associated with the boot image that is being used in the <codeph>x.y.z</codeph> format. This field must be between 5 and 10 characters.</li>
+                  </ul>
+                </div>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

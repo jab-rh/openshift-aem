@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="lvms-installing-odf-logical-volume-manager-operator-using-rhacm">
+  <title>Installing LVM Storage by using RHACM</title>
+  <shortdesc>To install LVM Storage on clusters by using Red Hat Advanced Cluster Management (RHACM), you must create a <codeph>Policy</codeph> custom resource (CR) and configure the criteria to select the target clusters.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the RHACM cluster using an account with <codeph>cluster-admin</codeph> and Operator installation permissions.</li>
+        <li>You have dedicated disks that LVM Storage can use on each cluster.</li>
+        <li>The cluster must be managed by RHACM.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>The <codeph>Policy</codeph> CR that is created to install LVM Storage is also applied to the clusters that are imported or created after creating the <codeph>Policy</codeph> CR.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Log in to the RHACM CLI using your OpenShift Container Platform credentials.</cmd>
+      </step>
+      <step>
+        <cmd>Create a namespace.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create ns &lt;namespace&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Policy</codeph> CR YAML file:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>Policy</codeph> CR to install and configure LVM Storage</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: apps.open-cluster-management.io/v1
+kind: PlacementRule
+metadata:
+  name: placement-install-lvms
+spec:
+  clusterConditions:
+  - status: "True"
+    type: ManagedClusterConditionAvailable
+  clusterSelector:
+    matchExpressions:
+    - key: mykey
+      operator: In
+      values:
+      - myvalue
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: PlacementBinding
+metadata:
+  name: binding-install-lvms
+placementRef:
+  apiGroup: apps.open-cluster-management.io
+  kind: PlacementRule
+  name: placement-install-lvms
+subjects:
+- apiGroup: policy.open-cluster-management.io
+  kind: Policy
+  name: install-lvms
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  annotations:
+    policy.open-cluster-management.io/categories: CM Configuration Management
+    policy.open-cluster-management.io/controls: CM-2 Baseline Configuration
+    policy.open-cluster-management.io/standards: NIST SP 800-53
+  name: install-lvms
+spec:
+  disabled: false
+  remediationAction: enforce
+  policy-templates:
+  - objectDefinition:
+      apiVersion: policy.open-cluster-management.io/v1
+      kind: ConfigurationPolicy
+      metadata:
+        name: install-lvms
+      spec:
+        object-templates:
+        - complianceType: musthave
+          objectDefinition:
+            apiVersion: v1
+            kind: Namespace
+            metadata:
+              labels:
+                openshift.io/cluster-monitoring: "true"
+                pod-security.kubernetes.io/enforce: privileged
+                pod-security.kubernetes.io/audit: privileged
+                pod-security.kubernetes.io/warn: privileged
+              name: openshift-lvm-storage
+        - complianceType: musthave
+          objectDefinition:
+            apiVersion: operators.coreos.com/v1
+            kind: OperatorGroup
+            metadata:
+              name: openshift-storage-operatorgroup
+              namespace: openshift-lvm-storage
+            spec:
+              targetNamespaces:
+              - openshift-lvm-storage
+        - complianceType: musthave
+          objectDefinition:
+            apiVersion: operators.coreos.com/v1alpha1
+            kind: Subscription
+            metadata:
+              name: lvms
+              namespace: openshift-lvm-storage
+            spec:
+              installPlanApproval: Automatic
+              name: lvms-operator
+              source: redhat-operators
+              sourceNamespace: openshift-marketplace
+        remediationAction: enforce
+        severity: low</codeblock>
+          <ul>
+            <li><codeph>spec.clusterSelector</codeph>: Set the <codeph>key</codeph> field and <codeph>values</codeph> field in <codeph>PlacementRule.spec.clusterSelector</codeph> to match the labels that are configured in the clusters on which you want to install LVM Storage.</li>
+            <li><codeph>spec.policy-templates[0].objectDefinition[0].spec.object-templates[0].objectDefinition</codeph>: Specifies the namespace configuration.</li>
+            <li><codeph>spec.policy-templates[0].objectDefinition[1].spec.object-templates[1].objectDefinition</codeph>: Specifies the <codeph>OperatorGroup</codeph> CR configuration.</li>
+            <li><codeph>spec.policy-templates[0].objectDefinition.spec.object-templates[2].objectDefinition</codeph>:Specifies the <codeph>Subscription</codeph> CR configuration.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Policy</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;file_name&gt; -n &lt;namespace&gt;</codeblock>
+          <p>Upon creating the <codeph>Policy</codeph> CR, the following custom resources are created on the clusters that match the selection criteria configured in the <codeph>PlacementRule</codeph> CR:</p>
+          <ul>
+            <li>
+              <codeph>Namespace</codeph>
+            </li>
+            <li>
+              <codeph>OperatorGroup</codeph>
+            </li>
+            <li>
+              <codeph>Subscription</codeph>
+              <note type="note">
+                <p>The default namespace for the LVM Storage Operator is <codeph>openshift-lvm-storage</codeph>.</p>
+              </note>
+            </li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

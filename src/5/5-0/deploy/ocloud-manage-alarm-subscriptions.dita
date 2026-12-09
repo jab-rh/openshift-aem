@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-manage-alarm-subscriptions">
+  <title>Manage alarm subscriptions</title>
+  <shortdesc>You can create alarm subscriptions through the O-Cloud Manager Alarms API to receive real-time HTTP notifications when alarm states change. When a subscription is active, the O-Cloud Manager sends callbacks to the specified endpoint whenever a matching alarm event occurs.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You authenticated to the O-Cloud Manager REST API and set the <codeph>API_BASE_URL</codeph> and <codeph>MY_TOKEN</codeph> environment variables.</li>
+        <li>You configured SMO integration for the O-Cloud Manager. Alarm subscription creation is blocked until the SMO attributes are configured in the <codeph>Inventory</codeph> custom resource (CR).</li>
+        <li>Your webhook endpoint is reachable from the hub cluster and responds to GET requests with a <codeph>204</codeph> status code.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Set the Alarms API base URL by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export ALARMS_URL="https://${API_BASE_URL}/O2ims_infrastructureMonitoring/v1"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an alarm subscription by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -ks -X POST \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${MY_TOKEN}" \
+  -d '{
+    "consumerSubscriptionId": "69253c4b-8398-4602-855d-783865f5f25c",
+    "filter": "NEW",
+    "callback": "https://smo.example.com/v1/alarms"
+  }' \
+  "${ALARMS_URL}/alarmSubscriptions" | jq</codeblock>
+          <ul>
+            <li><codeph>consumerSubscriptionId</codeph> must be a valid UUID identifying this subscription on the consumer side.</li>
+            <li><codeph>callback</codeph> is the URL where the O-Cloud Manager sends alarm notifications.</li>
+            <li><codeph>filter</codeph> specifies which alarm event type to exclude from notifications. If you omit the filter, all alarm events are reported:
+<div><ul><li><codeph>NEW</codeph> — Exclude notifications when a new alarm is raised.</li><li><codeph>CHANGE</codeph> — Exclude notifications when an existing alarm changes, for example a severity change.</li><li><codeph>CLEAR</codeph> — Exclude notifications when an alarm is cleared.</li><li><codeph>ACKNOWLEDGE</codeph> — Exclude notifications when an alarm is acknowledged.</li></ul></div><note type="note"><p>If SMO attributes are not configured in the <codeph>Inventory</codeph> CR, subscription creation fails with the error: "provisioning of Alarm Subscriptions is blocked until the SMO attributes are configured."</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>List all alarm subscriptions by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -ks -H "Authorization: Bearer ${MY_TOKEN}" \
+  "${ALARMS_URL}/alarmSubscriptions" | jq</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete an alarm subscription by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -ks -X DELETE \
+  -H "Authorization: Bearer ${MY_TOKEN}" \
+  "${ALARMS_URL}/alarmSubscriptions/&lt;subscription_id&gt;"</codeblock>
+          <ul>
+            <li>Replace <codeph>&lt;subscription_id&gt;</codeph> with the subscription identifier returned when the subscription was created.</li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>After creating a subscription, verify it appears in the subscription list. Trigger a test alert on a managed cluster and confirm that your webhook endpoint receives the notification callback.</li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

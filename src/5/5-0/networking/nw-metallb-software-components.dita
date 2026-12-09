@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nw-metallb-software-components">
+  <title>MetalLB software components</title>
+  <shortdesc>In OpenShift Container Platform, you get external IPs for LoadBalancer services from two MetalLB components. The controller assigns IPs from address pools, and the speaker advertises them via layer 2 or BGP.</shortdesc>
+  <conbody>
+    <p>When you install the MetalLB Operator, the <codeph>metallb-operator-controller-manager</codeph> deployment starts a pod. The pod is the implementation of the Operator. The pod monitors for changes to all the relevant resources.</p>
+    <p>When the Operator starts an instance of MetalLB, it starts a <codeph>controller</codeph> deployment and a <codeph>speaker</codeph> daemon set.</p>
+    <note type="note">
+      <p>You can configure deployment specifications in the MetalLB custom resource to manage how <codeph>controller</codeph> and <codeph>speaker</codeph> pods deploy and run in your cluster. For more information about these deployment specifications, see the <i>Additional resources</i> section.</p>
+    </note>
+    <dl>
+      <dlentry>
+        <dt>
+          <codeph>controller</codeph>
+        </dt>
+        <dd>
+          <p>The Operator starts the deployment and a single pod. When you add a service of type <codeph>LoadBalancer</codeph>, Kubernetes uses the <codeph>controller</codeph> to allocate an IP address from an address pool.
+In case of a service failure, verify you have the following entry in your <codeph>controller</codeph> pod logs:</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">"event":"ipAllocated","ip":"172.22.0.201","msg":"IP address assigned by controller</codeblock>
+        </dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>speaker</codeph>
+        </dt>
+        <dd>
+          <p>The Operator starts a daemon set for <codeph>speaker</codeph> pods. By default, a pod is started on each node in your cluster. You can limit the pods to specific nodes by specifying a node selector in the <codeph>MetalLB</codeph> custom resource when you start MetalLB. If the <codeph>controller</codeph> allocated the IP address to the service and service is still unavailable, read the <codeph>speaker</codeph> pod logs. If the <codeph>speaker</codeph> pod is unavailable, run the <codeph>oc describe pod -n</codeph> command.</p>
+          <p>For layer 2 mode, after the <codeph>controller</codeph> allocates an IP address for the service, the <codeph>speaker</codeph> pods use an algorithm to determine which <codeph>speaker</codeph> pod on which node will announce the load balancer IP address.
+The algorithm involves hashing the node name and the load balancer IP address. For more information, see "MetalLB and external traffic policy".
+The <codeph>speaker</codeph> uses Address Resolution Protocol (ARP) to announce IPv4 addresses and Neighbor Discovery Protocol (NDP) to announce IPv6 addresses.</p>
+        </dd>
+      </dlentry>
+    </dl>
+    <p>For Border Gateway Protocol (BGP) mode, after the <codeph>controller</codeph> allocates an IP address for the service, each <codeph>speaker</codeph> pod advertises the load balancer IP address with its BGP peers. You can configure which nodes start BGP sessions with BGP peers.</p>
+    <p>Requests for the load balancer IP address are routed to the node with the <codeph>speaker</codeph> that announces the IP address. After the node receives the packets, the service proxy routes the packets to an endpoint for the service. The endpoint can be on the same node in the optimal case, or it can be on another node. The service proxy chooses an endpoint each time a connection is established.</p>
+  </conbody>
+</concept>

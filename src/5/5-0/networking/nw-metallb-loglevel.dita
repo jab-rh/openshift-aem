@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-metallb-setting-metalb-logging-levels">
+  <title>Set the MetalLB logging levels</title>
+  <shortdesc>To manage log verbosity for the <codeph>FRRouting</codeph> (FRR) container, configure the <codeph>logLevel</codeph> specification. By adjusting this setting, you can reduce log volume from the default info level or increase detail for troubleshooting MetalLB configuration issues.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Gain a deeper insight into MetalLB by setting the <codeph>logLevel</codeph> to <codeph>debug</codeph>.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a file, such as <codeph>setdebugloglevel.yaml</codeph>, with content such as the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: MetalLB
+metadata:
+  name: metallb
+  namespace: metallb-system
+spec:
+  logLevel: debug
+  nodeSelector:
+    node-role.kubernetes.io/worker: ""</codeblock>
+          <note type="note">
+            <p>While other fields like <codeph>speakerConfig</codeph> can be configured here, the <codeph>bgpBackend</codeph> field must be omitted. It is reserved for internal use by MetalLB to manage the active BGP implementation.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the configuration by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc replace -f setdebugloglevel.yaml</codeblock>
+          <note type="note">
+            <p>Use the <codeph>oc replace</codeph> command because the <codeph>metallb</codeph> CR was already created and you need to change only the log level.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Display the names of the <codeph>speaker</codeph> pods:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get -n metallb-system pods -l component=speaker</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">NAME                    READY   STATUS    RESTARTS   AGE
+speaker-2m9pm           4/4     Running   0          9m19s
+speaker-7m4qw           3/4     Running   0          19s
+speaker-szlmx           4/4     Running   0          9m19s</codeblock>
+          <note type="note">
+            <p>Speaker and controller pods are recreated to ensure the updated logging level is applied. The logging level is modified for all the components of MetalLB.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>View the <codeph>speaker</codeph> logs:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc logs -n metallb-system speaker-7m4qw -c speaker</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock>{"branch":"main","caller":"main.go:92","commit":"3d052535","goversion":"gc / go1.17.1 / amd64","level":"info","msg":"MetalLB speaker starting (commit 3d052535, branch main)","ts":"2022-05-17T09:55:05Z","version":""}
+{"caller":"announcer.go:110","event":"createARPResponder","interface":"ens4","level":"info","msg":"created ARP responder for interface","ts":"2022-05-17T09:55:05Z"}
+{"caller":"announcer.go:119","event":"createNDPResponder","interface":"ens4","level":"info","msg":"created NDP responder for interface","ts":"2022-05-17T09:55:05Z"}
+{"caller":"announcer.go:110","event":"createARPResponder","interface":"tun0","level":"info","msg":"created ARP responder for interface","ts":"2022-05-17T09:55:05Z"}
+{"caller":"announcer.go:119","event":"createNDPResponder","interface":"tun0","level":"info","msg":"created NDP responder for interface","ts":"2022-05-17T09:55:05Z"}
+I0517 09:55:06.515686      95 request.go:665] Waited for 1.026500832s due to client-side throttling, not priority and fairness, request: GET:https://172.30.0.1:443/apis/operators.coreos.com/v1alpha1?timeout=32s
+{"Starting Manager":"(MISSING)","caller":"k8s.go:389","level":"info","ts":"2022-05-17T09:55:08Z"}
+{"caller":"speakerlist.go:310","level":"info","msg":"node event - forcing sync","node addr":"10.0.128.4","node event":"NodeJoin","node name":"ci-ln-qb8t3mb-72292-7s7rh-worker-a-vvznj","ts":"2022-05-17T09:55:08Z"}
+{"caller":"service_controller.go:113","controller":"ServiceReconciler","enqueueing":"openshift-kube-controller-manager-operator/metrics","epslice":"{\"metadata\":{\"name\":\"metrics-xtsxr\",\"generateName\":\"metrics-\",\"namespace\":\"openshift-kube-controller-manager-operator\",\"uid\":\"ac6766d7-8504-492c-9d1e-4ae8897990ad\",\"resourceVersion\":\"9041\",\"generation\":4,\"creationTimestamp\":\"2022-05-17T07:16:53Z\",\"labels\":{\"app\":\"kube-controller-manager-operator\",\"endpointslice.kubernetes.io/managed-by\":\"endpointslice-controller.k8s.io\",\"kubernetes.io/service-name\":\"metrics\"},\"annotations\":{\"endpoints.kubernetes.io/last-change-trigger-time\":\"2022-05-17T07:21:34Z\"},\"ownerReferences\":[{\"apiVersion\":\"v1\",\"kind\":\"Service\",\"name\":\"metrics\",\"uid\":\"0518eed3-6152-42be-b566-0bd00a60faf8\",\"controller\":true,\"blockOwnerDeletion\":true}],\"managedFields\":[{\"manager\":\"kube-controller-manager\",\"operation\":\"Update\",\"apiVersion\":\"discovery.k8s.io/v1\",\"time\":\"2022-05-17T07:20:02Z\",\"fieldsType\":\"FieldsV1\",\"fieldsV1\":{\"f:addressType\":{},\"f:endpoints\":{},\"f:metadata\":{\"f:annotations\":{\".\":{},\"f:endpoints.kubernetes.io/last-change-trigger-time\":{}},\"f:generateName\":{},\"f:labels\":{\".\":{},\"f:app\":{},\"f:endpointslice.kubernetes.io/managed-by\":{},\"f:kubernetes.io/service-name\":{}},\"f:ownerReferences\":{\".\":{},\"k:{\\\"uid\\\":\\\"0518eed3-6152-42be-b566-0bd00a60faf8\\\"}\":{}}},\"f:ports\":{}}}]},\"addressType\":\"IPv4\",\"endpoints\":[{\"addresses\":[\"10.129.0.7\"],\"conditions\":{\"ready\":true,\"serving\":true,\"terminating\":false},\"targetRef\":{\"kind\":\"Pod\",\"namespace\":\"openshift-kube-controller-manager-operator\",\"name\":\"kube-controller-manager-operator-6b98b89ddd-8d4nf\",\"uid\":\"dd5139b8-e41c-4946-a31b-1a629314e844\",\"resourceVersion\":\"9038\"},\"nodeName\":\"ci-ln-qb8t3mb-72292-7s7rh-master-0\",\"zone\":\"us-central1-a\"}],\"ports\":[{\"name\":\"https\",\"protocol\":\"TCP\",\"port\":8443}]}","level":"debug","ts":"2022-05-17T09:55:08Z"}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>List the FRR-K8s pods:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get -n openshift-frr-k8s pods</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">NAME                                      READY   STATUS    RESTARTS   AGE
+frr-k8s-bz2dn                            7/7     Running   0          4h
+frr-k8s-statuscleaner-59cf6f5d44-9wkfr   1/1     Running   0          4h</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the FRR logs by specifying the <codeph>frr</codeph> container in one of the <codeph>frr-k8s</codeph> pods:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc logs -n openshift-frr-k8s &lt;frr_k8s_pod_name&gt; -c frr</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock>2026/03/02 09:53:09 WATCHFRR: [T83RR-8SM5G] watchfrr 8.5.3 starting: vty@0
+2026/03/02 09:53:09 WATCHFRR: [ZCJ3S-SPH5S] zebra state -&gt; down : initial connection attempt failed
+2026/03/02 09:53:09 WATCHFRR: [ZCJ3S-SPH5S] bgpd state -&gt; down : initial connection attempt failed
+2026/03/02 09:53:09 WATCHFRR: [ZCJ3S-SPH5S] staticd state -&gt; down : initial connection attempt failed
+2026/03/02 09:53:09 WATCHFRR: [ZCJ3S-SPH5S] bfdd state -&gt; down : initial connection attempt failed
+2026/03/02 09:53:09 ZEBRA: [NNACN-54BDA][EC 4043309110] Disabling MPLS support (no kernel support)
+2026/03/02 09:53:09 WATCHFRR: [VTVCM-Y2NW3] Configuration Read in Took: 00:00:00
+2026/03/02 09:53:09 WATCHFRR: [QDG3Y-BY5TN] zebra state -&gt; up : connect succeeded
+2026/03/02 09:53:09 WATCHFRR: [QDG3Y-BY5TN] bgpd state -&gt; up : connect succeeded
+2026/03/02 09:53:09 WATCHFRR: [QDG3Y-BY5TN] staticd state -&gt; up : connect succeeded
+2026/03/02 09:53:09 WATCHFRR: [QDG3Y-BY5TN] bfdd state -&gt; up : connect succeeded
+2026/03/02 09:53:09 WATCHFRR: [KWE5Q-QNGFC] all daemons up, doing startup-complete notify
+2026/03/02 09:53:09 ZEBRA: [VTVCM-Y2NW3] Configuration Read in Took: 00:00:00
+2026/03/02 09:53:09 BGP: [VTVCM-Y2NW3] Configuration Read in Took: 00:00:00</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="zero-trust-manager-spire-vault-config">
+  <title>Configuring the SPIRE Vault UpstreamAuthority plugin</title>
+  <shortdesc>Configure SPIRE Server to obtain intermediate signing certificates from HashiCorp Vault by setting <codeph>spec.upstreamAuthority.vault</codeph> on the <codeph>SpireServer</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed Zero Trust Workload Identity Manager and deployed a <codeph>SpireServer</codeph> CR.</li>
+        <li>You have a running HashiCorp Vault instance with the PKI secrets engine enabled at your mount point (default: <codeph>pki</codeph>) and a root CA configured to sign intermediate certificates.</li>
+        <li>You have a Vault policy that grants the <codeph>update</codeph> capability on <codeph>&lt;pki_mount&gt;/root/sign-intermediate</codeph>.</li>
+        <li>You have configured the Vault Kubernetes authentication method and created a Vault role bound to the SPIRE Server <codeph>ServiceAccount</codeph>. For example, <codeph>spire-server</codeph> in the <codeph>zero-trust-workload-identity-manager</codeph> namespace.</li>
+        <li>The value of <codeph>spec.caValidity</codeph> on the <codeph>SpireServer</codeph> CR is less than or equal to the maximum lease Time to Live (TTL) configured on the Vault PKI secrets engine.</li>
+        <li>If Vault uses a private or custom TLS certificate authority, you have a PEM-encoded CA certificate available to store in a Kubernetes <codeph>Secret</codeph>.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Zero Trust Workload Identity Manager generates the SPIRE Server configuration, mounts Vault credentials into the SPIRE Server pod, and reconciles the SPIRE Server <codeph>StatefulSet</codeph>.</p>
+      <p>On OpenShift Container Platform, the <codeph>SpireServer</codeph> CR supports Vault authentication only through the Kubernetes auth method. Zero Trust Workload Identity Manager mounts a projected SPIRE Server <codeph>ServiceAccount</codeph> token and, when configured, a Vault CA certificate Secret at fixed paths inside the pod.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Export the current <codeph>SpireServer</codeph> CR to a file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get spireserver cluster -o yaml &gt; SpireServer-vault.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>In <codeph>SpireServer-vault.yaml</codeph>, add the <codeph>upstreamAuthority</codeph> section from the following example under <codeph>spec:</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: SpireServer
+metadata:
+  name: cluster
+spec:
+  logLevel: "info"
+  logFormat: "text"
+  jwtIssuer: "https://oidc-discovery.apps.cluster.example.com"
+  caValidity: "24h"
+  defaultX509Validity: "1h"
+  defaultJWTValidity: "5m"
+  jwtKeyType: "rsa-2048"
+  caSubject:
+    country: "US"
+    organization: "Example Corporation"
+    commonName: "SPIRE Server CA"
+  persistence:
+    size: "5Gi"
+    accessMode: "ReadWriteOnce"
+    storageClass: "gp3-csi"
+  datastore:
+    databaseType: "sqlite3"
+    connectionString: "/run/spire/data/datastore.sqlite3"
+    tlsSecretName: ""
+    maxOpenConns: 100
+    maxIdleConns: 10
+    connMaxLifetime: 0
+    disableMigration: "false"
+  upstreamAuthority:
+    vault:
+      vaultAddr: "https://vault.example.com:8200"
+      pkiMountPoint: "pki"
+      caCertSecretRef:
+        name: vault-ca-cert
+        key: ca.crt
+      k8sAuth:
+        k8sAuthMountPoint: "kubernetes"
+        k8sAuthRoleName: "spire-server"
+        audience: "vault"
+      vaultNamespace: "vault-namespace" # optional</codeblock>
+          <note type="note">
+            <p>For in-cluster Vault over HTTP, set <codeph>vaultAddr</codeph> to the in-cluster service URL, such as <codeph><xref format="html" href="http://vault.vault.svc:8200" scope="external">http://vault.vault.svc:8200</xref></codeph>, and omit <codeph>caCertSecretRef</codeph>.</p>
+            <p>Include <codeph>caCertSecretRef</codeph> only when Vault TLS is signed by a custom CA. Omit it when Vault uses a public CA.</p>
+          </note>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.caValidity</codeph>
+              </dt>
+              <dd>Specifies the SPIRE Server CA validity. Must be less than or equal to the Vault PKI <codeph>max_lease_ttl</codeph>. Zero Trust Workload Identity Manager maps this value to SPIRE <codeph>ca_ttl</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamAuthority.vault.vaultAddr</codeph>
+              </dt>
+              <dd>Specifies the URL of the Vault server.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamAuthority.vault.pkiMountPoint</codeph>
+              </dt>
+              <dd>Specifies the Vault PKI secrets engine mount path. Default: <codeph>pki</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamAuthority.vault.caCertSecretRef</codeph>
+              </dt>
+              <dd>Optional. Specifies the <codeph>Secret</codeph> reference when Vault TLS is signed by a custom CA. Zero Trust Workload Identity Manager mounts the Secret at <codeph>/run/spire/upstream-ca/ca.crt</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamAuthority.vault.k8sAuth.k8sAuthRoleName</codeph>
+              </dt>
+              <dd>Specifies the Vault Kubernetes auth role name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamAuthority.vault.k8sAuth.k8sAuthMountPoint</codeph>
+              </dt>
+              <dd>Specifies the Vault Kubernetes auth mount path. The default is <codeph>kubernetes</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamAuthority.vault.k8sAuth.audience</codeph>
+              </dt>
+              <dd>Specifies the projected <codeph>ServiceAccount</codeph> token audience. This must match the Vault role. The default is <codeph>vault</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamAuthority.vault.vaultNamespace</codeph>
+              </dt>
+              <dd>Optional. Specifies the Vault namespace name.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the updated CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f SpireServer-vault.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for Zero Trust Workload Identity Manager to reconcile the SPIRE Server by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc rollout status statefulset/spire-server -n zero-trust-workload-identity-manager</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that SPIRE Server is healthy and that logs show the UpstreamAuthority plugin loaded by running the following commands:
+<codeblock outputclass="language-terminal">$ oc exec -n zero-trust-workload-identity-manager statefulset/spire-server -c spire-server -- \
+    /opt/spire/bin/spire-server healthcheck
+$ oc logs statefulset/spire-server -n zero-trust-workload-identity-manager -c spire-server --tail=50</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Server is healthy.
+time="2026-04-07T10:15:30Z" level=info msg="Upstream authority loaded" subsystem_name=ca
+time="2026-04-07T10:15:31Z" level=info msg="Server CA activated" certificate_fingerprint="ABC123..."</codeblock></li>
+        <li>Confirm that a Vault-signed intermediate certificate is present by running the following command:
+<codeblock outputclass="language-terminal">$ oc exec -n zero-trust-workload-identity-manager statefulset/spire-server -c spire-server -- \
+    /opt/spire/bin/spire-server bundle show</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

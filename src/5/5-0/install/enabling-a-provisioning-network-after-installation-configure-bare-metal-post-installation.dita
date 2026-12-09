@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="enabling-a-provisioning-network-after-installation_configure-bare-metal-post-installation">
+  <title>Enabling a provisioning network after installation</title>
+  <shortdesc>You can enable a <codeph>provisioning</codeph> network after installation by using the Cluster Baremetal Operator (CBO) for bare-metal clusters that were deployed without one.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>A dedicated physical network must exist, connected to all worker and control plane nodes.</li>
+        <li>You must isolate the native, untagged physical network.</li>
+        <li>The network cannot have a DHCP server when the <codeph>provisioningNetwork</codeph> configuration setting is set to <codeph>Managed</codeph>.</li>
+        <li>You can omit the <codeph>provisioningInterface</codeph> setting in OpenShift Container Platform 4.10 to use the <codeph>bootMACAddress</codeph> configuration setting.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>This is useful for clusters that were initially deployed as proof-of-concept or exclusively with Redfish virtual media when each node’s baseboard management controller is routable via the <codeph>bare-metal</codeph> network.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>When setting the <codeph>provisioningInterface</codeph> setting, first identify the provisioning interface name for the cluster nodes. For example, <codeph>eth0</codeph> or <codeph>eno1</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Enable the Preboot eXecution Environment (PXE) on the <codeph>provisioning</codeph> network interface of the cluster nodes.</cmd>
+      </step>
+      <step>
+        <cmd>Retrieve the current state of the <codeph>provisioning</codeph> network and save it to a provisioning custom resource (CR) file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get provisioning -o yaml &gt; enable-provisioning-nw.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Modify the provisioning CR file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ vim ~/enable-provisioning-nw.yaml</codeblock>
+          <p>Scroll down to the <codeph>provisioningNetwork</codeph> configuration setting and change it from <codeph>Disabled</codeph> to <codeph>Managed</codeph>. Then, add the <codeph>provisioningIP</codeph>, <codeph>provisioningNetworkCIDR</codeph>, <codeph>provisioningDHCPRange</codeph>, <codeph>provisioningInterface</codeph>, and <codeph>watchAllNameSpaces</codeph> configuration settings after the <codeph>provisioningNetwork</codeph> setting. Provide appropriate values for each setting.</p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+items:
+- apiVersion: metal3.io/v1alpha1
+  kind: Provisioning
+  metadata:
+    name: provisioning-configuration
+  spec:
+    provisioningNetwork:
+    provisioningIP:
+    provisioningNetworkCIDR:
+    provisioningDHCPRange:
+    provisioningInterface:
+    watchAllNameSpaces:</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>items.spec.provisioningNetwork:</codeph>
+                </dt>
+                <dd>Specifies the provisioning network type: <codeph>Managed</codeph>, <codeph>Unmanaged</codeph>, or <codeph>Disabled</codeph>. When set to <codeph>Managed</codeph>, Metal3 manages the provisioning network and the CBO deploys the Metal3 pod with a configured DHCP server. When set to <codeph>Unmanaged</codeph>, the system administrator configures the DHCP server manually.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>items.spec.provisioningIP:</codeph>
+                </dt>
+                <dd>Specifies the static IP address that the DHCP server and ironic use to provision the network. This static IP address must be within the <codeph>provisioning</codeph> subnet, and outside of the DHCP range. If you configure this setting, it must have a valid IP address even if the <codeph>provisioning</codeph> network is <codeph>Disabled</codeph>. The static IP address is bound to the metal3 pod. If the metal3 pod fails and moves to another server, the static IP address also moves to the new server.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>items.spec.provisioningNetworkCIDR:</codeph>
+                </dt>
+                <dd>Specifies the Classless Inter-Domain Routing (CIDR) address. If you configure this setting, it must have a valid CIDR address even if the <codeph>provisioning</codeph> network is <codeph>Disabled</codeph>. For example: <codeph>192.168.0.1/24</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>items.spec.provisioningDHCPRange:</codeph>
+                </dt>
+                <dd>Specifies the DHCP range. This setting is only applicable to a <codeph>Managed</codeph> provisioning network. Omit this configuration setting if the <codeph>provisioning</codeph> network is <codeph>Disabled</codeph>. For example: <codeph>192.168.0.64, 192.168.0.253</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>items.spec.provisioningInterface:</codeph>
+                </dt>
+                <dd>Specifies the NIC name for the <codeph>provisioning</codeph> interface on cluster nodes. The <codeph>provisioningInterface</codeph> setting is only applicable to <codeph>Managed</codeph> and <codeph>Unmanaged</codeph> provisioning networks. Omit the <codeph>provisioningInterface</codeph> configuration setting if the <codeph>provisioning</codeph> network is <codeph>Disabled</codeph>. Omit the <codeph>provisioningInterface</codeph> configuration setting to use the <codeph>bootMACAddress</codeph> configuration setting instead.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>items.spec.watchAllNameSpaces:</codeph>
+                </dt>
+                <dd>Specifies whether metal3 watches namespaces other than the default <codeph>openshift-machine-api</codeph> namespace. Set to <codeph>true</codeph> to watch all namespaces. The default value is <codeph>false</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the changes to the provisioning CR file.</cmd>
+      </step>
+      <step>
+        <cmd>Apply the provisioning CR file to the cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f enable-provisioning-nw.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

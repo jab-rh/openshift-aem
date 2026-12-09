@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-user-infra-machines-advanced-disk_installing-with-agent-based-installer">
+  <title>Creating disk partitions</title>
+  <shortdesc>In general, you must use the default disk partitioning that is created during the RHCOS installation. However, there are cases where you might want to create a separate partition for a directory that you expect to grow.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have created an <codeph>openshift</codeph> subdirectory within your installation directory.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>OpenShift Container Platform supports the addition of a single partition to attach storage to either the <codeph>/var</codeph> directory or a subdirectory of <codeph>/var</codeph>. For example:</p>
+      <ul>
+        <li><codeph>/var/lib/containers</codeph>: Holds container-related content that can grow
+as more images and containers are added to a system.</li>
+        <li><codeph>/var/lib/etcd</codeph>: Holds data that you might want to keep separate for purposes such as performance optimization of etcd storage.</li>
+        <li><codeph>/var</codeph>: Holds data that you might want to keep separate for purposes such as auditing.
+<note type="important"><p>For disk sizes larger than 100GB, and especially larger than 1TB, create a separate <codeph>/var</codeph> partition.</p></note></li>
+      </ul>
+      <p>Storing the contents of a <codeph>/var</codeph> directory separately makes it easier to grow storage for those areas as needed and reinstall OpenShift Container Platform at a later date to keep that data intact. This method eliminates the need to re-pull containers or copy large log files during system updates.</p>
+      <p>The use of a separate partition for the <codeph>/var</codeph> directory or a subdirectory of <codeph>/var</codeph> also prevents data growth in the partitioned directory from filling up the root file system.</p>
+      <p>The following procedure sets up a separate <codeph>/var</codeph> partition by adding a machine config manifest that is wrapped into the Ignition config file for a node type during the preparation phase of an installation.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a Butane config that configures the additional partition. For example, name the file <codeph>$HOME/clusterconfig/98-var-partition.bu</codeph>, change the disk device name to the name of the storage device on the <codeph>worker</codeph> systems, and set the storage size as appropriate. This example places the <codeph>/var</codeph> directory on a separate partition:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">variant: openshift
+version: 5.0.0
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: worker
+  name: 98-var-partition
+storage:
+  disks:
+  - device: /dev/disk/by-id/&lt;device_name&gt;
+    partitions:
+    - label: var
+      start_mib: &lt;partition_start_offset&gt;
+      size_mib: &lt;partition_size&gt;
+      number: 5
+  filesystems:
+    - device: /dev/disk/by-partlabel/var
+      path: /var
+      format: xfs
+      mount_options: [defaults, prjquota]
+      with_mount_unit: true</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;device_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the storage device name of the disk that you want to partition.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;partition_start_offset&gt;</codeph>
+              </dt>
+              <dd>Specifies the minimum offset value for the boot disk. For best performance, specify a minimum offset value of 25000 mebibytes. The root file system is automatically resized to fill all available space up to the specified offset. If no offset value is specified, or if the specified value is smaller than the recommended minimum, the resulting root file system will be too small, and future reinstalls of RHCOS might overwrite the beginning of the data partition.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;partition_size&gt;</codeph>
+              </dt>
+              <dd>Specifies the size of the data partition in mebibytes.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>mount_options</codeph>
+              </dt>
+              <dd>
+                <p>The <codeph>prjquota</codeph> mount option must be enabled for filesystems used for container storage.</p>
+                <note type="note">
+                  <p>When creating a separate <codeph>/var</codeph> partition, you cannot use different instance types for compute nodes, if the different instance types do not have the same device name.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a manifest from the Butane config and save it to the <codeph>clusterconfig/openshift</codeph> directory. For example, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ butane $HOME/clusterconfig/98-var-partition.bu -o $HOME/clusterconfig/openshift/98-var-partition.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

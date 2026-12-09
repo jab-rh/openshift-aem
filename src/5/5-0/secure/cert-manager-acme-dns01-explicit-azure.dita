@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cert-manager-acme-dns01-explicit-azure">
+  <title>Configure an ACME issuer by using explicit credentials for Microsoft Azure DNS</title>
+  <shortdesc>You can use cert-manager Operator for Red Hat OpenShift to set up an ACME issuer to solve DNS-01 challenges by using explicit credentials on Microsoft Azure. This procedure uses <i>Let’s Encrypt</i> as the ACME CA server and shows how to solve DNS-01 challenges with Azure DNS.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have set up a service principal with desired role for Azure DNS.
+<note type="note"><p>You can follow this procedure for an OpenShift Container Platform cluster that is not running on Microsoft Azure.</p></note></li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Optional: Override the nameserver settings for the DNS-01 self check.
+</cmd>
+        <info>
+          <p>This step is required only when the target public-hosted zone overlaps with the cluster’s default private-hosted zone.</p>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Edit the <codeph>CertManager</codeph> resource by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc edit certmanager cluster</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add a <codeph>spec.controllerConfig</codeph> section with the following override arguments:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: CertManager
+metadata:
+  name: cluster
+  ...
+spec:
+  ...
+  controllerConfig:
+    overrideArgs:
+      - '--dns01-recursive-nameservers-only'
+      - '--dns01-recursive-nameservers=1.1.1.1:53'</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>--dns01-recursive-nameservers-only</codeph>
+                  </dt>
+                  <dd>Specifies recursive name servers instead of checking the authoritative name servers associated with that domain.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>--dns01-recursive-nameservers=1.1.1.1:53</codeph>
+                  </dt>
+                  <dd>Specifies a comma-separated list of <codeph>&lt;host&gt;:&lt;port&gt;</codeph> name servers to query for the DNS-01 self check. You must use a <codeph>1.1.1.1:53</codeph> value to avoid the public and private zones overlapping.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Save the file to apply the changes.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Optional: Create a namespace for the issuer:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project my-issuer-namespace</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a secret to store your Azure credentials in by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create secret generic &lt;secret_name&gt; --from-literal=&lt;azure_secret_access_key_name&gt;=&lt;azure_secret_access_key_value&gt; \
+    -n my-issuer-namespace</codeblock>
+          <ul>
+            <li>Replace <codeph>&lt;secret_name&gt;</codeph> with your secret name.</li>
+            <li>Replace <codeph>&lt;azure_secret_access_key_name&gt;</codeph> with your Azure secret access key name.</li>
+            <li>Replace <codeph>&lt;azure_secret_access_key_value&gt;</codeph> with your Azure secret key.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an issuer:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file, for example, <codeph>issuer.yaml</codeph>, that defines the <codeph>Issuer</codeph> object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: &lt;acme-dns01-azuredns-issuer&gt;
+  namespace: &lt;issuer_namespace&gt;
+spec:
+  acme:
+    preferredChain: ""
+    privateKeySecretRef:
+      name: &lt;secret_private_key&gt;
+    server: &lt;server&gt;
+    solvers:
+    - dns01:
+        azureDNS:
+          clientID: &lt;azure_client_id&gt;
+          clientSecretSecretRef:
+            name: &lt;secret_name&gt;
+            key: &lt;azure_secret_access_key_name&gt;
+          subscriptionID: &lt;azure_subscription_id&gt;
+          tenantID: &lt;azure_tenant_id&gt;
+          resourceGroupName: &lt;azure_dns_zone_resource_group&gt;
+          hostedZoneName: &lt;azure_dns_zone&gt;
+          environment: AzurePublicCloud</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;acme-dns01-azuredns-issuer&gt;</codeph>
+                  </dt>
+                  <dd>Specifies a name for the issuer.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;issuer_namespace&gt;</codeph>
+                  </dt>
+                  <dd>Specifies your issuer namespace.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;secret_private_key&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the secret to store the ACME account private key in.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;server&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the URL to access the ACME server’s <codeph>directory</codeph> endpoint. This example uses the <i>Let’s Encrypt</i> staging environment.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;azure_client_id&gt;</codeph>
+                  </dt>
+                  <dd>Specifies your Azure client ID.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;secret_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies a name of the client secret.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;azure_secret_access_key_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the client secret key name.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;azure_subscription_id&gt;</codeph>
+                  </dt>
+                  <dd>Specifies your Azure subscription ID.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;azure_tenant_id&gt;</codeph>
+                  </dt>
+                  <dd>Specifies your Azure tenant ID.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;azure_dns_zone_resource_group&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the Azure DNS zone resource group.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;azure_dns_zone&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of Azure DNS zone.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>Issuer</codeph> object by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f issuer.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

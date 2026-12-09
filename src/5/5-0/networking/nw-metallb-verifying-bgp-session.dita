@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-metallb-verifying-bgp-session">
+  <title>Verify BGP session state</title>
+  <shortdesc>After you configure MetalLB for BGP mode, you can examine the <codeph>BGPSessionState</codeph> and <codeph>FRRNodeState</codeph> custom resources (CRs) to verify that BGP sessions are established and routes are advertised.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have an OpenShift Container Platform cluster with the MetalLB Operator installed.</li>
+        <li>You have configured MetalLB for BGP mode with:
+<ul><li>An <codeph>IPAddressPool</codeph></li><li>A <codeph>BGPPeer</codeph> configuration</li><li>A <codeph>BGPAdvertisement</codeph></li></ul></li>
+        <li>You have deployed at least one <codeph>LoadBalancer</codeph> service.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>The <codeph>BGPSessionState</codeph> CR is updated at a regular poll interval of 2 minutes. It can take up to 2 minutes for the CR to reflect the actual BGP state.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Check BGP session status by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get bgpsessionstates.frrk8s.metallb.io -A -o wide</codeblock>
+          <p>This example output shows the BGP session status between each node and its configured BGP peers. Look for the <codeph>BGP</codeph> column to confirm that the session is <codeph>Established</codeph>.</p>
+          <codeblock outputclass="language-terminal">NAMESPACE           NAME               NODE       PEER         VRF   BGP           BFD
+openshift-frr-k8s   worker-2gjfq       worker     10.89.0.64         Active        N/A
+openshift-frr-k8s   worker-9gtnb       worker     10.89.0.63         Established   N/A
+openshift-frr-k8s   worker2-rknga      worker2    10.89.0.66         Established   Up
+openshift-frr-k8s   worker2-t7bfc      worker2    172.30.0.2         Established   Down</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check <codeph>FRRNodeState</codeph> to see the BGP configuration on each node by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get frrnodestate -n metallb-system</codeblock>
+          <p>The example output lists the <codeph>FRRNodeState</codeph> resources for each node where the MetalLB speaker is running.</p>
+          <codeblock outputclass="language-terminal">NAME                 AGE
+worker0.example.com  5m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the detailed BGP configuration and running state by running the following command for a specific node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get frrnodestate worker0.example.com -n metallb-system -o yaml</codeblock>
+          <p>The <codeph>status.runningConfig</codeph> field shows the FRR BGP configuration including configured BGP neighbors, route advertisements, and prefix lists.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the system is advertising routes by checking the <codeph>FRRNodeState</codeph> resource for the relevant node with this command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get frrnodestate _&lt;node-name&gt;_ -n metallb-system -o jsonpath='{.status.runningConfig}' | grep "network"</codeblock>
+          <p>The output displays the network prefixes that BGP advertises. For example:</p>
+          <codeblock outputclass="language-terminal"> address-family ipv4 unicast
+  network 192.168.122.210/32</codeblock>
+          <p>This confirms that BGP is advertising the service IP.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

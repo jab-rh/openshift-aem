@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="rhcos-multipath-secondary-disk_install-on-bare-metal-in-a-disconnected-environment-upi">
+  <title>Enabling multipathing on secondary disks</title>
+  <shortdesc>RHCOS also supports multipathing on a secondary disk. Instead of kernel arguments, you use Ignition to enable multipathing for the secondary disk at installation time.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have read the section <i>Disk partitioning</i>.</li>
+        <li>You have read <i>Enabling multipathing with kernel arguments on RHCOS</i>.</li>
+        <li>You have installed the Butane utility.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a Butane config with information similar to the following:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>multipath-config.bu</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">variant: openshift
+version: 5.0.0
+systemd:
+  units:
+    - name: mpath-configure.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Configure Multipath on Secondary Disk
+        ConditionFirstBoot=true
+        ConditionPathExists=!/etc/multipath.conf
+        Before=multipathd.service
+        DefaultDependencies=no
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/sbin/mpathconf --enable
+
+        [Install]
+        WantedBy=multi-user.target
+    - name: mpath-var-lib-container.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Set Up Multipath On /var/lib/containers
+        ConditionFirstBoot=true
+        Requires=dev-mapper-mpatha.device
+        After=dev-mapper-mpatha.device
+        After=ostree-remount.service
+        Before=kubelet.service
+        DefaultDependencies=no
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/sbin/mkfs.xfs -L containers -m reflink=1 /dev/mapper/mpatha
+        ExecStart=/usr/bin/mkdir -p /var/lib/containers
+
+        [Install]
+        WantedBy=multi-user.target
+    - name: var-lib-containers.mount
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Mount /var/lib/containers
+        After=mpath-var-lib-containers.service
+        Before=kubelet.service
+
+        [Mount]
+        What=/dev/disk/by-label/dm-mpath-containers
+        Where=/var/lib/containers
+        Type=xfs
+
+        [Install]
+        WantedBy=multi-user.target</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>Before=multipathd.service</codeph>
+              </dt>
+              <dd>Specifies that the configuration must be set before launching the multipath daemon.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>ExecStart=/usr/sbin/mpathconf</codeph>
+              </dt>
+              <dd>Specifies starting the <codeph>mpathconf</codeph> utility.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>ConditionFirstBoot=true</codeph>
+              </dt>
+              <dd>Set to the value <codeph>true</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>[Service]</codeph>
+              </dt>
+              <dd>Specifies the creation of the filesystem and directory <codeph>/var/lib/containers</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>Before=kubelet.service</codeph>
+              </dt>
+              <dd>Specifies that the device must be mounted before starting any nodes.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>[Mount]</codeph>
+              </dt>
+              <dd>Specifies to mount the device to the <codeph>/var/lib/containers</codeph> mount point. This location cannot be a symlink.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the Ignition configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ butane --pretty --strict multipath-config.bu &gt; multipath-config.ign</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Continue with the rest of the first boot RHCOS installation process.
+</cmd>
+        <info>
+          <note type="important">
+            <p>Do not add the <codeph>rd.multipath</codeph> or <codeph>root</codeph> kernel arguments on the CLI during installation unless the primary disk is also multipathed.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

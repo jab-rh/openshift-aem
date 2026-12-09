@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-networkpolicy-multitenant-isolation">
+  <title>Configure multitenant isolation by using network policy</title>
+  <shortdesc>You can configure network policies to isolate workloads in a project from pods and services in other namespaces. This isolation helps control network traffic between projects and improves multitenant security in your cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Your cluster uses a network plugin that supports <codeph>NetworkPolicy</codeph> objects, such as the OVN-Kubernetes network plugin, with <codeph>mode: NetworkPolicy</codeph> set.</li>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You are logged in to the cluster with a user with <codeph>admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create the following <codeph>NetworkPolicy</codeph> objects:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>A policy named <codeph>allow-from-openshift-ingress</codeph>.
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ cat &lt;&lt; EOF| oc create -f -
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-openshift-ingress
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          policy-group.network.openshift.io/ingress: ""
+  podSelector: {}
+  policyTypes:
+  - Ingress
+EOF</codeblock>
+              <note type="note">
+                <p><codeph>policy-group.network.openshift.io/ingress: ""</codeph> is the preferred namespace selector label for OVN-Kubernetes.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>A policy named <codeph>allow-from-openshift-monitoring</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ cat &lt;&lt; EOF| oc create -f -
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-openshift-monitoring
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          network.openshift.io/policy-group: monitoring
+  podSelector: {}
+  policyTypes:
+  - Ingress
+EOF</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>A policy named <codeph>allow-same-namespace</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ cat &lt;&lt; EOF| oc create -f -
+kind: NetworkPolicy
+apiVersion: networking.k8s.io/v1
+metadata:
+  name: allow-same-namespace
+spec:
+  podSelector:
+  ingress:
+  - from:
+    - podSelector: {}
+EOF</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>A policy named <codeph>allow-from-kube-apiserver-operator</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ cat &lt;&lt; EOF| oc create -f -
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-kube-apiserver-operator
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: openshift-kube-apiserver-operator
+      podSelector:
+        matchLabels:
+          app: kube-apiserver-operator
+  policyTypes:
+  - Ingress
+EOF</codeblock>
+              <p>For more details, see <xref format="html" href="https://access.redhat.com/solutions/6964520" scope="external">New <codeph>kube-apiserver-operator</codeph> webhook controller validating health of webhook</xref>.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Optional: To confirm that the network policies exist in your current project, enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe networkpolicy</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">Name:         allow-from-openshift-ingress
+Namespace:    example1
+Created on:   2020-06-09 00:28:17 -0400 EDT
+Labels:       &lt;none&gt;
+Annotations:  &lt;none&gt;
+Spec:
+  PodSelector:     &lt;none&gt; (Allowing the specific traffic to all pods in this namespace)
+  Allowing ingress traffic:
+    To Port: &lt;any&gt; (traffic allowed to all ports)
+    From:
+      NamespaceSelector: policy-group.network.openshift.io/ingress:
+  Not affecting egress traffic
+  Policy Types: Ingress
+
+
+Name:         allow-from-openshift-monitoring
+Namespace:    example1
+Created on:   2020-06-09 00:29:57 -0400 EDT
+Labels:       &lt;none&gt;
+Annotations:  &lt;none&gt;
+Spec:
+  PodSelector:     &lt;none&gt; (Allowing the specific traffic to all pods in this namespace)
+  Allowing ingress traffic:
+    To Port: &lt;any&gt; (traffic allowed to all ports)
+    From:
+      NamespaceSelector: network.openshift.io/policy-group: monitoring
+  Not affecting egress traffic
+  Policy Types: Ingress</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

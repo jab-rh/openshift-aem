@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-osp-converting-ignition-resources_install-on-openstack-upi">
+  <title>Preparing the bootstrap Ignition files</title>
+  <shortdesc>The OpenShift Container Platform installation process relies on bootstrap machines that are created from a bootstrap Ignition configuration file.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have the bootstrap Ignition file that the installer program generates, <codeph>bootstrap.ign</codeph>.</li>
+        <li>The infrastructure ID from the installer’s metadata file is set as an environment variable (<codeph>$INFRA_ID</codeph>).
+<ul><li>If the variable is not set, see <b>Creating the Kubernetes manifest and Ignition config files</b>.</li></ul></li>
+        <li>You have an HTTP(S)-accessible way to store the bootstrap Ignition file.
+<ul><li>The documented procedure uses the RHOSP image service (Glance), but you can also use the RHOSP storage service (Swift), Amazon S3, an internal HTTP server, or an ad hoc Nova server.</li></ul></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Edit the file and upload it. Then, create a secondary bootstrap Ignition configuration file that
+Red Hat OpenStack Platform (RHOSP) uses to download the primary file.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Run the following Python script. The script modifies the bootstrap Ignition file to set the hostname and, if available, CA certificate file when it runs:
+</cmd>
+        <info>
+          <codeblock outputclass="language-python">import base64
+import json
+import os
+
+with open('bootstrap.ign', 'r') as f:
+    ignition = json.load(f)
+
+files = ignition['storage'].get('files', [])
+
+infra_id = os.environ.get('INFRA_ID', 'openshift').encode()
+hostname_b64 = base64.standard_b64encode(infra_id + b'-bootstrap\n').decode().strip()
+files.append(
+{
+    'path': '/etc/hostname',
+    'mode': 420,
+    'contents': {
+        'source': 'data:text/plain;charset=utf-8;base64,' + hostname_b64
+    }
+})
+
+ca_cert_path = os.environ.get('OS_CACERT', '')
+if ca_cert_path:
+    with open(ca_cert_path, 'r') as f:
+        ca_cert = f.read().encode()
+        ca_cert_b64 = base64.standard_b64encode(ca_cert).decode().strip()
+
+    files.append(
+    {
+        'path': '/opt/openshift/tls/cloud-ca-cert.pem',
+        'mode': 420,
+        'contents': {
+            'source': 'data:text/plain;charset=utf-8;base64,' + ca_cert_b64
+        }
+    })
+
+ignition['storage']['files'] = files;
+
+with open('bootstrap.ign', 'w') as f:
+    json.dump(ignition, f)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Using the RHOSP CLI, create an image that uses the bootstrap Ignition file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openstack image create --disk-format=raw --container-format=bare --file bootstrap.ign &lt;image_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the image’s details:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openstack image show &lt;image_name&gt;</codeblock>
+          <p>Make a note of the <codeph>file</codeph> value; it follows the pattern <codeph>v2/images/&lt;image_ID&gt;/file</codeph>.</p>
+          <note type="note">
+            <p>Verify that the image you created is active.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Retrieve the image service’s public address:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openstack catalog show image</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Combine the public address with the image <codeph>file</codeph> value and save the result as the storage location. The location follows the pattern <codeph>&lt;image_service_public_URL&gt;/v2/images/&lt;image_ID&gt;/file</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Generate an auth token and save the token ID:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openstack token issue -c id -f value</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Insert the following content into a file called <codeph>$INFRA_ID-bootstrap-ignition.json</codeph> and edit the placeholders to match your own values:
+</cmd>
+        <info>
+          <codeblock outputclass="language-json">{
+  "ignition": {
+    "config": {
+      "merge": [{
+        "source": "&lt;storage_url&gt;",
+        "httpHeaders": [{
+          "name": "X-Auth-Token",
+          "value": "&lt;token_ID&gt;"
+        }]
+      }]
+    },
+    "security": {
+      "tls": {
+        "certificateAuthorities": [{
+          "source": "data:text/plain;charset=utf-8;base64,&lt;base64_encoded_certificate&gt;"
+        }]
+      }
+    },
+    "version": "3.2.0"
+  }
+}</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>ignition.config.merge.source</codeph>
+              </dt>
+              <dd>Replace the value of <codeph>ignition.config.merge.source</codeph> with the bootstrap Ignition file storage URL.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>ignition.config.merge.source.httpHeaders.name</codeph>
+              </dt>
+              <dd>Specifies <codeph>name</codeph> in <codeph>httpHeaders</codeph> to <codeph>"X-Auth-Token"</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>ignition.config.merge.source.httpHeaders.value</codeph>
+              </dt>
+              <dd>Specifies <codeph>value</codeph> in <codeph>httpHeaders</codeph> to your token’s ID.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>security.tls.certificateAuthorities.source</codeph>
+              </dt>
+              <dd>If the bootstrap Ignition file server uses a self-signed certificate, include the base64-encoded certificate.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the secondary Ignition config file.
+</cmd>
+        <info>
+          <p>The bootstrap Ignition data will be passed to RHOSP during installation.</p>
+          <note type="warning">
+            <p>The bootstrap Ignition file contains sensitive information, like <codeph>clouds.yaml</codeph> credentials. Ensure that you store it in a secure place, and delete it after you complete the installation process.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

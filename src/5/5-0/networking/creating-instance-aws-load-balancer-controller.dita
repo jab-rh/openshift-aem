@@ -1,0 +1,248 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-creating-instance-aws-load-balancer-controller">
+  <title>Create the AWS Load Balancer Controller</title>
+  <shortdesc>You can install only a single instance of the <codeph>AWSLoadBalancerController</codeph> object in a cluster. You can create the AWS Load Balancer Controller by using CLI. The AWS Load Balancer Operator reconciles only the <codeph>cluster</codeph> named resource.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have created the <codeph>echoserver</codeph> namespace.</li>
+        <li>You have access to the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a YAML file that defines the <codeph>AWSLoadBalancerController</codeph> object:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>sample-aws-lb.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: networking.olm.openshift.io/v1
+kind: AWSLoadBalancerController
+metadata:
+  name: cluster
+spec:
+  subnetTagging: Auto
+  additionalResourceTags:
+  - key: example.org/security-scope
+    value: staging
+  ingressClass: alb
+  config:
+    replicas: 2
+  enabledAddons:
+    - AWSWAFv2</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>kind</codeph>
+              </dt>
+              <dd>Specifies the <codeph>AWSLoadBalancerController</codeph> object.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies the AWS Load Balancer Controller name. The Operator adds this instance name as a suffix to all related resources.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.subnetTagging</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the subnet tagging method for the AWS Load Balancer Controller. The following values are valid:</p>
+                <ul>
+                  <li><codeph>Auto</codeph>: The AWS Load Balancer Operator determines the subnets that belong to the cluster and tags them appropriately. The Operator cannot determine the role correctly if the internal subnet tags are not present on internal subnet.</li>
+                  <li><codeph>Manual</codeph>: You manually tag the subnets that belong to the cluster with the appropriate role tags. Use this option if you installed your cluster on user-provided infrastructure.</li>
+                </ul>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.additionalResourceTags</codeph>
+              </dt>
+              <dd>Specifies the tags used by the AWS Load Balancer Controller when it provisions AWS resources.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>ingressClass</codeph>
+              </dt>
+              <dd>Specifies the ingress class name. The default value is <codeph>alb</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>config.replicas</codeph>
+              </dt>
+              <dd>Specifies the number of replicas of the AWS Load Balancer Controller.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>enabledAddons</codeph>
+              </dt>
+              <dd>Specifies annotations as an add-on for the AWS Load Balancer Controller.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>AWSWAFv2</codeph>
+              </dt>
+              <dd>Specifies that enablement of the <codeph>alb.ingress.kubernetes.io/wafv2-acl-arn</codeph> annotation.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>AWSLoadBalancerController</codeph> object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f sample-aws-lb.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file that defines the <codeph>Deployment</codeph> resource:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>sample-aws-lb.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: &lt;echoserver&gt;
+  namespace: echoserver
+spec:
+  selector:
+    matchLabels:
+      app: echoserver
+  replicas: 3
+  template:
+    metadata:
+      labels:
+        app: echoserver
+    spec:
+      containers:
+        - image: openshift/origin-node
+          command:
+           - "/bin/socat"
+          args:
+            - TCP4-LISTEN:8080,reuseaddr,fork
+            - EXEC:'/bin/bash -c \"printf \\\"HTTP/1.0 200 OK\r\n\r\n\\\"; sed -e \\\"/^\r/q\\\"\"'
+          imagePullPolicy: Always
+          name: echoserver
+          ports:
+            - containerPort: 8080</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>kind</codeph>
+              </dt>
+              <dd>Specifies the deployment resource.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies the deployment name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.replicas</codeph>
+              </dt>
+              <dd>Specifies the number of replicas of the deployment.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file that defines the <codeph>Service</codeph> resource:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>service-albo.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Service
+metadata:
+  name: &lt;echoserver&gt;
+  namespace: echoserver
+spec:
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+  type: NodePort
+  selector:
+    app: echoserver</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>apiVersion</codeph>
+              </dt>
+              <dd>Specifies the service resource.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies the service name.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file that defines the <codeph>Ingress</codeph> resource:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>ingress-albo.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: &lt;name&gt;
+  namespace: echoserver
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: instance
+spec:
+  ingressClassName: alb
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Exact
+            backend:
+              service:
+                name: &lt;echoserver&gt;
+                port:
+                  number: 80</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies a name for the <codeph>Ingress</codeph> resource.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>service.name</codeph>
+              </dt>
+              <dd>Specifies the service name.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Save the status of the <codeph>Ingress</codeph> resource in the <codeph>HOST</codeph> variable by running the following command:
+<codeblock outputclass="language-terminal">$ HOST=$(oc get ingress -n echoserver echoserver --template='{{(index .status.loadBalancer.ingress 0).hostname}}')</codeblock></li>
+        <li>Verify the status of the <codeph>Ingress</codeph> resource by running the following command:
+<codeblock outputclass="language-terminal">$ curl $HOST</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

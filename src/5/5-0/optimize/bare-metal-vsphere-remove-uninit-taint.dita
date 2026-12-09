@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="bare-metal-vsphere-remove-uninit-taint">
+  <title>Remove the cloud provider uninitialized taint from compute nodes</title>
+  <shortdesc>To schedule workloads on bare-metal compute nodes or virtual machines (VMs) without vSphere integration, remove the <codeph>node.cloudprovider.kubernetes.io/uninitialized</codeph> taint after the nodes join your OpenShift Container Platform cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The compute nodes have joined the target cluster and their certificate signing requests (CSRs) have been approved.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You are logged in to the target cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The vSphere Cloud Controller Manager (CCM) attempts to initialize each node by searching vCenter for a matching virtual machine. For nodes without vSphere integration, the CCM cannot find a match and cannot remove the taint automatically. A node can have the <codeph>Ready</codeph> status and still have this taint, which prevents workload scheduling.</p>
+      <note type="note">
+        <p>The CCM logs error messages similar to <codeph>No VM found</codeph> for nodes without vSphere integration. These messages are expected for these nodes.</p>
+      </note>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>Remove the <codeph>node.cloudprovider.kubernetes.io/uninitialized</codeph> taint from each compute node that you added without vSphere integration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm taint nodes &lt;node_name&gt; node.cloudprovider.kubernetes.io/uninitialized:NoSchedule-</codeblock>
+          <p>Replace <codeph>&lt;node_name&gt;</codeph> with the name of the compute node as shown in the output of <codeph>oc get nodes</codeph>.</p>
+        </info>
+      </step>
+    </steps-unordered>
+    <result>
+      <ol>
+        <li>Verify that the compute node has the <codeph>Ready</codeph> status and does not show <codeph>SchedulingDisabled</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ oc get node &lt;node_name&gt;</codeblock><p>Replace <codeph>&lt;node_name&gt;</codeph> with the name of the compute node as shown in the output of <codeph>oc get nodes</codeph>.</p></li>
+        <li>Verify that <codeph>node.cloudprovider.kubernetes.io/uninitialized</codeph> does not appear in the node’s taints by running the following command:
+<codeblock outputclass="language-terminal">$ oc get node &lt;node_name&gt; -o jsonpath='{.spec.taints}{"\n"}'</codeblock></li>
+        <li>Verify that the machine config pool (MCP) containing the added node has <codeph>Updated=True</codeph>, <codeph>Updating=False</codeph>, and <codeph>Degraded=False</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machineconfigpools</codeblock></li>
+        <li>Obtain the value of the added node’s <codeph>kubernetes.io/hostname</codeph> label for a test pod by running the following command:
+<codeblock outputclass="language-terminal">$ oc get node &lt;node_name&gt; -o jsonpath='{.metadata.labels.kubernetes\.io/hostname}{"\n"}'</codeblock></li>
+        <li>Create a file named <codeph>compute-node-test.yaml</codeph> with the following content. Use an existing test project whose node selector permits scheduling on the added node.
+<codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: compute-node-test
+  namespace: &lt;test_namespace&gt;
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: &lt;node_hostname&gt;
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: test
+    image: &lt;test_image&gt;
+    command: ["/bin/sh", "-c", "sleep 3600"]
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+        - ALL</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;test_namespace&gt;</codeph></dt><dd>Specifies the existing test project.</dd></dlentry><dlentry><dt><codeph>&lt;node_hostname&gt;</codeph></dt><dd>Specifies the hostname label value returned by the preceding command.</dd></dlentry><dlentry><dt><codeph>&lt;test_image&gt;</codeph></dt><dd>Specifies a container image that supports the node’s architecture, runs as a non-root user, and contains <codeph>/bin/sh</codeph> and <codeph>sleep</codeph>. For example, use <codeph>registry.access.redhat.com/ubi9/ubi-minimal:latest</codeph> or a mirrored copy accessible to the cluster.</dd></dlentry></dl></li>
+        <li>Create the test pod by running the following command:
+<codeblock outputclass="language-terminal">$ oc apply -f compute-node-test.yaml</codeblock></li>
+        <li>Verify that the test pod has <codeph>STATUS</codeph> set to <codeph>Running</codeph>, <codeph>READY</codeph> set to <codeph>1/1</codeph>, and <codeph>NODE</codeph> set to the added node by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pod compute-node-test -n &lt;test_namespace&gt; -o wide</codeblock><p>This command also displays the pod if it has not been assigned to a node. If the pod remains pending or fails to become ready, examine its status and events by running the following command:</p><codeblock outputclass="language-terminal">$ oc describe pod compute-node-test -n &lt;test_namespace&gt;</codeblock><p>Resolve any reported scheduling or image-pull errors before continuing. This test verifies pod scheduling and startup on the node.</p></li>
+        <li>Delete the test pod by running the following command:
+<codeblock outputclass="language-terminal">$ oc delete pod compute-node-test -n &lt;test_namespace&gt;</codeblock><p>Repeat the node and workload checks for each added node.</p></li>
+        <li>After the cluster finishes reconciling the new nodes, verify that the cluster Operators have <codeph>Available=True</codeph>, <codeph>Progressing=False</codeph>, and <codeph>Degraded=False</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ oc get clusteroperators</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

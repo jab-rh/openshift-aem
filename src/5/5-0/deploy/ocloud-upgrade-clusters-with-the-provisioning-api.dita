@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-upgrade-clusters-with-the-provisioning-api">
+  <title>Upgrade clusters with the Provisioning API</title>
+  <shortdesc>You can trigger a cluster upgrade through the Provisioning REST API by sending an update request with a new <codeph>templateVersion</codeph> that references a <codeph>ClusterTemplate</codeph> CR configured for the target release. You must prepare the new <codeph>ClusterTemplate</codeph> CR version first.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You authenticated to the O-Cloud Manager REST API and set the <codeph>MY_TOKEN</codeph> environment variable.</li>
+        <li>The cluster is fully provisioned with <codeph>provisioningPhase: fulfilled</codeph>.</li>
+        <li>A new <codeph>ClusterTemplate</codeph> CR version configured for the target OpenShift Container Platform release exists on the hub cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>This method is used by SMO frameworks and external automation systems that manage cluster upgrades programmatically. <codeph>ClusterTemplate</codeph> CRs and their referenced <codeph>ConfigMap</codeph> CRs are immutable after validation.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Get the O-Cloud Manager API hostname by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export API_HOST=$(oc get routes -n oran-o2ims -o jsonpath='{.items[0].spec.host}')</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the Provisioning API base URL by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export PROV_URL="https://${API_HOST}/O2ims_infrastructureProvisioning/v1"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Retrieve the current provisioning request by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -ks -H "Authorization: Bearer ${MY_TOKEN}" \
+  "${PROV_URL}/provisioningRequests/&lt;uuid&gt;" | jq '.provisioningRequestData' &gt; current-request.json</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;uuid&gt;</codeph>
+              </dt>
+              <dd>Specifies the UUID of the provisioning request for the target cluster.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Modify the <codeph>current-request.json</codeph> file to update the <codeph>templateVersion</codeph> field to the new release version. The following example upgrades from version <codeph>v4-Y-Z-1</codeph> to <codeph>v4-Y-Z+1-1</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-json">{
+  "name": "sno1-provisioning-request",
+  "description": "SNO RAN DU cluster at site-east-1",
+  "provisioningRequestId": "&lt;uuid&gt;",
+  "templateName": "sno-ran-du",
+  "templateVersion": "v4-Y-Z+1-1",
+  "templateParameters": {
+    "nodeClusterName": "sno1",
+    "oCloudSiteId": "site-east-1",
+    "clusterInstanceParameters": {
+      "clusterName": "sno1",
+      "nodeGroups": [ ... ]
+    },
+    "policyTemplateParameters": { ... }
+  }
+}</codeblock>
+          <ul>
+            <li>The <codeph>templateVersion</codeph> value must match the version of the new <codeph>ClusterTemplate</codeph> CR prepared for the target release.</li>
+            <li>All other fields remain unchanged unless the new template requires different parameter values.
+<note type="note"><p>The <codeph>PUT</codeph> request replaces the entire provisioning request. Retrieve the current state first, then send the complete modified payload. Do not send partial updates.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Send the updated provisioning request by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -ks -X PUT \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${MY_TOKEN}" \
+  "${PROV_URL}/provisioningRequests/&lt;uuid&gt;" \
+  -d @current-request.json | jq</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Query the provisioning request status and verify that the upgrade completes by running the following command:
+<codeblock outputclass="language-terminal">$ curl -ks -H "Authorization: Bearer ${MY_TOKEN}" \
+  "${PROV_URL}/provisioningRequests/&lt;uuid&gt;" | jq -r '.status.provisioningPhase'</codeblock><p>The <codeph>provisioningPhase</codeph> transitions from <codeph>progressing</codeph> to <codeph>fulfilled</codeph> when the upgrade completes successfully.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

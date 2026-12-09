@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ai-app-mcp-server-configure-gateway">
+  <title>Configure the MCP gateway</title>
+  <shortdesc>Configure the Model Context Protocol (MCP) gateway so that it can route client traffic to your MCP server and discover the tools the server exposes.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to OpenShift console with admin rights.</li>
+        <li>MCP gateway is installed.</li>
+        <li>MCP Lifecycle Operator is enabled.</li>
+        <li>The MCP server is installed.</li>
+        <li>The MCP gateway deployment is verified.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Before creating the <codeph>HTTPRoute</codeph>, verify the exact name of your MCP server service by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get svc -n openshift-mcp-server</codeblock>
+          <p>Ensure that the <codeph>backendRefs.name</codeph> field in the following manifest matches the <codeph>NAME</codeph> output of your service. For example, <codeph>openshift-mcp-server</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the HTTPRoute for the MCP server by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f - &lt;&lt;EOF
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mcp-api-key-server-route
+  namespace: openshift-mcp-server
+spec:
+  parentRefs:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    name: mcp-gateway
+    namespace: gateway-namespace
+    sectionName: mcp
+  hostnames:
+  - ${MCP_SERVER_HOST}
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /mcp
+    backendRefs:
+    - name: openshift-mcp-server
+      port: 8080
+EOF</codeblock>
+          <p><codeph>${MCP_SERVER_HOST}</codeph> is the hostname of your MCP gateway route (for example, mcp-gateway.apps.&lt;cluster-name&gt;.&lt;domain-name&gt;).</p>
+          <p>This HTTPRoute enables the MCP gateway to route traffic to your MCP server instance and is referenced in the MCPServerRegistration resource.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an MCP server Registration Resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f - &lt;&lt;EOF
+apiVersion: mcp.kuadrant.io/v1alpha1
+kind: MCPServerRegistration
+metadata:
+  name: my-mcp-server-reg
+  namespace: openshift-mcp-server
+spec:
+  prefix: "openshift_"
+  targetRef:
+    group: "gateway.networking.k8s.io"
+    kind: "HTTPRoute"
+    name: "mcp-api-key-server-route"
+    namespace: openshift-mcp-server
+EOF</codeblock>
+          <ul>
+            <li><codeph>metadata.name</codeph>: Provide a name for the MCP server registration object.</li>
+            <li><codeph>metadata.namespace</codeph>: The namespace for the MCP server, which is <codeph>openshift-mcp-server</codeph>.</li>
+            <li><codeph>spec.targetRef.name</codeph>:  The name of your MCP server HTTPRoute. You can find this by running the command: <codeph>oc get httproute -n openshift-mcp-server</codeph>.</li>
+            <li><codeph>spec.targetRef.namespace</codeph>: The namespace for the MCP server HTTPRoute, which is <codeph>openshift-mcp-server</codeph>.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the registration status by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc wait --for=condition=Ready mcpsr/my-mcp-server-reg -n openshift-mcp-server --timeout=120s
+$ oc get mcpsr -A</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAMESPACE             NAME                PREFIX      TARGET                     PATH   READY   TOOLS   CREDENTIALS   AGE
+openshift-mcp-server  my-mcp-server-reg   myserver_   mcp-api-key-server-route   /mcp   True    4                     30s</codeblock>
+          <p>The <b>READY</b> column should display <codeph>True</codeph> and the <b>TOOLS</b> column should show the number of tools discovered.</p>
+          <p>If the status is not ready, check the MCP server Registration conditions for details by running the following command:</p>
+          <codeblock outputclass="language-terminal">$ oc describe mcpsr my-mcp-server-reg -n openshift-mcp-server</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the controller logs by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc logs -n gateway-namespace deployment/mcp-gateway-controller</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the broker logs for tool discovery by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc logs -n gateway-namespace deployment/mcp-gateway</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that your MCP server tools are available through the MCP gateway:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Initialize the MCP session and capture session ID by using -D to dump headers to a file, and then reading the session ID by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ curl -s -D /tmp/mcp_headers -X POST http://mcp-gateway.apps.&lt;cluster-name&gt;.&lt;domain-name&gt;:8001/mcp  \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test-client", "version": "1.0.0"}}}'</codeblock>
+              <p><codeph>&lt;cluster-name&gt;.&lt;domain-name&gt;</codeph> is the name and domain of your cluster.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Extract the MCP session ID from response headers by running the following commands:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ SESSION_ID=$(grep -i "mcp-session-id:" /tmp/mcp_headers | cut -d' ' -f2 | tr -d '\r')
+
+$ echo "MCP Session ID: $SESSION_ID"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>List tools by using the session ID in the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ curl -X POST http://mcp-gateway.apps.&lt;cluster-name&gt;.&lt;domain-name&gt;:8001/mcp \
+  -H "Content-Type: application/json" \
+  -H "mcp-session-id: $SESSION_ID" \
+  -d '{"jsonrpc": "2.0", "id": 2, "method": "tools/list"}'</codeblock>
+              <p><codeph>&lt;cluster-name&gt;.&lt;domain-name&gt;</codeph> is the name and domain of your cluster.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Clean up by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ rm -f /tmp/mcp_headers</codeblock>
+              <p>You should now see your MCP server tools in the response, prefixed with your configured <codeph>prefix</codeph> value, such as <codeph>openshift_</codeph>.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

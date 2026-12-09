@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "technicalContent/dtd/task.dtd">
+<task id="GUID-f0421a5c-6eb6-4f2d-a011-f7c0794a7806">
+  <title>Set tool memory bounds</title>
+  <shortdesc>Set a maximum response size for tool calls to keep the MCP server for Red Hat OpenShift stable when tools return large amounts of data, such as extensive pod logs or event lists.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The MCP server for Red Hat OpenShift is installed.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Responses that exceed the limit are truncated and marked with a <codeph>[truncated:...]</codeph> indicator. To minimize the risk of the server pod running out of memory, coordinate these settings with your deployment's memory requests and limits.</p>
+      <p>The following table lists the tool memory boundary fields.</p>
+      <table>
+        <title>Tool memory boundary fields</title>
+        <tgroup cols="5">
+          <colspec colname="col1" colnum="1" colwidth="1*"/>
+          <colspec colname="col2" colnum="2" colwidth="1*"/>
+          <colspec colname="col3" colnum="3" colwidth="1*"/>
+          <colspec colname="col4" colnum="4" colwidth="1*"/>
+          <colspec colname="col5" colnum="5" colwidth="3*"/>
+          <thead>
+            <row>
+              <entry>Name</entry>
+              <entry>Type</entry>
+              <entry>Default value</entry>
+              <entry>Description</entry>
+              <entry>Truncation behavior</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry><codeph>max_backend_response_bytes</codeph></entry>
+              <entry>Integer</entry>
+              <entry><codeph>4194304</codeph></entry>
+              <entry>Maximum bytes read from one Kubernetes API, Kiali, or Prometheus response.</entry>
+              <entry>
+                <p><codeph>pods_exec</codeph> counts stdout and stderr together.</p>
+                <p>An exact fit is allowed. The next byte closes the body and the call returns an error. 0 disables the cap. HTTP 101 upgrades are not capped. The schema fetch skips the cap so that the aggregated spec can be parsed whole. Every other request stays capped. <codeph>pods_exec</codeph> keeps the bytes already stored and appends a truncation notice even if the exec library returns a stream error after the cap. A stream error before the cap drops that output.</p>
+              </entry>
+            </row>
+            <row>
+              <entry><codeph>max_result_bytes</codeph></entry>
+              <entry>Integer</entry>
+              <entry><codeph>16777216</codeph></entry>
+              <entry>Maximum bytes of one tool, prompt, or resource result.</entry>
+              <entry>
+                <p>A tool counts <codeph>Content</codeph>, plus the JSON size of <codeph>StructuredContent</codeph> when that field is set.</p>
+                <p>When <codeph>ContentBlocks</codeph> is set, those block bytes replace <codeph>Content</codeph>, including image data. A tool error counts the error text. A prompt counts message text. A resource counts its text or blob. Log and event assembly stops at the cap and appends a truncation notice. The notice might make the result longer than the cap by the length of that notice. A result larger than the cap plus that notice is rejected and is not sent.</p>
+              </entry>
+            </row>
+            <row>
+              <entry><codeph>max_in_flight</codeph></entry>
+              <entry>Integer</entry>
+              <entry><codeph>64</codeph></entry>
+              <entry>Maximum number of <codeph>tools/call</codeph>, <codeph>prompts/get</codeph>, and <codeph>resources/read</codeph> requests running at the same time in this process.</entry>
+              <entry>
+                <p>When every slot is in use, additional requests are rejected with JSON-RPC error -32030 (<codeph>max_in_flight</codeph> limit exceeded). Other methods are not counted. Every session shares one pool.</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>In the <codeph>config.toml ConfigMap</codeph>, change the fields listed in "Tool memory boundary fields" table similar to the following:</cmd>
+        <info>
+          <codeblock outputclass="language-toml"># Memory bounds
+max_backend_response_bytes = 4194304
+max_result_bytes = 16777216
+max_in_flight = 64</codeblock>
+        </info>
+      </step>
+    </steps-unordered>
+  </taskbody>
+</task>

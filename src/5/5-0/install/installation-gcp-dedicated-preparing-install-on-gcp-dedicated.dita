@@ -1,0 +1,280 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-gcp-dedicated-preparing_install-on-gcp-dedicated">
+  <title>Preparing your Google Cloud Dedicated environment</title>
+  <shortdesc>To ensure your OpenShift Container Platform cluster can authenticate and communicate with GCD’s isolated infrastructure, you configure project settings, credentials, and networking that comply with sovereignty requirements.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have a GCD project with a domain-scoped project ID, such as <codeph>eu0:my-project</codeph>.</li>
+        <li>You have a key file for a service account that contains the universe domain.</li>
+        <li>You have a service account with the required permissions for OpenShift Container Platform installation.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>In addition to the standard Google Cloud project configuration, GCD requires configurations described in the following procedure.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Confirm the following environment details with your GCD operating partner, such as Thales:
+</cmd>
+        <info>
+          <div>
+            <ul>
+              <li>The region identifier for your GCD deployment, such as <codeph>u-germany-northeast1</codeph>.</li>
+              <li>The universe domain for your region, such as <codeph>apis-berlin-build0.goog</codeph>.</li>
+              <li>Your domain-scoped project ID, such as <codeph>eu0:my-project</codeph>.</li>
+              <li>Network connectivity requirements for your sovereign cloud region.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Obtain the GCD credential configuration file for your service account. The credential file must include the <codeph>universe_domain</codeph> field that corresponds to your GCD region.
+</cmd>
+        <info>
+          <p>Verify that your credential file contains the <codeph>universe_domain</codeph> field by running the following command:</p>
+          <codeblock outputclass="language-terminal">$ cat &lt;path_to_credentials&gt;/credentials.json | grep universe_domain</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">  "universe_domain": "apis-berlin-build0.goog"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the <codeph>GOOGLE_CLOUD_UNIVERSE_DOMAIN</codeph> environment variable to the universe domain for your GCD region by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export GOOGLE_CLOUD_UNIVERSE_DOMAIN=&lt;universe_domain&gt;</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;universe_domain&gt;</codeph>
+                </dt>
+                <dd>Specifies the universe domain for your GCD region. For the Berlin region, use <codeph>apis-berlin-build0.goog</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the <codeph>GOOGLE_APPLICATION_CREDENTIALS</codeph> environment variable to the path of your GCD credential file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export GOOGLE_APPLICATION_CREDENTIALS=&lt;path_to_credentials&gt;/credentials.json</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;path_to_credentials&gt;</codeph>
+                </dt>
+                <dd>Specifies the path to the directory that contains your GCD credential file.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the required APIs are enabled in your GCD project:
+</cmd>
+        <info>
+          <div>
+            <ul>
+              <li>Compute Engine API (<codeph>compute.googleapis.com</codeph>)</li>
+              <li>Cloud DNS API (<codeph>dns.googleapis.com</codeph>)</li>
+              <li>Cloud Storage API (<codeph>storage.googleapis.com</codeph>)</li>
+              <li>IAM API (<codeph>iam.googleapis.com</codeph>)</li>
+              <li>Service Usage API (<codeph>serviceusage.googleapis.com</codeph>)</li>
+              <li>Cloud Resource Manager API (<codeph>cloudresourcemanager.googleapis.com</codeph>)</li>
+            </ul>
+          </div>
+          <note type="note">
+            <p>GCD uses the same API service names as public Google Cloud for enabling and disabling APIs. The service endpoints, however, use the GCD-specific domain.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a VPC network if one does not already exist by running the following command. GCD does not create a default VPC network for new projects.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud compute networks create &lt;network_name&gt; \
+    --subnet-mode=custom \
+    --project=&lt;gcd_project_id&gt;</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;network_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name of the VPC network to create.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;gcd_project_id&gt;</codeph>
+                </dt>
+                <dd>Specifies your domain-scoped GCD project ID, such as <codeph>eu0:my-project</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure a private DNS zone for your cluster’s base domain by running the following command. GCD supports only private DNS zones.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud dns managed-zones create &lt;zone_name&gt; \
+    --dns-name=&lt;base_domain&gt; \
+    --description="Private DNS zone for OpenShift" \
+    --visibility=private \
+    --networks=&lt;network_name&gt; \
+    --project=&lt;gcd_project_id&gt;</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;zone_name&gt;</codeph>
+                </dt>
+                <dd>Specifies a name for the DNS zone.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;base_domain&gt;</codeph>
+                </dt>
+                <dd>Specifies the base domain for your cluster.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;network_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name of the VPC network you created.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;gcd_project_id&gt;</codeph>
+                </dt>
+                <dd>Specifies your domain-scoped GCD project ID, such as <codeph>eu0:my-project</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Prepare a custom Red Hat Enterprise Linux CoreOS (RHCOS) image for your GCD project. The RHCOS image is not pre-published in GCD regions. You must upload your own image:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Download the RHCOS image for your OpenShift Container Platform version from the <xref format="html" href="https://mirror.openshift.com/pub/openshift-v4/dependencies/rhcos/" scope="external">RHCOS image mirror</xref>.
+</cmd>
+            <info>
+              <p>Download the <codeph>gcp.x86_64.tar.gz</codeph> file for your version.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a Cloud Storage bucket in your GCD project to store the image by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gcloud storage buckets create gs://&lt;bucket_name&gt; \
+    --location=&lt;gcd_region&gt; \
+    --project=&lt;gcd_project_id&gt;</codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;bucket_name&gt;</codeph>
+                    </dt>
+                    <dd>Specifies a unique name for the storage bucket.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;gcd_region&gt;</codeph>
+                    </dt>
+                    <dd>Specifies your GCD region name, such as <codeph>u-germany-northeast1</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;gcd_project_id&gt;</codeph>
+                    </dt>
+                    <dd>Specifies your domain-scoped GCD project ID, such as <codeph>eu0:my-project</codeph>.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+              <note type="note">
+                <p>Cloud Storage in GCD is limited to single-region buckets. The bucket location must match your cluster region.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Upload the RHCOS image to your Cloud Storage bucket by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gcloud storage cp rhcos-&lt;version&gt;-gcp.x86_64.tar.gz \
+    gs://&lt;bucket_name&gt;/ \
+    --project=&lt;gcd_project_id&gt;</codeblock>
+              <p>Replace <codeph>&lt;version&gt;</codeph> with the version you downloaded.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Import the RHCOS image from Cloud Storage to create a Compute Engine image by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gcloud compute images create &lt;image_name&gt; \
+    --source-uri=gs://&lt;bucket_name&gt;/rhcos-&lt;version&gt;-gcp.x86_64.tar.gz \
+    --guest-os-features=GVNIC,UEFI_COMPATIBLE,VIRTIO_SCSI_MULTIQUEUE \
+    --project=&lt;gcd_project_id&gt;</codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;image_name&gt;</codeph>
+                    </dt>
+                    <dd>Specifies a name for the RHCOS image.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>--source-uri</codeph>
+                    </dt>
+                    <dd>Specifies the Cloud Storage URI (<codeph>gs://</codeph>) where the image file was uploaded in the previous step. The <codeph>gs://</codeph> URI must point to the Cloud Storage bucket in your GCD project.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>--guest-os-features</codeph>
+                    </dt>
+                    <dd>Specifies the guest operating system features required for RHCOS images. You must enable the <codeph>GVNIC</codeph>, <codeph>UEFI_COMPATIBLE</codeph>, and <codeph>VIRTIO_SCSI_MULTIQUEUE</codeph> features for proper network, UEFI boot support, and disk I/O performance.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;bucket_name&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the name of the Cloud Storage bucket you created.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;version&gt;</codeph>
+                    </dt>
+                    <dd>Specifies the RHCOS version you downloaded.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;gcd_project_id&gt;</codeph>
+                    </dt>
+                    <dd>Specifies your domain-scoped GCD project ID, such as <codeph>eu0:my-project</codeph>.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Note the image name and project ID. You must specify these values in the <codeph>platform.gcp.defaultMachinePlatform.osImage</codeph> fields of the <codeph>install-config.yaml</codeph> file.</cmd>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

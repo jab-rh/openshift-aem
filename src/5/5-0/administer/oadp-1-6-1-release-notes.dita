@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="oadp-1-6-1-release-notes">
+  <title>OADP 1.6.1 release notes</title>
+  <shortdesc>OpenShift API for Data Protection (OADP) 1.6.1 release notes list resolved and known issues.</shortdesc>
+  <refbody>
+    <section>
+      <p>The following Red Hat Security Advisory (RHSA) is available for OADP 1.6.1:</p>
+      <ul>
+        <li>
+          <xref format="html" href="https://access.redhat.com/errata/RHSA-2026:43692" scope="external">RHSA-2026:43692 - New version of Red Hat OpenShift API for Data Protection</xref>
+        </li>
+      </ul>
+    </section>
+    <section id="resolved-issues-1-6-1">
+      <title>Resolved issues</title>
+      <dl>
+        <dlentry>
+          <dt>OADP CLI no longer exposes the namespace flag for non-admin operations</dt>
+          <dd>
+            <p>Before this update, the OADP command-line interface (CLI) exposed the global <codeph>--namespace</codeph> or <codeph>-n</codeph> flag in the help output of all <codeph>oc oadp nonadmin</codeph> commands, even though non-admin operations do not support namespace selection because of multi-tenancy boundaries. As a consequence, if you specified the namespace flag during a non-admin backup or restore operation, the CLI ignored the provided value and used the active <codeph>oc project</codeph> context instead, potentially creating resources in an unintended namespace.</p>
+            <p>With this update, the <codeph>--namespace</codeph> flag is hidden from all <codeph>oc oadp nonadmin</codeph> subcommands so that it is no longer displayed in the help output and does not accept user input for non-admin operations. As a result, non-admin CLI commands operate correctly only within your current project context, which eliminates the risk of namespace mismatch.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-7955" scope="external">OADP-7955</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Wildcard handling for <codeph>excludedClusterScopedResources</codeph> no longer causes validation failures</dt>
+          <dd>
+            <p>Before this update, the OADP Operator incorrectly appended default resources to <codeph>excludedClusterScopedResources</codeph> in the <codeph>NonAdminBackup</codeph> custom resource (CR) when a wildcard (<codeph>*</codeph>) was present. As a consequence, <codeph>FailedValidation</codeph> errors occurred when you excluded all cluster-scoped resources. With this update, the Operator correctly handles the wildcard without appending default resources. As a result, validation failures no longer occur when you use a wildcard to exclude cluster-scoped resources.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-7897" scope="external">OADP-7897</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt><codeph>VolumePolicy</codeph> support for phase conditions to allow skipping PVCs</dt>
+          <dd>
+            <p>Before this update, OADP volume policies lacked the capability to evaluate and filter persistent volume claims (PVCs) based on their lifecycle status phase. As a consequence, backups could trigger unwanted warnings or errors for unbound or pending PVCs that you excluded, such as in scaled-down serverless environments.</p>
+            <p>With this update, volume policy actions have been improved to natively support the phase condition of PVCs. As a result, you can define custom volume policies in your <codeph>ConfigMap</codeph> object to automatically skip pending or unbound PVCs during backup operations. For example:</p>
+            <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: volume-policy
+  namespace: velero
+data:
+  policy.yaml: |
+    version: v1
+    volumePolicies:
+    - conditions:
+        pvcPhase: ["Pending", "Lost"]
+      action:
+        type: skip</codeblock>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-6428" scope="external">OADP-6428</xref>
+            </p>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="known-issues-1-6-1">
+      <title>Known issues</title>
+      <dl>
+        <dlentry>
+          <dt><codeph>CloudStorage</codeph> bucket creation fails on {GCP} with WIF authentication</dt>
+          <dd>
+            <p>When you configure <codeph>CloudStorage</codeph> on OpenShift clusters on {GCP} by using Workload Identity Federation (WIF) authentication, the <codeph>CloudStorage</codeph> resource fails to detect that a {GCP} bucket does not exist. As a consequence, the resource returns a <codeph>BucketCheckError</codeph> condition and prevents automatic bucket creation.</p>
+            <p>To work around this problem, use an existing {GCP} bucket when configuring <codeph>CloudStorage</codeph> on OpenShift clusters on {GCP} using Workload Identity Federation (WIF) authentication. As a result, the controller skips bucket creation and proceeds with the existing bucket for backup storage.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-8085" scope="external">OADP-8085</xref>
+            </p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Non-admin backups of ODF encrypted volumes fail with OADP</dt>
+          <dd>
+            <p>When the OADP Data Mover backs up an encrypted Red Hat OpenShift Data Foundation (ODF) volume, it creates a temporary persistent volume claim (PVC) in the <codeph>openshift-adp</codeph> namespace. The ceph-csi driver then attempts to fetch the <codeph>ceph-csi-kms-token</codeph> secret from the <codeph>openshift-adp</codeph> namespace instead of the original application namespace that contains the secret. As a consequence, the <codeph>NonAdminBackup</codeph> custom resource (CR) fails with an error similar to the following output:</p>
+            <codeblock>openshift-adp   2h11m       Warning   ProvisioningFailed     persistentvolumeclaim/NAMESPACE-rh-cf00000c-0000-0000-0000-22abf391t6dr   failed to provision volume with StorageClass "ocs-storagecluster-ceph-rbd-encrypted": rpc error: code = InvalidArgument desc = invalid encryption kms configuration: failed fetching token from openshift-adp/ceph-csi-kms-token: secrets "ceph-csi-kms-token" not found</codeblock>
+            <p>To work around this problem, copy <codeph>ceph-csi-kms-token</codeph> and the associated Key Management Service (KMS) config map from the application namespace to <codeph>openshift-adp</codeph> before running the backup. As a result, the ceph-csi driver can locate the encryption credentials and the backup completes successfully.</p>
+            <p>
+              <xref format="html" href="https://redhat.atlassian.net/browse/OADP-7972" scope="external">OADP-7972</xref>
+            </p>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+  </refbody>
+</reference>

@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-cp-metrics-forwarding-migrate">
+  <title>Migrate from annotation-based to API-based metrics forwarding</title>
+  <shortdesc>To preserve metrics forwarding continuity, you can migrate hosted clusters from the deprecated <codeph>hypershift.openshift.io/enable-metrics-forwarding</codeph> annotation to the <codeph>spec.monitoring.metricsForwarding</codeph> field on the <codeph>HostedCluster</codeph> API.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>One or more hosted clusters use the <codeph>hypershift.openshift.io/enable-metrics-forwarding: "true"</codeph> annotation.</li>
+        <li>You have cluster administrator access to the management cluster.</li>
+        <li>You are running OpenShift Container Platform 4.22.8 or later.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The spec field takes precedence as soon as it is set, and the annotation remains in place until you remove it.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Identify which hosted clusters have the annotation set by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get hostedclusters -A -o jsonpath='{range .items[*]}{.metadata.namespace}{"\t"}{.metadata.name}{"\t"}{.metadata.annotations.hypershift\.openshift\.io/enable-metrics-forwarding}{"\n"}{end}'</codeblock>
+          <p>The output lists namespace, name, and annotation value for each hosted cluster. Clusters that show <codeph>true</codeph> in the third column require migration.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Determine the metrics set value to use for each cluster.
+</cmd>
+        <info>
+          <p>The annotation enables forwarding but does not specify a metrics set. The HyperShift Operator uses the global <codeph>METRICS_SET</codeph> environment variable as the source.</p>
+          <p>Check the global <codeph>METRICS_SET</codeph> value by entering the following command:</p>
+          <codeblock outputclass="language-terminal">$ oc get deployment -n hypershift operator \
+  -o jsonpath='{.spec.template.spec.containers[?(@.name=="operator")].env[?(@.name=="METRICS_SET")].value}'</codeblock>
+          <p>In the command, <codeph>hypershift</codeph> is the namespace where the HyperShift Operator is typically installed, and <codeph>operator</codeph> is the standard deployment name. These values might differ in non-standard installations.</p>
+          <p>Note the returned value. This value is the metrics set that the annotated clusters currently use. Map the value to the <codeph>MetricsSet</codeph> enum: <codeph>Telemetry</codeph>, <codeph>SRE</codeph>, or <codeph>All</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>For each cluster that requires migration, set <codeph>spec.monitoring.metricsForwarding</codeph> by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch hostedcluster -n &lt;hosted_cluster_namespace&gt; &lt;hosted_cluster_name&gt; \
+  --type merge \
+  -p '{"spec":{"monitoring":{"metricsForwarding":{"mode":"Forward","metricsSet":"&lt;metrics_set&gt;"}}}}'</codeblock>
+          <p>Replace <codeph>&lt;hosted_cluster_namespace&gt;</codeph> with the namespace of the hosted cluster, <codeph>&lt;hosted_cluster_name&gt;</codeph> with the name of the hosted cluster, and <codeph>&lt;metrics_set&gt;</codeph> with the value you identified in the previous step.</p>
+          <p>As soon as the spec field is set, it takes precedence over the annotation. Metrics forwarding continues without interruption.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that metrics forwarding remains active after the patch.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Confirm the <codeph>metrics-proxy</codeph> deployment in the hosted control plane namespace is healthy by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get deployment metrics-proxy -n &lt;hcp_namespace&gt;</codeblock>
+              <p>Replace <codeph>&lt;hcp_namespace&gt;</codeph> with the hosted control plane namespace, which follows the format <codeph>&lt;hosted_cluster_namespace&gt;-&lt;hosted_cluster_name&gt;</codeph>, with any dots in the cluster name replaced by dashes.</p>
+              <p>The <codeph>READY</codeph> column shows <codeph>2/2</codeph>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Confirm the <codeph>control-plane-metrics-forwarder</codeph> deployment in the hosted cluster is healthy by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get deployment -n openshift-monitoring control-plane-metrics-forwarder \
+  --kubeconfig &lt;hosted_cluster_kubeconfig&gt;</codeblock>
+              <p>The <codeph>READY</codeph> column shows <codeph>1/1</codeph>.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Optional: After confirming that forwarding is active through the spec field, remove the now-redundant annotation by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc annotate hostedcluster -n &lt;hosted_cluster_namespace&gt; &lt;hosted_cluster_name&gt; \
+  hypershift.openshift.io/enable-metrics-forwarding-</codeblock>
+          <p>This step is safe because the spec field is now authoritative. Removing the annotation has no effect on metrics forwarding behavior.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>After you migrate all clusters, verify that no remaining clusters use the deprecated annotation by re-running the identification command in step 1 and confirming that the output is empty.</li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

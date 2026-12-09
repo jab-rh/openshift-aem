@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="upi-provisioning-new-hosts-in-a-upi-cluster">
+  <title>Provisioning new hosts in a user-provisioned cluster by using the BMO</title>
+  <shortdesc>You can use the Bare Metal Operator (BMO) to provision bare-metal hosts in a user-provisioned cluster by creating a <codeph>BareMetalHost</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You created a user-provisioned bare-metal cluster.</li>
+        <li>You have baseboard management controller (BMC) access to the hosts.</li>
+        <li>You deployed a provisioning service in the cluster by creating a <codeph>Provisioning</codeph> CR.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>Provisioning bare-metal hosts to the cluster by using the BMO sets the <codeph>spec.externallyProvisioned</codeph> specification in the <codeph>BareMetalHost</codeph> custom resource to <codeph>false</codeph> by default. Do not set the <codeph>spec.externallyProvisioned</codeph> specification to <codeph>true</codeph>, because this setting results in unexpected behavior.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a configuration file for the bare-metal node. Depending if you use either a static configuration or a DHCP server, choose one of the following example <codeph>bmh.yaml</codeph> files and configure it to your needs by replacing values in the YAML to match your environment:
+</cmd>
+        <info>
+          <ul>
+            <li>To deploy with a static configuration, create the following <codeph>bmh.yaml</codeph> file:
+<codeblock outputclass="language-yaml">---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: openshift-worker-&lt;num&gt;-network-config-secret
+  namespace: openshift-machine-api
+type: Opaque
+stringData:
+  nmstate: |
+    interfaces:
+    - name: &lt;nic1_name&gt;
+      type: ethernet
+      state: up
+      ipv4:
+        address:
+        - ip: &lt;ip_address&gt;
+          prefix-length: 24
+        enabled: true
+    dns-resolver:
+      config:
+        server:
+        - &lt;dns_ip_address&gt;
+    routes:
+      config:
+      - destination: 0.0.0.0/0
+        next-hop-address: &lt;next_hop_ip_address&gt;
+        next-hop-interface: &lt;next_hop_nic1_name&gt;
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: openshift-worker-&lt;num&gt;-bmc-secret
+  namespace: openshift-machine-api
+type: Opaque
+data:
+  username: &lt;base64_of_uid&gt;
+  password: &lt;base64_of_pwd&gt;
+---
+apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: openshift-worker-&lt;num&gt;
+  namespace: openshift-machine-api
+spec:
+  online: true
+  bootMACAddress: &lt;nic1_mac_address&gt;
+  bmc:
+    address: &lt;protocol&gt;://&lt;bmc_url&gt;
+    credentialsName: openshift-worker-&lt;num&gt;-bmc-secret
+    disableCertificateVerification: false
+  customDeploy:
+    method: install_coreos
+  userData:
+    name: worker-user-data-managed
+    namespace: openshift-machine-api
+  rootDeviceHints:
+    deviceName: &lt;root_device_hint&gt;
+  preprovisioningNetworkDataName: openshift-worker-&lt;num&gt;-network-config-secret</codeblock><p>where:</p><dl><dlentry><dt><codeph>metadata.name</codeph></dt><dd>Specifies the unique compute node number. Replace all instances of <codeph>&lt;num&gt;</codeph> with a unique compute node number for the bare-metal nodes in the <codeph>name</codeph>, <codeph>credentialsName</codeph>, and <codeph>preprovisioningNetworkDataName</codeph> fields.</dd></dlentry><dlentry><dt><codeph>stringData.nmstate</codeph></dt><dd>Specifies the NMState YAML syntax to configure the host interfaces. To configure the network interface for a newly created node, specify the name of the secret that has the network configuration. Follow the <codeph>nmstate</codeph> syntax to define the network configuration for your node. See "Preparing the bare-metal node" for details on configuring NMState syntax.</dd></dlentry><dlentry><dt><codeph>stringData.nmstate.interfaces</codeph></dt><dd>Specifies the network interfaces. If you have configured the network interface with <codeph>nmstate</codeph>, and you want to disable an interface, set <codeph>state: up</codeph> with the IP addresses set to <codeph>enabled: false</codeph>. This field is optional.</dd></dlentry><dlentry><dt><codeph>stringData.nmstate.interfaces[].name</codeph></dt><dd>Specifies the name of the bare-metal node’s first network interface controller (NIC). Replace <codeph>&lt;nic1_name&gt;</codeph> with the NIC name.</dd></dlentry><dlentry><dt><codeph>stringData.nmstate.interfaces[].ipv4.address[].ip</codeph></dt><dd>Specifies the IP address of the bare-metal node’s NIC. Replace <codeph>&lt;ip_address&gt;</codeph> with the IP address.</dd></dlentry><dlentry><dt><codeph>stringData.nmstate.dns-resolver.config.server[]</codeph></dt><dd>Specifies the IP address of the bare-metal node’s DNS resolver. Replace <codeph>&lt;dns_ip_address&gt;</codeph> with the DNS server IP address.</dd></dlentry><dlentry><dt><codeph>stringData.nmstate.routes.config[].next-hop-address</codeph></dt><dd>Specifies the IP address of the bare-metal node’s external gateway. Replace <codeph>&lt;next_hop_ip_address&gt;</codeph> with the gateway IP address.</dd></dlentry><dlentry><dt><codeph>stringData.nmstate.routes.config[].next-hop-interface</codeph></dt><dd>Specifies the name of the bare-metal node’s external gateway interface. Replace <codeph>&lt;next_hop_nic1_name&gt;</codeph> with the interface name.</dd></dlentry><dlentry><dt><codeph>data.username</codeph></dt><dd>Specifies the base64-encoded credentials for the BMC Secret. Replace <codeph>&lt;base64_of_uid&gt;</codeph> and <codeph>&lt;base64_of_pwd&gt;</codeph> with the base64 string of the user name and password.</dd></dlentry><dlentry><dt><codeph>spec.bootMACAddress</codeph></dt><dd>Specifies the MAC address of the bare-metal node’s first NIC. See the "BMC addressing" section for additional BMC configuration options.</dd></dlentry><dlentry><dt><codeph>spec.bmc.address</codeph></dt><dd>Specifies the BMC address. Replace <codeph>&lt;protocol&gt;</codeph> with the BMC protocol, such as IPMI, Redfish, or others. Replace <codeph>&lt;bmc_url&gt;</codeph> with the URL of the bare-metal node’s baseboard management controller.</dd></dlentry><dlentry><dt><codeph>spec.rootDeviceHints.deviceName</codeph></dt><dd>Specifies the root device hint path. Replace <codeph>&lt;root_device_hint&gt;</codeph> with a device path when specifying a root device hint. See "Root device hints" for additional details. This field is optional.</dd></dlentry></dl></li>
+            <li>When configuring the network interface with a static configuration by using <codeph>nmstate</codeph>, set <codeph>state: up</codeph> with the IP addresses set to <codeph>enabled: false</codeph>:
+<codeblock outputclass="language-yaml">---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: openshift-worker-&lt;num&gt;-network-config-secret
+  namespace: openshift-machine-api
+ # ...
+interfaces:
+  - name: &lt;nic_name&gt;
+    type: ethernet
+    state: up
+    ipv4:
+      enabled: false
+    ipv6:
+      enabled: false
+# ...</codeblock></li>
+            <li>To deploy with a DHCP configuration, create the following <codeph>bmh.yaml</codeph> file:
+<codeblock outputclass="language-yaml">---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: openshift-worker-&lt;num&gt;-bmc-secret
+  namespace: openshift-machine-api
+type: Opaque
+data:
+  username: &lt;base64_of_uid&gt;
+  password: &lt;base64_of_pwd&gt;
+---
+apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: openshift-worker-&lt;num&gt;
+  namespace: openshift-machine-api
+spec:
+  online: true
+  bootMACAddress: &lt;nic1_mac_address&gt;
+  bmc:
+    address: &lt;protocol&gt;://&lt;bmc_url&gt;
+    credentialsName: openshift-worker-&lt;num&gt;-bmc
+    disableCertificateVerification: false
+  customDeploy:
+    method: install_coreos
+  userData:
+    name: worker-user-data-managed
+    namespace: openshift-machine-api
+  rootDeviceHints:
+    deviceName: &lt;root_device_hint&gt;</codeblock><p>where:</p><dl><dlentry><dt><codeph>metadata.name</codeph></dt><dd>Specifies the BMC Secret name. Replace <codeph>&lt;num&gt;</codeph> with a unique compute node number for the bare-metal nodes in the <codeph>name</codeph> and <codeph>credentialsName</codeph> fields.</dd></dlentry><dlentry><dt><codeph>data.username</codeph></dt><dd>Specifies the base64-encoded credentials. Replace <codeph>&lt;base64_of_uid&gt;</codeph> and <codeph>&lt;base64_of_pwd&gt;</codeph> with the base64 string of the user name and password.</dd></dlentry><dlentry><dt><codeph>spec.bootMACAddress</codeph></dt><dd>Specifies the MAC address of the bare-metal node’s first NIC. See the "BMC addressing" section for additional BMC configuration options.</dd></dlentry><dlentry><dt><codeph>spec.bmc.address</codeph></dt><dd>Specifies the BMC address. Replace <codeph>&lt;protocol&gt;</codeph> with the BMC protocol, such as IPMI, Redfish, or others. Replace <codeph>&lt;bmc_url&gt;</codeph> with the URL of the bare-metal node’s baseboard management controller.</dd></dlentry><dlentry><dt><codeph>spec.rootDeviceHints.deviceName</codeph></dt><dd><p>Specifies the root device hint path. Replace <codeph>&lt;root_device_hint&gt;</codeph> with a device path when specifying a root device hint. See "Root device hints" for additional details. This field is optional.</p><note type="important"><p>If the MAC address of an existing bare-metal node matches the MAC address of the bare-metal host that you are attempting to provision, then the installation will fail. If the host enrollment, inspection, cleaning, or other steps fail, the Bare Metal Operator retries the installation continuously. See "Diagnosing a duplicate MAC address when provisioning a new host in the cluster" for additional details.</p></note></dd></dlentry></dl></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the bare-metal node by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f bmh.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">secret/openshift-worker-&lt;num&gt;-network-config-secret created
+secret/openshift-worker-&lt;num&gt;-bmc-secret created
+baremetalhost.metal3.io/openshift-worker-&lt;num&gt; created</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Inspect the bare-metal node by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-machine-api get bmh openshift-worker-&lt;num&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>&lt;num&gt;</dt>
+              <dd>
+                <p>Specifies the compute node number.</p>
+                <p>
+                  <b>Example output</b>
+                </p>
+                <codeblock outputclass="language-terminal">NAME                    STATE       CONSUMER   ONLINE   ERROR
+openshift-worker-&lt;num&gt;  provisioned true</codeblock>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Approve all certificate signing requests (CSRs).
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Get the list of pending CSRs by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get csr</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME        AGE   SIGNERNAME                                    REQUESTOR                                         REQUESTEDDURATION CONDITION
+csr-gfm9f   33s   kubernetes.io/kube-apiserver-client-kubelet   system:serviceaccount:openshift-machine-config-o
+perator:node-bootstrapper   &lt;none&gt;              Pending</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Approve the CSR by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm certificate approve &lt;csr_name&gt;</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">certificatesigningrequest.certificates.k8s.io/&lt;csr_name&gt; approved</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the node is ready by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nodes</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME        STATUS   ROLES           AGE     VERSION
+app1        Ready    worker          47s     v1.24.0+dc5a2fd
+controller1 Ready    master,worker   2d22h   v1.24.0+dc5a2fd</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

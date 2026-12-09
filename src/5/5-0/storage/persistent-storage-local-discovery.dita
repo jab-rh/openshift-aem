@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="local-storage-discovery">
+  <title>Automating discovery and provisioning for local storage devices</title>
+  <shortdesc>Automate local storage discovery and provisioning using the Local Storage Operator (LSO) to simplify installation when dynamic provisioning is not available, such as with bare metal, VMware vSphere, or Amazon Web Services (AWS) instances with attached devices.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have cluster administrator permissions.</li>
+        <li>You have installed the LSO.</li>
+        <li>You have attached local disks to OpenShift Container Platform nodes.</li>
+        <li>You have access to the OpenShift Container Platform web console and the <codeph>oc</codeph> command-line interface (CLI).</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Automatic discovery and provisioning is a Technology Preview feature only.</p>
+      <note type="important">
+        <p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p>
+        <p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p>
+      </note>
+      <note type="important">
+        <p>Automatic discovery and provisioning is fully supported when used to deploy Red Hat OpenShift Data Foundation on-premise or with platform-agnostic deployment.</p>
+      </note>
+      <p>Use the following procedure to automatically discover local devices, and to automatically provision local volumes for selected devices.</p>
+      <note type="warning">
+        <p>Use the <codeph>LocalVolumeSet</codeph> object with caution. When you automatically provision persistent volumes (PVs) from local disks, the local PVs might claim all devices that match. If you are using a <codeph>LocalVolumeSet</codeph> object, make sure the LSO is the only entity managing local devices on the node. Creating multiple instances of a <codeph>LocalVolumeSet</codeph> that target a node more than once is not supported.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Enable automatic discovery of local devices from the OpenShift Container Platform web console:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Click <b>Ecosystem</b> → <b>Installed Operators</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>In the <codeph>openshift-local-storage</codeph> namespace, click <b>Local Storage</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Click the <b>Local Volume Discovery</b> tab.</cmd>
+          </substep>
+          <substep>
+            <cmd>Click <b>Create Local Volume Discovery</b> and then select either <b>Form view</b> or <b>YAML view</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Configure the <codeph>LocalVolumeDiscovery</codeph> object parameters.</cmd>
+          </substep>
+          <substep>
+            <cmd>Click <b>Create</b>.
+</cmd>
+            <info>
+              <p>The LSO creates a local volume discovery instance named <codeph>auto-discover-devices</codeph>.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Display a continuous list of available devices on a node:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Log in to the OpenShift Container Platform web console.</cmd>
+          </substep>
+          <substep>
+            <cmd>Click <b>Compute</b> → <b>Nodes</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Click the node name that you want to open. The "Node Details" page is displayed.</cmd>
+          </substep>
+          <substep>
+            <cmd>Click the <b>Disks</b> tab to display the list of the selected devices.
+</cmd>
+            <info>
+              <p>The device list updates continuously as local disks are added or removed. You can filter the devices by name, status, type, model, capacity, and mode.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Automatically provision local volumes for the discovered devices from the OpenShift Container Platform web console:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Click <b>Ecosystem</b> → <b>Installed Operators</b> and select <b>Local Storage</b> from the list of Operators.</cmd>
+          </substep>
+          <substep>
+            <cmd>Click <b>Local Volume Set</b> → <b>Create Local Volume Set</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Enter a volume set name and a storage class name.</cmd>
+          </substep>
+          <substep>
+            <cmd>Click <b>All nodes</b> or <b>Select nodes</b> to apply filters accordingly.
+</cmd>
+            <info>
+              <note type="note">
+                <p>Only worker nodes are available, regardless of whether you filter using <b>All nodes</b> or <b>Select nodes</b>.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Select the disk type, mode, size, and limit that you want to apply to the local volume set, and then click <b>Create</b>.
+</cmd>
+            <info>
+              <p>A message is displayed after several minutes, indicating that the "Operator reconciled successfully."</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Alternatively, provision local volumes for the discovered devices from the CLI:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create an object YAML file to define the local volume set, such as <codeph>local-volume-set.yaml</codeph>, as shown in the following example:
+</cmd>
+            <info>
+              <p>
+                <b>Example local volume set YAML file</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: local.storage.openshift.io/v1alpha1
+kind: LocalVolumeSet
+metadata:
+  name: example-autodetect
+spec:
+  nodeSelector:
+    nodeSelectorTerms:
+      - matchExpressions:
+          - key: kubernetes.io/hostname
+            operator: In
+            values:
+              - worker-0
+              - worker-1
+  storageClassName: local-sc
+  volumeMode: Filesystem
+  fsType: ext4
+  maxDeviceCount: 10
+  deviceInclusionSpec:
+    deviceTypes:
+      - disk
+      - part
+    deviceMechanicalProperties:
+      - NonRotational
+    minSize: 10G
+    maxSize: 100G
+    models:
+      - SAMSUNG
+      - Crucial_CT525MX3
+    vendors:
+      - ATA
+      - ST2000LM</codeblock>
+              <ul>
+                <li><codeph>spec.storageClassName</codeph>: Determines the storage class that is created for persistent volumes that are provisioned from discovered devices. The LSO automatically creates the storage class if it does not exist. Be sure to use a storage class that uniquely identifies this set of local volumes.</li>
+                <li><codeph>spec.deviceInclusionSpec.deviceTypes</codeph>: When using the local volume set feature, the LSO does not support the use of logical volume management (LVM) devices.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the local volume set object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f local-volume-set.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the local persistent volumes were dynamically provisioned based on the storage class:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get pv</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                CAPACITY   ACCESS MODES   RECLAIM POLICY   STATUS      CLAIM   STORAGECLASS   REASON   AGE
+local-pv-1cec77cf   100Gi      RWO            Delete           Available           local-sc                88m
+local-pv-2ef7cd2a   100Gi      RWO            Delete           Available           local-sc                82m
+local-pv-3fa1c73    100Gi      RWO            Delete           Available           local-sc                48m</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <postreq>
+      <p>Results are deleted after they are removed from the node. Symlinks must be manually removed.</p>
+    </postreq>
+  </taskbody>
+</task>

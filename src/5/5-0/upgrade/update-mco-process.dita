@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="mco-update-process">
+  <title>Understanding how the Machine Config Operator updates nodes</title>
+  <shortdesc>The Machine Config Operator (MCO) applies a new machine configuration to each control plane node and compute node. During the machine configuration update, control plane nodes and compute nodes are organized into their own machine config pools, where the pools of machines are updated in parallel.</shortdesc>
+  <conbody>
+    <p>The <codeph>.spec.maxUnavailable</codeph> parameter, which has a default value of <codeph>1</codeph>, determines how many nodes in a machine config pool can simultaneously undergo the update process.</p>
+    <note type="warning">
+      <p>The default setting for <codeph>maxUnavailable</codeph> is <codeph>1</codeph> for all the machine config pools in OpenShift Container Platform. It is recommended to not change this value and update one control plane node at a time. Do not change this value to <codeph>3</codeph> for the control plane pool.</p>
+    </note>
+    <p>When the machine configuration update process begins, the MCO checks the amount of currently unavailable nodes in a pool. If there are fewer unavailable nodes than the value of <codeph>.spec.maxUnavailable</codeph>, the MCO initiates the following sequence of actions on available nodes in the pool:</p>
+    <ol>
+      <li>Cordon and drain the node
+<note type="note"><p>When a node is cordoned, workloads cannot be scheduled to it.</p></note></li>
+      <li>Update the system configuration and operating system (OS) of the node</li>
+      <li>Reboot the node</li>
+      <li>Uncordon the node</li>
+    </ol>
+    <p>A node undergoing this process is unavailable until it is uncordoned and workloads can be scheduled to it again. The MCO begins updating nodes until the number of unavailable nodes is equal to the value of <codeph>.spec.maxUnavailable</codeph>.</p>
+    <p>As a node completes its update and becomes available, the number of unavailable nodes in the machine config pool is once again fewer than <codeph>.spec.maxUnavailable</codeph>. If there are remaining nodes that need to be updated, the MCO initiates the update process on a node until the <codeph>.spec.maxUnavailable</codeph> limit is once again reached. This process repeats until each control plane node and compute node has been updated.</p>
+    <p>The following example workflow describes how this process might occur in a machine config pool with 5 nodes, where <codeph>.spec.maxUnavailable</codeph> is 3 and all nodes are initially available:</p>
+    <ol>
+      <li>The MCO cordons nodes 1, 2, and 3, and begins to drain them.</li>
+      <li>Node 2 finishes draining, reboots, and becomes available again. The MCO cordons node 4 and begins draining it.</li>
+      <li>Node 1 finishes draining, reboots, and becomes available again. The MCO cordons node 5 and begins draining it.</li>
+      <li>Node 3 finishes draining, reboots, and becomes available again.</li>
+      <li>Node 5 finishes draining, reboots, and becomes available again.</li>
+      <li>Node 4 finishes draining, reboots, and becomes available again.</li>
+    </ol>
+    <p>Because the update process for each node is independent of other nodes, some nodes in the example above finish their update out of the order in which they were cordoned by the MCO.</p>
+    <p>You can check the status of the machine configuration update by running the following command:</p>
+    <codeblock outputclass="language-terminal">$ oc get mcp</codeblock>
+    <p>
+      <b>Example output</b>
+    </p>
+    <codeblock outputclass="language-terminal">NAME         CONFIG                                                 UPDATED   UPDATING   DEGRADED   MACHINECOUNT   READYMACHINECOUNT   UPDATEDMACHINECOUNT   DEGRADEDMACHINECOUNT   AGE
+master       rendered-master-acd1358917e9f98cbdb599aea622d78b       True      False      False      3              3                   3                     0                      22h
+worker       rendered-worker-1d871ac76e1951d32b2fe92369879826       False     True       False      2              1                   1                     0                      22h</codeblock>
+  </conbody>
+</concept>

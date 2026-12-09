@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-metallb-configure-BGP-advertisement-community-alias">
+  <title>Configure MetalLB with a BGP advertisement and community alias</title>
+  <shortdesc>To advertise an <codeph>IPAddressPool</codeph> by using the BGP protocol, configure MetalLB with a community alias. This configuration sets the alias to the numeric value of the <codeph>NO_ADVERTISE</codeph> community.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>)</li>
+        <li>Log in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>In the following example, the peer BGP router <codeph>doc-example-peer-community</codeph> receives one <codeph>203.0.113.200/32</codeph> route and one <codeph>fc00:f853:ccd:e799::1/128</codeph> route for each load-balancer IP address that MetalLB assigns to a service. A community alias is configured with the <codeph>NO_ADVERTISE</codeph> community.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an IP address pool.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file, such as <codeph>ipaddresspool.yaml</codeph>, with content like the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  namespace: metallb-system
+  name: doc-example-bgp-community
+spec:
+  addresses:
+    - 203.0.113.200/30
+    - fc00:f853:ccd:e799::/124</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration for the IP address pool:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f ipaddresspool.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a community alias named <codeph>community1</codeph>.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: Community
+metadata:
+  name: community1
+  namespace: metallb-system
+spec:
+  communities:
+    - name: NO_ADVERTISE
+      value: '65535:65282'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a BGP peer named <codeph>doc-example-bgp-peer</codeph>.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file, such as <codeph>bgppeer.yaml</codeph>, with content like the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta2
+kind: BGPPeer
+metadata:
+  namespace: metallb-system
+  name: doc-example-bgp-peer
+spec:
+  peerAddress: 10.0.0.1
+  peerASN: 64501
+  myASN: 64500
+  routerID: 10.10.10.10</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration for the BGP peer:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f bgppeer.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a BGP advertisement with the community alias.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file, such as <codeph>bgpadvertisement.yaml</codeph>, with content like the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: BGPAdvertisement
+metadata:
+  name: bgp-community-sample
+  namespace: metallb-system
+spec:
+  aggregationLength: 32
+  aggregationLengthV6: 128
+  communities:
+    - NO_ADVERTISE
+  ipAddressPools:
+    - doc-example-bgp-community
+  peers:
+    - doc-example-peer</codeblock>
+              <p>where:</p>
+              <p><codeph>NO_ADVERTISE</codeph>: Specifies the <codeph>CommunityAlias.name</codeph> here and not the community custom resource (CR) name.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f bgpadvertisement.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

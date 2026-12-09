@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="tls-profiles-kubernetes-configuring">
+  <title>Configure the TLS security profile for the control plane</title>
+  <shortdesc>To configure a TLS security profile for the control plane, edit the <codeph>APIServer</codeph> custom resource (CR) to specify a predefined or custom TLS security profile.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Setting the TLS security profile in the <codeph>APIServer</codeph> CR propagates the setting to the following control plane components:</p>
+      <ul>
+        <li>Kubernetes API server</li>
+        <li>Kubernetes controller manager</li>
+        <li>Kubernetes scheduler</li>
+        <li>OpenShift API server</li>
+        <li>OpenShift OAuth API server</li>
+        <li>OpenShift OAuth server</li>
+        <li>etcd</li>
+        <li>Machine Config Operator</li>
+        <li>Machine Config Server</li>
+      </ul>
+      <note type="note">
+        <p>The default TLS security profile for the Ingress Controller is based on the TLS security profile set for the API server.</p>
+      </note>
+      <p>If a TLS security profile is not configured, the default TLS security profile is <codeph>Intermediate</codeph>.</p>
+      <p>The following YAML is a sample <codeph>APIServer</codeph> CR that configures the <codeph>Old</codeph> TLS security profile.</p>
+      <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: APIServer
+ ...
+spec:
+  tlsSecurityProfile:
+    old: {}
+    type: Old
+ ...</codeblock>
+      <p>The TLS security profile defines the minimum TLS version and the TLS ciphers required to communicate with the control plane components.</p>
+      <p>You can see the configured TLS security profile in the <codeph>APIServer</codeph> custom resource (CR) under <codeph>Spec.Tls Security Profile</codeph>. For the <codeph>Custom</codeph> TLS security profile, the specific ciphers and minimum TLS version are listed.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Edit the default <codeph>APIServer</codeph> CR to configure the TLS security profile:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit APIServer cluster</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the <codeph>spec.tlsSecurityProfile</codeph> field:
+</cmd>
+        <info>
+          <p>
+            <b>Sample <codeph>APIServer</codeph> CR for a <codeph>Custom</codeph> profile</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: APIServer
+metadata:
+  name: cluster
+spec:
+  tlsSecurityProfile:
+    type: Custom
+    custom:
+      ciphers:
+      - ECDHE-ECDSA-CHACHA20-POLY1305
+      - ECDHE-RSA-CHACHA20-POLY1305
+      - ECDHE-RSA-AES128-GCM-SHA256
+      - ECDHE-ECDSA-AES128-GCM-SHA256
+      minTLSVersion: VersionTLS11</codeblock>
+          <ul>
+            <li>Specify the value for the <codeph>spec.tlsSecurityProfile.type</codeph> parameter. The TLS security profile types are <codeph>Old</codeph>, <codeph>Intermediate</codeph>, or <codeph>Custom</codeph>. The default type is <codeph>Intermediate</codeph>.</li>
+            <li>Specify the appropriate field for the selected <codeph>spec.tlsSecurityProfile</codeph>. The fields are <codeph>old: {}</codeph>, <codeph>intermediate: {}</codeph>, <codeph>modern: {}</codeph>, or <codeph>custom:</codeph>.</li>
+            <li>For the <codeph>custom</codeph> type, specify a list of TLS ciphers and the minimum accepted TLS version.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the file to apply the changes.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the TLS security profile is set in the <codeph>APIServer</codeph> CR:
+<codeblock outputclass="language-terminal">$ oc describe apiserver cluster</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Name:         cluster
+Namespace:
+ ...
+API Version:  config.openshift.io/v1
+Kind:         APIServer
+ ...
+Spec:
+  Audit:
+    Profile:  Default
+  Tls Security Profile:
+    Custom:
+      Ciphers:
+        ECDHE-ECDSA-CHACHA20-POLY1305
+        ECDHE-RSA-CHACHA20-POLY1305
+        ECDHE-RSA-AES128-GCM-SHA256
+        ECDHE-ECDSA-AES128-GCM-SHA256
+      Min TLS Version:  VersionTLS11
+    Type:               Custom
+ ...</codeblock></li>
+        <li>Verify that the TLS security profile is set in the <codeph>etcd</codeph> CR:
+<codeblock outputclass="language-terminal">$ oc describe etcd cluster</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Name:         cluster
+Namespace:
+ ...
+API Version:  operator.openshift.io/v1
+Kind:         Etcd
+ ...
+Spec:
+  Log Level:         Normal
+  Management State:  Managed
+  Observed Config:
+    Serving Info:
+      Cipher Suites:
+        TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+        TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+        TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+        TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+        TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
+        TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
+      Min TLS Version:           VersionTLS12
+ ...</codeblock></li>
+        <li>Verify that the TLS security profile is set in the Machine Config Server pod:
+<codeblock outputclass="language-terminal">$ oc logs machine-config-server-5msdv -n openshift-machine-config-operator</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal"># ...
+I0905 13:48:36.968688       1 start.go:51] Launching server with tls min version: VersionTLS12 &amp; cipher suites [TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384 TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256]
+# ...</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

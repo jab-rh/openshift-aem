@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="node-tuning-hosted-cluster">
+  <title>Configure node tuning in a hosted cluster</title>
+  <shortdesc>To set node-level tuning on the nodes in your hosted cluster, you can use the Node Tuning Operator. In hosted control planes, you can configure node tuning by creating config maps that contain <codeph>Tuned</codeph> objects and referencing those config maps in your node pools.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Create a config map that contains a valid tuned manifest, and reference the manifest in a node pool. In the following example, a <codeph>Tuned</codeph> manifest defines a profile that sets <codeph>vm.dirty_ratio</codeph> to 55 on nodes that contain the <codeph>tuned-1-node-label</codeph> node label with any value. Save the following <codeph>ConfigMap</codeph> manifest in a file named <codeph>tuned-1.yaml</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: tuned-1
+      namespace: clusters
+    data:
+      tuning: |
+        apiVersion: tuned.openshift.io/v1
+        kind: Tuned
+        metadata:
+          name: tuned-1
+          namespace: openshift-cluster-node-tuning-operator
+        spec:
+          profile:
+          - data: |
+              [main]
+              summary=Custom OpenShift profile
+              include=openshift-node
+              [sysctl]
+              vm.dirty_ratio="55"
+            name: tuned-1-profile
+          recommend:
+          - priority: 20
+            profile: tuned-1-profile</codeblock>
+          <note type="note">
+            <p>If you do not add any labels to an entry in the <codeph>spec.recommend</codeph> section of the Tuned spec, node-pool-based matching is assumed, so the highest priority profile in the <codeph>spec.recommend</codeph> section is applied to nodes in the pool. Although you can achieve more fine-grained node-label-based matching by setting a label value in the Tuned <codeph>.spec.recommend.match</codeph> section, node labels will not persist during an upgrade unless you set the <codeph>.spec.management.upgradeType</codeph> value of the node pool to <codeph>InPlace</codeph>.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ConfigMap</codeph> object in the management cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig="$MGMT_KUBECONFIG" create -f tuned-1.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Reference the <codeph>ConfigMap</codeph> object in the <codeph>spec.tuningConfig</codeph> field of the node pool, either by editing a node pool or creating one. In this example, assume that you have only one <codeph>NodePool</codeph>, named <codeph>nodepool-1</codeph>, which contains 2 nodes.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">    apiVersion: hypershift.openshift.io/v1alpha1
+    kind: NodePool
+    metadata:
+      ...
+      name: nodepool-1
+      namespace: clusters
+    ...
+    spec:
+      ...
+      tuningConfig:
+      - name: tuned-1
+    status:
+    ...</codeblock>
+          <note type="note">
+            <p>You can reference the same config map in multiple node pools. In hosted control planes, the Node Tuning Operator appends a hash of the node pool name and namespace to the name of the Tuned CRs to distinguish them. Outside of this case, do not create multiple TuneD profiles of the same name in different Tuned CRs for the same hosted cluster.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>Now that you have created the <codeph>ConfigMap</codeph> object that contains a <codeph>Tuned</codeph> manifest and referenced it in a <codeph>NodePool</codeph>, the Node Tuning Operator syncs the <codeph>Tuned</codeph> objects into the hosted cluster. You can verify which <codeph>Tuned</codeph> objects are defined and which TuneD profiles are applied to each node.</p>
+      <ol>
+        <li>List the <codeph>Tuned</codeph> objects in the hosted cluster:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig="$HC_KUBECONFIG" get tuned.tuned.openshift.io \
+  -n openshift-cluster-node-tuning-operator</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME       AGE
+default    7m36s
+rendered   7m36s
+tuned-1    65s</codeblock></li>
+        <li>List the <codeph>Profile</codeph> objects in the hosted cluster:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig="$HC_KUBECONFIG" get profile.tuned.openshift.io \
+  -n openshift-cluster-node-tuning-operator</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                           TUNED            APPLIED   DEGRADED   AGE
+nodepool-1-worker-1            tuned-1-profile  True      False      7m43s
+nodepool-1-worker-2            tuned-1-profile  True      False      7m14s</codeblock><note type="note"><p>If no custom profiles are created, the <codeph>openshift-node</codeph> profile is applied by default.</p></note></li>
+        <li>To confirm that the tuning was applied correctly, start a debug shell on a node and check the sysctl values:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig="$HC_KUBECONFIG" \
+  debug node/nodepool-1-worker-1 -- chroot /host sysctl vm.dirty_ratio</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">vm.dirty_ratio = 55</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

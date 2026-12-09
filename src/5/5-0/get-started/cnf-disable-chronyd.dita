@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-disable-chronyd">
+  <title>Disable the chrony time service</title>
+  <shortdesc>You can disable the chrony time service (<codeph>chronyd</codeph>) for nodes with a specific role by using a <codeph>MachineConfig</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Log in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>MachineConfig</codeph> CR that disables <codeph>chronyd</codeph> for the specified node role.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Save the following YAML in the <codeph>disable-chronyd.yaml</codeph> file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: &lt;node_role&gt;
+  name: disable-chronyd
+spec:
+  config:
+    ignition:
+      version: 3.5.0
+    systemd:
+      units:
+        - contents: |
+            [Unit]
+            Description=NTP client/server
+            Documentation=man:chronyd(8) man:chrony.conf(5)
+            After=ntpdate.service sntp.service ntpd.service
+            Conflicts=ntpd.service systemd-timesyncd.service
+            ConditionCapability=CAP_SYS_TIME
+            [Service]
+            Type=forking
+            PIDFile=/run/chrony/chronyd.pid
+            EnvironmentFile=-/etc/sysconfig/chronyd
+            ExecStart=/usr/sbin/chronyd $OPTIONS
+            ExecStartPost=/usr/libexec/chrony-helper update-daemon
+            PrivateTmp=yes
+            ProtectHome=yes
+            ProtectSystem=full
+            [Install]
+            WantedBy=multi-user.target
+          enabled: false
+          name: "chronyd.service"
+        - name: "kubelet-dependencies.target"
+          contents: |
+            [Unit]
+            Description=Dependencies necessary to run kubelet
+            Documentation=https://github.com/openshift/machine-config-operator/
+            Requires=basic.target network-online.target
+            Wants=NetworkManager-wait-online.service crio-wipe.service
+            Wants=rpc-statd.service</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>metadata.labels</codeph>
+                  </dt>
+                  <dd>Specifies the node role where you want to disable <codeph>chronyd</codeph>, for example, <codeph>master</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>MachineConfig</codeph> CR by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f disable-chronyd.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

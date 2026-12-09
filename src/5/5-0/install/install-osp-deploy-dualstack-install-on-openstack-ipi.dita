@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="install-osp-deploy-dualstack_install-on-openstack-ipi">
+  <title>Deploying the dual-stack cluster</title>
+  <shortdesc>Create dual-stack networks and VIPs, then edit the <codeph>install-config.yaml</codeph> file to deploy an cluster with both IPv4 and IPv6 addressing on Red Hat OpenStack Platform (RHOSP).</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Create a network with the required subnets:
+</cmd>
+        <info>
+          <ul>
+            <li>For RHOSP 17.1, you can create a network with an IPv6 subnet. The OpenShift Container Platform cluster offers IPv4 connectivity internally. In the <codeph>install-config.yaml</codeph> file, you specify both IPv4 and IPv6 subnets in the <codeph>controlPlanePort.fixedIPs</codeph> section.</li>
+            <li>For earlier versions of RHOSP, create a network with both IPv4 and IPv6 subnets.
+<p>The available address modes for the <codeph>ipv6-ra-mode</codeph> and <codeph>ipv6-address-mode</codeph> fields are: <codeph>dhcpv6-stateful</codeph>, <codeph>dhcpv6-stateless</codeph>, and <codeph>slaac</codeph>.</p><note type="note"><p>The dual-stack network MTU must accommodate both the minimum MTU for IPv6, which is 1280, and the OVN-Kubernetes encapsulation requirement, which is 100 bytes.</p></note><note type="note"><p>DHCP must be enabled on the subnets.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the API and Ingress VIPs ports.</cmd>
+      </step>
+      <step>
+        <cmd>Add the IPv6 subnet to the router to enable router advertisements. If you are using a provider network, you can enable router advertisements by adding the network as an external gateway, which also enables external connectivity.</cmd>
+      </step>
+      <step>
+        <cmd>To configure IPv4 and IPv6 address endpoints for cluster nodes, edit the <codeph>install-config.yaml</codeph> file. The following is an example of an <codeph>install-config.yaml</codeph> file:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>install-config.yaml</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+baseDomain: mydomain.test
+compute:
+- name: worker
+  platform:
+    openstack:
+      type: m1.xlarge
+  replicas: 3
+controlPlane:
+  name: master
+  platform:
+    openstack:
+      type: m1.xlarge
+  replicas: 3
+metadata:
+  name: mycluster
+networking:
+  machineNetwork:
+  - cidr: "192.168.25.0/24"
+  - cidr: "fd2e:6f44:5dd8:c956::/64"
+  clusterNetwork:
+  - cidr: 10.128.0.0/14
+    hostPrefix: 23
+  - cidr: fd01::/48
+    hostPrefix: 64
+  serviceNetwork:
+  - 172.30.0.0/16
+  - fd02::/112
+platform:
+  openstack:
+    ingressVIPs: ['192.168.25.79', 'fd2e:6f44:5dd8:c956:f816:3eff:fef1:1bad']
+    apiVIPs: ['192.168.25.199', 'fd2e:6f44:5dd8:c956:f816:3eff:fe78:cf36']
+    controlPlanePort:
+      fixedIPs:
+      - subnet:
+          name: subnet-v4
+          id: subnet-v4-id
+      - subnet:
+          name: subnet-v6
+          id: subnet-v6-id
+      network:
+        name: dualstack
+        id: network-id</codeblock>
+          <ul>
+            <li><codeph>networking.machineNetwork</codeph>, <codeph>networking.clusterNetwork</codeph>, and <codeph>networking.serviceNetwork</codeph> specify IP address ranges for both the IPv4 and IPv6 address families. For RHOSP 17.1 deployments on single-stack IPv6 infrastructure, the OpenShift Container Platform cluster offers IPv4 connectivity internally.</li>
+            <li><codeph>platform.openstack.ingressVIPs</codeph> specifies the virtual IP (VIP) address endpoints for the Ingress VIP services to give an interface to the cluster.</li>
+            <li><codeph>platform.openstack.apiVIPs</codeph> specifies the virtual IP (VIP) address endpoints for the API VIP services to give an interface to the cluster.</li>
+            <li><codeph>platform.openstack.controlPlanePort</codeph> specifies the dual-stack network details that all the nodes across the cluster use.</li>
+            <li><codeph>platform.openstack.controlPlanePort.fixedIPs</codeph> specifies the subnets for the control plane port. The CIDR of any subnet specified in this field must match the CIDRs listed on <codeph>networking.machineNetwork</codeph>.</li>
+            <li><codeph>platform.openstack.controlPlanePort.fixedIPs[].subnet</codeph> specifies each subnet. You can specify a value for either <codeph>name</codeph> or <codeph>id</codeph>, or both.</li>
+            <li><codeph>platform.openstack.controlPlanePort.network</codeph> specifies the network. Specifying the <codeph>network</codeph> under the <codeph>controlPlanePort</codeph> field is optional.
+<note type="note"><p>For RHOSP 17.1 deployments on single-stack IPv6 infrastructure, you can deploy a dual-stack OpenShift Container Platform cluster. In the <codeph>install-config.yaml</codeph> file, specify both IPv4 and IPv6 address ranges for the cluster and service networks. The OpenShift Container Platform cluster offers IPv4 connectivity internally, even though the underlying RHOSP network only has IPv6 subnets. In the <codeph>controlPlanePort.fixedIPs</codeph> section, specify both the IPv4 and IPv6 subnets.</p></note><p>Alternatively, if you want an IPv6 primary dual-stack cluster, edit the <codeph>install-config.yaml</codeph> file following the example below:</p><p><b>Example <codeph>install-config.yaml</codeph></b></p><codeblock outputclass="language-yaml">apiVersion: v1
+baseDomain: mydomain.test
+compute:
+- name: worker
+  platform:
+    openstack:
+      type: m1.xlarge
+  replicas: 3
+controlPlane:
+  name: master
+  platform:
+    openstack:
+      type: m1.xlarge
+  replicas: 3
+metadata:
+  name: mycluster
+networking:
+  machineNetwork:
+  - cidr: "fd2e:6f44:5dd8:c956::/64"
+  - cidr: "192.168.25.0/24"
+  clusterNetwork:
+  - cidr: fd01::/48
+    hostPrefix: 64
+  - cidr: 10.128.0.0/14
+    hostPrefix: 23
+  serviceNetwork:
+  - fd02::/112
+  - 172.30.0.0/16
+platform:
+  openstack:
+    ingressVIPs: ['fd2e:6f44:5dd8:c956:f816:3eff:fef1:1bad', '192.168.25.79']
+    apiVIPs: ['fd2e:6f44:5dd8:c956:f816:3eff:fe78:cf36', '192.168.25.199']
+    controlPlanePort:
+      fixedIPs:
+      - subnet:
+          name: subnet-v6
+          id: subnet-v6-id
+      - subnet:
+          name: subnet-v4
+          id: subnet-v4-id
+      network:
+        name: dualstack
+        id: network-id</codeblock></li>
+            <li><codeph>networking.machineNetwork</codeph>, <codeph>networking.clusterNetwork</codeph>, and <codeph>networking.serviceNetwork</codeph> specify IP address ranges for both the IPv4 and IPv6 address families. For RHOSP 17.1 deployments on single-stack IPv6 infrastructure, the OpenShift Container Platform cluster offers IPv4 connectivity internally.</li>
+            <li><codeph>platform.openstack.ingressVIPs</codeph> specifies the virtual IP (VIP) address endpoints for the Ingress VIP services to give an interface to the cluster.</li>
+            <li><codeph>platform.openstack.apiVIPs</codeph> specifies the virtual IP (VIP) address endpoints for the API VIP services to give an interface to the cluster.</li>
+            <li><codeph>platform.openstack.controlPlanePort</codeph> specifies the dual-stack network details that all the nodes across the cluster use.</li>
+            <li><codeph>platform.openstack.controlPlanePort.fixedIPs</codeph> specifies the subnets for the control plane port. The CIDR of any subnet specified in this field must match the CIDRs listed on <codeph>networking.machineNetwork</codeph>.</li>
+            <li><codeph>platform.openstack.controlPlanePort.fixedIPs[].subnet</codeph> specifies each subnet. You can specify a value for either <codeph>name</codeph> or <codeph>id</codeph>, or both.</li>
+            <li><codeph>platform.openstack.controlPlanePort.network</codeph> specifies the network. Specifying the <codeph>network</codeph> under the <codeph>controlPlanePort</codeph> field is optional.
+<note type="note"><p>When using an installation host in an isolated dual-stack network, the IPv6 address might not be reassigned correctly upon reboot.</p><p>To resolve this problem on Red Hat Enterprise Linux (RHEL) 8, create a file called <codeph>/etc/NetworkManager/system-connections/required-rhel8-ipv6.conf</codeph> that has the following configuration:</p><codeblock outputclass="language-text">[connection]
+type=ethernet
+[ipv6]
+addr-gen-mode=eui64
+method=auto</codeblock><p>To resolve this problem on RHEL 9, create a file called <codeph>/etc/NetworkManager/conf.d/required-rhel9-ipv6.conf</codeph> that has the following configuration:</p><codeblock outputclass="language-text">[connection]
+ipv6.addr-gen-mode=0</codeblock><p>After you create and edit the file, reboot the installation host.</p></note><note type="note"><p>The <codeph>ip=dhcp,dhcp6</codeph> kernel argument, which is set on all of the nodes, results in a single Network Manager connection profile that activates on many interfaces simultaneously.
+Because of this behavior, any additional network has the same connection enforced with the same UUID. If you need an interface-specific configuration, create a new connection profile for that interface so that the default connection is no longer enforced on it.</p></note></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

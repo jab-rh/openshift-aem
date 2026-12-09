@@ -1,0 +1,371 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="olmv1-updating-an-operator">
+  <title>Updating a cluster extension</title>
+  <shortdesc>You can update your cluster extension or Operator by manually editing the custom resource (CR) and applying the changes.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have an Operator or extension installed.</li>
+        <li>You have installed the <codeph>jq</codeph> CLI tool.</li>
+        <li>You have installed the <codeph>opm</codeph> CLI tool.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="warning">
+        <p>Automatic updates can install bundles that grant an extension additional permissions without administrator review. To review each bundle before installation, specify an exact approved version. Review the bundle’s permissions and configuration before approving another version.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Inspect a package for channel and version information from a local copy of your catalog file by completing the following steps:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Get a list of channels from a selected package by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ opm render &lt;catalog_registry_url&gt;:&lt;tag&gt; \
+  | jq -s '.[] | select( .schema == "olm.channel" ) \
+  | select( .package == "openshift-pipelines-operator-rh") | .name'</codeblock>
+              <p>
+                <b>Example command</b>
+              </p>
+              <codeblock outputclass="language-terminal">$ opm render registry.redhat.io/redhat/redhat-operator-index:v5.0 \
+  | jq -s '.[] | select( .schema == "olm.channel" ) \
+  | select( .package == "openshift-pipelines-operator-rh") | .name'</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-text">"latest"
+"pipelines-1.14"
+"pipelines-1.15"
+"pipelines-1.16"
+"pipelines-1.17"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Get a list of the versions published in a channel by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ opm render &lt;catalog_registry_url&gt;:&lt;tag&gt; \
+  | jq -s '.[] | select( .package == "&lt;package_name&gt;" ) \
+  | select( .schema == "olm.channel" ) \
+  | select( .name == "&lt;channel_name&gt;" ) | .entries \
+  | .[] | .name'</codeblock>
+              <p>
+                <b>Example command</b>
+              </p>
+              <codeblock outputclass="language-terminal">$ opm render registry.redhat.io/redhat/redhat-operator-index:v5.0 \
+  | jq -s '.[] | select( .package == "openshift-pipelines-operator-rh" ) \
+  | select( .schema == "olm.channel" ) | select( .name == "latest" ) \
+  | .entries | .[] | .name'</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-text">"openshift-pipelines-operator-rh.v1.15.0"
+"openshift-pipelines-operator-rh.v1.16.0"
+"openshift-pipelines-operator-rh.v1.17.0"
+"openshift-pipelines-operator-rh.v1.17.1"</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Find out what version or channel is specified in your Operator or extension’s CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get clusterextension &lt;operator_name&gt; -o yaml</codeblock>
+          <p>
+            <b>Example command</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ oc get clusterextension pipelines-operator -o yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">apiVersion: v1
+items:
+- apiVersion: olm.operatorframework.io/v1
+  kind: ClusterExtension
+  metadata:
+    annotations:
+      kubectl.kubernetes.io/last-applied-configuration: |
+        {"apiVersion":"olm.operatorframework.io/v1","kind":"ClusterExtension","metadata":{"annotations":{},"name":"pipes"},"spec":{"namespace":"pipelines","source":{"catalog":{"packageName":"openshift-pipelines-operator-rh","version":"1.14.x"},"sourceType":"Catalog"}}}
+    creationTimestamp: "2025-02-18T21:48:13Z"
+    finalizers:
+    - olm.operatorframework.io/cleanup-unpack-cache
+    - olm.operatorframework.io/cleanup-contentmanager-cache
+    generation: 1
+    name: pipelines-operator
+    resourceVersion: "72725"
+    uid: e18b13fb-a96d-436f-be75-a9a0f2b07993
+  spec:
+    namespace: pipelines
+    source:
+      catalog:
+        packageName: openshift-pipelines-operator-rh
+        upgradeConstraintPolicy: CatalogProvided
+        version: 1.14.x
+      sourceType: Catalog
+  status:
+    conditions:
+    - lastTransitionTime: "2025-02-18T21:48:13Z"
+      message: ""
+      observedGeneration: 1
+      reason: Deprecated
+      status: "False"
+      type: Deprecated
+    - lastTransitionTime: "2025-02-18T21:48:13Z"
+      message: ""
+      observedGeneration: 1
+      reason: Deprecated
+      status: "False"
+      type: PackageDeprecated
+    - lastTransitionTime: "2025-02-18T21:48:13Z"
+      message: ""
+      observedGeneration: 1
+      reason: Deprecated
+      status: "False"
+      type: ChannelDeprecated
+    - lastTransitionTime: "2025-02-18T21:48:13Z"
+      message: ""
+      observedGeneration: 1
+      reason: Deprecated
+      status: "False"
+      type: BundleDeprecated
+    - lastTransitionTime: "2025-02-18T21:48:16Z"
+      message: Installed bundle registry.redhat.io/openshift-pipelines/pipelines-operator-bundle@sha256:f7b19ce26be742c4aaa458d37bc5ad373b5b29b20aaa7d308349687d3cbd8838
+        successfully
+      observedGeneration: 1
+      reason: Succeeded
+      status: "True"
+      type: Installed
+    - lastTransitionTime: "2025-02-18T21:48:16Z"
+      message: desired state reached
+      observedGeneration: 1
+      reason: Succeeded
+      status: "True"
+      type: Progressing
+    install:
+      bundle:
+        name: openshift-pipelines-operator-rh.v1.14.5
+        version: 1.14.5
+kind: List
+metadata:
+  resourceVersion: ""</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit your CR by using one of the following methods:
+</cmd>
+        <info>
+          <ul>
+            <li>If you want to pin your Operator or extension to specific version, such as <codeph>1.15.0</codeph>, edit your CR similar to the following example:
+<p><b>Example <codeph>pipelines-operator.yaml</codeph> CR</b></p><codeblock outputclass="language-yaml">apiVersion: olm.operatorframework.io/v1
+kind: ClusterExtension
+metadata:
+  name: pipelines-operator
+spec:
+  namespace: pipelines
+  source:
+    sourceType: Catalog
+    catalog:
+      packageName: openshift-pipelines-operator-rh
+      version: "1.15.0"</codeblock><p>This example updates the version from <codeph>1.14.x</codeph> to <codeph>1.15.0</codeph>.</p></li>
+            <li>If you want to define a range of acceptable update versions, edit your CR similar to the following example:
+<p><b>Example CR with a version range specified</b></p><codeblock outputclass="language-yaml">apiVersion: olm.operatorframework.io/v1
+kind: ClusterExtension
+metadata:
+  name: pipelines-operator
+spec:
+  namespace: pipelines
+  source:
+    sourceType: Catalog
+    catalog:
+      packageName: openshift-pipelines-operator-rh
+      version: "&gt;1.15, &lt;1.17"</codeblock><p>The <codeph>spec.source.catalog.version</codeph> value specifies that the desired version range is greater than version <codeph>1.15</codeph> and less than <codeph>1.17</codeph>.</p></li>
+            <li>If you want to update to the latest version that can be resolved from a channel, edit your CR similar to the following example:
+<p><b>Example CR with a specified channel</b></p><codeblock outputclass="language-yaml">apiVersion: olm.operatorframework.io/v1
+kind: ClusterExtension
+metadata:
+  name: pipelines-operator
+spec:
+  namespace: pipelines
+  source:
+    sourceType: Catalog
+    catalog:
+      packageName: openshift-pipelines-operator-rh
+      channels:
+        - latest</codeblock><p>The <codeph>spec.source.catalog.channels</codeph> value installs the latest release that can be resolved from the specified channel. Updates to the channel are automatically installed. Enter values as an array.</p></li>
+            <li>If you want to specify a channel and version or version range, edit your CR similar to the following example:
+<p><b>Example CR with a specified channel and version range</b></p><codeblock outputclass="language-yaml">apiVersion: olm.operatorframework.io/v1
+kind: ClusterExtension
+metadata:
+  name: pipelines-operator
+spec:
+  namespace: pipelines
+  source:
+    sourceType: Catalog
+    catalog:
+      packageName: openshift-pipelines-operator-rh
+      channels:
+        - latest
+      version: "&lt;1.16"</codeblock><p>For more information, see "Example custom resources (CRs) that specify a target version".</p></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the update to the cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f pipelines-operator.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">clusterextension.olm.operatorframework.io/pipelines-operator configured</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the channel and version updates have been applied by running the following command:
+<codeblock outputclass="language-terminal">$ oc get clusterextension pipelines-operator -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">apiVersion: olm.operatorframework.io/v1
+kind: ClusterExtension
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"olm.operatorframework.io/v1","kind":"ClusterExtension","metadata":{"annotations":{},"name":"pipes"},"spec":{"namespace":"pipelines","source":{"catalog":{"packageName":"openshift-pipelines-operator-rh","version":"\u003c1.16"},"sourceType":"Catalog"}}}
+  creationTimestamp: "2025-02-18T21:48:13Z"
+  finalizers:
+  - olm.operatorframework.io/cleanup-unpack-cache
+  - olm.operatorframework.io/cleanup-contentmanager-cache
+  generation: 2
+  name: pipes
+  resourceVersion: "90693"
+  uid: e18b13fb-a96d-436f-be75-a9a0f2b07993
+spec:
+  namespace: pipelines
+  source:
+    catalog:
+      packageName: openshift-pipelines-operator-rh
+      upgradeConstraintPolicy: CatalogProvided
+      version: &lt;1.16
+    sourceType: Catalog
+status:
+  conditions:
+  - lastTransitionTime: "2025-02-18T21:48:13Z"
+    message: ""
+    observedGeneration: 2
+    reason: Deprecated
+    status: "False"
+    type: Deprecated
+  - lastTransitionTime: "2025-02-18T21:48:13Z"
+    message: ""
+    observedGeneration: 2
+    reason: Deprecated
+    status: "False"
+    type: PackageDeprecated
+  - lastTransitionTime: "2025-02-18T21:48:13Z"
+    message: ""
+    observedGeneration: 2
+    reason: Deprecated
+    status: "False"
+    type: ChannelDeprecated
+  - lastTransitionTime: "2025-02-18T21:48:13Z"
+    message: ""
+    observedGeneration: 2
+    reason: Deprecated
+    status: "False"
+    type: BundleDeprecated
+  - lastTransitionTime: "2025-02-18T21:48:16Z"
+    message: Installed bundle registry.redhat.io/openshift-pipelines/pipelines-operator-bundle@sha256:8a593c1144709c9aeffbeb68d0b4b08368f528e7bb6f595884b2474bcfbcafcd
+      successfully
+    observedGeneration: 2
+    reason: Succeeded
+    status: "True"
+    type: Installed
+  - lastTransitionTime: "2025-02-18T21:48:16Z"
+    message: desired state reached
+    observedGeneration: 2
+    reason: Succeeded
+    status: "True"
+    type: Progressing
+  install:
+    bundle:
+      name: openshift-pipelines-operator-rh.v1.15.2
+      version: 1.15.2</codeblock></li>
+      </ul>
+    </result>
+    <tasktroubleshooting>
+      <ul>
+        <li>If you specify a target version or channel that is deprecated or does not exist, you can run the following command to check the status of your extension:
+<codeblock outputclass="language-terminal">$ oc get clusterextension &lt;operator_name&gt; -o yaml</codeblock><p><b>Example output for a version that does not exist</b></p><codeblock outputclass="language-text">apiVersion: olm.operatorframework.io/v1
+kind: ClusterExtension
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"olm.operatorframework.io/v1","kind":"ClusterExtension","metadata":{"annotations":{},"name":"pipes"},"spec":{"namespace":"pipelines","source":{"catalog":{"packageName":"openshift-pipelines-operator-rh","version":"9.x"},"sourceType":"Catalog"}}}
+  creationTimestamp: "2025-02-18T21:48:13Z"
+  finalizers:
+  - olm.operatorframework.io/cleanup-unpack-cache
+  - olm.operatorframework.io/cleanup-contentmanager-cache
+  generation: 3
+  name: pipes
+  resourceVersion: "93334"
+  uid: e18b13fb-a96d-436f-be75-a9a0f2b07993
+spec:
+  namespace: pipelines
+  source:
+    catalog:
+      packageName: openshift-pipelines-operator-rh
+      upgradeConstraintPolicy: CatalogProvided
+      version: 9.x
+    sourceType: Catalog
+status:
+  conditions:
+  - lastTransitionTime: "2025-02-18T21:48:13Z"
+    message: ""
+    observedGeneration: 2
+    reason: Deprecated
+    status: "False"
+    type: Deprecated
+  - lastTransitionTime: "2025-02-18T21:48:13Z"
+    message: ""
+    observedGeneration: 2
+    reason: Deprecated
+    status: "False"
+    type: PackageDeprecated
+  - lastTransitionTime: "2025-02-18T21:48:13Z"
+    message: ""
+    observedGeneration: 2
+    reason: Deprecated
+    status: "False"
+    type: ChannelDeprecated
+  - lastTransitionTime: "2025-02-18T21:48:13Z"
+    message: ""
+    observedGeneration: 2
+    reason: Deprecated
+    status: "False"
+    type: BundleDeprecated
+  - lastTransitionTime: "2025-02-18T21:48:16Z"
+    message: Installed bundle registry.redhat.io/openshift-pipelines/pipelines-operator-bundle@sha256:8a593c1144709c9aeffbeb68d0b4b08368f528e7bb6f595884b2474bcfbcafcd
+      successfully
+    observedGeneration: 3
+    reason: Succeeded
+    status: "True"
+    type: Installed
+  - lastTransitionTime: "2025-02-18T21:48:16Z"
+    message: 'error upgrading from currently installed version "1.15.2": no bundles
+      found for package "openshift-pipelines-operator-rh" matching version "9.x"'
+    observedGeneration: 3
+    reason: Retrying
+    status: "True"
+    type: Progressing
+  install:
+    bundle:
+      name: openshift-pipelines-operator-rh.v1.15.2
+      version: 1.15.2</codeblock></li>
+      </ul>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

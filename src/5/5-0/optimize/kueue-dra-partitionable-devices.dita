@@ -1,0 +1,283 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="kueue-dra-partitionable-devices">
+  <title>Configuring the partitionable devices</title>
+  <shortdesc>You can configure Red Hat build of Kueue to manage quota for partitionable devices based on actual device capacity rather than device count. Partitionable devices, such as NVIDIA Multi-Instance GPU (MIG) capable GPUs, allow a single GPU to be dynamically subdivided into smaller partitions.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have cluster administrator permissions.</li>
+        <li>You have installed Red Hat build of Kueue by using the Red Hat Build of Kueue Operator.</li>
+        <li>You have created a <codeph>Kueue</codeph> custom resource (CR).</li>
+        <li>Your cluster is running OpenShift Container Platform 4.22 or later.</li>
+        <li>A DRA driver that publishes <codeph>consumesCounters</codeph> in <codeph>ResourceSlice</codeph> objects is installed, for example, <codeph>nvidia-dra-driver</codeph>. You can verify that the DRA driver is publishing device information by running the following command:
+<codeblock outputclass="language-terminal">$ oc get resourceslices</codeblock><p>If the command returns one or more <codeph>ResourceSlice</codeph> objects, the DRA driver is running.</p></li>
+        <li>At least one <codeph>DeviceClass</codeph> object exists in the cluster. You can verify this by running the following command:
+<codeblock outputclass="language-terminal">$ oc get deviceclass</codeblock></li>
+        <li>MIG is enabled on the GPU hardware.</li>
+        <li>You have enabled the <codeph>DRAPartitionableDevices</codeph> Kubernetes feature gate by adding the <codeph>CustomNoUpgrade</codeph> feature set to the <codeph>FeatureGate</codeph> CR named <codeph>cluster</codeph>, as shown in the following example:
+<codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: FeatureGate
+metadata:
+  name: cluster
+spec:
+  featureSet: CustomNoUpgrade
+  customNoUpgrade:
+    enabled:
+    - DRAPartitionableDevices</codeblock><note type="warning"><p>Enabling the <codeph>CustomNoUpgrade</codeph> feature set on your cluster cannot be undone and prevents minor version updates. This feature set is not supported on production clusters. For information about enabling feature gates, see "Enabling features using feature gates".</p></note></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>When counter-based quota is configured, Red Hat build of Kueue charges quota in capacity units such as GPU memory rather than counting whole devices. For example, a <codeph>1g.5gb</codeph> MIG partition on an A100-40GB charges <codeph>4864Mi</codeph> of GPU memory quota, while a whole GPU charges <codeph>40320Mi</codeph>.</p>
+      <note type="note">
+        <p>To use partitionable devices, your cluster must be running OpenShift Container Platform 4.22 or later and must have the <codeph>CustomNoUpgrade</codeph> feature set enabled with explicit <codeph>DRAPartitionableDevices</codeph> gate enablement.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Verify that your DRA driver publishes counter data by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get resourceslices -o jsonpath='{range .items[*]}{.spec.driver}{"\t"}{range .spec.devices[*]}{.name}: {.consumesCounters}{"\n"}{end}{end}'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">gpu.nvidia.com	gpu-0: [{"counterSet":"shared","counters":{"memory":{"value":"40Gi"}}}]</codeblock>
+          <p>If the output does not show <codeph>consumesCounters</codeph> data, verify that your DRA driver version supports partitionable devices and that MIG is enabled on the GPU hardware.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure counter-based quota by adding a <codeph>deviceClassMappings</codeph> entry with a <codeph>sources</codeph> section to the <codeph>config.resources</codeph> section of the Red Hat build of Kueue CR, as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: kueue.openshift.io/v1
+kind: Kueue
+metadata:
+  name: cluster
+  namespace: openshift-kueue-operator
+spec:
+  config:
+    resources:
+      deviceClassMappings:
+      - name: gpu.memory
+        deviceClassNames:
+        - gpu.nvidia.com
+        - mig.nvidia.com
+        sources:
+        - type: Counter
+          counter:
+            name: memory
+            driver: gpu.nvidia.com
+            deviceSelector:
+              type: CEL
+              cel:
+                expression: "device.driver == 'gpu.nvidia.com'"
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.config.resources.deviceClassMappings.name</codeph>
+              </dt>
+              <dd>The logical resource name used in <codeph>ClusterQueue</codeph> quotas. When counter-based sources are configured, quota is charged in capacity units rather than device count.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.config.resources.deviceClassMappings.deviceClassNames</codeph>
+              </dt>
+              <dd>The <codeph>DeviceClass</codeph> names that map to this resource. Include both the whole-GPU class (<codeph>gpu.nvidia.com</codeph>) and the MIG class (<codeph>mig.nvidia.com</codeph>).</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.config.resources.deviceClassMappings.sources</codeph>
+              </dt>
+              <dd>Defines how Red Hat build of Kueue computes the quota charge.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.config.resources.deviceClassMappings.sources.counter.name</codeph>
+              </dt>
+              <dd>The counter name must match a counter key published by the DRA driver in <codeph>ResourceSlice</codeph> devices.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.config.resources.deviceClassMappings.sources.counter.deviceSelector</codeph>
+              </dt>
+              <dd>
+                <p>Scopes which devices are eligible for counter-based quota accounting.</p>
+                <note type="note">
+                  <p>The Red Hat build of Kueue Operator automatically enables the required Red Hat build of Kueue feature gates when it detects the <codeph>DRAPartitionableDevices</codeph> Kubernetes feature gate and <codeph>sources</codeph> are configured in <codeph>deviceClassMappings</codeph>. No manual Red Hat build of Kueue feature gate configuration is required.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>ClusterQueue</codeph> object with counter-based quota. Set the quota in capacity units rather than device count. Create a file called <codeph>pd-queues.yaml</codeph> with the following content:
+</cmd>
+        <info>
+          <p>
+            <b>Example quota configuration for partitionable devices</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: "default-flavor"
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: "cluster-queue"
+spec:
+  namespaceSelector: {}
+  resourceGroups:
+  - coveredResources: ["cpu", "memory", "gpu.memory"]
+    flavors:
+    - name: "default-flavor"
+      resources:
+      - name: "cpu"
+        nominalQuota: 40
+      - name: "memory"
+        nominalQuota: 200Gi
+      - name: "gpu.memory"
+        nominalQuota: 800Gi
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-a
+  labels:
+    kueue.openshift.io/managed: "true"
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  namespace: "team-a"
+  name: "user-queue"
+spec:
+  clusterQueue: "cluster-queue"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.resourceGroups.coveredResources</codeph>
+              </dt>
+              <dd>The <codeph>gpu.memory</codeph> entry must match the <codeph>name</codeph> value in <codeph>deviceClassMappings</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.resourceGroups.flavors.resources.name</codeph>
+              </dt>
+              <dd>
+                <p>Specify <codeph>"gpu.memory"</codeph> to set the total GPU memory quota. For example, <codeph>800Gi</codeph> accommodates twenty A100-40GB GPUs or equivalent MIG partitions.</p>
+                <note type="note">
+                  <p>When <codeph>ClusterQueue</codeph> objects share a cohort, ensure all queues use the same unit scale for counter resources. Red Hat build of Kueue does not validate unit consistency across <codeph>ClusterQueue</codeph> objects.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the quota configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f pd-queues.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a workload that requests a MIG partition by creating a file called <codeph>pd-job.yaml</codeph>, as shown in the following example:
+</cmd>
+        <info>
+          <p>
+            <b>Example workload requesting a MIG partition</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: resource.k8s.io/v1
+kind: ResourceClaimTemplate
+metadata:
+  namespace: team-a
+  name: gpu-partition
+spec:
+  spec:
+    devices:
+      requests:
+      - name: gpu
+        exactly:
+          deviceClassName: mig.nvidia.com
+          count: 1
+          selectors:
+          - cel:
+              expression: "device.attributes['gpu.nvidia.com'].profile == '1g.5gb'"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: pd-test-job
+  namespace: team-a
+  labels:
+    kueue.x-k8s.io/queue-name: user-queue
+spec:
+  template:
+    spec:
+      containers:
+      - name: worker
+        image: registry.k8s.io/e2e-test-images/agnhost:2.53
+        args: ["pause"]
+        resources:
+          claims:
+          - name: gpu
+          requests:
+            cpu: "1"
+            memory: "200Mi"
+      resourceClaims:
+      - name: gpu
+        resourceClaimTemplateName: gpu-partition
+      restartPolicy: Never</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.spec.devices.requests.exactly.deviceClassName</codeph>
+              </dt>
+              <dd>References the MIG <codeph>DeviceClass</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.spec.devices.requests.exactly.selectors.cel.expression:</codeph>
+              </dt>
+              <dd>Selects a specific MIG partition profile. Available profiles depend on the GPU model, for example, <codeph>1g.5gb</codeph>, <codeph>2g.10gb</codeph>, <codeph>3g.20gb</codeph>, or <codeph>7g.40gb</codeph> for the A100-40GB.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.labels.kueue.x-k8s.io/queue-name:</codeph>
+              </dt>
+              <dd>Identifies the local queue to submit the job to.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.template.spec.resourceClaims.resourceClaimTemplateName:</codeph>
+              </dt>
+              <dd>References the <codeph>ResourceClaimTemplate</codeph> defined above. The <codeph>ResourceClaimTemplate</codeph> must exist in the same namespace as the job.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the workload by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f pd-job.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the workload is admitted and that quota was charged in capacity units by running the following command:
+<codeblock outputclass="language-terminal">$ oc -n team-a get workloads -o jsonpath='{range .items[*]}{.metadata.name}: {.status.admission.podSetAssignments[0].resourceUsage}{"\n"}{end}'</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">job-pd-test-job-xxxxx: {"cpu":"1","gpu.memory":"5100273664","memory":"200Mi"}</codeblock><p>The <codeph>gpu.memory</codeph> value reflects the actual memory capacity of the requested MIG partition rather than a device count of <codeph>1</codeph>.</p></li>
+        <li>If the workload is not admitted, verify the following:
+<ul><li>The <codeph>DRAPartitionableDevices</codeph> Kubernetes feature gate is enabled on the cluster.</li><li>The <codeph>name</codeph> value of the <codeph>deviceClassMappings</codeph> object matches the resource name in <codeph>coveredResources</codeph>.</li><li>The <codeph>counter.name</codeph> in <codeph>sources</codeph> matches a counter key in the <codeph>ResourceSlice</codeph> objects.</li><li>The <codeph>ClusterQueue</codeph> has sufficient GPU memory quota for the requested partition size.</li><li>MIG is enabled on the GPU hardware.</li></ul></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

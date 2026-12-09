@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="machine-lifecycle-hook-deletion">
+  <title>Lifecycle hooks for the machine deletion phase</title>
+  <shortdesc>You can use lifecycle hooks to modify the process of machine deletion. Machine lifecycle hooks are points in the reconciliation lifecycle of a machine where the normal lifecycle process can be interrupted.</shortdesc>
+  <conbody>
+    <p>For example, you might use a <codeph>preDrain</codeph> lifecycle hook to maintain etcd quorum when deleting a control plane machine.</p>
+    <section id="machine-lifecycle-hook-deletion-terms">
+      <title>Terminology and definitions</title>
+      <p>To understand the behavior of lifecycle hooks for the machine deletion phase, you must understand the following concepts:</p>
+      <dl>
+        <dlentry>
+          <dt>Reconciliation</dt>
+          <dd>Reconciliation is the process by which a controller attempts to make the real state of the cluster and the objects that it comprises match the requirements in an object specification.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Machine controller</dt>
+          <dd>
+            <p>The machine controller manages the reconciliation lifecycle for a machine. For machines on cloud platforms, the machine controller is the combination of an OpenShift Container Platform controller and a platform-specific actuator from the cloud provider.</p>
+            <p>In the context of machine deletion, the machine controller performs the following actions:</p>
+            <div>
+              <ul>
+                <li>Drain the node that is backed by the machine.</li>
+                <li>Delete the machine instance from the cloud provider.</li>
+                <li>Delete the <codeph>Node</codeph> object.</li>
+              </ul>
+            </div>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Lifecycle hook</dt>
+          <dd>
+            <p>A lifecycle hook is a defined point in the reconciliation lifecycle of an object where the normal lifecycle process can be interrupted. Components can use a lifecycle hook to inject changes into the process to accomplish a desired outcome.</p>
+            <p>There are two lifecycle hooks in the machine <codeph>Deleting</codeph> phase:</p>
+            <div>
+              <ul>
+                <li><codeph>preDrain</codeph> lifecycle hooks must be resolved before the node that is backed by the machine can be drained.</li>
+                <li><codeph>preTerminate</codeph> lifecycle hooks must be resolved before the instance can be removed from the infrastructure provider.</li>
+              </ul>
+            </div>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Hook-implementing controller</dt>
+          <dd>
+            <p>A hook-implementing controller is a controller, other than the machine controller, that can interact with a lifecycle hook. A hook-implementing controller can do one or more of the following actions:</p>
+            <div>
+              <ul>
+                <li>Add a lifecycle hook.</li>
+                <li>Respond to a lifecycle hook.</li>
+                <li>Remove a lifecycle hook.</li>
+              </ul>
+            </div>
+            <p>Each lifecycle hook has a single hook-implementing controller, but a hook-implementing controller can manage one or more hooks.</p>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="machine-lifecycle-hook-deletion-order">
+      <title>Machine deletion processing order</title>
+      <p>In OpenShift Container Platform 5.0, there are two lifecycle hooks for the machine deletion phase: <codeph>preDrain</codeph> and <codeph>preTerminate</codeph>. When all hooks for a given lifecycle point are removed, reconciliation continues as normal.</p>
+      <fig>
+        <title>Machine deletion flow</title>
+        <image href="../images/310_OpenShift_machine_deletion_hooks_0223.png" placement="break">
+          <alt>The sequence of events in the machine `Deleting` phase.</alt>
+        </image>
+      </fig>
+      <p>The machine <codeph>Deleting</codeph> phase proceeds in the following order:</p>
+      <ol>
+        <li>An existing machine is slated for deletion for one of the following reasons:
+<ul><li>A user with <codeph>cluster-admin</codeph> permissions uses the <codeph>oc delete machine</codeph> command.</li><li>The machine gets a <codeph>machine.openshift.io/delete-machine</codeph> annotation.</li><li>The machine set that manages the machine marks it for deletion to reduce the replica count as part of reconciliation.</li><li>The cluster autoscaler identifies a node that is unnecessary to meet the deployment needs of the cluster.</li><li>A machine health check is configured to replace an unhealthy machine.</li></ul></li>
+        <li>The machine enters the <codeph>Deleting</codeph> phase, in which it is marked for deletion but is still present in the API.</li>
+        <li>If a <codeph>preDrain</codeph> lifecycle hook exists, the hook-implementing controller that manages it does a specified action.
+<p>Until all <codeph>preDrain</codeph> lifecycle hooks are satisfied, the machine status condition <codeph>Drainable</codeph> is set to <codeph>False</codeph>.</p></li>
+        <li>There are no unresolved <codeph>preDrain</codeph> lifecycle hooks and the machine status condition <codeph>Drainable</codeph> is set to <codeph>True</codeph>.</li>
+        <li>The machine controller attempts to drain the node that is backed by the machine.
+<ul><li>If draining fails, <codeph>Drained</codeph> is set to <codeph>False</codeph> and the machine controller attempts to drain the node again.</li><li>If draining succeeds, <codeph>Drained</codeph> is set to <codeph>True</codeph>.</li></ul></li>
+        <li>The machine status condition <codeph>Drained</codeph> is set to <codeph>True</codeph>.</li>
+        <li>If a <codeph>preTerminate</codeph>  lifecycle hook exists, the hook-implementing controller that manages it does a specified action.
+<p>Until all <codeph>preTerminate</codeph> lifecycle hooks are satisfied, the machine status condition <codeph>Terminable</codeph> is set to <codeph>False</codeph>.</p></li>
+        <li>There are no unresolved <codeph>preTerminate</codeph> lifecycle hooks and the machine status condition <codeph>Terminable</codeph> is set to <codeph>True</codeph>.</li>
+        <li>The machine controller removes the instance from the infrastructure provider.</li>
+        <li>The machine controller deletes the <codeph>Node</codeph> object.</li>
+      </ol>
+    </section>
+  </conbody>
+</concept>

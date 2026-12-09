@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-creating-azure-bootstrap_installing-azure-stack-hub-user-infra">
+  <title>Creating the bootstrap machine in Azure Stack Hub</title>
+  <shortdesc>To initialize your OpenShift Container Platform cluster on Microsoft Azure Stack Hub, you must deploy the bootstrap machine by using the <codeph>04_bootstrap.json</codeph> ARM template.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Create and configure networking and load balancers in Azure Stack Hub.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>If you do not use the provided ARM template to create your bootstrap machine,
+you must review the provided information and manually create the infrastructure.
+If your cluster does not initialize correctly, you might have to contact Red Hat
+support with your installation logs.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Copy the template from the <b>ARM template for the bootstrap machine</b> section of
+this topic and save it as <codeph>04_bootstrap.json</codeph> in your cluster’s installation directory. This template
+describes the bootstrap machine that your cluster requires.</cmd>
+      </step>
+      <step>
+        <cmd>Export the bootstrap URL variable:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ bootstrap_url_expiry=`date -u -d "10 hours" '+%Y-%m-%dT%H:%MZ'`</codeblock>
+          <codeblock outputclass="language-terminal">$ export BOOTSTRAP_URL=`az storage blob generate-sas -c 'files' -n 'bootstrap.ign' --https-only --full-uri --permissions r --expiry $bootstrap_url_expiry --account-name ${CLUSTER_NAME}sa --account-key ${ACCOUNT_KEY} -o tsv`</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Export the bootstrap ignition variable:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>If your environment uses a public certificate authority (CA), run this command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export BOOTSTRAP_IGNITION=`jq -rcnM --arg v "3.2.0" --arg url ${BOOTSTRAP_URL} '{ignition:{version:$v,config:{replace:{source:$url}}}}' | base64 | tr -d '\n'`</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If your environment uses an internal CA, you must add your PEM encoded bundle to the bootstrap ignition stub so that your bootstrap virtual machine can pull the bootstrap ignition from the storage account. Run the following commands, which assume your CA is in a file called <codeph>CA.pem</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export CA="data:text/plain;charset=utf-8;base64,$(cat CA.pem |base64 |tr -d '\n')"</codeblock>
+              <codeblock outputclass="language-terminal">$ export BOOTSTRAP_IGNITION=`jq -rcnM --arg v "3.2.0" --arg url "$BOOTSTRAP_URL" --arg cert "$CA" '{ignition:{version:$v,security:{tls:{certificateAuthorities:[{source:$cert}]}},config:{replace:{source:$url}}}}' | base64 | tr -d '\n'`</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the deployment by using the <codeph>az</codeph> CLI:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ az deployment group create --verbose -g ${RESOURCE_GROUP} \
+  --template-file "&lt;installation_directory&gt;/04_bootstrap.json" \
+  --parameters bootstrapIgnition="${BOOTSTRAP_IGNITION}" \
+  --parameters baseName="${INFRA_ID}" \
+  --parameters diagnosticsStorageAccountName="${CLUSTER_NAME}sa"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>bootstrapIgnition</codeph>
+              </dt>
+              <dd>Specifies the bootstrap Ignition content for the bootstrap cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>baseName</codeph>
+              </dt>
+              <dd>Specifies the base name to be used in resource names; this is usually the cluster’s infrastructure ID.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>diagnosticsStorageAccountName</codeph>
+              </dt>
+              <dd>Specifies the name of the storage account for your cluster.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

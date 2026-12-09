@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-ingress-setting-select-subnet-Loadbalancerservice">
+  <title>Choosing subnets while creating a LoadBalancerService Ingress Controller</title>
+  <shortdesc>To manually control network placement for Ingress Controllers in an existing cluster, specify the load balancer subnets in your configuration. This method provides precise control over your infrastructure by overriding the default automatic subnet discovery method used by Amazon Web Services.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You must have an installed AWS cluster.</li>
+        <li>You must know the names or IDs of the subnets to which you intend to map your <codeph>IngressController</codeph>.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a custom resource (CR) YAML file, such as <codeph>sample-ingress.yaml</codeph>, and specifying the following content for the file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: IngressController
+metadata:
+  namespace: openshift-ingress-operator
+  name: &lt;name&gt;
+spec:
+  domain: &lt;domain&gt;
+  endpointPublishingStrategy:
+    type: LoadBalancerService
+    loadBalancer:
+      scope: External
+  dnsManagementPolicy: Managed
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add subnets to the CR file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: IngressController
+metadata:
+  name:  &lt;name&gt;
+  namespace: openshift-ingress-operator
+spec:
+  domain: &lt;domain&gt;
+  endpointPublishingStrategy:
+    type: LoadBalancerService
+    loadBalancer:
+      scope: External
+      providerParameters:
+        type: AWS
+        aws:
+          type: Classic
+          classicLoadBalancer:
+            subnets:
+              ids:
+              - &lt;subnet&gt;
+              - &lt;subnet&gt;
+              - &lt;subnet&gt;
+dnsManagementPolicy: Managed</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>name</codeph>
+              </dt>
+              <dd>Specifies a name for the <codeph>IngressController</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>domain</codeph>
+              </dt>
+              <dd>Specifies the DNS name serviced by the <codeph>IngressController</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>classicLoadBalancer</codeph>
+              </dt>
+              <dd>Specifies the type of load balancer, either <codeph>classicLoadBalancer</codeph> if using a CLB or <codeph>networkLoadBalancer</codeph> field if using an NLB.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>ids</codeph>
+              </dt>
+              <dd>Specifies a subnet by name using the <codeph>names</codeph> field instead of specifying the subnet by ID. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;subnet&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the subnet IDs (or names if you using <codeph>names</codeph>).</p>
+                <note type="important">
+                  <p>You can specify a maximum of one subnet per availability zone. Only provide public subnets for external Ingress Controllers and private subnets for internal Ingress Controllers.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Save and apply the CR file by using the OpenShift CLI (<codeph>oc</codeph>):
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$  oc apply -f sample-ingress.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm the load balancer was provisioned successfully by checking the <codeph>IngressController</codeph> conditions.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get ingresscontroller -n openshift-ingress-operator &lt;name&gt; -o jsonpath="{.status.conditions}" | yq -PC</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

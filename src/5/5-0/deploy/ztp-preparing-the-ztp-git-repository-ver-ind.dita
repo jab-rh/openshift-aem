@@ -1,0 +1,210 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-preparing-the-ztp-git-repository-ver-ind">
+  <title>Prepare the GitOps ZTP site configuration repository for version independence</title>
+  <shortdesc>You can use GitOps ZTP to manage source custom resources (CRs) for managed clusters that are running different versions of OpenShift Container Platform.
+This means that the version running on the hub cluster can be independent of the version running on the managed clusters.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>The following procedure assumes you are using <codeph>PolicyGenerator</codeph> resources instead of <codeph>PolicyGentemplate</codeph> resources for cluster policies management.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a directory structure with separate paths for the <codeph>ClusterInstance</codeph> and <codeph>PolicyGenerator</codeph> CRs.</cmd>
+      </step>
+      <step>
+        <cmd>Within the <codeph>PolicyGenerator</codeph> directory, create a directory for each OpenShift Container Platform version you want to make available.
+For each version, create the following resources:
+</cmd>
+        <info>
+          <ul>
+            <li><codeph>kustomization.yaml</codeph> file that explicitly includes the files in that directory</li>
+            <li><codeph>source-crs</codeph> directory to contain reference CR configuration files from the <codeph>ztp-site-generate</codeph> container
+<p>If you want to work with user-provided CRs, you must create a separate directory for them.</p></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>In the <codeph>/clusterinstance</codeph> directory, create a subdirectory for each OpenShift Container Platform version you want to make available. For each version, create at least one directory for reference CRs to be copied from the container. There is no restriction on the naming of directories or on the number of reference directories. If you want to work with custom manifests, you must create a separate directory for them.
+</cmd>
+        <info>
+          <p>The following example describes a structure using user-provided manifests and CRs for different versions of OpenShift Container Platform:</p>
+          <codeblock outputclass="language-text">├── acmpolicygenerator
+│   ├── kustomization.yaml
+│   ├── version_4.13
+│   │   ├── ran-common.yaml
+│   │   ├── ran-group-du-sno-templated.yaml
+│   │   ├── ran-group-du-sno-validator.yaml
+│   │   ├── helix56-v413.yaml
+│   │   ├── kustomization.yaml
+│   │   ├── ns.yaml
+│   │   └── source-crs/
+│   │      └── reference-crs/
+│   │      └── custom-crs/
+│   └── version_4.14
+│       ├── ran-common.yaml
+│       ├── ran-group-du-sno-templated.yaml
+│       ├── ran-group-du-sno-validator.yaml
+│       ├── helix56-v414.yaml
+│       ├── kustomization.yaml
+│       ├── ns.yaml
+│       └── source-crs/
+│         └── reference-crs/
+│         └── custom-crs/
+└── clusterinstance
+    ├── kustomization.yaml
+    ├── version_4.13
+    │   ├── helix56-v413.yaml
+    │   ├── kustomization.yaml
+    │   ├── extra-manifest/
+    │   └── custom-manifest/
+    └── version_4.14
+        ├── helix57-v414.yaml
+        ├── kustomization.yaml
+        ├── extra-manifest/
+        └── custom-manifest/</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt><codeph>kustomization.yaml</codeph> (top-level)</dt>
+                <dd>Create a top-level <codeph>kustomization</codeph> YAML file.</dd>
+              </dlentry>
+              <dlentry>
+                <dt><codeph>version_4.13</codeph>, <codeph>version_4.14</codeph></dt>
+                <dd>Create the version-specific directories within the custom <codeph>/acmpolicygenerator</codeph> directory.</dd>
+              </dlentry>
+              <dlentry>
+                <dt><codeph>kustomization.yaml</codeph> (per-version)</dt>
+                <dd>Create a <codeph>kustomization.yaml</codeph> file for each version.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>source-crs/</codeph>
+                </dt>
+                <dd>Create a <codeph>source-crs</codeph> directory for each version to contain reference CRs from the <codeph>ztp-site-generate</codeph> container.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>reference-crs/</codeph>
+                </dt>
+                <dd>Create the <codeph>reference-crs</codeph> directory for policy CRs that are extracted from the ZTP container.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>custom-crs/</codeph>
+                </dt>
+                <dd>Optional: Create a <codeph>custom-crs</codeph> directory for user-provided CRs.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>extra-manifest/</codeph>
+                </dt>
+                <dd>Create a directory within the custom <codeph>/clusterinstance</codeph> directory to contain extra manifests from the <codeph>ztp-site-generate</codeph> container.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>custom-manifest/</codeph>
+                </dt>
+                <dd>Create a folder to hold user-provided manifests.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <note type="note">
+            <p>In the example directory structure, each version subdirectory in the custom <codeph>/clusterinstance</codeph> directory contains two further subdirectories, one containing the reference manifests copied from the container, the other for custom manifests that you provide.
+The names assigned to those directories are examples.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create ConfigMaps from the manifest directories and reference them in the <codeph>ClusterInstance</codeph> CR using the <codeph>extraManifestsRefs</codeph> field.
+</cmd>
+        <info>
+          <p>Example <codeph>kustomization.yaml</codeph> with <codeph>configMapGenerator</codeph>:</p>
+          <codeblock outputclass="language-yaml">apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+configMapGenerator:
+- name: extra-manifests-cm
+  namespace: helix56-v413
+  files:
+  - extra-manifest/workload-partitioning.yaml
+  - extra-manifest/enable-crun-master.yaml
+  - custom-manifest/custom-config.yaml
+  # ...
+
+generatorOptions:
+  disableNameSuffixHash: true</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>extra-manifest/</codeph>
+                </dt>
+                <dd>Extra manifest files from the <codeph>ztp-site-generate</codeph> container.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>custom-manifest/</codeph>
+                </dt>
+                <dd>User-provided custom manifest files.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit the <codeph>ClusterInstance</codeph> CR to reference the <codeph>ConfigMap</codeph> CR:
+</cmd>
+        <info>
+          <p>Example <codeph>ClusterInstance</codeph> CR:</p>
+          <codeblock outputclass="language-yaml">apiVersion: siteconfig.open-cluster-management.io/v1alpha1
+kind: ClusterInstance
+metadata:
+  name: helix56-v413
+  namespace: helix56-v413
+spec:
+  # ...
+  extraManifestsRefs:
+  - name: extra-manifests-cm</codeblock>
+          <p>The <codeph>extra-manifests-cm</codeph> value references the <codeph>ConfigMap</codeph> containing the extra manifests.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit the top-level <codeph>kustomization.yaml</codeph> file to control which OpenShift Container Platform versions are active. The following is an example of a <codeph>kustomization.yaml</codeph> file at the top level:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">resources:
+- version_4.13
+#- version_4.14</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>version_4.13</codeph>
+                </dt>
+                <dd>Activate version 4.13.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>#- version_4.14</codeph>
+                </dt>
+                <dd>Use comments to deactivate a version.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

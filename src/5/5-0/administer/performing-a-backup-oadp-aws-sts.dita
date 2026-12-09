@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="performing-a-backup-oadp-aws-sts">
+  <title>Perform a backup with OADP and AWS STS</title>
+  <shortdesc>Perform a backup by using OpenShift API for Data Protection (OADP) with Amazon Web Services (AWS) (AWS STS). The following <codeph>hello-world</codeph> example application has no persistent volumes (PVs) attached.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Either Data Protection Application (DPA) configuration will work.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a workload to back up by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create namespace hello-world</codeblock>
+          <codeblock outputclass="language-terminal">$ oc new-app -n hello-world --image=docker.io/openshift/hello-openshift</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Expose the route by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc expose service/hello-openshift -n hello-world</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check that the application is working by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl `oc get route/hello-openshift -n hello-world -o jsonpath='{.spec.host}'`</codeblock>
+          <codeblock outputclass="language-terminal">Hello OpenShift!</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Back up the workload by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat &lt;&lt; EOF | oc create -f -
+  apiVersion: velero.io/v1
+  kind: Backup
+  metadata:
+    name: hello-world
+    namespace: openshift-adp
+  spec:
+    includedNamespaces:
+    - hello-world
+    storageLocation: ${CLUSTER_NAME}-dpa-1
+    ttl: 720h0m0s
+EOF</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait until the backup has completed and then run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ watch "oc -n openshift-adp get backup hello-world -o json | jq .status"</codeblock>
+          <codeblock outputclass="language-json">{
+  "completionTimestamp": "2022-09-07T22:20:44Z",
+  "expiration": "2022-10-07T22:20:22Z",
+  "formatVersion": "1.1.0",
+  "phase": "Completed",
+  "progress": {
+    "itemsBackedUp": 58,
+    "totalItems": 58
+  },
+  "startTimestamp": "2022-09-07T22:20:22Z",
+  "version": 1
+}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete the demo workload by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete ns hello-world</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Restore the workload from the backup by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat &lt;&lt; EOF | oc create -f -
+  apiVersion: velero.io/v1
+  kind: Restore
+  metadata:
+    name: hello-world
+    namespace: openshift-adp
+  spec:
+    backupName: hello-world
+EOF</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the Restore to finish by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ watch "oc -n openshift-adp get restore hello-world -o json | jq .status"</codeblock>
+          <codeblock outputclass="language-json">{
+  "completionTimestamp": "2022-09-07T22:25:47Z",
+  "phase": "Completed",
+  "progress": {
+    "itemsRestored": 38,
+    "totalItems": 38
+  },
+  "startTimestamp": "2022-09-07T22:25:28Z",
+  "warnings": 9
+}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check that the workload is restored by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n hello-world get pods</codeblock>
+          <codeblock outputclass="language-terminal">NAME                              READY   STATUS    RESTARTS   AGE
+hello-openshift-9f885f7c6-kdjpj   1/1     Running   0          90s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the JSONPath by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl `oc get route/hello-openshift -n hello-world -o jsonpath='{.spec.host}'`</codeblock>
+          <codeblock outputclass="language-terminal">Hello OpenShift!</codeblock>
+          <note type="note">
+            <p>For troubleshooting tips, see <xref format="html" href="https://access.redhat.com/articles/5456281" scope="external">troubleshooting documentation</xref>.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

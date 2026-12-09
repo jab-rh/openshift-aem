@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="co-scansetting-resources">
+  <title>Configuring ScanSetting resources</title>
+  <shortdesc>When using the Compliance Operator in a cluster that contains more than 500 MachineConfigs, the <codeph>ocp4-pci-dss-api-checks-pod</codeph> pod might pause in the <codeph>init</codeph> phase when performing a <codeph>Platform</codeph> scan.</shortdesc>
+  <taskbody>
+    <context>
+      <note type="note">
+        <p>Resource constraints applied in this process overwrites the existing resource constraints.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Confirm the <codeph>ocp4-pci-dss-api-checks-pod</codeph> pod is stuck in the <codeph>Init:OOMKilled</codeph> status:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pod ocp4-pci-dss-api-checks-pod -w</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                          READY   STATUS     RESTARTS        AGE
+ocp4-pci-dss-api-checks-pod   0/2     Init:1/2   8 (5m56s ago)   25m
+ocp4-pci-dss-api-checks-pod   0/2     Init:OOMKilled   8 (6m19s ago)   26m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit the  <codeph>scanLimits</codeph> attribute in the <codeph>ScanSetting</codeph> CR to increase the available memory for the <codeph>ocp4-pci-dss-api-checks-pod</codeph> pod:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">timeout: 30m
+strictNodeScan: true
+metadata:
+  name: default
+  namespace: openshift-compliance
+kind: ScanSetting
+showNotApplicable: false
+rawResultStorage:
+  nodeSelector:
+    node-role.kubernetes.io/master: ''
+  pvAccessModes:
+    - ReadWriteOnce
+  rotation: 3
+  size: 1Gi
+  tolerations:
+    - effect: NoSchedule
+      key: node-role.kubernetes.io/master
+      operator: Exists
+    - effect: NoExecute
+      key: node.kubernetes.io/not-ready
+      operator: Exists
+      tolerationSeconds: 300
+    - effect: NoExecute
+      key: node.kubernetes.io/unreachable
+      operator: Exists
+      tolerationSeconds: 300
+    - effect: NoSchedule
+      key: node.kubernetes.io/memory-pressure
+      operator: Exists
+schedule: 0 1 * * *
+roles:
+  - master
+  - worker
+apiVersion: compliance.openshift.io/v1alpha1
+maxRetryOnTimeout: 3
+scanTolerations:
+  - operator: Exists
+scanLimits:
+  memory: 1024Mi</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>scanLimits.memory</codeph>
+              </dt>
+              <dd>Specifies the default setting is <codeph>500Mi</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>ScanSetting</codeph> CR to your cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f scansetting.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-cma-autoscaling-custom-creating-job">
+  <title>Add a custom metrics autoscaler to a job</title>
+  <shortdesc>You can create a custom metrics autoscaler for any <codeph>Job</codeph> object.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The Custom Metrics Autoscaler Operator must be installed.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Scaling by using a scaled job is a Technology Preview feature only.</p>
+      <note type="important">
+        <p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p>
+        <p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a YAML file similar to the following:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">kind: ScaledJob
+apiVersion: keda.sh/v1alpha1
+metadata:
+  name: scaledjob
+  namespace: my-namespace
+spec:
+  failedJobsHistoryLimit: 5
+  jobTargetRef:
+    activeDeadlineSeconds: 600
+    backoffLimit: 6
+    parallelism: 1
+    completions: 1
+    template:
+      metadata:
+        name: pi
+      spec:
+        containers:
+        - name: pi
+          image: perl
+          command: ["perl",  "-Mbignum=bpi", "-wle", "print bpi(2000)"]
+  maxReplicaCount: 100
+  pollingInterval: 30
+  successfulJobsHistoryLimit: 5
+  failedJobsHistoryLimit: 5
+  envSourceContainerName:
+  rolloutStrategy: gradual
+  scalingStrategy:
+    strategy: "custom"
+    customScalingQueueLengthDeduction: 1
+    customScalingRunningJobPercentage: "0.5"
+    pendingPodConditions:
+      - "Ready"
+      - "PodScheduled"
+      - "AnyOtherCustomPodCondition"
+    multipleScalersCalculation : "max"
+  triggers:
+  - type: prometheus
+    metadata:
+      serverAddress: https://thanos-querier.openshift-monitoring.svc.cluster.local:9092
+      namespace: kedatest
+      metricName: http_requests_total
+      threshold: '5'
+      query: sum(rate(http_requests_total{job="test-app"}[1m]))
+      authModes: "bearer"
+    authenticationRef:
+      name: prom-cluster-triggerauthentication</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.jobTargetRef.activeDeadlineSeconds</codeph>
+              </dt>
+              <dd>Specifies the maximum duration the job can run.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.jobTargetRef.backoffLimit</codeph>
+              </dt>
+              <dd>Specifies the number of retries for a job. The default is <codeph>6</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.jobTargetRef.parallelism</codeph>
+              </dt>
+              <dd>
+                <p>Specifies how many pod replicas a job should run in parallel; defaults to <codeph>1</codeph>. This field is optional.</p>
+                <ul>
+                  <li>For non-parallel jobs, leave unset. When unset, the default is <codeph>1</codeph>.</li>
+                </ul>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.jobTargetRef.completions</codeph>
+              </dt>
+              <dd>
+                <p>Specifies how many successful pod completions are needed to mark a job completed. This field is optional.</p>
+                <ul>
+                  <li>For non-parallel jobs, leave unset. When unset,  the default is <codeph>1</codeph>.</li>
+                  <li>For parallel jobs with a fixed completion count, specify the number of completions.</li>
+                  <li>For parallel jobs with a work queue, leave unset. When unset the default is the value of the <codeph>parallelism</codeph> parameter.</li>
+                </ul>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.jobTargetRef.template</codeph>
+              </dt>
+              <dd>Specifies the template for the pod the controller creates.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.maxReplicaCount</codeph>
+              </dt>
+              <dd>Specifies the maximum number of replicas when scaling up. The default is <codeph>100</codeph>. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.pollingInterval</codeph>
+              </dt>
+              <dd>Specifies the interval in seconds to check each trigger on. The default is <codeph>30</codeph>. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.successfulJobsHistoryLimit</codeph>
+              </dt>
+              <dd>Specifies the number of successful finished jobs should be kept. The default is <codeph>100</codeph>. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.failedJobsHistoryLimit</codeph>
+              </dt>
+              <dd>Specifies how many failed jobs should be kept. The default is <codeph>100</codeph>. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.envSourceContainerName</codeph>
+              </dt>
+              <dd>Specifies the name of the container in the target resource, from which the custom autoscaler gets environment variables holding secrets and so forth. The default is <codeph>.spec.template.spec.containers[0]</codeph>. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.rolloutStrategy</codeph>
+              </dt>
+              <dd>
+                <p>Specifies whether existing jobs are terminated whenever a scaled job is being updated. This field is optional.</p>
+                <div>
+                  <ul>
+                    <li><codeph>default</codeph>: The autoscaler terminates an existing job if its associated scaled job is updated. The autoscaler recreates the job with the latest specs.</li>
+                    <li><codeph>gradual</codeph>: The autoscaler does not terminate an existing job if its associated scaled job is updated. The autoscaler creates new jobs with the latest specs.</li>
+                  </ul>
+                </div>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.scalingStrategy</codeph>
+              </dt>
+              <dd>Specifies a scaling strategy: <codeph>default</codeph>, <codeph>custom</codeph>, or <codeph>accurate</codeph>. The default is <codeph>default</codeph>. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.triggers[].type</codeph>
+              </dt>
+              <dd>Specifies the trigger to use as the basis for scaling. For more information, see "Understanding custom metrics autoscaler triggers".</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.triggers[].authenticationRef</codeph>
+              </dt>
+              <dd>
+                <p>Specifies a trigger authentication or a cluster trigger authentication. For more information, see "Understanding custom metrics autoscaler trigger authentications". This field is optional.</p>
+                <ul>
+                  <li>Enter <codeph>TriggerAuthentication</codeph> to use a trigger authentication. This is the default.</li>
+                  <li>Enter <codeph>ClusterTriggerAuthentication</codeph> to use a cluster trigger authentication.</li>
+                </ul>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the custom metrics autoscaler by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;filename&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>View the command output to verify that the custom metrics autoscaler was created:
+<codeblock outputclass="language-terminal">$ oc get scaledjob &lt;scaled_job_name&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME        MAX   TRIGGERS     AUTHENTICATION              READY   ACTIVE    AGE
+scaledjob   100   prometheus   prom-triggerauthentication  True    True      8s</codeblock><p>Note the following fields in the output:</p><div><ul><li><codeph>TRIGGERS</codeph>: Indicates the trigger, or scaler, that is being used.</li><li><codeph>AUTHENTICATION</codeph>: Indicates the name of any trigger authentication being used.</li><li><codeph>READY</codeph>: Indicates whether the scaled object is ready to start scaling:
+<ul><li>If <codeph>True</codeph>, the scaled object is ready.</li><li>If <codeph>False</codeph>, the scaled object is not ready because of a problem in one or more of the objects you created.</li></ul></li><li><codeph>ACTIVE</codeph>: Indicates whether scaling is taking place:
+<ul><li>If <codeph>True</codeph>, scaling is taking place.</li><li>If <codeph>False</codeph>, scaling is not taking place because there are no metrics or there is a problem in one or more of the objects you created.</li></ul></li></ul></div></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

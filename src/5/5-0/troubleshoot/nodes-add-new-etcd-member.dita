@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="add-new-etcd-member">
+  <title>Adding the new etcd member</title>
+  <shortdesc>Finish adding the new control plane node by adding the new etcd member to the cluster.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Add the new etcd member to the cluster by performing the following steps in a single bash shell session:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Find the IP of the new control plane node by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get nodes -owide -l node-role.kubernetes.io/control-plane</codeblock>
+              <p>Make note of the node’s IP address for later use.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>List the etcd pods by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get -n openshift-etcd pods -l k8s-app=etcd -o wide</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Connect to one of the running etcd pods by running the following command. The etcd pod on the new node should be in a <codeph>CrashLoopBackOff</codeph> state.
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc rsh -n openshift-etcd &lt;running_pod&gt;</codeblock>
+              <p>Replace <codeph>&lt;running_pod&gt;</codeph> with the name of a running pod shown in the previous step.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>View the etcd member list by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.2# etcdctl member list -w table</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add the new control plane etcd member by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.2# etcdctl member add &lt;new_node&gt; --peer-urls="https://&lt;ip_address&gt;:2380"</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;new_node&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the new control plane node</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;ip_address&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the IP address of the new node.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Exit the rsh shell by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.2# exit</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Force an etcd redeployment by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch etcd cluster -p='{"spec": {"forceRedeploymentReason": "single-master-recovery-'"$( date --rfc-3339=ns )"'"}}' --type=merge</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Turn the etcd quorum guard back on by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch etcd/cluster --type=merge -p '{"spec": {"unsupportedConfigOverrides": null}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the cluster Operator rollout by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ watch oc get co</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

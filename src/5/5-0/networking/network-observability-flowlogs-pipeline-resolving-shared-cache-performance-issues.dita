@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="network-observability-flowlogs-pipeline-resolving-shared-cache-performance-issues">
+  <title>Resolve shared cache performance issues</title>
+  <shortdesc>Troubleshoot shared cache component failures by verifying pod health, reviewing system logs, and confirming leader election status to restore cluster performance.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the Network Observability Operator.</li>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>The shared cache architecture is enabled in your <codeph>FlowCollector</codeph> configuration.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Check the status of the shared cache pods by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n netobserv -l app=flowlogs-pipeline-informers</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                             READY   STATUS    RESTARTS   AGE
+flowlogs-pipeline-informers-7d9f8b5c4d-abc12   1/1     Running   0          5m
+flowlogs-pipeline-informers-7d9f8b5c4d-xyz34   1/1     Running   0          5m</codeblock>
+          <p>Ensure all pods show <codeph>Running</codeph> status. If pods are in <codeph>CrashLoopBackOff</codeph> or <codeph>Error</codeph> status, proceed to examine the logs.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Identify the current leader pod:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc logs -n netobserv -l app=flowlogs-pipeline-informers --tail=50 | grep -i "leader"</codeblock>
+          <p>Look for log entries indicating leader election status. Ensure that only one pod reports itself as the active leader.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>View detailed logs from the leader pod to diagnose issues:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc logs -n netobserv &lt;flowlogs_pipeline_informers_pod_name&gt;</codeblock>
+          <p>Common issues to look for:</p>
+          <div>
+            <ul>
+              <li><b>API server connection failures</b>: Error messages indicating inability to connect to the Kubernetes API server suggest network or RBAC permission issues.</li>
+              <li><b>gRPC communication errors</b>: Messages about failed connections on port <codeph>9402</codeph> indicate <codeph>flowlogs-pipeline</codeph> instances cannot reach the shared cache.</li>
+              <li><b>Leader election conflicts</b>: If multiple pods claim to be the leader, there might be a configuration issue with leader election.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that <codeph>flowlogs-pipeline</codeph> instances are receiving cache updates:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc logs -n netobserv -l app=flowlogs-pipeline --tail=100 | grep -i "k8scache"</codeblock>
+          <p><codeph>flowlogs-pipeline</codeph> pods show successful connection messages to the shared cache on port <codeph>9402</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the shared cache service:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get svc -n netobserv flowlogs-pipeline-k8scache</codeblock>
+          <p>Verify that the service exists and is routing to the correct pods.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>If the shared cache is not functioning correctly, check for RBAC permission issues:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe clusterrolebinding netobserv-informers</codeblock>
+          <p>The <codeph>ClusterRoleBinding</codeph> grants the <codeph>flowlogs-pipeline-informers</codeph><codeph>ServiceAccount</codeph> the necessary permissions to watch Kubernetes resources.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>After you resolve issues, complete the following verification steps:
+<div><ul><li>Confirm all shared cache pods are running and healthy.</li><li>Verify that one pod shows as the active leader in the logs.</li><li>Check that <codeph>flowlogs-pipeline</codeph> pods successfully connect to the shared cache.</li><li>Monitor flow enrichment in the network observability console to ensure metadata is displayed correctly on network flows.</li></ul></div></li>
+      </ol>
+    </result>
+  </taskbody>
+  <related-links>
+    <link format="html" href="https://kubernetes.io/docs/concepts/architecture/leases/" scope="external">
+      <linktext>Kubernetes leader election and leases</linktext>
+    </link>
+  </related-links>
+</task>

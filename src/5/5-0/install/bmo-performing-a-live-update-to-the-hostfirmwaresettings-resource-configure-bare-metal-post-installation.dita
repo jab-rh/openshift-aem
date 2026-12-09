@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="bmo-performing-a-live-update-to-the-hostfirmwaresettings-resource_configure-bare-metal-post-installation">
+  <title>Performing a live update to the HostFirmwareSettings resource</title>
+  <shortdesc>You can perform a live update to the <codeph>HostFirmwareSettings</codeph> resource after it has begun running workloads. Live updates do not trigger deprovisioning and reprovisioning the host.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The <codeph>HostUpdatePolicy</codeph> resource must have the <codeph>firmwareSettings</codeph> parameter set to <codeph>onReboot</codeph>.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="warning">
+        <p>Performing a live update to the <codeph>HostFirmwareSettings</codeph> resource can be a destructive and destabilizing action. Perform these updates only after careful consideration.</p>
+        <p>Before you apply a live update in a production cluster, validate the update in a development or test cluster. Ensure that these updates comply with your organization’s test policies before you apply them to a production cluster.</p>
+        <p>If a cluster has fewer than three compute nodes, use caution. Firmware updates in such clusters can result in the cluster entering a degraded state.</p>
+        <p>Do not interrupt firmware updates. If the update stops responding, engage the support of your hardware vendor.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Update the <codeph>HostFirmwareSettings</codeph> resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch hostfirmwaresettings &lt;hostname&gt; --type merge -p \
+    '{"spec": {"settings": {"&lt;name&gt;": "&lt;value&gt;"}}}'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;hostname&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the host.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the setting.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;value&gt;</codeph>
+              </dt>
+              <dd>Specifies the value of the setting. You can set multiple name-value pairs.</dd>
+            </dlentry>
+          </dl>
+          <note type="note">
+            <p>Get the <codeph>FirmwareSchema</codeph> resource to determine which settings the hardware supports and what settings and values you can update. You cannot update read-only values and you cannot update the <codeph>FirmwareSchema</codeph> resource. You can also use the <codeph>oc edit &lt;hostname&gt; hostfirmwaresettings -n openshift-machine-api</codeph> command to update the <codeph>HostFirmwareSettings</codeph> resource.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Cordon and drain the node by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc drain &lt;node_name&gt; --force</codeblock>
+          <p>For <codeph>&lt;node_name&gt;</codeph>, specify the name of the node.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Power off the host for a period of 5 minutes by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch bmh &lt;hostname&gt; --type merge -p '{"spec": {"online": false}}'</codeblock>
+          <p>This step ensures that daemonsets or controllers can mark any infrastructure pods that might be running on the host as offline, while the remaining hosts handle incoming requests.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>After 5 minutes, power on the host by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch bmh &lt;hostname&gt; --type merge -p '{"spec": {"online": true}}'</codeblock>
+          <p>The servicing operation commences and the Bare Metal Operator (BMO) sets the <codeph>operationalStatus</codeph> parameter of the <codeph>BareMetalHost</codeph> to <codeph>servicing</codeph>. The BMO updates the <codeph>operationalStatus</codeph> parameter to <codeph>OK</codeph> after updating the resource. If an error occurs, the BMO updates the <codeph>operationalStatus</codeph> parameter to <codeph>error</codeph> and retries the operation.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Once Ironic completes the update and the host powers up, uncordon the node by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc uncordon &lt;node_name&gt;</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

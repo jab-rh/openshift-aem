@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="nw-sriov-nic-partitioning">
+  <title>Virtual function (VF) partitioning for SR-IOV devices</title>
+  <shortdesc>In some cases, you might want to split virtual functions (VFs) from the same physical function (PF) into many resource pools. For example, you might want some of the VFs to load with the default driver and the remaining VFs load with the <codeph>vfio-pci</codeph> driver.</shortdesc>
+  <refbody>
+    <section>
+      <p>For example, the following YAML shows the selector for an interface named <codeph>netpf0</codeph> with VF <codeph>2</codeph> through <codeph>7</codeph>:</p>
+      <codeblock outputclass="language-yaml">pfNames: ["netpf0#2-7"]</codeblock>
+      <p>where:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>netpf0</codeph>
+          </dt>
+          <dd>The name of the PF interface name.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>2</codeph>
+          </dt>
+          <dd>The first VF index (0-based) that gets included in the range.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>7</codeph>
+          </dt>
+          <dd>The last VF index (0-based) that gets included in the range.</dd>
+        </dlentry>
+      </dl>
+      <p>You can select VFs from the same PF by using different policy CRs provided that you meet the following requirements:</p>
+      <ul>
+        <li>The <codeph>numVfs</codeph> value must be similar for policies that select the same PF.</li>
+        <li>The VF index must be in the range of <codeph>0</codeph> to <codeph>&lt;numVfs&gt;-1</codeph>. For example, if you have a policy with <codeph>numVfs</codeph> set to <codeph>8</codeph>, then the <codeph>&lt;first_vf&gt;</codeph> value must not be smaller than <codeph>0</codeph>, and the <codeph>&lt;last_vf&gt;</codeph> must not be larger than <codeph>7</codeph>.</li>
+        <li>The VFs ranges in different policies must not overlap.</li>
+        <li>The <codeph>&lt;first_vf&gt;</codeph> must not be larger than the <codeph>&lt;last_vf&gt;</codeph>.</li>
+      </ul>
+      <p>The following example illustrates NIC partitioning for an SR-IOV device.</p>
+      <p>The policy <codeph>policy-net-1</codeph> defines a resource pool <codeph>net-1</codeph> that includes the VF <codeph>0</codeph> of PF <codeph>netpf0</codeph> with the default VF driver.
+The policy <codeph>policy-net-1-dpdk</codeph> defines a resource pool <codeph>net-1-dpdk</codeph> that includes the VF <codeph>8</codeph> to <codeph>15</codeph> of PF <codeph>netpf0</codeph> with the <codeph>vfio</codeph> VF driver.</p>
+      <p>Policy <codeph>policy-net-1</codeph>:</p>
+      <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetworkNodePolicy
+metadata:
+  name: policy-net-1
+  namespace: openshift-sriov-network-operator
+spec:
+  resourceName: net1
+  nodeSelector:
+    feature.node.kubernetes.io/network-sriov.capable: "true"
+  numVfs: 16
+  nicSelector:
+    pfNames: ["netpf0#0-0"]
+  deviceType: netdevice</codeblock>
+      <p>Policy <codeph>policy-net-1-dpdk</codeph>:</p>
+      <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetworkNodePolicy
+metadata:
+  name: policy-net-1-dpdk
+  namespace: openshift-sriov-network-operator
+spec:
+  resourceName: net1dpdk
+  nodeSelector:
+    feature.node.kubernetes.io/network-sriov.capable: "true"
+  numVfs: 16
+  nicSelector:
+    pfNames: ["netpf0#8-15"]
+  deviceType: vfio-pci</codeblock>
+    </section>
+    <section id="_verifying_that_the_interface_is_successfully_partitioned">
+      <title>Verifying that the interface is successfully partitioned</title>
+      <p>Confirm that the interface partitioned to virtual functions (VFs) for the SR-IOV device by running the following command:</p>
+      <codeblock outputclass="language-terminal">$ ip link show &lt;interface&gt;</codeblock>
+      <p><codeph>&lt;interface&gt;</codeph> specifies the interface that you specified when partitioning to VFs for the SR-IOV device, for example, <codeph>ens3f1</codeph>.</p>
+      <p>The following is example output:</p>
+      <codeblock outputclass="language-terminal">5: ens3f1: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 1500 qdisc mq state UP mode DEFAULT group default qlen 1000
+link/ether 3c:fd:fe:d1:bc:01 brd ff:ff:ff:ff:ff:ff
+
+vf 0     link/ether 5a:e7:88:25:ea:a0 brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off
+vf 1     link/ether 3e:1d:36:d7:3d:49 brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off
+vf 2     link/ether ce:09:56:97:df:f9 brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off
+vf 3     link/ether 5e:91:cf:88:d1:38 brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off
+vf 4     link/ether e6:06:a1:96:2f:de brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off</codeblock>
+    </section>
+  </refbody>
+</reference>

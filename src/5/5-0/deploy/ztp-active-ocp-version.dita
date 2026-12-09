@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-active-ocp-version">
+  <title>Transitioning the active-ocp-version ClusterImageSet</title>
+  <shortdesc>Optionally, the <codeph>active-ocp-version</codeph><codeph>ClusterImageSet</codeph> is a GitOps Zero Touch Provisioning (ZTP) convention used in GitOps ZTP deployments.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have completed the procedure to create the parallel Argo CD pipeline for <codeph>ClusterInstance</codeph> CRs.</li>
+        <li>The Argo CD application points to the folder in your Git repository that will contain the new <codeph>ClusterInstance</codeph> CRs and associated cluster resouces. In this example, the <codeph>site-configs-v2/</codeph> Argo CD application points to the <codeph>site-configs-v2/</codeph> folder.</li>
+        <li>Your Git repository contains an <codeph>active-ocp-version.yaml</codeph> manifest in the <codeph>resources/</codeph> folder.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>It provides a single, central definition of the OpenShift Container Platform release image to use when provisioning clusters.
+By default, this resource is synchronized to the hub cluster from the <codeph>site-config/resources/</codeph> folder.</p>
+      <p>If your deployment uses an <codeph>active-ocp-version</codeph><codeph>ClusterImageSet</codeph> CR, you must migrate it to the <codeph>resources/</codeph> folder in the new directroy that contains <codeph>ClusterInstance</codeph> CRs.
+This prevents synchronization conflicts because both Argo CD applications cannot manage the same resource.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Copy the <codeph>resources/</codeph> folder from the <codeph>site-configs/</codeph> directory into the new <codeph>site-configs-v2/</codeph> directory:
+</cmd>
+        <info>
+          <codeblock outputclass="language-bash">$ cp -r site-configs/resources site-configs-v2/</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove the reference to the <codeph>resources/</codeph> folder from the <codeph>site-configs/kustomization.yaml</codeph> file.
+This ensures that the old <codeph>clusters</codeph> Argo CD application no longer manages the <codeph>active-ocp-version</codeph> resource.
+</cmd>
+        <info>
+          <p>
+            <b>Example updated <codeph>site-configs/resources/kustomization.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+   - pre-reqs/
+   #- resources/
+generators:
+   - hub-1/sno1.yaml
+   - hub-1/sno2.yaml
+   - hub-1/sno3.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the <codeph>resources/</codeph> folder to the <codeph>site-configs-v2/kustomization.yaml</codeph> file.
+This step transfers ownership of the <codeph>ClusterImageSet</codeph> to the new <codeph>clusters-v2</codeph> application.
+</cmd>
+        <info>
+          <p>
+            <b>Example updated <codeph>site-configs-v2/kustomization.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - resources/</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Commit and push the changes to the Git repository.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>In Argo CD, verify that the <codeph>clusters-v2</codeph> application is <b>Healthy</b> and <b>Synced</b>.</li>
+        <li>If the <codeph>active-ocp-version</codeph><codeph>ClusterImageSet</codeph> resource in the <codeph>cluster</codeph> Argo application is out of sync, you can remove the Argo CD application label by running the following command:
+<codeblock outputclass="language-bash">$ oc label clusterimageset active-ocp-version app.kubernetes.io/instance-</codeblock><p><b>Example output</b></p><codeblock outputclass="language-bash">clusterimageset.hive.openshift.io/active-ocp-version unlabeled</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

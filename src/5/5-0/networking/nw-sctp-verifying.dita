@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-sctp-verifying">
+  <title>Verifying Stream Control Transmission Protocol (SCTP) is enabled</title>
+  <shortdesc>You can verify that SCTP is working on a cluster by creating a pod with an application that listens for SCTP traffic, associating it with a service, and then connecting to the exposed service.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to the internet from the cluster to install the <codeph>nc</codeph> package.</li>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a pod starts an SCTP listener:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file named <codeph>sctp-server.yaml</codeph> that defines a pod with the following YAML:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml" product="openshift-enterprise openshift-dedicated openshift-rosa openshift-rosa-hcp microshift">apiVersion: v1
+kind: Pod
+metadata:
+  name: sctpserver
+  labels:
+    app: sctpserver
+spec:
+  containers:
+    - name: sctpserver
+      image: registry.access.redhat.com/ubi9/ubi
+      command: ["/bin/sh", "-c"]
+      args:
+        ["dnf install -y nc &amp;&amp; sleep inf"]
+      ports:
+        - containerPort: 30102
+          name: sctpserver
+          protocol: SCTP</codeblock>
+              <codeblock outputclass="language-yaml" product="openshift-origin">apiVersion: v1
+kind: Pod
+metadata:
+  name: sctpserver
+  labels:
+    app: sctpserver
+spec:
+  containers:
+    - name: sctpserver
+      image: fedora:31
+      command: ["/bin/sh", "-c"]
+      args:
+        ["dnf install -y nc &amp;&amp; sleep inf"]
+      ports:
+        - containerPort: 30102
+          name: sctpserver
+          protocol: SCTP</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the pod by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f sctp-server.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a service for the SCTP listener pod.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file named <codeph>sctp-service.yaml</codeph> that defines a service with the following YAML:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Service
+metadata:
+  name: sctpservice
+  labels:
+    app: sctpserver
+spec:
+  type: NodePort
+  selector:
+    app: sctpserver
+  ports:
+    - name: sctpserver
+      protocol: SCTP
+      port: 30102
+      targetPort: 30102</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>To create the service, enter the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f sctp-service.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a pod for the SCTP client.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file named <codeph>sctp-client.yaml</codeph> with the following YAML:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml" product="openshift-enterprise openshift-dedicated openshift-rosa openshift-rosa-hcp microshift">apiVersion: v1
+kind: Pod
+metadata:
+  name: sctpclient
+  labels:
+    app: sctpclient
+spec:
+  containers:
+    - name: sctpclient
+      image: registry.access.redhat.com/ubi9/ubi
+      command: ["/bin/sh", "-c"]
+      args:
+        ["dnf install -y nc &amp;&amp; sleep inf"]</codeblock>
+              <codeblock outputclass="language-yaml" product="openshift-origin">apiVersion: v1
+kind: Pod
+metadata:
+  name: sctpclient
+  labels:
+    app: sctpclient
+spec:
+  containers:
+    - name: sctpclient
+      image: fedora:31
+      command: ["/bin/sh", "-c"]
+      args:
+        ["dnf install -y nc &amp;&amp; sleep inf"]</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>To create the <codeph>Pod</codeph> object, enter the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f sctp-client.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Run an SCTP listener on the server.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>To connect to the server pod, enter the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc rsh sctpserver</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>To start the SCTP listener, enter the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ nc -l 30102 --sctp</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Connect to the SCTP listener on the server.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Open a new terminal window or tab in your terminal program.</cmd>
+          </substep>
+          <substep>
+            <cmd>Obtain the IP address of the <codeph>sctpservice</codeph> service. Enter the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get services sctpservice -o go-template='{{.spec.clusterIP}}{{"\n"}}'</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>To connect to the client pod, enter the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc rsh sctpclient</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>To start the SCTP client, enter the following command. Replace <codeph>&lt;cluster_IP&gt;</codeph> with the cluster IP address of the <codeph>sctpservice</codeph> service.
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal"># nc &lt;cluster_IP&gt; 30102 --sctp</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

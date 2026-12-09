@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="zero-trust-manager-multi-mesh-verification">
+  <title>Verifying cross-cluster service communication</title>
+  <shortdesc>Verify cross-cluster service communication between Red Hat OpenShift Service Mesh clusters using sample workloads. This confirms SPIRE-issued identities and federated mesh routing enable end-to-end cross-cluster communication.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have deployed east-west gateways and created the cross-network <codeph>Gateway</codeph> CR on both clusters.</li>
+        <li>You have exchanged remote secrets between clusters.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Set the sample namespace environment variable by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export SAMPLE_NS=sample</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>sample</codeph> namespace on Cluster A by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create namespace ${SAMPLE_NS} --kubeconfig="${CLUSTER_A_KUBECONFIG}" 2&gt;/dev/null || true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enable Istio injection for the <codeph>sample</codeph> namespace on Cluster A by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label namespace ${SAMPLE_NS} istio-injection=enabled \
+  --kubeconfig="${CLUSTER_A_KUBECONFIG}" --overwrite</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>sample</codeph> namespace on Cluster B by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create namespace ${SAMPLE_NS} --kubeconfig="${CLUSTER_B_KUBECONFIG}" 2&gt;/dev/null || true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enable Istio injection for the <codeph>sample</codeph> namespace on Cluster B by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label namespace ${SAMPLE_NS} istio-injection=enabled \
+  --kubeconfig="${CLUSTER_B_KUBECONFIG}" --overwrite</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Install the Istio <codeph>HelloWorld</codeph><codeph>Service</codeph> in Cluster B by running the following command:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>HelloWorld</codeph><codeph>Service</codeph> in Cluster B:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Service
+metadata:
+  name: helloworld
+  labels:
+    app: helloworld
+    service: helloworld
+spec:
+  ports:
+  - port: 5000
+    name: http
+  selector:
+    app: helloworld</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file in Cluster B by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_B_KUBECONFIG}" -n ${SAMPLE_NS} -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Install the <codeph>helloworld-v1</codeph><codeph>Deployment</codeph> in Cluster B by running the following command:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>helloworld-v1</codeph><codeph>Deployment</codeph> in Cluster B:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: helloworld-v1
+  labels:
+    app: helloworld
+    version: v1
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: helloworld
+      version: v1
+  template:
+    metadata:
+      labels:
+        app: helloworld
+        version: v1
+    spec:
+      containers:
+      - name: helloworld
+        image: registry.istio.io/release/examples-helloworld-v1:1.0
+        resources:
+          requests:
+            cpu: "100m"
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 5000</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file in Cluster B by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_B_KUBECONFIG}" -n ${SAMPLE_NS} -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Install the Istio <codeph>HelloWorld</codeph><codeph>Service</codeph> in Cluster A by running the following command:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>HelloWorld</codeph><codeph>Service</codeph> in Cluster A:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Service
+metadata:
+  name: helloworld
+  labels:
+    app: helloworld
+    service: helloworld
+spec:
+  ports:
+  - port: 5000
+    name: http
+  selector:
+    app: helloworld</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file in Cluster A by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_A_KUBECONFIG}" -n ${SAMPLE_NS} -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Install the <codeph>sleep</codeph> client in Cluster A by running the following command:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>sleep</codeph><codeph>ServiceAccount</codeph>, <codeph>Service</codeph>, and <codeph>Deployment</codeph> in Cluster A:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sleep
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sleep
+  labels:
+    app: sleep
+    service: sleep
+spec:
+  ports:
+  - port: 80
+    name: http
+  selector:
+    app: sleep
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sleep
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sleep
+  template:
+    metadata:
+      labels:
+        app: sleep
+    spec:
+      terminationGracePeriodSeconds: 0
+      serviceAccountName: sleep
+      containers:
+      - name: sleep
+        image: docker.io/curlimages/curl:8.16.0
+        command: ["/bin/sleep", "infinity"]
+        imagePullPolicy: IfNotPresent
+        volumeMounts:
+        - mountPath: /etc/sleep/tls
+          name: secret-volume
+      volumes:
+      - name: secret-volume
+        secret:
+          secretName: sleep-secret
+          optional: true</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the YAML file in Cluster A by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply --kubeconfig="${CLUSTER_A_KUBECONFIG}" -n ${SAMPLE_NS} -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Add the SPIRE injection template to the <codeph>sleep</codeph> application in Cluster A by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch deploy sleep \
+    -n ${SAMPLE_NS} \
+    --type='merge' \
+    --kubeconfig="${CLUSTER_A_KUBECONFIG}" \
+    -p '{"spec": {"template": {"metadata": {"annotations": {"inject.istio.io/templates": "sidecar,spire"}}}}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the SPIRE injection template to the <codeph>HelloWorld</codeph> application in Cluster B by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch deploy helloworld-v1 \
+   -n ${SAMPLE_NS} \
+   --type='merge' \
+   --kubeconfig="${CLUSTER_B_KUBECONFIG}" \
+    -p '{"spec": {"template": {"metadata": {"annotations": {"inject.istio.io/templates": "sidecar,spire"}}}}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>sleep</codeph> deployment to become available on Cluster A by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc rollout status deploy/sleep --kubeconfig "${CLUSTER_A_KUBECONFIG}" -n ${SAMPLE_NS} --timeout=300s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the <codeph>helloworld-v1</codeph> deployment to become available on Cluster B by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc rollout status deploy/helloworld-v1 --kubeconfig "${CLUSTER_B_KUBECONFIG}" -n ${SAMPLE_NS} --timeout=300s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>sleep</codeph> pod uses a SPIRE-issued identity by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc exec deploy/sleep -n ${SAMPLE_NS} --kubeconfig="${CLUSTER_A_KUBECONFIG}" -c istio-proxy -- \
+  curl -s localhost:15000/certs | jq -r '.certificates[0].cert_chain[0].subject_alt_names[0].uri'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">spiffe://${CLUSTER_A_TRUST_DOMAIN}/ns/sample/sa/sleep</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>sleep</codeph> pod on Cluster A can reach the <codeph>helloworld.sample</codeph> service by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc exec deploy/sleep \
+  -n ${SAMPLE_NS} \
+  --kubeconfig="${CLUSTER_A_KUBECONFIG}" \
+  -- curl -sS helloworld.sample:5000/hello</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">Hello version: v1, instance: helloworld-v1-5859666d7-pcb8v</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

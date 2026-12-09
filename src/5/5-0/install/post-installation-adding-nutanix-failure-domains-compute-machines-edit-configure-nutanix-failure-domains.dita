@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="post-installation-adding-nutanix-failure-domains-compute-machines-edit_configure-nutanix-failure-domains">
+  <title>Editing compute machine sets to implement failure domains</title>
+  <shortdesc>To distribute compute machines across Nutanix failure domains by using an existing compute machine set, you update the compute machine set with your configuration and then use scaling to replace the existing compute machines.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have configured the failure domains in the cluster’s Infrastructure custom resource (CR).</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Run the following command to view the cluster’s Infrastructure CR.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe infrastructures.config.openshift.io cluster</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>For each failure domain (<codeph>platformSpec.nutanix.failureDomains</codeph>), note the cluster’s UUID, name, and subnet object UUID. These values are required to add a failure domain to a compute machine set.</cmd>
+      </step>
+      <step>
+        <cmd>List the compute machine sets in your cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machinesets -n openshift-machine-api</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                   DESIRED   CURRENT   READY   AVAILABLE   AGE
+&lt;machine_set_name_1&gt;   1         1         1       1           55m
+&lt;machine_set_name_2&gt;   1         1         1       1           55m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit the first compute machine set by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit machineset &lt;machine_set_name_1&gt; -n openshift-machine-api</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the compute machine set to use the first failure domain by updating the following to the <codeph>spec.template.spec.providerSpec.value</codeph> stanza.
+</cmd>
+        <info>
+          <note type="note">
+            <p>Be sure that the values you specify for the <codeph>cluster</codeph> and <codeph>subnets</codeph> fields match the values that were configured in the <codeph>failureDomains</codeph> stanza in the cluster’s Infrastructure CR.</p>
+          </note>
+          <p>
+            <b>Example compute machine set with Nutanix failure domains</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1
+kind: MachineSet
+metadata:
+  creationTimestamp: null
+  labels:
+    machine.openshift.io/cluster-api-cluster: &lt;cluster_name&gt;
+  name: &lt;machine_set_name_1&gt;
+  namespace: openshift-machine-api
+spec:
+  replicas: 2
+# ...
+  template:
+    spec:
+# ...
+      providerSpec:
+        value:
+          apiVersion: machine.openshift.io/v1
+          failureDomain:
+            name: &lt;failure_domain_name_1&gt;
+          cluster:
+            type: uuid
+            uuid: &lt;prism_element_uuid_1&gt;
+          subnets:
+          - type: uuid
+            uuid: &lt;prism_element_network_uuid_1&gt;
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Note the value of <codeph>spec.replicas</codeph>, because you need it when scaling the compute machine set to apply the changes.</cmd>
+      </step>
+      <step>
+        <cmd>Save your changes.</cmd>
+      </step>
+      <step>
+        <cmd>List the machines that are managed by the updated compute machine set by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get -n openshift-machine-api machines \
+  -l machine.openshift.io/cluster-api-machineset=&lt;machine_set_name_1&gt;</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">NAME                        PHASE     TYPE   REGION    ZONE                 AGE
+&lt;machine_name_original_1&gt;   Running   AHV    Unnamed   Development-STS   4h
+&lt;machine_name_original_2&gt;   Running   AHV    Unnamed   Development-STS   4h</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>For each machine that is managed by the updated compute machine set, set the <codeph>delete</codeph> annotation by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc annotate machine/&lt;machine_name_original_1&gt; \
+  -n openshift-machine-api \
+  machine.openshift.io/delete-machine="true"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To create replacement machines with the new configuration, scale the compute machine set to twice the number of replicas by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc scale --replicas=&lt;twice_the_number_of_replicas&gt; \
+  machineset &lt;machine_set_name_1&gt; \
+  -n openshift-machine-api</codeblock>
+          <p>For example, if the original number of replicas in the compute machine set is <codeph>2</codeph>, scale the replicas to <codeph>4</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>List the machines that are managed by the updated compute machine set by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get -n openshift-machine-api machines -l machine.openshift.io/cluster-api-machineset=&lt;machine_set_name_1&gt;</codeblock>
+          <p>When the new machines are in the <codeph>Running</codeph> phase, you can scale the compute machine set to the original number of replicas.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>To remove the machines that were created with the old configuration, scale the compute machine set to the original number of replicas by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc scale --replicas=&lt;original_number_of_replicas&gt; \
+  machineset &lt;machine_set_name_1&gt; \
+  -n openshift-machine-api</codeblock>
+          <p>For example, if the original number of replicas in the compute machine set was <codeph>2</codeph>, scale the replicas to <codeph>2</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>As required, continue to modify machine sets to reference the additional failure domains that are available to the deployment.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

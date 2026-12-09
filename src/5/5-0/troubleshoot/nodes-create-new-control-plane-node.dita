@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="create-new-machine">
+  <title>Creating the new control plane node</title>
+  <shortdesc>Begin creating the new control plane node by creating a <codeph>BareMetalHost</codeph> object and node.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Edit the <codeph>bmh_affected.yaml</codeph> file that you previously saved:
+</cmd>
+        <info>
+          <div>
+            <ol>
+              <li>Remove the following metadata items from the file:
+<ul><li><codeph>creationTimestamp</codeph></li><li><codeph>generation</codeph></li><li><codeph>resourceVersion</codeph></li><li><codeph>uid</codeph></li></ul></li>
+              <li>Remove the <codeph>status</codeph> section of the file.</li>
+            </ol>
+          </div>
+          <p>The resulting file should resemble the following example:</p>
+          <p>
+            <b>Example <codeph>bmh_affected.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  labels:
+    installer.openshift.io/role: control-plane
+  name: openshift-control-plane-2
+  namespace: openshift-machine-api
+spec:
+  automatedCleaningMode: disabled
+  bmc:
+    address:
+    credentialsName:
+    disableCertificateVerification: true
+  bootMACAddress: ab:cd:ef:ab:cd:ef
+  bootMode: UEFI
+  externallyProvisioned: true
+  online: true
+  rootDeviceHints:
+    deviceName: /dev/disk/by-path/pci-0000:04:00.0-nvme-1
+  userData:
+    name: master-user-data-managed
+    namespace: openshift-machine-api</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>BareMetalHost</codeph> object using the <codeph>bmh_affected.yaml</codeph> file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f bmh_affected.yaml</codeblock>
+          <p>The following warning is expected upon creation of the <codeph>BareMetalHost</codeph> object:</p>
+          <codeblock outputclass="language-terminal">Warning: metadata.finalizers: "baremetalhost.metal3.io": prefer a domain-qualified finalizer name to avoid accidental conflicts with other finalizer writers</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Extract the control plane ignition secret by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc extract secret/master-user-data-managed \
+    -n openshift-machine-api \
+    --keys=userData \
+    --to=- \
+    | sed '/^userData/d' &gt; new_controlplane.ign</codeblock>
+          <p>This command also removes the starting <codeph>userData</codeph> line of the ignition secret.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an Nmstate YAML file titled <codeph>new_controlplane_nmstate.yaml</codeph> for the new node’s network configuration, using the following example for reference:
+</cmd>
+        <info>
+          <p>
+            <b>Example Nmstate YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml">interfaces:
+  - name: eno1
+    type: ethernet
+    state: up
+    mac-address: "ab:cd:ef:01:02:03"
+    ipv4:
+      enabled: true
+      address:
+        - ip: 192.168.20.11
+          prefix-length: 24
+      dhcp: false
+    ipv6:
+      enabled: false
+dns-resolver:
+  config:
+    search:
+      - iso.sterling.home
+    server:
+      - 192.168.20.8
+routes:
+  config:
+  - destination: 0.0.0.0/0
+    metric: 100
+    next-hop-address: 192.168.20.1
+    next-hop-interface: eno1
+    table-id: 254</codeblock>
+          <note type="note">
+            <p>If you installed your cluster using the Agent-based Installer, you can use the failed node’s <codeph>networkConfig</codeph> section in the <codeph>agent-config.yaml</codeph> file from the original cluster deployment as a starting point for the new control plane node’s Nmstate file. For example, the following command extracts the <codeph>networkConfig</codeph> section for the first control plane node:</p>
+            <codeblock outputclass="language-terminal">$ cat agent-config-iso.yaml | yq .hosts[0].networkConfig &gt; new_controlplane_nmstate.yaml</codeblock>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the customized Red Hat Enterprise Linux CoreOS (RHCOS) live ISO by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ coreos-installer iso customize rhcos-live.86_64.iso \
+    --dest-ignition new_controlplane.ign \
+    --network-nmstate new_controlplane_nmstate.yaml \
+    --dest-device /dev/disk/by-path/&lt;device_path&gt; \
+    -f</codeblock>
+          <p>Replace <codeph>&lt;device_path&gt;</codeph> with the path to the target device on which the ISO will be generated.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Boot the new control plane node with the customized RHCOS live ISO.</cmd>
+      </step>
+      <step>
+        <cmd>Approve the Certificate Signing Requests (CSR) to join the new node to the cluster.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

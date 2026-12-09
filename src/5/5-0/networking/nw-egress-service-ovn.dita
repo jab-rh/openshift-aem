@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-egress-service-ovn">
+  <title>Deploy an egress service</title>
+  <shortdesc>You can deploy an egress service to manage egress traffic for pods behind a <codeph>LoadBalancer</codeph> service.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Log in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You configured MetalLB <codeph>BGPPeer</codeph> resources.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The following example configures the egress traffic to have the same source IP address as the ingress IP address of the <codeph>LoadBalancer</codeph> service.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an <codeph>IPAddressPool</codeph> CR with the desired IP for the service:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file, such as <codeph>ip-addr-pool.yaml</codeph>, with content like the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: example-pool
+  namespace: metallb-system
+spec:
+  addresses:
+  - 172.19.0.100/32</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration for the IP address pool by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f ip-addr-pool.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create <codeph>Service</codeph> and <codeph>EgressService</codeph> CRs:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file, such as <codeph>service-egress-service.yaml</codeph>, with content like the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Service
+metadata:
+  name: example-service
+  namespace: example-namespace
+  annotations:
+    metallb.io/address-pool: example-pool
+spec:
+  selector:
+    app: example
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8080
+      targetPort: 8080
+  type: LoadBalancer
+---
+apiVersion: k8s.ovn.org/v1
+kind: EgressService
+metadata:
+  name: example-service
+  namespace: example-namespace
+spec:
+  sourceIPBy: "LoadBalancerIP"
+  nodeSelector:
+    matchLabels:
+      node-role.kubernetes.io/worker: ""</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>metadata.annotations.metallb.io/address-pool</codeph>
+                  </dt>
+                  <dd>Specifies the <codeph>LoadBalancer</codeph> service uses the IP address assigned by MetalLB from the <codeph>example-pool</codeph> IP address pool.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.sourceIPBy</codeph>
+                  </dt>
+                  <dd>This example uses the <codeph>LoadBalancerIP</codeph> value to assign the ingress IP address of the <codeph>LoadBalancer</codeph> service as the source IP address of egress traffic.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.nodeSelector</codeph>
+                  </dt>
+                  <dd>
+                    <p>When you specify the <codeph>LoadBalancerIP</codeph> value, a single node handles the <codeph>LoadBalancer</codeph> service’s traffic. In this example, only nodes with the <codeph>worker</codeph> label can be selected to handle the traffic. When a node is selected, OVN-Kubernetes labels the node in the following format <codeph>egress-service.k8s.ovn.org/&lt;svc-namespace&gt;-&lt;svc-name&gt;: ""</codeph>.</p>
+                    <note type="note">
+                      <p>If you use the <codeph>sourceIPBy: "LoadBalancerIP"</codeph> setting, you must specify the load-balancer node in the <codeph>BGPAdvertisement</codeph> custom resource (CR).</p>
+                    </note>
+                  </dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration for the service and egress service by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f service-egress-service.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a <codeph>BGPAdvertisement</codeph> CR to advertise the service:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file, such as <codeph>service-bgp-advertisement.yaml</codeph>, with content like the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: BGPAdvertisement
+metadata:
+  name: example-bgp-adv
+  namespace: metallb-system
+spec:
+  ipAddressPools:
+  - example-pool
+  nodeSelectors:
+  - matchLabels:
+      egress-service.k8s.ovn.org/example-namespace-example-service: ""</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.nodeSelectors.matchLabels</codeph>
+                  </dt>
+                  <dd>In the example, the <codeph>EgressService</codeph> CR configures the source IP address for egress traffic to use the load-balancer service IP address. Therefore, you must specify the load-balancer node for return traffic to use the same return path for the traffic originating from the pod.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that you can access the application endpoint of the pods running behind the MetalLB service by running the following command:
+<codeblock outputclass="language-terminal">$ curl &lt;external_ip_address&gt;:&lt;port_number&gt;</codeblock><dl><dlentry><dt><codeph>&lt;external_ip_address&gt;:&lt;port_number</codeph></dt><dd>Update the external IP address and port number to suit your application endpoint.</dd></dlentry></dl></li>
+        <li>If you assigned the <codeph>LoadBalancer</codeph> service’s ingress IP address as the source IP address for egress traffic, verify this configuration by using tools such as <codeph>tcpdump</codeph> to analyze packets received at the external client.</li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

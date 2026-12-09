@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-hc-objects">
+  <title>Deploying hosted cluster objects</title>
+  <shortdesc>Typically, the HyperShift Operator creates the <codeph>HostedControlPlane</codeph> namespace. However, you might want to include all objects before the HyperShift Operator begins to reconcile the <codeph>HostedCluster</codeph> object. Then, when the Operator starts the reconciliation process, it finds the objects in place.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Create a YAML file with the following information about the namespaces:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">---
+apiVersion: v1
+kind: Namespace
+metadata:
+  creationTimestamp: null
+  name: &lt;hosted_cluster_namespace&gt;-&lt;hosted_cluster_name&gt;
+spec: {}
+status: {}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  creationTimestamp: null
+  name: &lt;hosted_cluster_namespace&gt;
+spec: {}
+status: {}</codeblock>
+          <ul>
+            <li><codeph>&lt;hosted_cluster_name&gt;</codeph> is the name of your hosted cluster.</li>
+            <li><codeph>&lt;hosted_cluster_namespace&gt;</codeph> is the name of your hosted cluster namespace.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file with the following information about the config maps and secrets to include in the <codeph>HostedCluster</codeph> deployment:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">---
+apiVersion: v1
+data:
+  ca-bundle.crt: |
+    -----BEGIN CERTIFICATE-----
+    -----END CERTIFICATE-----
+kind: ConfigMap
+metadata:
+  name: user-ca-bundle
+  namespace: &lt;hosted_cluster_namespace&gt;
+---
+apiVersion: v1
+data:
+  .dockerconfigjson: xxxxxxxxx
+kind: Secret
+metadata:
+  creationTimestamp: null
+  name: &lt;hosted_cluster_name&gt;-pull-secret
+  namespace: &lt;hosted_cluster_namespace&gt;
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: sshkey-cluster-&lt;hosted_cluster_name&gt;
+  namespace: &lt;hosted_cluster_namespace&gt;
+stringData:
+  id_rsa.pub: ssh-rsa xxxxxxxxx
+---
+apiVersion: v1
+data:
+  key: nTPtVBEt03owkrKhIdmSW8jrWRxU57KO/fnZa8oaG0Y=
+kind: Secret
+metadata:
+  creationTimestamp: null
+  name: &lt;hosted_cluster_name&gt;-etcd-encryption-key
+  namespace: &lt;hosted_cluster_namespace&gt;
+type: Opaque</codeblock>
+          <ul>
+            <li><codeph>&lt;hosted_cluster_namespace&gt;</codeph> is the name of your hosted cluster namespace.</li>
+            <li><codeph>&lt;hosted_cluster_name&gt;</codeph> is the name of your hosted cluster.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file that contains the RBAC roles so that Assisted Service agents can be in the same <codeph>HostedControlPlane</codeph> namespace as the hosted control plane and still be managed by the cluster API:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  creationTimestamp: null
+  name: capi-provider-role
+  namespace: &lt;hosted_cluster_namespace&gt;-&lt;hosted_cluster_name&gt;
+rules:
+- apiGroups:
+  - agent-install.openshift.io
+  resources:
+  - agents
+  verbs:
+  - '*'</codeblock>
+          <ul>
+            <li><codeph>&lt;hosted_cluster_namespace&gt;</codeph> is the name of your hosted cluster namespace.</li>
+            <li><codeph>&lt;hosted_cluster_name&gt;</codeph> is the name of your hosted cluster.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file with information about the <codeph>HostedCluster</codeph> object, replacing values as necessary:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: hypershift.openshift.io/v1beta1
+kind: HostedCluster
+metadata:
+  name: &lt;hosted_cluster_name&gt;
+  namespace: &lt;hosted_cluster_namespace&gt;
+spec:
+  additionalTrustBundle:
+    name: "user-ca-bundle"
+  olmCatalogPlacement: guest
+  configuration:
+    operatorhub:
+      disableAllDefaultSources: true
+  imageContentSources:
+  - source: quay.io/openshift-release-dev/ocp-v4.0-art-dev
+    mirrors:
+    - registry.&lt;dns.base.domain.name&gt;:5000/openshift/release
+  - source: quay.io/openshift-release-dev/ocp-release
+    mirrors:
+    - registry.&lt;dns.base.domain.name&gt;:5000/openshift/release-images
+  - mirrors:
+    - registry.&lt;dns.base.domain.name&gt;:5000/openshift/release-images
+  - source: registry.redhat.io/multicluster-engine
+    mirrors:
+    - registry.&lt;dns.base.domain.name&gt;:5000/openshift/multicluster-engine
+  # ...
+  autoscaling: {}
+  controllerAvailabilityPolicy: SingleReplica
+  dns:
+    baseDomain: &lt;dns.base.domain.name&gt;
+  etcd:
+    managed:
+      storage:
+        persistentVolume:
+          size: 8Gi
+        restoreSnapshotURL: null
+        type: PersistentVolume
+    managementType: Managed
+  fips: false
+  networking:
+    clusterNetwork:
+    - cidr: 10.132.0.0/14
+    - cidr: fd01::/48
+    networkType: OVNKubernetes
+    serviceNetwork:
+    - cidr: 172.31.0.0/16
+    - cidr: fd02::/112
+  platform:
+    agent:
+      agentNamespace: &lt;bmh_infraenv_namespace&gt;
+    type: Agent
+  pullSecret:
+    name: &lt;hosted_cluster_name&gt;-pull-secret
+  release:
+    image: registry.&lt;dns.base.domain.name&gt;:5000/openshift/release-images:&lt;4.x.y&gt;-x86_64
+  secretEncryption:
+    aescbc:
+      activeKey:
+        name: &lt;hosted_cluster_name&gt;-etcd-encryption-key
+    type: aescbc
+  services:
+  - service: APIServer
+    servicePublishingStrategy:
+      type: LoadBalancer
+  - service: OAuthServer
+    servicePublishingStrategy:
+      type: Route
+  - service: OIDC
+    servicePublishingStrategy:
+      type: Route
+  - service: Konnectivity
+    servicePublishingStrategy:
+      type: Route
+  - service: Ignition
+    servicePublishingStrategy:
+      type: Route
+  sshKey:
+    name: sshkey-cluster-&lt;hosted_cluster_name&gt;
+status:
+  controlPlaneEndpoint:
+    host: ""
+    port: 0</codeblock>
+          <ul>
+            <li><codeph>&lt;hosted_cluster_name&gt;</codeph> is the name of your hosted cluster.</li>
+            <li><codeph>&lt;hosted_cluster_namespace&gt;</codeph> is the name of your hosted cluster namespace.</li>
+            <li><codeph>disableAllDefaultSources</codeph> is <codeph>true</codeph> if you want to disable all default OLM catalog resources. The default value is <codeph>false</codeph>, which enables all default OLM catalog resources.</li>
+            <li><codeph>imageContentSources</codeph> contains mirror references for user workloads within the hosted cluster.</li>
+            <li><codeph>&lt;dns.base.domain.name&gt;</codeph> is the DNS base domain name.</li>
+            <li><codeph>&lt;bhm_infraenv_namespace&gt;</codeph> is the namespace where the Bare Metal Host (BMH) and <codeph>InfraEnv</codeph> resources are created.</li>
+            <li><codeph>&lt;4.x.y&gt;</codeph> is the supported OpenShift Container Platform version you want to use.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create all of the objects that you defined in the YAML files by concatenating them into a file and applying them against the management cluster. To do so, enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f 01-4.14-hosted_cluster-nodeport.yaml</codeblock>
+          <p>The following example shows the output of the command:</p>
+          <codeblock outputclass="language-terminal">NAME                                                  READY   STATUS    RESTARTS   AGE
+capi-provider-5b57dbd6d5-pxlqc                        1/1     Running   0          3m57s
+catalog-operator-9694884dd-m7zzv                      2/2     Running   0          93s
+cluster-api-f98b9467c-9hfrq                           1/1     Running   0          3m57s
+cluster-autoscaler-d7f95dd5-d8m5d                     1/1     Running   0          93s
+cluster-image-registry-operator-5ff5944b4b-648ht      1/2     Running   0          93s
+cluster-network-operator-77b896ddc-wpkq8              1/1     Running   0          94s
+cluster-node-tuning-operator-84956cd484-4hfgf         1/1     Running   0          94s
+cluster-policy-controller-5fd8595d97-rhbwf            1/1     Running   0          95s
+cluster-storage-operator-54dcf584b5-xrnts             1/1     Running   0          93s
+cluster-version-operator-9c554b999-l22s7              1/1     Running   0          95s
+control-plane-operator-6fdc9c569-t7hr4                1/1     Running   0          3m57s
+csi-snapshot-controller-785c6dc77c-8ljmr              1/1     Running   0          77s
+csi-snapshot-controller-operator-7c6674bc5b-d9dtp     1/1     Running   0          93s
+csi-snapshot-webhook-5b8584875f-2492j                 1/1     Running   0          77s
+dns-operator-6874b577f-9tc6b                          1/1     Running   0          94s
+etcd-0                                                3/3     Running   0          3m39s
+hosted-cluster-config-operator-f5cf5c464-4nmbh        1/1     Running   0          93s
+ignition-server-6b689748fc-zdqzk                      1/1     Running   0          95s
+ignition-server-proxy-54d4bb9b9b-6zkg7                1/1     Running   0          95s
+ingress-operator-6548dc758b-f9gtg                     1/2     Running   0          94s
+konnectivity-agent-7767cdc6f5-tw782                   1/1     Running   0          95s
+kube-apiserver-7b5799b6c8-9f5bp                       4/4     Running   0          3m7s
+kube-controller-manager-5465bc4dd6-zpdlk              1/1     Running   0          44s
+kube-scheduler-5dd5f78b94-bbbck                       1/1     Running   0          2m36s
+machine-approver-846c69f56-jxvfr                      1/1     Running   0          92s
+oauth-openshift-79c7bf44bf-j975g                      2/2     Running   0          62s
+olm-operator-767f9584c-4lcl2                          2/2     Running   0          93s
+openshift-apiserver-5d469778c6-pl8tj                  3/3     Running   0          2m36s
+openshift-controller-manager-6475fdff58-hl4f7         1/1     Running   0          95s
+openshift-oauth-apiserver-dbbc5cc5f-98574             2/2     Running   0          95s
+openshift-route-controller-manager-5f6997b48f-s9vdc   1/1     Running   0          95s
+packageserver-67c87d4d4f-kl7qh                        2/2     Running   0          93s</codeblock>
+          <p>When the hosted cluster is available, the output looks like the following example:</p>
+          <codeblock outputclass="language-terminal">NAMESPACE   NAME         VERSION   KUBECONFIG                PROGRESS   AVAILABLE   PROGRESSING   MESSAGE
+clusters    hosted-dual            hosted-admin-kubeconfig   Partial    True          False         The hosted control plane is available</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

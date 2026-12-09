@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nodes-scheduler-pod-affinity-about">
+  <title>Understanding pod affinity</title>
+  <shortdesc>You can use <i>pod affinity</i> and <i>pod anti-affinity</i> to constrain which nodes your pod is eligible to be scheduled on based on the key/value labels on other pods.</shortdesc>
+  <conbody>
+    <ul>
+      <li>Pod affinity can tell the scheduler to locate a new pod on the same node as other pods if the label selector on the new pod matches the label on the current pod.</li>
+      <li>Pod anti-affinity can prevent the scheduler from locating a new pod on the same node as pods with the same labels if the label selector on the new pod matches the label on the current pod.</li>
+    </ul>
+    <p>For example, using affinity rules, you could spread or pack pods within a service or relative to pods in other services. Anti-affinity rules allow you to prevent pods of a particular service  from scheduling  on the same nodes as pods of another service that are known to interfere with the performance of the pods of the first service. Or, you could spread the pods of a service across nodes, availability zones, or availability sets to reduce correlated failures.</p>
+    <note type="note">
+      <p>A label selector might match pods with multiple pod deployments. Use unique combinations of labels when configuring anti-affinity rules to avoid matching pods.</p>
+    </note>
+    <p>There are two types of pod affinity rules: <i>required</i> and <i>preferred</i>.</p>
+    <p>Required rules <b>must</b> be met before a pod can be scheduled on a node. Preferred rules specify that, if the rule is met, the scheduler tries to enforce the rules, but does not guarantee enforcement.</p>
+    <note type="note">
+      <p>Depending on your pod priority and preemption settings, the scheduler might not be able to find an appropriate node for a pod without violating affinity
+requirements. If so, a pod might not be scheduled.</p>
+      <p>To prevent this situation, carefully configure pod affinity with equal-priority pods.</p>
+    </note>
+    <p>You configure pod affinity/anti-affinity through the <codeph>Pod</codeph> spec files. You can specify a required rule, a preferred rule, or both. If you specify both, the node must first meet the required rule, then attempts to meet the preferred rule.</p>
+    <p>The following example shows a <codeph>Pod</codeph> spec configured for pod affinity and anti-affinity.</p>
+    <p>In this example, the pod affinity rule indicates that the pod can schedule onto a node only if that node has at least one already-running pod with a label that has the key <codeph>security</codeph> and value <codeph>S1</codeph>. The pod anti-affinity rule says that the pod prefers to not schedule onto a node if that node is already running a pod with label having key <codeph>security</codeph> and value <codeph>S2</codeph>.</p>
+    <p>
+      <b>Sample <codeph>Pod</codeph> config file with pod affinity</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: with-pod-affinity
+spec:
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  affinity:
+    podAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchExpressions:
+          - key: security
+            operator: In
+            values:
+            - S1
+        topologyKey: topology.kubernetes.io/zone
+  containers:
+  - name: with-pod-affinity
+    image: docker.io/ocpqe/hello-pod
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]</codeblock>
+    <p>where:</p>
+    <dl>
+      <dlentry>
+        <dt>
+          <codeph>spec.affinity.podAffinity</codeph>
+        </dt>
+        <dd>Specifies a stanza to configure pod affinity.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution</codeph>
+        </dt>
+        <dd>
+          <p>Specifies the parameters for a <i>required</i> rule. Configure the following <codeph>labelSelector.matchExpressions.key</codeph> parameters:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>key</codeph>
+                </dt>
+                <dd>Specifies the key of the key/value pair (label) that must be matched to apply the rule.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>values</codeph>
+                </dt>
+                <dd>Specifies the value of the key/value pair (label) that must be matched to apply the rule.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>operator</codeph>
+                </dt>
+                <dd>Specifies the relationship between the label on the existing pod and the set of values in the <codeph>matchExpression</codeph> parameters in the specification for the new pod. Can be <codeph>In</codeph>, <codeph>NotIn</codeph>, <codeph>Exists</codeph>, or <codeph>DoesNotExist</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </dd>
+      </dlentry>
+    </dl>
+    <p>
+      <b>Sample <codeph>Pod</codeph> config file with pod anti-affinity</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: with-pod-antiaffinity
+spec:
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+            - key: security
+              operator: In
+              values:
+              - S2
+          topologyKey: kubernetes.io/hostname
+  containers:
+  - name: with-pod-affinity
+    image: docker.io/ocpqe/hello-pod
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]</codeblock>
+    <p>where:</p>
+    <dl>
+      <dlentry>
+        <dt>
+          <codeph>spec.affinity.podAffinity</codeph>
+        </dt>
+        <dd>Specifies a stanza to configure pod affinity.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution</codeph>
+        </dt>
+        <dd>
+          <p>Specifies the parameters for a <i>preferred</i> rule. Configure a weight and the following <codeph>podAffinityTerm.labelSelector.matchExpressions</codeph> parameters:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>weight</codeph>
+                </dt>
+                <dd>Specifies the weight for a preferred rule. The node with the highest weight is preferred.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>key</codeph>
+                </dt>
+                <dd>Specifies the key of the key/value pair (label) that must be matched to apply the rule.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>values</codeph>
+                </dt>
+                <dd>Specifies the value of the key/value pair (label) that must be matched to apply the rule.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>operator</codeph>
+                </dt>
+                <dd>Specifies the relationship between the label on the existing pod and the set of values in the <codeph>matchExpression</codeph> parameters in the specification for the new pod. Can be <codeph>In</codeph>, <codeph>NotIn</codeph>, <codeph>Exists</codeph>, or <codeph>DoesNotExist</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </dd>
+      </dlentry>
+    </dl>
+    <note type="note">
+      <p>If labels on a node change at runtime such that the affinity rules on a pod are no longer met, the pod continues to run on the node.</p>
+    </note>
+  </conbody>
+</concept>

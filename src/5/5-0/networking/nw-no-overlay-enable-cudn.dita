@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-no-overlay-enable-cudn">
+  <title>Create a ClusterUserDefinedNetwork CR that uses underlay routing</title>
+  <shortdesc>Create a layer 3 <codeph>ClusterUserDefinedNetwork</codeph> (CUDN) custom resource (CR) with no-overlay transport and unmanaged routing so pods use BGP routes instead of encapsulation for east-west traffic.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have cluster-admin privileges.</li>
+        <li>Your cluster is installed on bare-metal infrastructure with single-node zone interconnect mode.</li>
+        <li>You have enabled the <codeph>NoOverlayMode</codeph> feature flag in the <codeph>TechPreviewNoUpgrade</codeph> feature set.</li>
+        <li>You enabled BGP routing support for the cluster.</li>
+        <li>You deployed FRR-K8s on cluster nodes.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You advertise pod subnets using <codeph>FRRConfiguration</codeph> and <codeph>RouteAdvertisements</codeph> CRs. For managed routing and a full-mesh BGP fabric between nodes on the default cluster network, see "Enable underlay routing for the default cluster network".</p>
+      <note type="important">
+        <ul>
+          <li>On a primary CUDN, <codeph>NoOverlay</codeph> mode supports unmanaged routing only. Managed routing (full-mesh BGP between nodes without external peers) is supported on the default cluster network only.</li>
+          <li>On a primary CUDN, <codeph>NoOverlay</codeph><codeph>transport</codeph> and <codeph>outboundSNAT</codeph> set to <codeph>Enabled</codeph> are not supported.</li>
+        </ul>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>ClusterUserDefinedNetwork</codeph> CR that uses no-overlay transport.
+</cmd>
+        <info>
+          <note type="note">
+            <p>For a primary layer 3 <codeph>ClusterUserDefinedNetwork</codeph> CR, every namespace that matches <codeph>spec.namespaceSelector</codeph> must include the <codeph>k8s.ovn.org/primary-user-defined-network</codeph> label before workloads can use the network; that label can only be set when the namespace is created.</p>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Set <codeph>spec.network.noOverlayOptions.routing</codeph> to <codeph>Unmanaged</codeph>.
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>ClusterUserDefinedNetwork</codeph> CR for no-overlay mode with <codeph>outboundSNAT</codeph> set to <codeph>Disabled</codeph></b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: high-perf-network
+  labels:
+    network: high-perf-network
+spec:
+  namespaceSelector:
+    matchLabels:
+      app: performance-sensitive
+  network:
+    topology: Layer3
+    layer3:
+      role: Primary
+      subnets:
+      - cidr: 10.200.0.0/16
+        hostSubnet: 24
+    transport: "NoOverlay"
+    noOverlayOptions:
+      outboundSNAT: "Disabled"
+      routing: "Unmanaged"</codeblock>
+              <note type="important">
+                <p>Pods running on a CUDN running <codeph>NoOverlay</codeph> mode cannot establish TCP connections to <codeph>NodePort</codeph> services. This occurs when <codeph>externalTrafficPolicy</codeph> is set to <codeph>Cluster</codeph> and the backend pod resides on a different node than the one targeted by the request. This issue occurs regardless of whether outbound SNAT is enabled or disabled.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>ClusterUserDefinedNetwork</codeph> CR by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f &lt;cudn_file&gt;.yaml</codeblock>
+              <p>Replace <codeph>&lt;cudn_file&gt;.yaml</codeph> with the name of your <codeph>ClusterUserDefinedNetwork</codeph> CR file.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a <codeph>RouteAdvertisements</codeph> CR
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Set <codeph>spec.advertisements</codeph> to <codeph>PodNetwork</codeph> to advertise the CUDN pod subnets to your external BGP infrastructure.
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>RouteAdvertisements</codeph> CR advertising the CUDN pod subnets</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: k8s.ovn.org/v1
+kind: RouteAdvertisements
+metadata:
+  name: high-perf-network
+spec:
+  nodeSelector: {}
+  frrConfigurationSelector:
+    matchLabels:
+      network: high-perf-network
+  networkSelectors:
+  - networkSelectionType: ClusterUserDefinedNetworks
+    clusterUserDefinedNetworkSelector:
+      networkSelector:
+        matchLabels:
+          network: high-perf-network
+  advertisements:
+  - PodNetwork</codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.nodeSelector</codeph>
+                    </dt>
+                    <dd>Specifies which nodes to include in the advertisements; when empty (<codeph>{}</codeph>), all nodes are selected.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.frrConfigurationSelector</codeph>
+                    </dt>
+                    <dd>Specifies the <codeph>FRRConfiguration</codeph> that peers with your external routers. Use <codeph>matchLabels</codeph> to select the <codeph>FRRConfiguration</codeph> by its labels.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.networkSelectors.networkSelectionType</codeph>
+                    </dt>
+                    <dd>Specifies the type of network to advertise. Set to <codeph>ClusterUserDefinedNetworks</codeph> to advertise a cluster user-defined network (CUDN). Set to <codeph>DefaultNetwork</codeph> to advertise the default cluster network.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.advertisements</codeph>
+                    </dt>
+                    <dd>Specifies the type of networks to advertise. Set to <codeph>PodNetwork</codeph> to advertise pod subnets. Set to <codeph>EgressIP</codeph> to advertise EgressIPs.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>RouteAdvertisements</codeph> CR by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f &lt;routeadvertisements_file&gt;.yaml</codeblock>
+              <p>Replace <codeph>&lt;routeadvertisements_file&gt;.yaml</codeph> with the name of your <codeph>RouteAdvertisements</codeph> CR file.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Verify that the no-overlay transport was accepted by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get clusteruserdefinednetwork high-perf-network -o yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

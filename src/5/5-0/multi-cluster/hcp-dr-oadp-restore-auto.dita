@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-dr-oadp-restore-auto">
+  <title>Restoring a hosted cluster by using OADP</title>
+  <shortdesc>You can restore the hosted cluster by creating the <codeph>Restore</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You completed the steps in <xref format="html" href="https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.13/html/clusters/cluster_mce_overview#remove-a-cluster-by-using-the-console" scope="external">Removing a cluster by using the console</xref> (RHACM documentation) to delete your hosted cluster.</li>
+        <li>You completed the steps in <xref format="html" href="https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.13/html/clusters/cluster_mce_overview#removing-a-cluster-from-management-in-special-cases" scope="external">Removing remaining resources after removing a cluster</xref> (RHACM documentation).</li>
+      </ul>
+      <p>To monitor and observe the backup process, see "Observing the backup and restore process".</p>
+    </prereq>
+    <context>
+      <ul>
+        <li>If you are using an in-place update, the <codeph>InfraEnv</codeph> resource does not need spare nodes. You need to re-provision the worker nodes from the new management cluster.</li>
+        <li>If you are using a replace update, you need some spare nodes for the <codeph>InfraEnv</codeph> resource to deploy the worker nodes.</li>
+      </ul>
+      <note type="important">
+        <p>After you back up your hosted cluster, you must delete it to start the restoring process. To start node provisioning, you must back up workloads in the data plane before deleting the hosted cluster.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Verify that no pods and persistent volume claims (PVCs) are present in the hosted control plane namespace by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pod pvc -n &lt;hosted_control_plane_namespace&gt;</codeblock>
+          <p>
+            <b>Expected output</b>
+          </p>
+          <codeblock outputclass="language-terminal">No resources found</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file that defines the <codeph>Restore</codeph> CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Restore
+metadata:
+  name: &lt;restore_resource_name&gt;
+  namespace: openshift-adp
+spec:
+  backupName: &lt;backup_resource_name&gt;
+  restorePVs: true
+  existingResourcePolicy: update
+  excludedResources:
+  - nodes
+  - events
+  - events.events.k8s.io
+  - backups.velero.io
+  - restores.velero.io
+  - resticrepositories.velero.io</codeblock>
+          <ul>
+            <li><codeph>metadata.name</codeph> specifies the name for your <codeph>Restore</codeph> resource.</li>
+            <li><codeph>spec.backupName</codeph> specifies the name of your <codeph>Backup</codeph> resource.</li>
+            <li><codeph>spec.restorePVs: true</codeph> indicates the recovery of persistent volumes (PVs) and their pods.</li>
+            <li><codeph>spec.existingResourcePolicy: update</codeph> ensures that the existing objects are overwritten with the backed up content.
+<note type="important"><p>You must create the <codeph>InfraEnv</codeph> resource in a separate namespace. Do not delete the <codeph>InfraEnv</codeph> resource during the restore process. The <codeph>InfraEnv</codeph> resource is mandatory for the new nodes to be reprovisioned.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>Restore</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f restore-hosted-cluster.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify if the value of the <codeph>status.phase</codeph> is <codeph>Completed</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get hostedcluster &lt;hosted_cluster_name&gt; -n &lt;hosted_cluster_namespace&gt; \
+  -o jsonpath='{.status.phase}'</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-configuring-the-cluster-for-a-disconnected-environment">
+  <title>Configure the hub cluster to use a disconnected mirror registry</title>
+  <shortdesc>You can configure the hub cluster to use a disconnected mirror registry for a disconnected environment.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have a disconnected hub cluster installation with Red Hat Advanced Cluster Management (RHACM) 5.0 installed.</li>
+        <li>You have hosted the <codeph>rootfs</codeph> and <codeph>iso</codeph> images on an HTTP server. See the <i>Additional resources</i> section for guidance about <i>Mirroring the OpenShift Container Platform image repository</i>.</li>
+      </ul>
+      <note type="warning">
+        <p>If you enable TLS for the HTTP server, you must confirm the root certificate is signed by an authority trusted by the client and verify the trusted certificate chain between your OpenShift Container Platform hub and managed clusters and the HTTP server. Using a server configured with an untrusted certificate prevents the images from being downloaded to the image creation service. Using untrusted HTTPS servers is not supported.</p>
+      </note>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>ConfigMap</codeph> containing the mirror registry config:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: assisted-installer-mirror-config
+  namespace: multicluster-engine
+  labels:
+    app: assisted-service
+data:
+  ca-bundle.crt: |
+    -----BEGIN CERTIFICATE-----
+    &lt;certificate_contents&gt;
+    -----END CERTIFICATE-----
+
+  registries.conf: |
+    unqualified-search-registries = ["registry.access.redhat.com", "docker.io"]
+
+    [[registry]]
+       prefix = ""
+       location = "quay.io/example-repository"
+       mirror-by-digest-only = true
+
+       [[registry.mirror]]
+       location = "mirror1.registry.corp.com:5000/example-repository"</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>namespace: multicluster-engine</codeph>
+                </dt>
+                <dd>The <codeph>ConfigMap</codeph> namespace must be set to <codeph>multicluster-engine</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>ca-bundle.crt</codeph>
+                </dt>
+                <dd>The mirror registry’s certificate that is used when creating the mirror registry.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>registries.conf</codeph>
+                </dt>
+                <dd>The configuration file for the mirror registry. The mirror registry configuration adds mirror information to the <codeph>/etc/containers/registries.conf</codeph> file in the discovery image. The mirror information is stored in the <codeph>imageContentSources</codeph> section of the <codeph>install-config.yaml</codeph> file when the information is passed to the installation program. The Assisted Service pod that runs on the hub cluster fetches the container images from the configured mirror registry.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>location = "quay.io/example-repository"</codeph>
+                </dt>
+                <dd>The URL of the mirror registry. You must use the URL from the <codeph>imageContentSources</codeph> section by running the <codeph>oc adm release mirror</codeph> command when you configure the mirror registry. For more information, see the <i>Mirroring the OpenShift Container Platform image repository</i> section.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>location = "mirror1.registry.corp.com:5000/example-repository"</codeph>
+                </dt>
+                <dd>The registries defined in the <codeph>registries.conf</codeph> file must be scoped by repository, not by registry. In this example, both the <codeph>quay.io/example-repository</codeph> and the <codeph>mirror1.registry.corp.com:5000/example-repository</codeph> repositories are scoped by the <codeph>example-repository</codeph> repository.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>This updates <codeph>mirrorRegistryRef</codeph> in the <codeph>AgentServiceConfig</codeph> custom resource, as shown in this example output:</p>
+          <codeblock outputclass="language-yaml">apiVersion: agent-install.openshift.io/v1beta1
+kind: AgentServiceConfig
+metadata:
+  name: agent
+  namespace: multicluster-engine
+spec:
+  databaseStorage:
+    volumeName: &lt;db_pv_name&gt;
+    accessModes:
+    - ReadWriteOnce
+    resources:
+      requests:
+        storage: &lt;db_storage_size&gt;
+  filesystemStorage:
+    volumeName: &lt;fs_pv_name&gt;
+    accessModes:
+    - ReadWriteOnce
+    resources:
+      requests:
+        storage: &lt;fs_storage_size&gt;
+  mirrorRegistryRef:
+    name: assisted-installer-mirror-config
+  osImages:
+    - openshiftVersion: &lt;ocp_version&gt;
+      url: &lt;iso_url&gt;</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>namespace: multicluster-engine</codeph>
+                </dt>
+                <dd>Set the <codeph>AgentServiceConfig</codeph> namespace to <codeph>multicluster-engine</codeph> to match the <codeph>ConfigMap</codeph> namespace.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>assisted-installer-mirror-config</codeph>
+                </dt>
+                <dd>Set <codeph>mirrorRegistryRef.name</codeph> to match the definition specified in the related <codeph>ConfigMap</codeph> CR.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;ocp_version&gt;</codeph>
+                </dt>
+                <dd>Set the OpenShift Container Platform version to either the x.y or x.y.z format.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;iso_url&gt;</codeph>
+                </dt>
+                <dd>Set the URL for the ISO hosted on the <codeph>httpd</codeph> server.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <note type="important">
+            <p>A valid NTP server is required during cluster installation. Ensure that a suitable NTP server is available and can be reached from the installed clusters through the disconnected network.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

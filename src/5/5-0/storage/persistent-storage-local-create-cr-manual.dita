@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="local-create-cr-manual">
+  <title>Provisioning local volumes without the Local Storage Operator</title>
+  <shortdesc>Provision local volumes manually by defining <codeph>PersistentVolume</codeph> objects without using the Local Storage Operator (LSO), though this approach includes risk of potential data leaks and the operator is recommended for automating device lifecycle.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Local disks are attached to the OpenShift Container Platform nodes.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="important">
+        <p>Manual provisioning of persistent volumes (PVs) includes the risk of potential data leaks across PV reuse when persistent volume claims (PVCs) are deleted.
+The Local Storage Operator is recommended for automating the life cycle of devices when provisioning local PVs.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Define the PV. Create a file, such as <codeph>example-pv-filesystem.yaml</codeph> or <codeph>example-pv-block.yaml</codeph>, with the <codeph>PersistentVolume</codeph> object definition. This resource must define the nodes and paths to the local volumes.
+</cmd>
+        <info>
+          <note type="note">
+            <p>Do not use different storage class names for the same device. Doing so creates multiple PVs.</p>
+          </note>
+          <p>
+            <b>Example-pv-filesystem.yaml</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: example-pv-filesystem
+spec:
+  capacity:
+    storage: 100Gi
+  volumeMode: Filesystem
+  accessModes:
+  - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Delete
+  storageClassName: local-sc
+  local:
+    path: /dev/xvdf
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - example-node</codeblock>
+          <ul>
+            <li><codeph>spec.volumeMode</codeph>: Specifies the volume mode, either <codeph>Filesystem</codeph> or <codeph>Block</codeph>, that defines the type of PVs.</li>
+            <li><codeph>spec.storageClassName</codeph>: Specifies the name of the storage class to use when creating PV resources. Use a storage class that uniquely identifies this set of PVs.</li>
+            <li><codeph>spec.local.path</codeph>: Specifies the path containing a list of local storage devices to choose from, or a directory. You can only specify a directory with <codeph>Filesystem</codeph><codeph>volumeMode</codeph>.
+<note type="note"><p>A raw block volume (<codeph>volumeMode: block</codeph>) is not formatted with a file system. Use this mode only if any application running on the pod can use raw block devices.</p></note><p><b>Example-pv-block.yaml</b></p><codeblock outputclass="language-yaml">apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: example-pv-block
+spec:
+  capacity:
+    storage: 100Gi
+  volumeMode: Block
+  accessModes:
+  - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Delete
+  storageClassName: local-sc
+  local:
+    path: /dev/xvdf
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - example-node</codeblock></li>
+            <li>spe`c.volumeMode`: Specifies the volume mode, either <codeph>Filesystem</codeph> or <codeph>Block</codeph>, that defines the type of PVs.</li>
+            <li><codeph>spec.storageClassName</codeph>: Specifies the name of the storage class to use when creating PV resources. Be sure to use a storage class that uniquely identifies this set of PVs.</li>
+            <li><codeph>spec.local.path</codeph>: Specifies the path containing a list of local storage devices to choose from.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Specifying the file that you just created, create the PV resource in your OpenShift Container Platform cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;example-pv&gt;.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the local PV was created:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pv</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                    CAPACITY   ACCESS MODES   RECLAIM POLICY   STATUS      CLAIM                STORAGECLASS    REASON   AGE
+example-pv-filesystem   100Gi      RWO            Delete           Available                        local-sc            3m47s
+example-pv1             1Gi        RWO            Delete           Bound       local-storage/pvc1   local-sc            12h
+example-pv2             1Gi        RWO            Delete           Bound       local-storage/pvc2   local-sc            12h
+example-pv3             1Gi        RWO            Delete           Bound       local-storage/pvc3   local-sc            12h</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

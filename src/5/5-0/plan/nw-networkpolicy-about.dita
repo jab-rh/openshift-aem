@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nw-networkpolicy-about">
+  <title>About network policy</title>
+  <shortdesc>To control traffic between workloads and improve network isolation, configure <codeph>NetworkPolicy</codeph> objects for your projects. Network policies define the allowed ingress and egress connections for selected pods and help secure applications in your cluster.</shortdesc>
+  <conbody>
+    <p>By default, all pods in a project are accessible from other pods and network endpoints. To isolate one or more pods in a project, you can create <codeph>NetworkPolicy</codeph> objects in that project to indicate the allowed incoming connections. Project administrators can create and delete <codeph>NetworkPolicy</codeph> objects within their own project.</p>
+    <note type="important">
+      <p>From OpenShift Container Platform 4.22, OpenShift Container Platform now includes <codeph>NetworkPolicy</codeph> objects in some of its own namespaces by default. This inclusion improves overall security and better protects control plane components. Do not modify the <codeph>NetworkPolicy</codeph> objects that OpenShift Container Platform includes in its own namespaces by default. To check the namespaces that include the objects by default, you can run the following command:</p>
+      <codeblock outputclass="language-terminal">$ oc get networkpolicies --all-namespaces</codeblock>
+      <p>The OpenShift Container Platform 4.22 release does not include these objects in all OpenShift Container Platform namespaces; later OpenShift Container Platform releases might include the objects in additional namespaces.</p>
+    </note>
+    <p>By default, all pods in a project are accessible from any network endpoint.</p>
+    <p>If a pod is matched by selectors in one or more <codeph>NetworkPolicy</codeph> objects, then the pod accepts only connections that are allowed by at least one of those <codeph>NetworkPolicy</codeph> objects. A pod that is not selected by any <codeph>NetworkPolicy</codeph> objects remains fully accessible.</p>
+    <section id="nw-networkpolicy-additive">
+      <title>Policy additivity</title>
+      <p><codeph>NetworkPolicy</codeph> objects are additive, which means you can combine multiple <codeph>NetworkPolicy</codeph> objects together to satisfy complex network requirements.</p>
+      <p>For example, if you define both an <codeph>allow-same-namespace</codeph> policy and an <codeph>allow-http-and-https</codeph> policy within the same project, pods with the <codeph>role=frontend</codeph> label accept any connection allowed by either policy.</p>
+      <p>This means the pods accept:</p>
+      <ul>
+        <li>Connections on any port from pods in the same namespace.</li>
+        <li>Connections on ports <codeph>80</codeph> and <codeph>443</codeph> from pods in any namespace.</li>
+      </ul>
+      <codeblock outputclass="language-yaml">apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-router
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          policy-group.network.openshift.io/ingress: ""
+  podSelector: {}
+  policyTypes:
+  - Ingress</codeblock>
+      <p>The <codeph>policy-group.network.openshift.io/ingress:""</codeph> label supports OVN-Kubernetes.</p>
+      <p>To reduce the cluster attack surface and ensure predictable network behavior, OpenShift Container Platform enforces least-privilege network policies on critical networking components.</p>
+      <p>The operators that manage cluster DNS and cluster Ingress automatically install and maintain default "deny-all" <codeph>NetworkPolicy</codeph> objects in their respective namespaces.</p>
+      <p>Traffic is controlled using targeted "allow" policies in the following namespaces:</p>
+      <ul>
+        <li>DNS component namespaces (<codeph>openshift-dns</codeph> and <codeph>openshift-dns-operator</codeph>):
+<ul><li>Egress is limited to the API server and required DNS ports.</li><li>Ingress is restricted to essential DNS traffic and metrics.</li></ul></li>
+        <li>Ingress component namespaces (<codeph>openshift-ingress</codeph> and <codeph>openshift-ingress-operator</codeph>):
+<ul><li>Egress is limited to the API server, DNS ports, and route endpoints.</li><li>Ingress is restricted to HTTP/HTTPS traffic and metrics.</li></ul></li>
+      </ul>
+      <note type="important">
+        <p>Do not run unmanaged or custom pods in these namespaces. Because these namespaces operate on a deny-by-default model, network traffic for any unmanaged containers running in these namespaces will be blocked.</p>
+      </note>
+    </section>
+  </conbody>
+</concept>

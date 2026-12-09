@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="core-cluster-upgrade-worker-batching-pdb">
+  <title>Configuring worker node batching by using pod disruption budgets</title>
+  <shortdesc>You can configure <codeph>PodDisruptionBudget</codeph> resources to control how your workloads tolerate node draining during cluster updates.
+Pod disruption budgets ensure that a minimum number of pod replicas remain available during worker node updates.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the target cluster with cluster-admin privileges.</li>
+        <li>The <codeph>oc</codeph> CLI tool is installed and configured.</li>
+        <li>You have identified critical workloads that run with replicas.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>PodDisruptionBudget</codeph> resource for each critical workload:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: &lt;pdb_name&gt;
+  namespace: &lt;namespace&gt;
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: &lt;app_label&gt;</codeblock>
+          <p>where:</p>
+          <div>
+            <ul>
+              <li><codeph>&lt;pdb_name&gt;</codeph>: Specifies a name for the <codeph>PodDisruptionBudget</codeph> resource, for example <codeph>cnf-workload-pdb</codeph>.</li>
+              <li><codeph>&lt;namespace&gt;</codeph>: Specifies the namespace where the workload runs, for example <codeph>cnf-workload</codeph>.</li>
+              <li><codeph>maxUnavailable</codeph>: Specifies the maximum number of pods that can be unavailable during a disruption. Set this value to at least <codeph>1</codeph> to allow node draining to proceed.</li>
+              <li><codeph>&lt;app_label&gt;</codeph>: Specifies the label selector that matches the pods for this workload.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>PodDisruptionBudget</codeph> resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;pdb_filename&gt;.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the pod disruption budget allows at least one disruption by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pdb &lt;pdb_name&gt; -n &lt;namespace&gt;</codeblock>
+          <p>The following example shows the output:</p>
+          <codeblock outputclass="language-terminal">NAME               MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+cnf-workload-pdb   N/A             1                 1                     30s</codeblock>
+          <note type="important">
+            <p>Ensure the <codeph>ALLOWED DISRUPTIONS</codeph> column shows a value greater than 0. If this value is 0, the pod disruption budget blocks node draining and updates stall. Do not set <codeph>minAvailable</codeph> to 100% of replicas, as this prevents any disruption.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Repeat steps 1-3 for all critical workloads in your cluster.</cmd>
+      </step>
+      <step>
+        <cmd>Verify all pod disruption budgets across the cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pdb -A</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that no pod disruption budgets are blocking disruptions by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pdb -A -o jsonpath='{range .items[?(@.status.disruptionsAllowed==0)]}{.metadata.namespace}{"\t"}{.metadata.name}{"\n"}{end}'</codeblock><p>This command must produce no output. If the output lists any pod disruption budgets, adjust their configuration before updating.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

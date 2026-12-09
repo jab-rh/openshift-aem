@@ -1,0 +1,191 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="lvms-deleting-lvmcluster-using-rhacm">
+  <title>Deleting an LVMCluster CR by using RHACM</title>
+  <shortdesc>You can delete an <codeph>LVMCluster</codeph> custom resource (CR) when decommissioning LVM Storage or reconfiguring storage by using Red Hat Advanced Cluster Management (RHACM).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the RHACM cluster as a user with <codeph>cluster-admin</codeph> permissions.</li>
+        <li>You have deleted the persistent volume claims (PVCs), volume snapshots, and volume clones provisioned by LVM Storage. You have also deleted the applications that are using these resources.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can only delete an <codeph>LVMCluster</codeph> CR by using RHACM If you installed LVM Storage by using Red Hat Advanced Cluster Management (RHACM).</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Log in to the RHACM CLI using your OpenShift Container Platform credentials.</cmd>
+      </step>
+      <step>
+        <cmd>Delete the <codeph>ConfigurationPolicy</codeph> CR YAML file that was created for the <codeph>LVMCluster</codeph> CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete -f &lt;file_name&gt; -n &lt;cluster_namespace&gt;</codeblock>
+          <p><codeph>&lt;cluster_namespace&gt;</codeph> is the namespace of the OpenShift Container Platform cluster on which LVM Storage is installed.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Policy</codeph> CR YAML file to delete the <codeph>LVMCluster</codeph> CR:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>Policy</codeph> CR to delete the <codeph>LVMCluster</codeph> CR</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: policy-lvmcluster-delete
+  annotations:
+    policy.open-cluster-management.io/standards: NIST SP 800-53
+    policy.open-cluster-management.io/categories: CM Configuration Management
+    policy.open-cluster-management.io/controls: CM-2 Baseline Configuration
+spec:
+  remediationAction: enforce
+  disabled: false
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: policy-lvmcluster-removal
+        spec:
+          remediationAction: enforce
+          severity: low
+          object-templates:
+            - complianceType: mustnothave
+              objectDefinition:
+                kind: LVMCluster
+                apiVersion: lvm.topolvm.io/v1alpha1
+                metadata:
+                  name: my-lvmcluster
+                  namespace: openshift-lvm-storage
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: PlacementBinding
+metadata:
+  name: binding-policy-lvmcluster-delete
+placementRef:
+  apiGroup: apps.open-cluster-management.io
+  kind: PlacementRule
+  name: placement-policy-lvmcluster-delete
+subjects:
+  - apiGroup: policy.open-cluster-management.io
+    kind: Policy
+    name: policy-lvmcluster-delete
+---
+apiVersion: apps.open-cluster-management.io/v1
+kind: PlacementRule
+metadata:
+  name: placement-policy-lvmcluster-delete
+spec:
+  clusterConditions:
+    - status: "True"
+      type: ManagedClusterConditionAvailable
+  clusterSelector:
+    matchExpressions:
+      - key: mykey
+        operator: In
+        values:
+          - myvalue</codeblock>
+          <ul>
+            <li><codeph>spec.policy-templates.spec.remediationAction</codeph>: This field is overridden by the preceding parameter value for <codeph>spec.remediationAction</codeph>.</li>
+            <li><codeph>spec.policy-templates.objectDefinition.spec.objectDefinition.metadata.namespace</codeph>: This <codeph>namespace</codeph> field must have the <codeph>openshift-lvm-storage</codeph> value.</li>
+            <li><codeph>spec.clusterSelector</codeph>: Configures the requirements to select the clusters. LVM Storage is uninstalled on the clusters that match the selection criteria.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Policy</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;file_name&gt; -n &lt;namespace&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Policy</codeph> CR YAML file to check if the <codeph>LVMCluster</codeph> CR has been deleted:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>Policy</codeph> CR to check if the <codeph>LVMCluster</codeph> CR has been deleted</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: policy-lvmcluster-inform
+  annotations:
+    policy.open-cluster-management.io/standards: NIST SP 800-53
+    policy.open-cluster-management.io/categories: CM Configuration Management
+    policy.open-cluster-management.io/controls: CM-2 Baseline Configuration
+spec:
+  remediationAction: inform
+  disabled: false
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: policy-lvmcluster-removal-inform
+        spec:
+          remediationAction: inform
+          severity: low
+          object-templates:
+            - complianceType: mustnothave
+              objectDefinition:
+                kind: LVMCluster
+                apiVersion: lvm.topolvm.io/v1alpha1
+                metadata:
+                  name: my-lvmcluster
+                  namespace: openshift-lvm-storage
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: PlacementBinding
+metadata:
+  name: binding-policy-lvmcluster-check
+placementRef:
+  apiGroup: apps.open-cluster-management.io
+  kind: PlacementRule
+  name: placement-policy-lvmcluster-check
+subjects:
+  - apiGroup: policy.open-cluster-management.io
+    kind: Policy
+    name: policy-lvmcluster-inform
+---
+apiVersion: apps.open-cluster-management.io/v1
+kind: PlacementRule
+metadata:
+  name: placement-policy-lvmcluster-check
+spec:
+  clusterConditions:
+    - status: "True"
+      type: ManagedClusterConditionAvailable
+  clusterSelector:
+    matchExpressions:
+      - key: mykey
+        operator: In
+        values:
+          - myvalue</codeblock>
+          <ul>
+            <li><codeph>spec.policy-templates.objectDefinition.spec.remediationAction</codeph>: This field is overridden by the preceding parameter value for <codeph>spec.remediationAction</codeph>.</li>
+            <li><codeph>spec.policy-templates.objectDefinition.spec.object-templates.objectDefinition.metadata.namespace</codeph>: This <codeph>namespace</codeph> field must have the <codeph>openshift-lvm-storage</codeph> value.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Policy</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;file_name&gt; -n &lt;namespace&gt;</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Check the status of the <codeph>Policy</codeph> CRs by running the following command:
+<codeblock outputclass="language-terminal">$ oc get policy -n &lt;namespace&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                       REMEDIATION ACTION   COMPLIANCE STATE   AGE
+policy-lvmcluster-delete   enforce              Compliant          15m
+policy-lvmcluster-inform   inform               Compliant          15m</codeblock><note type="important"><p>The <codeph>Policy</codeph> CRs must be in <codeph>Compliant</codeph> state.</p></note></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

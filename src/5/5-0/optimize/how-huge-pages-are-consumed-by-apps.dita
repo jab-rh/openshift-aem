@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="how-huge-pages-are-consumed-by-apps">
+  <title>How huge pages are consumed by apps</title>
+  <shortdesc>You must ensure that nodes pre-allocate huge pages in order for the node to report its huge page capacity. A node can only pre-allocate huge pages for a single size.</shortdesc>
+  <conbody>
+    <p>Huge pages can be consumed through container-level resource requirements by using the resource name <codeph>hugepages-&lt;size&gt;</codeph>, where size is the most compact binary notation by using integer values supported on a particular node. For example, if a node supports 2048 KiB page sizes, the node exposes a schedulable resource <codeph>hugepages-2Mi</codeph>. Unlike CPU or memory, huge pages do not support over-commitment.</p>
+    <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  generateName: hugepages-volume-
+spec:
+  containers:
+  - securityContext:
+      privileged: true
+    image: rhel7:latest
+    command:
+    - sleep
+    - inf
+    name: example
+    volumeMounts:
+    - mountPath: /dev/hugepages
+      name: hugepage
+    resources:
+      limits:
+        hugepages-2Mi: 100Mi
+        memory: "1Gi"
+        cpu: "1"
+  volumes:
+  - name: hugepage
+    emptyDir:
+      medium: HugePages</codeblock>
+    <ul>
+      <li><codeph>spec.containers.resources.limits.hugepages-2Mi</codeph>: Specifies the amount of memory for <codeph>hugepages</codeph> as the exact amount to be allocated.
+<note type="important"><p>Do not specify this value as the amount of memory for <codeph>hugepages</codeph> multiplied by the size of the page. For example, given a huge page size of 2 MB, if you want to use 100 MB of huge-page-backed RAM for your application, then you would allocate 50 huge pages. OpenShift Container Platform handles the math for you. As in the above example, you can specify <codeph>100MB</codeph> directly.</p></note></li>
+    </ul>
+    <section id="huge-pages-allocating-specific-size">
+      <title>Allocating huge pages of a specific size</title>
+      <p>Some platforms support multiple huge page sizes. To allocate huge pages of a specific size, precede the huge pages boot command parameters with a huge page size selection parameter <codeph>hugepagesz=&lt;size&gt;</codeph>. The <codeph>&lt;size&gt;</codeph> value must be specified in bytes with an optional scale suffix [<codeph>kKmMgG</codeph>]. The default huge page size can be defined with the <codeph>default_hugepagesz=&lt;size&gt;</codeph> boot parameter.</p>
+    </section>
+    <section id="huge-pages-requirements">
+      <title>Huge page requirements</title>
+      <ul>
+        <li>Huge page requests must equal the limits. This is the default if limits are specified, but requests are not.</li>
+        <li>Huge pages are isolated at a pod scope. Container isolation is planned in a future iteration.</li>
+        <li><codeph>EmptyDir</codeph> volumes backed by huge pages must not consume more huge page memory than the pod request.</li>
+        <li>Applications that consume huge pages via <codeph>shmget()</codeph> with <codeph>SHM_HUGETLB</codeph> must run with a supplemental group that matches <b><i>proc/sys/vm/hugetlb_shm_group</i></b>.</li>
+      </ul>
+    </section>
+  </conbody>
+</concept>

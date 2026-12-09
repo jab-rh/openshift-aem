@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="setting-managed-bare-metal-host-kernel-arguments">
+  <title>Configure Discovery ISO kernel arguments for installations using GitOps ZTP</title>
+  <shortdesc>You can edit the <codeph>InfraEnv</codeph> resource to specify kernel arguments for the Discovery ISO that the GitOps Zero Touch Provisioning (ZTP) workflow uses during OpenShift Container Platform installation on managed bare-metal hosts.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (oc).</li>
+        <li>You have logged in to the hub cluster as a user with cluster-admin privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>For example, configure the <codeph>rd.net.timeout.carrier</codeph> kernel argument for the Discovery ISO to facilitate static networking for the cluster or to receive a DHCP address before downloading the root file system during installation.</p>
+      <note type="note">
+        <p>In OpenShift Container Platform 5.0, you can only add kernel arguments. You can not replace or delete kernel arguments.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>InfraEnv</codeph> CR and edit the <codeph>spec.kernelArguments</codeph> specification to configure kernel arguments.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Save the following YAML in an <codeph>InfraEnv-example.yaml</codeph> file:
+</cmd>
+            <info>
+              <note type="note">
+                <p>The <codeph>InfraEnv</codeph> CR in this example uses template syntax such as <codeph>{{ .Cluster.ClusterName }}</codeph> that is populated based on values in the <codeph>ClusterInstance</codeph> CR. The <codeph>ClusterInstance</codeph> CR automatically populates values for these templates during deployment. Do not edit the templates manually.</p>
+              </note>
+              <codeblock outputclass="language-yaml">apiVersion: agent-install.openshift.io/v1beta1
+kind: InfraEnv
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  name: "{{ .Cluster.ClusterName }}"
+  namespace: "{{ .Cluster.ClusterName }}"
+spec:
+  clusterRef:
+    name: "{{ .Cluster.ClusterName }}"
+    namespace: "{{ .Cluster.ClusterName }}"
+  kernelArguments:
+    - operation: append
+      value: audit=0
+    - operation: append
+      value: trace=1
+  sshAuthorizedKey: "{{ .Site.SshPublicKey }}"
+  proxy: "{{ .Cluster.ProxySettings }}"
+  pullSecretRef:
+    name: "{{ .Site.PullSecretRef.Name }}"
+  ignitionConfigOverride: "{{ .Cluster.IgnitionConfigOverride }}"
+  nmStateConfigLabelSelector:
+    matchLabels:
+      nmstate-label: "{{ .Cluster.ClusterName }}"
+  additionalNTPSources: "{{ .Cluster.AdditionalNTPSources }}"</codeblock>
+              <div>
+                <ul>
+                  <li><codeph>kernelArguments.operation</codeph> specifies the append operation to add a kernel argument.</li>
+                  <li><codeph>kernelArguments.value</codeph> specifies the kernel argument you want to configure. This example configures the <codeph>audit</codeph> kernel argument and the <codeph>trace</codeph> kernel argument.</li>
+                </ul>
+              </div>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Commit the <codeph>InfraEnv-example.yaml</codeph> file to your Git repository and push your changes. The following example shows a sample Git repository structure:
+</cmd>
+        <info>
+          <codeblock outputclass="language-text">~/example-ztp/install
+          └── site-install
+               ├── clusterinstance-example.yaml
+               ├── InfraEnv-example.yaml
+               └── kustomization.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the <codeph>kustomization.yaml</codeph> file to use the <codeph>configMapGenerator</codeph> field to package the <codeph>InfraEnv</codeph> CR into a <codeph>ConfigMap</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - clusterinstance-example.yaml
+configMapGenerator:
+  - name: custom-infraenv-cm
+    namespace: example-cluster
+    files:
+      - InfraEnv-example.yaml
+generatorOptions:
+  disableNameSuffixHash: true</codeblock>
+          <div>
+            <ul>
+              <li><codeph>clusterinstance-example.yaml</codeph> specifies the name of the <codeph>ClusterInstance</codeph> CR.</li>
+              <li><codeph>configMapGenerator.name</codeph> specifies the name of the <codeph>ConfigMap</codeph> that contains the custom <codeph>InfraEnv</codeph> CR.</li>
+              <li><codeph>configMapGenerator.namespace</codeph> must match the <codeph>ClusterInstance</codeph> namespace.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>In your <codeph>ClusterInstance</codeph> CR, reference the <codeph>ConfigMap</codeph> in the <codeph>spec.templateRefs</codeph> field:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: siteconfig.open-cluster-management.io/v1alpha1
+kind: ClusterInstance
+metadata:
+  name: "example-cluster"
+  namespace: "example-cluster"
+spec:
+  clusterName: "example-cluster"
+  templateRefs:
+    - name: custom-infraenv-cm
+      namespace: example-cluster
+# ...</codeblock>
+          <div>
+            <ul>
+              <li><codeph>spec.templateRefs</codeph> specifies the <codeph>ConfigMap</codeph> CR that contains the custom <codeph>InfraEnv</codeph> CR template.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Commit the <codeph>ClusterInstance</codeph> CR and <codeph>kustomization.yaml</codeph> to your Git repository and push your changes.
+</cmd>
+        <info>
+          <p>When the Argo CD pipeline syncs the changes, the SiteConfig Operator uses the custom <codeph>InfraEnv-example</codeph> CR from the generated <codeph>ConfigMap</codeph> to configure the infrastructure environment, including the custom kernel arguments.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>To verify that the kernel arguments are applied, after the Discovery image verifies that OpenShift Container Platform is ready for installation, you can SSH to the target host before the installation process begins. At that point, you can view the kernel arguments for the Discovery ISO in the <codeph>/proc/cmdline</codeph> file.</p>
+      <ol>
+        <li>Begin an SSH session with the target host:
+<codeblock outputclass="language-terminal">$ ssh -i /path/to/privatekey core@&lt;host_name&gt;</codeblock></li>
+        <li>View the system’s kernel arguments by using the following command:
+<codeblock outputclass="language-terminal">$ cat /proc/cmdline</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

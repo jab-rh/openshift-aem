@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="node-failure-sequence-in-a-tnf-cluster">
+  <title>Node failure sequence in a TNF cluster</title>
+  <shortdesc>A two-node OpenShift cluster with fencing (TNF) enters a <codeph>degraded</codeph> state when one of its two control plane nodes becomes unavailable. The active control plane remains hosted on the surviving node, allowing the cluster to remain functional within defined constraints.</shortdesc>
+  <conbody>
+    <p>The automatic failure handling has the following sequence:</p>
+    <ul>
+      <li>Detection: Corosync detects the failure.
+<p>The cluster framework registers that heartbeat signals from the peer node have ceased.</p></li>
+      <li>Isolation: STONITH fencing execution.
+<p>The surviving node uses the Redfish API to contact the baseboard management controller (BMC) of the failed node. It issues a power-off or reboot command to ensure the failed node is isolated. This prevents a <codeph>split-brain</codeph> scenario where the isolated node continues running containers locally while OpenShift Container Platform attempts to reschedule those same workloads onto healthy nodes, ensuring that stateful pods, routing services, and storage volumes maintain a single, valid owner.</p><p>If the Shoot The Other Node In The Head (STONITH) fencing operation fails, the surviving node cannot safely assume control of cluster resources. In this case, an administrator must manually power off the failed hardware before the cluster can recover.</p></li>
+      <li>Quorum Adjustment: etcd transits to single-member operation.
+<p>The etcd Operator demotes the etcd member of the failed node to a non-voting learner. The surviving member operates as the sole voter, maintaining quorum. etcd continues to operate with a single voting member, maintaining a valid quorum so that the Kubernetes API remains accessible.</p></li>
+      <li>Scheduling: Node status transitions to <codeph>NotReady</codeph>.
+<p>When a node fails, Kubernetes updates its status, and affected workloads lose redundancy. On a live cluster, <codeph>DaemonSet</codeph> pods remain <codeph>Running</codeph> and <codeph>Deployment</codeph> pods display a <codeph>Terminating</codeph> status. However, because the unreachable kubelet cannot process the deletion, these <codeph>Deployment</codeph> pods technically remain in a Running API phase and are only rescheduled if surviving nodes have available resources and clear anti-affinity rules.</p></li>
+    </ul>
+  </conbody>
+</concept>

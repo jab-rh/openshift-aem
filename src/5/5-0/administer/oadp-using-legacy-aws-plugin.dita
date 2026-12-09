@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-using-legacy-aws-plugin">
+  <title>Use the legacy-aws Velero plugin in the DataProtectionApplication CR</title>
+  <shortdesc>In the following use case, you configure the <codeph>DataProtectionApplication</codeph> CR with the <codeph>legacy-aws</codeph> Velero plugin and then back up an application.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OADP Operator.</li>
+        <li>You have configured an AWS S3-compatible object storage as a backup location.</li>
+        <li>You have an application with a database running in a separate namespace.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>Depending on the backup storage location you choose, you can use either the <codeph>legacy-aws</codeph> or the <codeph>aws</codeph> plugin in your <codeph>DataProtectionApplication</codeph> CR. If you use both of the plugins in the <codeph>DataProtectionApplication</codeph> CR, the following error occurs: <codeph>aws and legacy-aws can not be both specified in DPA spec.configuration.velero.defaultPlugins</codeph>.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Configure the <codeph>DataProtectionApplication</codeph> CR to use the <codeph>legacy-aws</codeph> Velero plugin as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+metadata:
+  name: oadp-backup
+  namespace: openshift-adp
+spec:
+  configuration:
+    nodeAgent:
+      enable: true
+      uploaderType: kopia
+    velero:
+      defaultPlugins:
+        - legacy-aws
+        - openshift
+        - csi
+      defaultSnapshotMoveData: true
+  backupLocations:
+    - velero:
+        config:
+          profile: "default"
+          region: noobaa
+          s3Url: https://s3.openshift-storage.svc
+          s3ForcePathStyle: "true"
+          insecureSkipTLSVerify: "true"
+        provider: aws
+        default: true
+        credential:
+          key: cloud
+          name:  cloud-credentials
+        objectStorage:
+          bucket: &lt;bucket_name&gt;
+          prefix: oadp</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>legacy-aws</codeph>
+              </dt>
+              <dd>Specifies to use the <codeph>legacy-aws</codeph> plugin.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;bucket_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the bucket name.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>DataProtectionApplication</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;dpa_filename&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>DataProtectionApplication</codeph> CR is created successfully by running the following command. In the example output, you can see the <codeph>status</codeph> object has the <codeph>type</codeph> field set to <codeph>Reconciled</codeph> and the <codeph>status</codeph> field set to <codeph>"True"</codeph>. That status indicates that the <codeph>DataProtectionApplication</codeph> CR is successfully created.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get dpa -o yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+items:
+- apiVersion: oadp.openshift.io/v1alpha1
+  kind: DataProtectionApplication
+  metadata:
+    namespace: openshift-adp
+    #...#
+  spec:
+    backupLocations:
+    - velero:
+        config:
+          #...#
+  status:
+    conditions:
+    - lastTransitionTime: "20....9:54:02Z"
+      message: Reconcile complete
+      reason: Complete
+      status: "True"
+      type: Reconciled
+kind: List
+metadata:
+  resourceVersion: ""</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the backup storage location (BSL) is available by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get backupstoragelocations.velero.io -n openshift-adp</codeblock>
+          <p>You should see an output similar to the following example:</p>
+          <codeblock outputclass="language-terminal">NAME           PHASE       LAST VALIDATED   AGE   DEFAULT
+dpa-sample-1   Available   3s               15s   true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure a <codeph>Backup</codeph> CR as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  name: test-backup
+  namespace: openshift-adp
+spec:
+  includedNamespaces:
+  - &lt;application_namespace&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;application_namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace for the application to back up.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Backup</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;backup_cr_filename&gt;</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the backup object is in the <codeph>Completed</codeph> phase by running the following command. For more details, see the example output.
+<codeblock outputclass="language-terminal">$ oc describe backups.velero.io test-backup -n openshift-adp</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Name:         test-backup
+Namespace:    openshift-adp
+# ....#
+Status:
+  Backup Item Operations Attempted:  1
+  Backup Item Operations Completed:  1
+  Completion Timestamp:              2024-09-25T10:17:01Z
+  Expiration:                        2024-10-25T10:16:31Z
+  Format Version:                    1.1.0
+  Hook Status:
+  Phase:  Completed
+  Progress:
+    Items Backed Up:  34
+    Total Items:      34
+  Start Timestamp:    2024-09-25T10:16:31Z
+  Version:            1
+Events:               &lt;none&gt;</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

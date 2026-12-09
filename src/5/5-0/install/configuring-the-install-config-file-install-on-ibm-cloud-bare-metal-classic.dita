@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-the-install-config-file_install-on-ibm-cloud-bare-metal-classic">
+  <title>Configuring the install-config.yaml file</title>
+  <shortdesc>To configure OpenShift Container Platform for IBM Cloud® Bare Metal (Classic) infrastructure, you can edit the <codeph>install-config.yaml</codeph> file to set the required IPMI privilege level and hardware parameters for your bare-metal nodes.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The <codeph>install-config.yaml</codeph> file requires some additional details. Most of the information is teaching the installation program and the resulting cluster enough about the available IBM Cloud® Bare Metal (Classic) hardware so that it is able to fully manage it. The material difference between installing on bare metal and installing on IBM Cloud® Bare Metal (Classic) is that you must explicitly set the privilege level for IPMI in the BMC section of the <codeph>install-config.yaml</codeph> file.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Configure <codeph>install-config.yaml</codeph>. Change the appropriate variables to match the environment, including <codeph>pullSecret</codeph> and <codeph>sshKey</codeph>.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+baseDomain: &lt;domain&gt;
+metadata:
+  name: &lt;cluster_name&gt;
+networking:
+  machineNetwork:
+  - cidr: &lt;public-cidr&gt;
+  networkType: OVNKubernetes
+compute:
+- name: worker
+  replicas: 2
+controlPlane:
+  name: master
+  replicas: 3
+  platform:
+    baremetal: {}
+platform:
+  baremetal:
+    apiVIP: &lt;api_ip&gt;
+    ingressVIP: &lt;wildcard_ip&gt;
+    provisioningNetworkInterface: &lt;NIC1&gt;
+    provisioningNetworkCIDR: &lt;CIDR&gt;
+    hosts:
+      - name: openshift-master-0
+        role: master
+        bmc:
+          address: ipmi://10.196.130.145?privilegelevel=OPERATOR
+          username: root
+          password: &lt;password&gt;
+        bootMACAddress: 00:e0:ed:6a:ca:b4
+        rootDeviceHints:
+          deviceName: "/dev/sda"
+      - name: openshift-worker-0
+        role: worker
+        bmc:
+          address: ipmi://&lt;out-of-band-ip&gt;?privilegelevel=OPERATOR
+          username: &lt;user&gt;
+          password: &lt;password&gt;
+        bootMACAddress: &lt;NIC1_mac_address&gt;
+        rootDeviceHints:
+          deviceName: "/dev/sda"
+pullSecret: '&lt;pull_secret&gt;'
+sshKey: '&lt;ssh_pub_key&gt;'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>bmc.address</codeph>
+              </dt>
+              <dd>Specifies the IPMI address with <codeph>privilegelevel=OPERATOR</codeph>. IBM Cloud® Bare Metal (Classic) infrastructure requires this privilege level.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>bootMACAddress</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the MAC address of the private <codeph>provisioning</codeph> network NIC for the corresponding node.</p>
+                <note type="note">
+                  <p>You can use the <codeph>ibmcloud</codeph> command-line utility to retrieve the password.</p>
+                  <codeblock outputclass="language-terminal">$ ibmcloud sl hardware detail &lt;id&gt; --output JSON | \
+  jq '"(.networkManagementIpAddress) (.remoteManagementAccounts[0].password)"'</codeblock>
+                  <p>Replace <codeph>&lt;id&gt;</codeph> with the ID of the node.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a directory to store the cluster configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ mkdir ~/clusterconfigs</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Copy the <codeph>install-config.yaml</codeph> file into the directory:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cp install-config.yaml ~/clusterconfigs</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Power off all bare-metal nodes before installing the OpenShift Container Platform cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ipmitool -I lanplus -U &lt;user&gt; -P &lt;password&gt; -H &lt;management_server_ip&gt; power off</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove old bootstrap resources if any remain from an earlier deployment try:
+</cmd>
+        <info>
+          <codeblock outputclass="language-bash">for i in $(sudo virsh list | tail -n +3 | grep bootstrap | awk {'print $2'});
+do
+  sudo virsh destroy $i;
+  sudo virsh undefine $i;
+  sudo virsh vol-delete $i --pool $i;
+  sudo virsh vol-delete $i.ign --pool $i;
+  sudo virsh pool-destroy $i;
+  sudo virsh pool-undefine $i;
+done</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

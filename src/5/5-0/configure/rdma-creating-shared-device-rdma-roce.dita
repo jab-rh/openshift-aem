@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="rdma-creating-shared-device-rdma-roce">
+  <title>Creating a shared device RDMA on RoCE</title>
+  <shortdesc>Create the workload pods for a shared device RDMA on RDMA over Converged Ethernet (RoCE) for the NVIDIA Network Operator and test the pod configuration.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Ensure that the Operator is running.</li>
+        <li>Delete the <codeph>NicClusterPolicy</codeph> custom resource (CR), if it exists.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The NVIDIA GPUDirect RDMA device is shared among pods on the OpenShift Container Platform worker node where the device is exposed.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Generate custom pod resources:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">$ cat &lt;&lt;EOF &gt; rdma-eth-32-workload.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: rdma-eth-32-workload
+  namespace: default
+  annotations:
+    k8s.v1.cni.cncf.io/networks: rdmashared-net
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: nvd-srv-32.nvidia.eng.rdu2.dc.redhat.com
+  containers:
+  - image: quay.io/edge-infrastructure/nvidia-tools:0.1.5
+    name: rdma-eth-32-workload
+    resources:
+      limits:
+        nvidia.com/gpu: 1
+        rdma/rdma_shared_device_eth: 1
+      requests:
+        nvidia.com/gpu: 1
+        rdma/rdma_shared_device_eth: 1
+
+EOF
+
+$ cat &lt;&lt;EOF &gt; rdma-eth-33-workload.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: rdma-eth-33-workload
+  namespace: default
+  annotations:
+    k8s.v1.cni.cncf.io/networks: rdmashared-net
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: nvd-srv-33.nvidia.eng.rdu2.dc.redhat.com
+  containers:
+  - image: quay.io/edge-infrastructure/nvidia-tools:0.1.5
+    name: rdma-eth-33-workload
+    securityContext:
+      capabilities:
+        add: [ "IPC_LOCK" ]
+    resources:
+      limits:
+        nvidia.com/gpu: 1
+        rdma/rdma_shared_device_eth: 1
+      requests:
+        nvidia.com/gpu: 1
+        rdma/rdma_shared_device_eth: 1
+EOF</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the pods on the cluster by using the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f rdma-eth-32-workload.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">pod/rdma-eth-32-workload created</codeblock>
+          <codeblock outputclass="language-terminal">$ oc create -f rdma-eth-33-workload.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">pod/rdma-eth-33-workload created</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the pods are running by using the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n default</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                   READY   STATUS    RESTARTS   AGE
+rdma-eth-32-workload   1/1     Running   0          25s
+rdma-eth-33-workload   1/1     Running   0          22s</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

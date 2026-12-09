@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-configuring-cluster-wide-proxy">
+  <title>Trust the certificate authority of the cluster-wide proxy</title>
+  <shortdesc>You can configure the cluster-wide proxy in the AWS Load Balancer Operator. After configuring the cluster-wide proxy, Operator Lifecycle Manager (OLM) automatically updates all the deployments of the Operators with the environment variables.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Environment variables include <codeph>HTTP_PROXY</codeph>, <codeph>HTTPS_PROXY</codeph>, and <codeph>NO_PROXY</codeph>. These variables are populated to the managed controller by the AWS Load Balancer Operator.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the config map to contain the certificate authority (CA) bundle in the <codeph>aws-load-balancer-operator</codeph> namespace by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n aws-load-balancer-operator create configmap trusted-ca</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To inject the trusted CA bundle into the config map, add the <codeph>config.openshift.io/inject-trusted-cabundle=true</codeph> label to the config map by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n aws-load-balancer-operator label cm trusted-ca config.openshift.io/inject-trusted-cabundle=true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the AWS Load Balancer Operator subscription to access the config map in the AWS Load Balancer Operator deployment by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n aws-load-balancer-operator patch subscription aws-load-balancer-operator --type='merge' -p '{"spec":{"config":{"env":[{"name":"TRUSTED_CA_CONFIGMAP_NAME","value":"trusted-ca"}],"volumes":[{"name":"trusted-ca","configMap":{"name":"trusted-ca"}}],"volumeMounts":[{"name":"trusted-ca","mountPath":"/etc/pki/tls/certs/albo-tls-ca-bundle.crt","subPath":"ca-bundle.crt"}]}}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>After the AWS Load Balancer Operator is deployed, verify that the CA bundle is added to the <codeph>aws-load-balancer-operator-controller-manager</codeph> deployment by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n aws-load-balancer-operator exec deploy/aws-load-balancer-operator-controller-manager -c manager -- bash -c "ls -l /etc/pki/tls/certs/albo-tls-ca-bundle.crt; printenv TRUSTED_CA_CONFIGMAP_NAME"</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">-rw-r--r--. 1 root 1000690000 5875 Jan 11 12:25 /etc/pki/tls/certs/albo-tls-ca-bundle.crt
+trusted-ca</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Restart deployment of the AWS Load Balancer Operator every time the config map changes by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n aws-load-balancer-operator rollout restart deployment/aws-load-balancer-operator-controller-manager</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

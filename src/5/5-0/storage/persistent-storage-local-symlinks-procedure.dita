@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="local-storage-symlinks-procedure">
+  <title>Responding to symlinks alerts for the Local Storage Operator</title>
+  <shortdesc>To prevent storage breakage during OpenShift Container Platform upgrades, an administrator can elect to detect, alert, and remap broken symlinks without manual node-level intervention.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to the OpenShift Container Platform web console or command-line interface (CLI) with administrative privileges.</li>
+        <li>Install the Local Storage Operator (LSO). For more information, see "Installing the Local Storage Operator".</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>By default, LSO engages in link monitoring and generates an alert if the current and preferred paths do not match.</p>
+      <p>If an alert occurs, an administrator can choose to either have LSO:</p>
+      <ul>
+        <li>Use the existing path.</li>
+        <li>Re-create the symlink to point to the new, updated device path.</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Log in to the OpenShift Container Platform web console.</cmd>
+      </step>
+      <step>
+        <cmd>To view volumes generating alerts:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>On the left navigation menu, click <b>Observe</b> &gt; <b>Alerting</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>In the <b>Alert Name</b> filter box, search for the required LSO alerts:
+</cmd>
+            <info>
+              <table>
+                <title>Symlink alerts for LSO</title>
+                <tgroup cols="2">
+                  <colspec colname="col_1" colwidth="*"/>
+                  <colspec colname="col_2" colwidth="*"/>
+                  <thead>
+                    <row>
+                      <entry>Alert</entry>
+                      <entry>Description</entry>
+                    </row>
+                  </thead>
+                  <tbody>
+                    <row>
+                      <entry>
+                        <p>lso_no_stable_volume_path</p>
+                      </entry>
+                      <entry>
+                        <p>Device does not have a stable path and is being referenced by device name, which can change between reboots</p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>lso_device_link_mismatch</p>
+                      </entry>
+                      <entry>
+                        <p>Device has mismatching preferred and current symlink</p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>lso_lv_missing_device_path</p>
+                      </entry>
+                      <entry>
+                        <p>LV object has missing devicePath on actual node</p>
+                      </entry>
+                    </row>
+                  </tbody>
+                </tgroup>
+              </table>
+              <p>Alternatively, you can list volumes triggering device link alerts by running the following command:</p>
+              <codeblock outputclass="language-terminal">$ oc get localvolumedevicelink -A -o json | jq -r '
+    .items[] |
+    select(
+      .spec.policy == "None" and
+      (.status.currentLinkTarget != .status.preferredLinkTarget or .status.currentLinkTarget == "")
+    ) |
+    [.metadata.namespace, .metadata.name, .spec.persistentVolumeName, .status.currentLinkTarget // "MISSING", .status.preferredLinkTarget // "NONE"] |
+    @tsv' |
+    column -t -s $'\t' -N "NAMESPACE,NAME,PV,CURRENT-TARGET,PREFERRED-TARGET"</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAMESPACE           NAME                             PV                 CURRENT-TARGET                          PREFERRED-TARGET
+openshift-storage   local-pv-1a2b3c-worker-0-block   local-pv-1a2b3c    /dev/disk/by-id/scsi-0NVME_MODEL_abcde  /dev/disk/by-id/scsi-2ace42e0035eabcde
+openshift-storage   local-pv-4d5e6f-worker-1-block   local-pv-4d5e6f    /dev/disk/by-id/scsi-0NVME_MODEL_fghij  /dev/disk/by-id/scsi-2ace42e0035efghij
+openshift-storage   local-pv-7g8h9i-worker-2-block   local-pv-7g8h9i    MISSING                                 /dev/disk/by-id/scsi-35000c500a1b2c3d4</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Open the Custom Resource Definition, <codeph>localVolumeDeviceLink</codeph>:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Click <b>Ecosystem</b> &gt; <b>Installed Operators</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>On the <b>Installed Operators</b> page, in the <b>Search by name</b> box, type "LocalVolumeDeviceLink".</cmd>
+          </substep>
+          <substep>
+            <cmd>Click <b>LocalVolumeDeviceLink</b>.
+</cmd>
+            <info>
+              <p>Local Storage Operator creates <codeph>LocalVolumeDeviceLink</codeph> objects for each individual device (or partition or volume) it is managing. A cluster administrator has the option of specifying how LSO should handle symlinks for that particular device when underlying symlinks change because of unforeseen circumstances.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>On the <b>Operator details</b> page, click the <b>YAML</b> tab.</cmd>
+          </substep>
+          <substep>
+            <cmd>Go to the <codeph>localVolumeDeviceLink.status</codeph> field and view its nested fields that are shown in the following table for a list of valid symlink targets, current link (<codeph>by-id</codeph>), and the generated preferred symlink.
+</cmd>
+            <info>
+              <table>
+                <title><codeph>localVolumeDeviceLink.status</codeph> nested fields</title>
+                <tgroup cols="2">
+                  <colspec colname="col_1" colwidth="*"/>
+                  <colspec colname="col_2" colwidth="*"/>
+                  <thead>
+                    <row>
+                      <entry>Status fields</entry>
+                      <entry>Description</entry>
+                    </row>
+                  </thead>
+                  <tbody>
+                    <row>
+                      <entry>
+                        <p>validLinkTargets</p>
+                      </entry>
+                      <entry>
+                        <p>The full list of valid symlink targets, since there might be multiple <codeph>by-id</codeph> symlinks pointing to the same physical device.</p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>currentLinkTarget</p>
+                      </entry>
+                      <entry>
+                        <p>The by-id symlink currently used by the PV.</p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>preferredLinkTarget</p>
+                      </entry>
+                      <entry>
+                        <p>The preferred symlink LSO has determined that is less likely to change because of udev rules updates, firmware updates, and so on.</p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>filesystemUUID</p>
+                      </entry>
+                      <entry>
+                        <p>The corresponding UUID of the filesystem, if one is found.</p>
+                      </entry>
+                    </row>
+                  </tbody>
+                </tgroup>
+              </table>
+              <p>Alternatively, you can view the status from the command line by running the following command:</p>
+              <codeblock outputclass="language-terminal">$ oc get localvolumedevicelink local-pv-1a2b3c-worker-0-block -n openshift-storage -o jsonpath='{.status}' | jq</codeblock>
+              <p>
+                <b>Example</b>
+              </p>
+              <codeblock outputclass="language-json">{
+    "currentLinkTarget": "/dev/disk/by-id/scsi-0NVME_MODEL_abcde",
+    "preferredLinkTarget": "/dev/disk/by-id/scsi-2ace42e0035eabcde",
+    "validLinkTargets": [
+      "/dev/disk/by-id/nvme-eui.ace42e0035eabcde",
+      "/dev/disk/by-id/scsi-0NVME_MODEL_abcde",
+      "/dev/disk/by-id/scsi-2ace42e0035eabcde"
+    ],
+    "filesystemUUID": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Got to the <codeph>localVolumeDeviceLink.spec.policy</codeph> field and set its value to one of the following options:
+</cmd>
+            <info>
+              <ul>
+                <li><codeph>CurrentLinkTarget</codeph>: Silences alerts and tells LSO to use the existing path.</li>
+                <li><codeph>PreferredLinkTarget</codeph>: LSO recreates the symlink to point to the new, updated device path. Note that selecting this option does not mean that all symlinks are fixed for LV objects.
+<p>Alternatively, you can set the policy from the command line:</p></li>
+                <li>To set the policy to <codeph>CurrentLinkTarget</codeph>, run the following command:
+<codeblock outputclass="language-terminal">$ oc patch localvolumedevicelink local-pv-1a2b3c-worker-0-block -n openshift-storage \
+    --type merge -p '{"spec":{"policy":"CurrentLinkTarget"}}'</codeblock></li>
+                <li>To set the policy to <codeph>PreferredLinkTarget</codeph>, run the following command:
+<codeblock outputclass="language-terminal">$ oc patch localvolumedevicelink local-pv-1a2b3c-worker-0-block -n openshift-storage \
+    --type merge -p '{"spec":{"policy":"PreferredLinkTarget"}}'</codeblock><p>The following example output applies to both preceding commands:</p><p><b>Example</b></p><codeblock outputclass="language-terminal">localvolumedevicelink.local.storage.openshift.io/local-pv-1a2b3c-worker-0-block patched</codeblock></li>
+              </ul>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Click <b>Save</b>.</cmd>
+      </step>
+      <step>
+        <cmd>(Optional) Set <codeph>localVolumeDeviceLink.spec.policy</codeph> back to null.
+</cmd>
+        <info>
+          <p>The default value of <codeph>localVolumeDeviceLink.spec.policy</codeph> is none, which means LSO is monitoring the volumes used by the OpenShift cluster, but does not automatically change symlinks for PVs if existing symlinks are broken or LSO finds a better symlink to use. In this state, LSO just alerts you if any anomaly is detected.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Click <b>Save</b>.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

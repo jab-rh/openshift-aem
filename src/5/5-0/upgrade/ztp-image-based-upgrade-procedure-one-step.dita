@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-image-based-upgrade-procedure-one-step">
+  <title>Performing an image-based upgrade on managed clusters at scale in one step</title>
+  <shortdesc>For use cases when service interruption is not a concern, you can upgrade a set of your managed clusters by using the <codeph>ImageBasedGroupUpgrade</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have logged in to the hub cluster as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have created policies and <codeph>ConfigMap</codeph> objects for resources used in the image-based upgrade.</li>
+        <li>You have installed the Lifecycle Agent and OADP Operators on all managed clusters through the hub cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can use the <codeph>ImageBasedGroupUpgrade</codeph> CR to combine several actions in one step with one rollout strategy.
+With one rollout strategy, you can reduce the upgrade time but you can only troubleshoot failed clusters after the upgrade plan is complete.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a YAML file on the hub cluster that has the <codeph>ImageBasedGroupUpgrade</codeph> CR:
+</cmd>
+        <info>
+          <div>
+            <codeblock outputclass="language-yaml">apiVersion: lcm.openshift.io/v1alpha1
+kind: ImageBasedGroupUpgrade
+metadata:
+  name: &lt;filename&gt;
+  namespace: default
+spec:
+  clusterLabelSelectors:
+    - matchExpressions:
+      - key: name
+        operator: In
+        values:
+        - spoke1
+        - spoke4
+        - spoke6
+  ibuSpec:
+    seedImageRef:
+      image: quay.io/seed/image:5.0.0
+      version: 5.0.0
+      pullSecretRef:
+        name: "&lt;seed_pull_secret&gt;"
+    extraManifests:
+      - name: example-extra-manifests
+        namespace: openshift-lifecycle-agent
+    oadpContent:
+      - name: oadp-cm
+        namespace: openshift-adp
+  plan:
+    - actions: ["Prep", "Upgrade", "FinalizeUpgrade"]
+      rolloutStrategy:
+        maxConcurrency: 200
+        timeout: 2400</codeblock>
+            <p>Where:</p>
+            <ul>
+              <li><codeph>clusterLabelSelectors</codeph>: Clusters to upgrade.</li>
+              <li><codeph>seedImageRef</codeph>: Target platform version, the seed image, and the secret required to access the image.</li>
+            </ul>
+            <note type="note">
+              <p>If you add the seed image pull secret in the hub cluster, in the same namespace as the <codeph>ImageBasedGroupUpgrade</codeph> resource, the secret is added to the manifest list for the <codeph>Prep</codeph> stage. The secret is recreated in each spoke cluster in the <codeph>openshift-lifecycle-agent</codeph> namespace.</p>
+            </note>
+            <ul>
+              <li><codeph>extraManifests</codeph>: Optional: Applies additional manifests, which are not in the seed image, to the target cluster. Also applies <codeph>ConfigMap</codeph> objects for custom catalog sources.</li>
+              <li><codeph>oadpContent</codeph>: <codeph>ConfigMap</codeph> resources that contain the OADP <codeph>Backup</codeph> and <codeph>Restore</codeph> CRs.</li>
+              <li><codeph>plan</codeph>: Upgrade plan details.</li>
+              <li><codeph>maxConcurrency</codeph>: Number of clusters to update in a batch.</li>
+              <li><codeph>timeout</codeph>: Timeout limit to complete the action in minutes.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the created file by running the following command on the hub cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;filename&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Monitor the status updates by running the following command:
+<div><codeblock outputclass="language-terminal">$ oc get ibgu -o yaml</codeblock><p>Example output:</p><codeblock outputclass="language-yaml"># ...
+status:
+  clusters:
+  - completedActions:
+    - action: Prep
+    failedActions:
+    - action: Upgrade
+    name: spoke1
+  - completedActions:
+    - action: Prep
+    - action: Upgrade
+    - action: FinalizeUpgrade
+    name: spoke4
+  - failedActions:
+    - action: Prep
+    name: spoke6
+# ...</codeblock></div></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

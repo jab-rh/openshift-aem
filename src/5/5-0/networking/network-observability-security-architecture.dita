@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "technicalContent/dtd/concept.dtd">
+<concept id="GUID-62206b1b-cf09-43f3-a5c3-6da19a51418c">
+  <title>Network observability security architecture</title>
+<shortdesc>Understanding how network observability components communicate helps you configure appropriate network policies and security hardening measures. Components communicate across different namespaces to collect, process, and display network flow data.</shortdesc>
+  <conbody>
+    <section id="components-and-security-boundaries">
+      <title>Components and security boundaries</title>
+      <p>The Network Observability Operator consists of the following components:</p>
+      <dl>
+        <dlentry>
+          <dt>Network Observability Operator</dt>
+          <dd>Runs in the <codeph>openshift-netobserv-operator</codeph> namespace. This component manages the deployment and configuration of all other network observability components. It requires egress access to the API server and ingress access for webhooks and metrics.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>eBPF agents</dt>
+          <dd>Run as a <codeph>DaemonSet</codeph> on each node to capture network flow data from the Linux kernel.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>FlowLogs Pipeline (FLP)</dt>
+          <dd>Runs in the <codeph>netobserv</codeph> namespace (configurable). This component receives flow data from the eBPF agents, enriches it with Kubernetes metadata, and forwards it to storage backends such as Loki or exports it to external systems.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Console plugin</dt>
+          <dd>Runs in the <codeph>netobserv</codeph> namespace and provides the web console interface for viewing network flow data. It requires access to query the storage backend and serves content to the OpenShift web console.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Static console plugin</dt>
+          <dd>Runs in the <codeph>openshift-netobserv-operator</codeph> namespace alongside the Operator. This static plugin component serves static assets and requires ingress access from the OpenShift web console.</dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="network-traffic-flows">
+      <title>Network traffic flows</title>
+      <p>Understanding the network traffic flows between components helps you configure minimal network policies:</p>
+      <dl>
+        <dlentry>
+          <dt>Agent to FlowLogs Pipeline</dt>
+          <dd>If not configured with Kafka, eBPF agents send flow data to the FLP over gRPC. This connection can be secured with TLS or mTLS. The default configuration uses automatic TLS with OpenShift service CA annotations.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Agent to Kafka</dt>
+          <dd>If configured with Kafka, eBPF agents send flow data to Kafka. This connection can be secured with TLS, mTLS, or Simple Authentication and Security Layer (SASL).</dd>
+        </dlentry>
+        <dlentry>
+          <dt>FlowLogs Pipeline to Loki</dt>
+          <dd>If using Loki as the storage backend, FLP sends enriched flow data to Loki over HTTP or HTTPS. When using the Loki Operator, HTTPS is enforced.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>FlowLogs Pipeline to Kafka</dt>
+          <dd>If using Kafka as a buffer, FLP pulls flow data from Kafka brokers. This connection can be secured with TLS, mTLS, or SASL.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>FlowLogs Pipeline to API Server</dt>
+          <dd>FLP watches Pods, Nodes, Services and other cluster data from the API Server to enrich flow data. This connection uses TLS.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Console plugin to Loki</dt>
+          <dd>The console plugin queries Loki directly to retrieve and display flow data in the web console. When using the Loki Operator, HTTPS is enforced.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Console plugin to OpenShift web console</dt>
+          <dd>The OpenShift web console loads the network observability plugin to display the network flow visualization interface.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Network Observability Operator to API server</dt>
+          <dd>The Network Observability Operator communicates with the Kubernetes API server to manage resources, watch for configuration changes, and perform reconciliation.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>All components to DNS</dt>
+          <dd>All components require access to DNS for service discovery and name resolution.</dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="security-model">
+      <title>Security model</title>
+      <p>The network observability security model uses the following mechanisms:</p>
+      <dl>
+        <dlentry>
+          <dt>Network policies</dt>
+          <dd>Control ingress and egress traffic for components. The Network Observability Operator can deploy network policies automatically by using the <codeph>FlowCollector</codeph> custom resource, or you can create custom policies manually.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Automatic network policy deployment</dt>
+          <dd>
+            <p>The Network Observability Operator automatically deploys network policies at runtime. This is controlled by the <codeph>OPERATOR_NETWORK_POLICY</codeph> environment variable in the Cluster Service Version (CSV), which defaults to <codeph>true</codeph>. The StaticReconciler deploys and owns the following policies in the <codeph>openshift-netobserv-operator</codeph> namespace:</p>
+            <ul>
+              <li>Operator network policy with egress rules for DNS, API server access, and ingress rules for webhooks and metrics endpoints</li>
+              <li>Static plugin network policy with egress rules for DNS and ingress rules to allow the OpenShift web console to access the static plugin</li>
+            </ul>
+            <p>Once a <codeph>FlowCollector</codeph> resource is installed, the NetPol Controller deploys network policies for the two operand namespaces (<codeph>netobserv</codeph> and <codeph>netobserv-privileged</codeph> by default). This is controlled by the <codeph>spec.networkPolicy.enable</codeph> setting in <codeph>FlowCollector</codeph>. These policies are automatically restored if manually deleted.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Transport Layer Security (TLS)</dt>
+          <dd>Secure communications between eBPF agents and the FlowLogs Pipeline by using TLS or mutual TLS. The default configuration uses automatic TLS with zero configuration required.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Pod Security Standards</dt>
+          <dd>Network observability components follow Red Hat OpenShift Container Platform pod security standards and use Security Context Constraints (SCCs) appropriately.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Service accounts</dt>
+          <dd>Each component uses dedicated service accounts with minimal required permissions following the principle of least privilege.</dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="network-policy-integration-considerations">
+      <title>Network policy integration considerations</title>
+      <p>If you have installed Loki, Kafka, or any exporter in a different namespace that also has a network policy, you must ensure that the network observability components can communicate with them. Consider the following integration points when configuring network policies:</p>
+      <ul>
+        <li>Connection to Loki (as defined in the <codeph>FlowCollector</codeph> CR <codeph>spec.loki</codeph> parameter)</li>
+        <li>Connection to Kafka (as defined in the <codeph>FlowCollector</codeph> CR <codeph>spec.kafka</codeph> parameter)</li>
+        <li>Connection to any exporter (as defined in the <codeph>FlowCollector</codeph> CR <codeph>spec.exporters</codeph> parameter)</li>
+        <li>Connection to external object storage (as defined in your <codeph>LokiStack</codeph> related <codeph>Secret</codeph>) when using Loki</li>
+      </ul>
+    </section>
+  </conbody>
+</concept>

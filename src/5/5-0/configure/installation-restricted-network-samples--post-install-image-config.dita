@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-restricted-network-samples">
+  <title>Use Cluster Samples Operator image streams with alternate or mirrored registries</title>
+  <shortdesc>You can use an alternate or mirror registry to host your images streams instead of using the Red Hat registry.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">Access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li product="openshift-rosa openshift-dedicated">Access to the cluster as a user with the <codeph>dedicated-admin</codeph> role.</li>
+        <li>Create a pull secret for your mirror registry.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Most image streams in the <codeph>openshift</codeph> namespace managed by the Cluster Samples Operator point to images located in the Red Hat registry at <xref format="html" href="https://registry.redhat.io" scope="external">registry.redhat.io</xref>.</p>
+      <note type="note">
+        <p>The <codeph>cli</codeph>, <codeph>installer</codeph>, <codeph>must-gather</codeph>, and <codeph>tests</codeph> image streams, while part of the install payload, are not managed by the Cluster Samples Operator. These are not addressed in this procedure.</p>
+      </note>
+      <note type="important">
+        <p>The Cluster Samples Operator must be set to <codeph>Managed</codeph> in a disconnected environment. To install the image streams, you must have a mirrored registry.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Access the images of a specific image stream to mirror, for example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get is &lt;imagestream&gt; -n openshift -o json | jq .spec.tags[].from.name | grep registry.redhat.io</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Mirror images from <xref format="html" href="https://registry.redhat.io" scope="external">registry.redhat.io</xref> associated with any image streams you need
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc image mirror registry.redhat.io/rhscl/ruby-25-rhel7:latest ${MIRROR_ADDR}/rhscl/ruby-25-rhel7:latest</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the image configuration object for the cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create configmap registry-config --from-file=${MIRROR_ADDR_HOSTNAME}..5000=$path/ca.crt -n openshift-config</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the required trusted CAs for the mirror in the image configuration object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch image.config.openshift.io/cluster --patch '{"spec":{"additionalTrustedCA":{"name":"registry-config"}}}' --type=merge</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the <codeph>samplesRegistry</codeph> field in the Cluster Samples Operator configuration object to contain the <codeph>hostname</codeph> portion of the mirror location defined in the mirror configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit configs.samples.operator.openshift.io -n openshift-cluster-samples-operator</codeblock>
+          <note type="important">
+            <p>This step is required because the image stream import process does not use the mirror or search mechanism at this time.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Add any image streams that are not mirrored into the <codeph>skippedImagestreams</codeph> field of the Cluster Samples Operator configuration object. Or if you do not want to support any of the sample image streams, set the Cluster Samples Operator to <codeph>Removed</codeph> in the Cluster Samples Operator configuration object.
+</cmd>
+        <info>
+          <note type="note">
+            <p>The Cluster Samples Operator issues alerts if image stream imports are failing but the Cluster Samples Operator is either periodically retrying or does not appear to be retrying them.</p>
+          </note>
+          <p>Many of the templates in the <codeph>openshift</codeph> namespace reference the image streams. You can use <codeph>Removed</codeph> to purge both the image streams and templates. This eliminates the possibility of attempts to use the templates if they are not functional because of any missing image streams.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-backup-etcd-snapshot-restore">
+  <title>Restoring etcd data by using the etcd snapshot method</title>
+  <shortdesc>You can specify a backup to recover from or set a schedule to run the recovery process on.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You completed the steps in "Configuring the etcd snapshot method".</li>
+        <li>No running pods or persistent volume claims (PVCs) are in the hosted control plane namespace. If you are restoring on the same management cluster, delete the hosted cluster and node pools first.</li>
+        <li>The status of the Velero backup is <codeph>status.phase: Completed</codeph>.</li>
+        <li>The OADP components are running and the <codeph>DataProtectionApplication</codeph> (DPA) custom resource (CR) is reconciled.</li>
+        <li>For hosted control planes on AWS, your backup storage location (BSL) credentials are valid and have permission to read the snapshot from S3.</li>
+        <li>For bare metal on the Agent platform, your <codeph>InfraEnv</codeph> objects are preserved. Do not delete them.</li>
+        <li>For hosted control planes on Azure, see <xref href="hcp-azure-etcd-snapshot-restore.dita#hcp-azure-etcd-snapshot-restore">Restoring a hosted cluster on Azure from an etcd snapshot</xref>.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The process to recover a hosted control plane from an etcd snapshot backup involves the OADP <codeph>hypershift</codeph> plugin, the Control Plane Operator, and the etcd init container.</p>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>Start the restore process by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ hcp create oadp-restore \
+  --hc-name &lt;my_hosted_cluster&gt; \
+  --hc-namespace &lt;my_hosted_cluster_namespace&gt; \
+  --name &lt;my_restore&gt; \
+  --from-backup &lt;my_backup&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;my_backup&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the backup to use. If you run the restore process on a schedule, replace the <codeph>--from-backup</codeph> flag with the <codeph>--from-schedule</codeph> flag and specify the name of the schedule to use.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps-unordered>
+    <result>
+      <ol>
+        <li>Check that the etcd pods are running and that the cluster is functioning as expected by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -n &lt;my_hosted_cluster_namespace&gt;-&lt;my_hosted_cluster&gt; -l app=etcd</codeblock></li>
+        <li>Check the restore conditions by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get hostedcluster &lt;my_hosted_cluster&gt; -n &lt;my_hosted_cluster_namespace&gt; -o jsonpath='{.status.conditions}' | jq '.[] | select(.type | test("Restore|Etcd"))'</codeblock></li>
+        <li>On AWS deployments, when you restore to a different management cluster, the OIDC provider might need to be updated. Enter the following command:
+<codeblock outputclass="language-terminal">$ hcp fix dr-oidc-iam --hc-name &lt;my_hosted_cluster&gt; --hc-namespace &lt;my_hosted_cluster_namespace&gt;</codeblock></li>
+        <li>Confirm that the API server of the hosted cluster is accessible by entering the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;hosted_cluster_kubeconfig&gt; get nodes</codeblock></li>
+        <li>Confirm that workloads are running by entering the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;hosted_cluster_kubeconfig&gt; get clusteroperators</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

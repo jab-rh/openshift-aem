@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-usecase-kopia-override-algorithms">
+  <title>Use case for overriding Kopia hashing, encryption, and splitter algorithms</title>
+  <shortdesc>Back up an application by using Kopia environment variables for hashing, encryption, and splitter. Store the backup in an AWS S3 bucket and verify the environment variables by connecting to the Kopia repository.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OADP Operator.</li>
+        <li>You have an AWS S3 bucket configured as the backup storage location.</li>
+        <li>You have created the secret by using the credentials provided by the cloud provider.</li>
+        <li>You have installed the Kopia client.</li>
+        <li>You have an application with persistent volumes running in a separate namespace.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Configure the Data Protection Application (DPA) as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+metadata:
+name: &lt;dpa_name&gt;
+namespace: openshift-adp
+spec:
+backupLocations:
+- name: aws
+  velero:
+    config:
+      profile: default
+      region: &lt;region_name&gt;
+    credential:
+      key: cloud
+      name: cloud-credentials
+    default: true
+    objectStorage:
+      bucket: &lt;bucket_name&gt;
+      prefix: velero
+    provider: aws
+configuration:
+  nodeAgent:
+    enable: true
+    uploaderType: kopia
+  velero:
+    defaultPlugins:
+    - openshift
+    - aws
+    - csi
+    defaultSnapshotMoveData: true
+    podConfig:
+      env:
+        - name: KOPIA_HASHING_ALGORITHM
+          value: BLAKE3-256
+        - name: KOPIA_ENCRYPTION_ALGORITHM
+          value: CHACHA20-POLY1305-HMAC-SHA256
+        - name: KOPIA_SPLITTER_ALGORITHM
+          value: DYNAMIC-8M-RABINKARP</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;dpa_name&gt;</codeph>
+              </dt>
+              <dd>Specifies a name for the DPA.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;region_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the region for the backup storage location.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>cloud-credentials</codeph>
+              </dt>
+              <dd>Specifies the name of the default <codeph>Secret</codeph> object.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;bucket_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the AWS S3 bucket name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>csi</codeph>
+              </dt>
+              <dd>Include the <codeph>csi</codeph> plugin.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>BLAKE3-256</codeph>
+              </dt>
+              <dd>Specifies the hashing algorithm as <codeph>BLAKE3-256</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>CHACHA20-POLY1305-HMAC-SHA256</codeph>
+              </dt>
+              <dd>Specifies the encryption algorithm as <codeph>CHACHA20-POLY1305-HMAC-SHA256</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>DYNAMIC-8M-RABINKARP</codeph>
+              </dt>
+              <dd>Specifies the splitter algorithm as <codeph>DYNAMIC-8M-RABINKARP</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the DPA by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;dpa_file_name&gt;</codeblock>
+          <p>Replace <codeph>&lt;dpa_file_name&gt;</codeph> with the file name of the DPA you configured.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the DPA has reconciled by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get dpa -o yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a backup CR as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  name: test-backup
+  namespace: openshift-adp
+spec:
+  includedNamespaces:
+  - &lt;application_namespace&gt;
+  defaultVolumesToFsBackup: true</codeblock>
+          <p>Replace <codeph>&lt;application_namespace&gt;</codeph> with the namespace for the application installed in the cluster.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a backup by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;backup_file_name&gt;</codeblock>
+          <p>Replace <codeph>&lt;backup_file_name&gt;</codeph> with the name of the backup CR file.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the backup completed by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get backups.velero.io &lt;backup_name&gt; -o yaml</codeblock>
+          <p>Replace <codeph>&lt;backup_name&gt;</codeph> with the name of the backup.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Connect to the Kopia repository by running the following command:
+<codeblock outputclass="language-terminal">$ kopia repository connect s3 \
+  --bucket=&lt;bucket_name&gt; \
+  --prefix=velero/kopia/&lt;application_namespace&gt; \
+  --password=static-passw0rd \
+  --access-key="&lt;aws_s3_access_key&gt;" \
+  --secret-access-key="&lt;aws_s3_secret_access_key&gt;"</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;bucket_name&gt;</codeph></dt><dd>Specifies the AWS S3 bucket name.</dd></dlentry><dlentry><dt><codeph>&lt;application_namespace&gt;</codeph></dt><dd>Specifies the namespace for the application.</dd></dlentry><dlentry><dt><codeph>static-passw0rd</codeph></dt><dd>This is the Kopia password to connect to the repository.</dd></dlentry><dlentry><dt><codeph>&lt;aws_s3_access_key&gt;</codeph></dt><dd>Specifies the AWS S3 access key.</dd></dlentry><dlentry><dt><codeph>&lt;aws_s3_secret_access_key&gt;</codeph></dt><dd>Specifies the AWS S3 storage provider secret access key.</dd></dlentry></dl><p>If you are using a storage provider other than AWS S3, you will need to add <codeph>--endpoint</codeph>, the bucket endpoint URL parameter, to the command.</p></li>
+        <li>Verify that Kopia uses the environment variables that are configured in the DPA for the backup by running the following command:
+<codeblock outputclass="language-terminal">$ kopia repository status</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Hash:                BLAKE3-256
+Encryption:          CHACHA20-POLY1305-HMAC-SHA256
+Splitter:            DYNAMIC-8M-RABINKARP
+Format version:      3</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

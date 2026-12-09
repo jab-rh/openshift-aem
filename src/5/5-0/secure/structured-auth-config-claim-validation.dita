@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="structured-auth-config-claim-validation">
+  <title>Configure claim validation rules</title>
+  <shortdesc>Use Common Expression Language (CEL) expressions to define custom validation rules for JWT token claims and enforce advanced security policies such as maximum token lifetimes.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have configured an external OIDC identity provider for direct authentication.</li>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have access to a long-lived authentication method, such as a certificate-based kubeconfig file.</li>
+        <li>You are familiar with CEL expression syntax.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="warning">
+        <p>All claim validation rules must pass for authentication to succeed. Incorrectly configured validation rules can lock all users out of the cluster. Ensure you complete the following tasks:</p>
+        <ul>
+          <li>Have a backup authentication method, such as a certificate-based kubeconfig file, before applying these rules</li>
+          <li>Test validation rules in a non-production environment first</li>
+          <li>Verify your CEL expressions are correct to avoid blocking valid users from accessing the cluster</li>
+        </ul>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a YAML file named <codeph>authentication-claim-validation.yaml</codeph> with your claim validation rules:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: Authentication
+metadata:
+  name: cluster
+spec:
+  type: OIDC
+  oidcProviders:
+  - name: my-oidc-provider
+    issuer:
+      issuerURL: https://idp.example.com
+      audiences:
+      - my-audience
+    claimMappings:
+      username:
+        claim: email
+    claimValidationRules:
+    - type: CEL
+      cel:
+        expression: 'claims.exp - claims.nbf &lt;= 86400'
+        message: 'Total token lifetime must not exceed 24 hours'
+    - type: CEL
+      cel:
+        expression: 'has(claims.email) &amp;&amp; claims.email_verified &amp;&amp; claims.email.contains("@example.com")'
+        message: 'Email claim must be verified and from example.com domain'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>claimValidationRules</codeph>
+              </dt>
+              <dd>Specifies an array of validation rules. All must pass for authentication.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>type</codeph>
+              </dt>
+              <dd>Specifies the validation type. Set to <codeph>CEL</codeph> for CEL-based validation.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>cel.expression</codeph>
+              </dt>
+              <dd>Specifies the CEL expression that must evaluate to <codeph>true</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>cel.message</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the error message displayed when validation fails.</p>
+                <note type="note">
+                  <p>Replace the placeholder values (<codeph>my-oidc-provider</codeph>, <codeph><xref format="html" href="https://idp.example.com" scope="external">https://idp.example.com</xref></codeph>, <codeph>my-audience</codeph>, <codeph>@example.com</codeph>) with your actual OIDC provider configuration and validation requirements.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f authentication-claim-validation.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the authentication configuration is applied successfully:
+<codeblock outputclass="language-terminal">$ oc get authentication.config.openshift.io/cluster -o yaml</codeblock></li>
+        <li>Authenticate with a token that matches your validation rules to confirm they are enforced correctly.</li>
+        <li>Check the cluster authentication Operator logs for validation errors:
+<codeblock outputclass="language-terminal">$ oc logs -n openshift-authentication-operator deployments/authentication-operator</codeblock></li>
+      </ul>
+      <p>When writing CEL expressions for claim validation:</p>
+      <ul>
+        <li>Access claims using <codeph>claims</codeph> variable (for example, <codeph>claims.sub</codeph> or <codeph>claims.foo.bar</codeph> for nested claims)</li>
+        <li>Expressions must evaluate to boolean values</li>
+        <li>Use <codeph>has()</codeph> to check claim existence</li>
+        <li>Standard CEL operators and functions available: <codeph>&amp;&amp;</codeph>, <codeph>||</codeph>, <codeph>!</codeph>, <codeph>contains()</codeph>, <codeph>startsWith()</codeph>, <codeph>endsWith()</codeph></li>
+      </ul>
+      <p>Common use cases include:</p>
+      <dl>
+        <dlentry>
+          <dt>Enforce maximum token lifetime</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">claimValidationRules:
+- type: CEL
+  cel:
+    expression: 'claims.exp - claims.nbf &lt;= 86400'
+    message: 'Token lifetime must not exceed 24 hours'</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Require specific claim values</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">claimValidationRules:
+- type: CEL
+  cel:
+    expression: 'claims.tenant == "production"'
+    message: 'Only production tenant tokens are allowed'</codeblock>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Validate email domain</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">claimValidationRules:
+- type: CEL
+  cel:
+    expression: 'has(claims.email) &amp;&amp; claims.email_verified &amp;&amp; claims.email.endsWith("@trusted-domain.com")'
+    message: 'Email must be verified and from trusted-domain.com'</codeblock>
+            <p>When using the <codeph>email</codeph> claim, you must also check <codeph>email_verified</codeph> to ensure the email address has been verified by the identity provider.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Combine conditions</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">claimValidationRules:
+- type: CEL
+  cel:
+    expression: 'has(claims.role) &amp;&amp; (claims.role == "admin" || claims.role == "developer")'
+    message: 'User must have admin or developer role'</codeblock>
+          </dd>
+        </dlentry>
+      </dl>
+    </result>
+    <tasktroubleshooting>
+      <dl>
+        <dlentry>
+          <dt>If authentication fails after the configuration is applied</dt>
+          <dd>
+            <p>Even if your claim validation rules pass the configuration validation gates, runtime authentication errors can occur. Check the kube-apiserver logs for detailed error messages explaining why authentication failed:</p>
+            <codeblock outputclass="language-terminal">$ oc logs -n openshift-kube-apiserver -l app=openshift-kube-apiserver | grep -i auth</codeblock>
+            <p>These log messages will indicate which validation rule failed and include the custom <codeph>message</codeph> you specified in the CEL expression.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>If you incorrectly configure validation rules and lock users out of the cluster</dt>
+          <dd>
+            <ol>
+              <li>Use your certificate-based kubeconfig to authenticate as <codeph>cluster-admin</codeph>.</li>
+              <li>Edit the Authentication custom resource to remove or fix invalid rules:
+<codeblock outputclass="language-terminal">$ oc edit authentication.config.openshift.io/cluster</codeblock></li>
+              <li>Monitor the cluster authentication Operator to confirm it returns to <codeph>Available</codeph> status:
+<codeblock outputclass="language-terminal">$ oc get clusteroperator authentication</codeblock></li>
+            </ol>
+          </dd>
+        </dlentry>
+      </dl>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

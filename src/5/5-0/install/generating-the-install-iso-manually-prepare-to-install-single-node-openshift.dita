@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="generating-the-install-iso-manually_prepare-to-install-single-node-openshift">
+  <title>Generating the installation ISO with coreos-installer</title>
+  <shortdesc>You can install OpenShift Container Platform on a single node by generating an installation ISO.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install <codeph>podman</codeph>.</li>
+      </ul>
+      <note type="note">
+        <p>See "Requirements for installing OpenShift on a single node" for networking requirements, including DNS records.</p>
+      </note>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Set the OpenShift Container Platform version:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export OCP_VERSION=&lt;ocp_version&gt;</codeblock>
+          <p>Replace <codeph>&lt;ocp_version&gt;</codeph> with the current version, for example, <codeph>latest-5.0</codeph></p>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the target cluster architecture:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export ARCH=&lt;architecture&gt;</codeblock>
+          <p>Replace <codeph>&lt;architecture&gt;</codeph> with the target host architecture, for example, <codeph>aarch64</codeph> or <codeph>x86_64</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the installation host architecture:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export HOST_ARCH=$(uname -m)</codeblock>
+          <p>This command detects the architecture of the installation host. If the installation host architecture differs from the target cluster architecture, the downloaded binaries must match the installation host. For example, if you are installing an <codeph>aarch64</codeph> cluster from an <codeph>x86_64</codeph> bastion host, <codeph>HOST_ARCH</codeph> is <codeph>x86_64</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Download the OpenShift Container Platform client (<codeph>oc</codeph>) and make it available for use by entering the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -k https://mirror.openshift.com/pub/openshift-v4/$HOST_ARCH/clients/ocp/$OCP_VERSION/openshift-client-linux.tar.gz -o oc.tar.gz</codeblock>
+          <codeblock outputclass="language-terminal">$ tar zxf oc.tar.gz</codeblock>
+          <codeblock outputclass="language-terminal">$ chmod +x oc</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Download the OpenShift Container Platform installer and make it available for use by entering the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -k https://mirror.openshift.com/pub/openshift-v4/$HOST_ARCH/clients/ocp/$OCP_VERSION/openshift-install-linux.tar.gz -o openshift-install-linux.tar.gz</codeblock>
+          <codeblock outputclass="language-terminal">$ tar zxvf openshift-install-linux.tar.gz</codeblock>
+          <codeblock outputclass="language-terminal">$ chmod +x openshift-install</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Retrieve the RHCOS ISO URL by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export ISO_URL=$(./openshift-install coreos print-stream-json | grep location | grep $ARCH | grep iso | cut -d\" -f4)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Download the RHCOS ISO:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -L $ISO_URL -o rhcos-live.iso</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Prepare the <codeph>install-config.yaml</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+baseDomain: &lt;domain&gt;
+compute:
+- name: worker
+  replicas: 0
+controlPlane:
+  name: master
+  replicas: 1
+metadata:
+  name: &lt;name&gt;
+networking:
+  clusterNetwork:
+  - cidr: 10.128.0.0/14
+    hostPrefix: 23
+  machineNetwork:
+  - cidr: 10.0.0.0/16
+  networkType: OVNKubernetes
+  serviceNetwork:
+  - 172.30.0.0/16
+platform:
+  none: {}
+bootstrapInPlace:
+  installationDisk: /dev/disk/by-id/&lt;disk_id&gt;
+pullSecret: '&lt;pull_secret&gt;'
+sshKey: |
+  &lt;ssh_key&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>baseDomain</codeph>
+              </dt>
+              <dd>Specifies the cluster domain name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>compute.replicas</codeph>
+              </dt>
+              <dd>Specifies the value of <codeph>compute.replicas</codeph> as <codeph>0</codeph>. This makes the control plane node schedulable.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>controlPlane.replicas</codeph>
+              </dt>
+              <dd>Specifies the value of <codeph>controlPlane.replicas</codeph> as <codeph>1</codeph>. In conjunction with the previous <codeph>compute</codeph> setting, this setting ensures the cluster runs on a single node.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies the <codeph>metadata</codeph> name to the cluster name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>networking</codeph>
+              </dt>
+              <dd>Specifies the <codeph>networking</codeph> details. OVN-Kubernetes is the only allowed network plugin type for single-node clusters.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>machineNetwork.cidr</codeph>
+              </dt>
+              <dd>Specifies the <codeph>cidr</codeph> value to match the subnet of the cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>installationDisk</codeph>
+              </dt>
+              <dd>Specifies the path to the installation disk drive, for example, <codeph>/dev/disk/by-id/wwn-0x64cd98f04fde100024684cf3034da5c2</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>pullSecret</codeph>
+              </dt>
+              <dd>Specifies the <codeph>pullSecret</codeph> parameter. Copy the pull secret from Red Hat OpenShift Cluster Manager (https://console.redhat.com/openshift/install/pull-secret) and add the contents to this configuration setting.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>sshKey</codeph>
+              </dt>
+              <dd>Specifies the <codeph>sshKey</codeph> parameter. Add the public SSH key from the administration host so that you can log in to the cluster after installation.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Generate OpenShift Container Platform assets by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ mkdir ocp</codeblock>
+          <codeblock outputclass="language-terminal">$ cp install-config.yaml ocp</codeblock>
+          <codeblock outputclass="language-terminal">$ ./openshift-install --dir=ocp create single-node-ignition-config</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Embed the ignition data into the RHCOS ISO by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ alias coreos-installer='podman run --privileged --pull always --rm \
+        -v /dev:/dev -v /run/udev:/run/udev -v $PWD:/data \
+        -w /data quay.io/coreos/coreos-installer:release'</codeblock>
+          <codeblock outputclass="language-terminal">$ coreos-installer iso ignition embed -fi ocp/bootstrap-in-place-for-live-iso.ign rhcos-live.iso</codeblock>
+          <note type="important">
+            <p>The SSL certificates for the RHCOS ISO installation image are only valid for 24 hours. If you use the ISO image to install a node more than 24 hours after creating the image, the installation can fail. To re-create the image after 24 hours, delete the <codeph>ocp</codeph> directory and re-create the OpenShift Container Platform assets.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,290 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="enabling-aws-sts-existing-cluster">
+  <title>Enabling AWS Security Token Service (STS) on an existing cluster</title>
+  <shortdesc>Enable AWS Security Token Service (STS) on an existing OpenShift Container Platform cluster if you did not configure this authentication method during installation.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed an OpenShift Container Platform cluster on AWS.</li>
+        <li>You have access to the cluster using an account with <codeph>cluster-admin</codeph> permissions.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have extracted and prepared the Cloud Credential Operator utility (<codeph>ccoctl</codeph>) binary.</li>
+        <li>You have access to your AWS account by using the AWS CLI (aws).</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="important">
+        <p>The process to enable STS on an existing cluster is disruptive and takes a significant amount of time.
+Before proceeding, observe the following considerations:</p>
+        <ul>
+          <li>Read the following steps and ensure that you understand and accept the time requirement.
+The exact time requirement varies depending on the individual cluster, but it is likely to require at least one hour.</li>
+          <li>During this process, you must refresh all service accounts and restart all pods on the cluster.
+These actions are disruptive to workloads.
+To mitigate this impact, you can temporarily halt these services and then redeploy them when the cluster is ready.</li>
+          <li>Do not update the cluster until this process is complete.</li>
+        </ul>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an output directory for <codeph>ccoctl</codeph> generated manifests.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ mkdir ./output_dir</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the AWS Identity and Access Management (IAM) OpenID Connect (OIDC) provider.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Extract the service account public signing key for the cluster by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get secret/next-bound-service-account-signing-key \
+  -n openshift-kube-apiserver-operator \
+  -ojsonpath='{ .data.service-account\.pub }' | base64 -d \
+  &gt; output_dir/serviceaccount-signer.public</codeblock>
+              <p>This procedure uses a file named <codeph>serviceaccount-signer.public</codeph> as an example.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the AWS IAM identity provider and S3 bucket by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ./ccoctl aws create-identity-provider \
+  --output-dir output_dir \
+  --name &lt;name_you_choose&gt; \
+  --region us-east-2 \
+  --public-key-file output_dir/serviceaccount-signer.public</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>--output-dir</codeph>
+                  </dt>
+                  <dd>Specify the output directory you created earlier.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>--name</codeph>
+                  </dt>
+                  <dd>Specify a globally unique name. This name functions as a prefix for AWS resources created by this command.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>--region</codeph>
+                  </dt>
+                  <dd>Specify the AWS region of the cluster.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>--public-key-file</codeph>
+                  </dt>
+                  <dd>Specify the relative path to the <codeph>serviceaccount-signer.public</codeph> file you created earlier.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Save or note the Amazon Resource Name (ARN) for the IAM identity provider. You can find this information in the final line of the output of the previous command.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Update the cluster authentication configuration.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Extract the OIDC issuer URL and update the authentication configuration of the cluster by running the following commands:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ OIDC_ISSUER_URL=`awk '/serviceAccountIssuer/ { print $2 }' output_dir/manifests/cluster-authentication-02-config.yaml`
+$ oc patch authentication cluster --type=merge -p "{\"spec\":{\"serviceAccountIssuer\":\"${OIDC_ISSUER_URL}\"}}"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Monitor the configuration update progress by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm wait-for-stable-cluster</codeblock>
+              <p>This process might take 15 minutes or longer.
+The following output indicates that the process is complete:</p>
+              <codeblock outputclass="language-text">All clusteroperators are stable</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Restart pods to apply the issuer update.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Restart all of the pods in the cluster by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm reboot-machine-config-pool mcp/worker mcp/master</codeblock>
+              <p>Restarting a pod updates the <codeph>serviceAccountIssuer</codeph> field and refreshes the service account public signing key.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Monitor the restart and update process by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm wait-for-node-reboot nodes --all</codeblock>
+              <p>This process might take 15 minutes or longer. The following output indicates that the process is complete:</p>
+              <codeblock outputclass="language-text">All nodes rebooted</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Update the Cloud Credential Operator <codeph>spec.credentialsMode</codeph> parameter to <codeph>Manual</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch cloudcredential cluster \
+  --type=merge \
+  --patch '{"spec":{"credentialsMode":"Manual"}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Extract <codeph>CredentialsRequests</codeph> objects.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a <codeph>CLUSTER_VERSION</codeph> environment variable by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ CLUSTER_VERSION=$(oc get clusterversion version -o json | jq -r '.status.desired.version')</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a <codeph>CLUSTER_IMAGE</codeph> environment variable by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ CLUSTER_IMAGE=$(oc get clusterversion version -o json | jq -r ".status.history[] | select(.version == \"${CLUSTER_VERSION}\") | .image")</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Extract <codeph>CredentialsRequests</codeph> objects from the release image by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm release extract \
+  --credentials-requests \
+  --cloud=aws \
+  --from ${CLUSTER_IMAGE} \
+  --to output_dir/cred-reqs</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create AWS IAM roles and apply secrets.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create an IAM role for each <codeph>CredentialsRequests</codeph> object by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ./ccoctl aws create-iam-roles \
+  --output-dir ./output_dir/ \
+  --name &lt;name_you_choose&gt; \
+  --identity-provider-arn &lt;identity_provider_arn&gt; \
+  --region us-east-2 \
+  --credentials-requests-dir ./output_dir/cred-reqs/ \
+  --permissions-boundary-arn=&lt;policy_arn&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>--output-dir</codeph>
+                  </dt>
+                  <dd>Specify the output directory you created earlier.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>--name</codeph>
+                  </dt>
+                  <dd>Specify a globally unique name. This name functions as a prefix for AWS resources created by this command.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>--identity-provider-arn</codeph>
+                  </dt>
+                  <dd>Specify the ARN for the IAM identity provider.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>--region</codeph>
+                  </dt>
+                  <dd>Specify the AWS region of the cluster.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>--credentials-requests-dir</codeph>
+                  </dt>
+                  <dd>Specify the relative path to the folder where you extracted the <codeph>CredentialsRequest</codeph> files with the <codeph>oc adm release extract</codeph> command.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>--permissions-boundary-arn</codeph>
+                  </dt>
+                  <dd>Optional: Specify the Amazon Resource Name (ARN) of the AWS IAM policy to use as the permissions boundary for the IAM roles created by the <codeph>ccoctl</codeph> utility.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the generated secrets by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ find ./output_dir/manifests -iname "openshift*yaml" -print0 | xargs -I {} -0 -t oc replace -f {}</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Finish the configuration process by restarting the cluster.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Restart all of the pods in the cluster by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm reboot-machine-config-pool mcp/worker mcp/master</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Monitor the restart and update process by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm wait-for-node-reboot nodes --all</codeblock>
+              <p>This process might take 15 minutes or longer.
+The following output indicates that the process is complete:</p>
+              <codeblock outputclass="language-text">All nodes rebooted</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Monitor the configuration update progress by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm wait-for-stable-cluster</codeblock>
+              <p>This process might take 15 minutes or longer.
+The following output indicates that the process is complete:</p>
+              <codeblock outputclass="language-text">All clusteroperators are stable</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Optional: Remove the AWS root credentials secret by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete secret -n kube-system aws-creds</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

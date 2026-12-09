@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="persistent-storage-csi-vol-populator-procedure-admin">
+  <title>Creating CRDs for volume populators</title>
+  <shortdesc>To enable custom volume prepopulation, create a Custom Resource Definition (CRD) that defines a data source that users can instantiate to populate persistent volume claims (PVCs).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to the OpenShift Container Platform web console.</li>
+        <li>Access to the cluster with cluster-admin privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The following procedure explains how to create an example "hello, world" CRD for a volume populator.</p>
+      <p>Users can then create instances of this CRD to populate PVCs.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a namespace for the logical grouping and operation of the populator, and related resources, using the following example YAML file:
+</cmd>
+        <info>
+          <p>
+            <b>Example namespace YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Namespace
+metadata:
+  name: hello</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a CRD for your data source using the following example YAML file:
+</cmd>
+        <info>
+          <p>
+            <b>Example CRD YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: hellos.hello.example.com
+spec:
+  group: hello.example.com
+  names:
+    kind: Hello
+    listKind: HelloList
+    plural: hellos
+    singular: hello
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: Hello is a specification for a Hello resource
+        properties:
+          apiVersion:
+            description: 'APIVersion defines the versioned schema of this representation
+              of an object. Servers should convert recognized schemas to the latest
+              internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources'
+            type: string
+          kind:
+            description: 'Kind is a string value representing the REST resource this
+              object represents. Servers may infer this from the endpoint the client
+              submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds'
+            type: string
+          spec:
+            description: HelloSpec is the spec for a Hello resource
+            properties:
+              fileContents:
+                type: string
+              fileName:
+                type: string
+            required:
+            - fileContents
+            - fileName
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Deploy the controller by creating a <codeph>ServiceAccount</codeph>, <codeph>ClusterRole</codeph>, <codeph>ClusterRoleBindering</codeph>, and <codeph>Deployment</codeph> to run the logic that implements the population:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a service account for the populator using the following example YAML file:
+</cmd>
+            <info>
+              <p>
+                <b>Example service account YAML file</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: hello-account
+  namespace: hello</codeblock>
+              <p>Where <codeph>metadata.namespace</codeph> references the namespace that you created earlier.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a cluster role for the populator using the following example YAML file:
+</cmd>
+            <info>
+              <p>
+                <b>Example cluster role YAML file</b>
+              </p>
+              <codeblock outputclass="language-yaml">kind: ClusterRole
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: hello-role
+rules:
+  - apiGroups: [hello.example.com]
+    resources: [hellos]
+    verbs: [get, list, watch]</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a cluster role binding using the following example YAML file:
+</cmd>
+            <info>
+              <p>
+                <b>Example cluster role binding YAML file</b>
+              </p>
+              <codeblock outputclass="language-yaml">kind: ClusterRoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: hello-binding
+subjects:
+  - kind: ServiceAccount
+    name: hello-account
+    namespace: hello
+roleRef:
+  kind: ClusterRole
+  name: hello-role
+  apiGroup: rbac.authorization.k8s.io</codeblock>
+              <ul>
+                <li><codeph>metadata.name</codeph>: Specifies the role binding name.</li>
+                <li><codeph>subjects.name</codeph>: References the name of the service account that you created earlier.</li>
+                <li><codeph>subjects.namespace</codeph>: References the name of the namespace for the service account that you created earlier.</li>
+                <li><codeph>roleRef.name</codeph>: References the cluster role you created earlier.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a Deployment for the populator using the following example YAML file:
+</cmd>
+            <info>
+              <p>
+                <b>Example deployment YAML file</b>
+              </p>
+              <codeblock outputclass="language-yaml">kind: Deployment
+apiVersion: apps/v1
+metadata:
+  name: hello-populator
+  namespace: hello
+spec:
+  selector:
+    matchLabels:
+      app: hello
+  template:
+    metadata:
+      labels:
+        app: hello
+    spec:
+      serviceAccount: hello-account
+      containers:
+        - name: hello
+          image: registry.k8s.io/sig-storage/hello-populator:v1.0.1
+          imagePullPolicy: IfNotPresent
+          args:
+            - --mode=controller
+            - --image-name=registry.k8s.io/sig-storage/hello-populator:v1.0.1
+            - --http-endpoint=:8080
+          ports:
+            - containerPort: 8080
+              name: http-endpoint
+              protocol: TCP</codeblock>
+              <ul>
+                <li><codeph>metadata.namespace</codeph>: References the namespace that you created earlier.</li>
+                <li><codeph>spec.template.spec.serviceAccount</codeph>: References the service account that you created earlier.</li>
+              </ul>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a volume populator to register the <codeph>kind:Hello</codeph> resource as a valid data source for the volume using the following example YAML file:
+</cmd>
+        <info>
+          <p>
+            <b>Example volume populator YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml">kind: VolumePopulator
+apiVersion: populator.storage.k8s.io/v1beta1
+metadata:
+  name: hello-populator
+sourceKind:
+  group: hello.example.com
+  kind: Hello</codeblock>
+          <p>The <codeph>metadata.name</codeph> field specifies the Volume populator name.</p>
+          <p>PVCs that use an unregistered populator generate an event: "The datasource for this PVC does not match any registered VolumePopulator", indicating that the PVC might not be provisioned because you are using an unknown (unregistered) populator.</p>
+        </info>
+      </step>
+    </steps>
+    <postreq>
+      <ul>
+        <li>You can now create CR instances of this CRD to populate PVCs
+<p>For more information, see "Creating prepopulated volumes using volume populators".</p></li>
+      </ul>
+    </postreq>
+  </taskbody>
+</task>

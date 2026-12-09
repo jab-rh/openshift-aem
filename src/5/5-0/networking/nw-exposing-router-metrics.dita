@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-exposing-router-metrics">
+  <title>Expose router metrics</title>
+  <shortdesc>You can retrieve Prometheus-format HAProxy ingress router metrics from port <codeph>1936</codeph> to monitor ingress load and troubleshoot routing behavior. By analyzing these metrics, you can identify capacity bottlenecks and determine when to scale your router deployment.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have cluster administrator access to the cluster.</li>
+        <li>You configured your firewall to allow port <codeph>1936</codeph>.</li>
+      </ul>
+      <note type="note">
+        <p>The Prometheus <codeph>/metrics</codeph> endpoint and the HAProxy HTML statistics dashboard are mutually exclusive exposition modes because the HAProxy router process serves one mode at a time. The Ingress Operator configures default Ingress Controller pods for Prometheus scraping (<codeph>/metrics</codeph> on port <codeph>1936</codeph>). Browsing <codeph>http://&lt;user&gt;:&lt;password&gt;@&lt;pod_IP&gt;:1936/</codeph> for interactive HTML statistics is not supported concurrently with Prometheus metrics on deployments that the Ingress Operator configures in this manner.</p>
+      </note>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>List the router pods in the ingress namespace by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n openshift-ingress</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                               READY   STATUS    RESTARTS   AGE
+router-default-76bfffb66c-46qwp   1/1     Running   0          11h</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Read the stats user from the router pod under <codeph>/var/lib/haproxy/conf/metrics-auth/</codeph> by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc rsh &lt;router_pod_name&gt; cat /var/lib/haproxy/conf/metrics-auth/statsUsername</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Read the stats password from the router pod under <codeph>/var/lib/haproxy/conf/metrics-auth/</codeph> by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc rsh &lt;router_pod_name&gt; cat /var/lib/haproxy/conf/metrics-auth/statsPassword</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get pod details, including the IP address for the pod, by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe pod &lt;router_pod&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Fetch Prometheus text metrics from the default port <codeph>1936</codeph> by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -u &lt;user&gt;:&lt;password&gt; http://&lt;router_IP&gt;:1936/metrics</codeblock>
+          <p>If the stats endpoint serves TLS-protected Prometheus text, retrieve metrics over HTTPS instead by entering the following command:</p>
+          <codeblock outputclass="language-terminal">$ curl -u &lt;user&gt;:&lt;password&gt; https://&lt;router_IP&gt;:1936/metrics -k</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">...
+# HELP haproxy_max_connections Hard limit on the number of connections (configured or imposed by ulimit -n).
+# TYPE haproxy_max_connections gauge
+haproxy_max_connections 50000
+...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: In the OpenShift Container Platform web console, navigate to <b>Observe</b> → <b>Metrics</b>, or query Prometheus directly, to compare ingress load against the HAProxy allowance.
+</cmd>
+        <info>
+          <p>The <codeph>haproxy_max_connections</codeph> gauge reflects each scraped router endpoint’s HAProxy allowance from <codeph>spec.tuningOptions.maxConnections</codeph> on the <codeph>IngressController</codeph>, bound by operating system limits such as <codeph>ulimit -n</codeph>. Before relying on ratios, confirm the labeled metric for front-end sessions that your HAProxy Prometheus exporter emits. For example, use <codeph>haproxy_frontend_current_sessions</codeph> when that series is available for your deployment.</p>
+          <p>Expressions similar to <codeph>sum(haproxy_frontend_current_sessions) / sum(haproxy_max_connections)</codeph> can estimate connection load across scrape targets after you verify those series for your deployment.</p>
+          <p>If the ratio approaches <codeph>1</codeph>, adjust <codeph>spec.tuningOptions.maxConnections</codeph> on the <codeph>IngressController</codeph> or scale the router deployment.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

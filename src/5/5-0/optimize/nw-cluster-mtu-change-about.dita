@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nw-cluster-mtu-change-about">
+  <title>About the cluster MTU</title>
+  <shortdesc>During installation, the cluster network maximum transmission unit (MTU) is set automatically based on the primary network interface MTU of cluster nodes. Typically, you do not need to override the detected MTU, but in some instances you must override it.</shortdesc>
+  <conbody>
+    <p>You might want to change the MTU of the cluster network for one of the following reasons:</p>
+    <ul>
+      <li>The MTU detected during cluster installation is not correct for your infrastructure.</li>
+      <li>Your cluster infrastructure now requires a different MTU, such as from the addition of nodes that need a different MTU for optimal performance.</li>
+    </ul>
+    <p>Only the OVN-Kubernetes network plugin supports changing the MTU value.</p>
+    <section id="service-interruption-considerations">
+      <title>Service interruption considerations</title>
+      <p>When you initiate a maximum transmission unit (MTU) change on your cluster the following effects might impact service availability:</p>
+      <ul>
+        <li>At least two rolling reboots are required to complete the migration to a new MTU. During this time, some nodes are not available as they restart.</li>
+        <li>Specific applications deployed to the cluster with shorter timeout intervals than the absolute TCP timeout interval might experience disruption during the MTU change.</li>
+      </ul>
+    </section>
+    <section id="mtu-value-selection">
+      <title>MTU value selection</title>
+      <p>When planning your maximum transmission unit (MTU) migration there are two related but distinct MTU values to consider.</p>
+      <ul>
+        <li><b>Hardware MTU</b>: This MTU value is set based on the specifics of your network infrastructure.</li>
+        <li><b>Cluster network MTU</b>: This MTU value is always less than your hardware MTU to account for the cluster network overlay overhead. The specific overhead is determined by your network plugin. For OVN-Kubernetes, the overhead is <codeph>100</codeph> bytes.</li>
+      </ul>
+      <p>If your cluster requires different MTU values for different nodes, you must subtract the overhead value for your network plugin from the lowest MTU value that is used by any node in your cluster. For example, if some nodes in your cluster have an MTU of <codeph>9001</codeph>, and some have an MTU of <codeph>1500</codeph>, you must set this value to <codeph>1400</codeph>.</p>
+      <note type="important">
+        <p>To avoid selecting an MTU value that is not acceptable by a node, verify the maximum MTU value (<codeph>maxmtu</codeph>) that is accepted by the network interface by using the <codeph>ip -d link</codeph> command.</p>
+      </note>
+    </section>
+    <section id="how-the-migration-process-works">
+      <title>How the migration process works</title>
+      <p>The following table summarizes the migration process by segmenting between the user-initiated steps in the process and the actions that the migration performs in response.</p>
+      <table>
+        <title>Live migration of the cluster MTU</title>
+        <tgroup cols="2">
+          <colspec colname="col_1" colwidth="50*"/>
+          <colspec colname="col_2" colwidth="50*"/>
+          <thead>
+            <row>
+              <entry>User-initiated steps</entry>
+              <entry>OpenShift Container Platform activity</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>Set the following values in the Cluster Network Operator configuration:</p>
+                <ul>
+                  <li>
+                    <codeph>spec.migration.mtu.machine.to</codeph>
+                  </li>
+                  <li>
+                    <codeph>spec.migration.mtu.network.from</codeph>
+                  </li>
+                  <li>
+                    <codeph>spec.migration.mtu.network.to</codeph>
+                  </li>
+                </ul>
+              </entry>
+              <entry>
+                <p><b>Cluster Network Operator (CNO)</b>: Confirms that each field is set to a valid value.</p>
+                <ul>
+                  <li>The <codeph>mtu.machine.to</codeph> must be set to either the new hardware MTU or to the current hardware MTU if the MTU for the hardware is not changing. This value is transient and is used as part of the migration process. If you set a hardware MTU different from the current value, you must manually configure it to persist. Use methods such as a machine config, DHCP setting, or kernel command line.</li>
+                  <li>The <codeph>mtu.network.from</codeph> field must equal the <codeph>network.status.clusterNetworkMTU</codeph> field, which is the current MTU of the cluster network.</li>
+                  <li>The <codeph>mtu.network.to</codeph> field must be set to the target cluster network MTU. It must be lower than the hardware MTU to allow for the overlay overhead of the network plugin. For OVN-Kubernetes, the overhead is <codeph>100</codeph> bytes.</li>
+                </ul>
+                <p>If the values provided are valid, the CNO writes out a new temporary configuration with the MTU for the cluster network set to the value of the <codeph>mtu.network.to</codeph> field.</p>
+                <p><b>Machine Config Operator (MCO)</b>: Performs a rolling reboot of each node in the cluster.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Reconfigure the MTU of the primary network interface for the nodes on the cluster. You can use one of the following methods to accomplish this:</p>
+                <ul>
+                  <li>Deploying a new NetworkManager connection profile with the MTU change</li>
+                  <li>Changing the MTU through a DHCP server setting</li>
+                  <li>Changing the MTU through boot parameters</li>
+                </ul>
+              </entry>
+              <entry>
+                <p>N/A</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Set the <codeph>mtu</codeph> value in the CNO configuration for the network plugin and set <codeph>spec.migration</codeph> to <codeph>null</codeph>.</p>
+              </entry>
+              <entry>
+                <p><b>Machine Config Operator (MCO)</b>: Performs a rolling reboot of each node in the cluster with the new MTU configuration.</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+    </section>
+  </conbody>
+</concept>

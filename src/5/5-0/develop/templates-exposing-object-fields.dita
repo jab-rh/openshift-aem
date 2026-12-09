@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="templates-exposing-object-fields">
+  <title>Exposing template object fields</title>
+  <shortdesc>To return connection details when users bind to your template service, add <codeph>template.openshift.io/expose-</codeph> or <codeph>template.openshift.io/base64-expose-</codeph> annotations to <codeph>ConfigMap</codeph>, <codeph>Secret</codeph>, <codeph>Service</codeph>, or <codeph>Route</codeph> objects. Binding clients then receive the needed credentials and endpoints directly.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Each annotation key, with the prefix removed, is passed through to become a key in a <codeph>bind</codeph> response.</p>
+      <p>Each annotation value is a Kubernetes JSONPath expression, which is resolved at bind time to indicate the object field whose value should be returned in the <codeph>bind</codeph> response.</p>
+      <note type="note">
+        <p>Unless escaped with a backslash, the JSONPath implementation of Kubernetes interprets characters such as <codeph>.</codeph>, <codeph>@</codeph>, and others as metacharacters, regardless of their position in the expression. Therefore, for example, to refer to a <codeph>ConfigMap</codeph> data named <codeph>my.key</codeph>, the required JSONPath expression is <codeph>{.data['my\.key']}</codeph>. Depending on how the JSONPath expression is then written in YAML, an additional backslash might be required, for example <codeph>"{.data['my\\.key']}"</codeph>.</p>
+      </note>
+      <p>The following is an example of fields of different objects being exposed:</p>
+      <codeblock outputclass="language-yaml">kind: Template
+apiVersion: template.openshift.io/v1
+metadata:
+  name: my-template
+objects:
+- kind: ConfigMap
+  apiVersion: v1
+  metadata:
+    name: my-template-config
+    annotations:
+      template.openshift.io/expose-username: "{.data['my\\.username']}"
+  data:
+    my.username: foo
+- kind: Secret
+  apiVersion: v1
+  metadata:
+    name: my-template-config-secret
+    annotations:
+      template.openshift.io/base64-expose-password: "{.data['password']}"
+  stringData:
+    password: &lt;password&gt;
+- kind: Service
+  apiVersion: v1
+  metadata:
+    name: my-template-service
+    annotations:
+      template.openshift.io/expose-service_ip_port: "{.spec.clusterIP}:{.spec.ports[?(.name==\"web\")].port}"
+  spec:
+    ports:
+    - name: "web"
+      port: 8080
+- kind: Route
+  apiVersion: route.openshift.io/v1
+  metadata:
+    name: my-template-route
+    annotations:
+      template.openshift.io/expose-uri: "http://{.spec.host}{.spec.path}"
+  spec:
+    path: mypath</codeblock>
+      <note type="note">
+        <p><codeph>Bind</codeph> response key-value pairs can be used in other parts of the system as environment variables. Therefore, each annotation key, with the prefix removed, should be a valid environment variable name. Valid names begin with a character <codeph>A-Z</codeph>, <codeph>a-z</codeph>, or <codeph>_</codeph>, followed by zero or more characters <codeph>A-Z</codeph>, <codeph>a-z</codeph>, <codeph>0-9</codeph>, or <codeph>_</codeph>.</p>
+      </note>
+      <p>An example response to a <codeph>bind</codeph> operation given the previous partial template:</p>
+      <codeblock outputclass="language-json">{
+  "credentials": {
+    "username": "foo",
+    "password": "YmFy",
+    "service_ip_port": "172.30.12.34:8080",
+    "uri": "http://route-test.router.default.svc.cluster.local/mypath"
+  }
+}</codeblock>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>Use the <codeph>template.openshift.io/expose-</codeph> annotation to return the field value as a string. This approach does not handle arbitrary binary data.</cmd>
+      </step>
+      <step>
+        <cmd>If you want to return binary data, use the <codeph>template.openshift.io/base64-expose-</codeph> annotation instead to Base64 encode the data before it is returned.</cmd>
+      </step>
+    </steps-unordered>
+  </taskbody>
+</task>

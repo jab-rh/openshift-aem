@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-huge-pages">
+  <title>Configure huge pages at boot time</title>
+  <shortdesc>To ensure nodes in your OpenShift Container Platform cluster pre-allocate memory for specific workloads, reserve huge pages at boot time.</shortdesc>
+  <taskbody>
+    <context>
+      <p>There are two ways of reserving huge pages: at boot time and at run time. Reserving at boot time increases the possibility of success because the memory has not yet been significantly fragmented. The Node Tuning Operator currently supports boot-time allocation of huge pages on specific nodes.</p>
+      <note product="openshift-enterprise openshift-dedicated openshift-rosa openshift-rosa-hcp microshift" type="note">
+        <p>The TuneD boot-loader plugin only supports Red Hat Enterprise Linux CoreOS (RHCOS) compute nodes.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Label all nodes that need the same huge pages setting by a label by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label node &lt;node_using_hugepages&gt; node-role.kubernetes.io/worker-hp=</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file with the following content and name it <codeph>hugepages-tuned-boottime.yaml</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: tuned.openshift.io/v1
+kind: Tuned
+metadata:
+  name: hugepages
+  namespace: openshift-cluster-node-tuning-operator
+spec:
+  profile:
+  - data: |
+      [main]
+      summary=Boot time configuration for hugepages
+      include=openshift-node
+      [bootloader]
+      cmdline_openshift_node_hugepages=hugepagesz=2M hugepages=50
+    name: openshift-node-hugepages
+
+  recommend:
+  - machineConfigLabels:
+      machineconfiguration.openshift.io/role: "worker-hp"
+    priority: 30
+    profile: openshift-node-hugepages
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies the <codeph>name</codeph> of the Tuned resource to <codeph>hugepages</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.profile</codeph>
+              </dt>
+              <dd>Specifies the <codeph>profile</codeph> section to allocate huge pages.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.profile.data</codeph>
+              </dt>
+              <dd>Specifies the order of parameters. The order is important as some platforms support huge pages of various sizes.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.recommend.machineConfigLabels</codeph>
+              </dt>
+              <dd>Specifies the enablement of a machine config pool based matching.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the Tuned <codeph>hugepages</codeph> object by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f hugepages-tuned-boottime.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file with the following content and name it <codeph>hugepages-mcp.yaml</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfigPool
+metadata:
+  name: worker-hp
+  labels:
+    worker-hp: ""
+spec:
+  machineConfigSelector:
+    matchExpressions:
+      - {key: machineconfiguration.openshift.io/role, operator: In, values: [worker,worker-hp]}
+  nodeSelector:
+    matchLabels:
+      node-role.kubernetes.io/worker-hp: ""</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the machine config pool by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f hugepages-mcp.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>To check that enough non-fragmented memory exists and that all the nodes in the <codeph>worker-hp</codeph> machine config pool now have 50 2Mi huge pages allocated, enter the following command:
+<codeblock outputclass="language-terminal">$ oc get node &lt;node_using_hugepages&gt; -o jsonpath="{.status.allocatable.hugepages-2Mi}"
+100Mi</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

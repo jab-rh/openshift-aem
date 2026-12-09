@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-np-capacity-blocks">
+  <title>Configuring node pool capacity blocks on AWS</title>
+  <shortdesc>After you create a hosted cluster, you can configure node pool capacity blocks for graphics processing unit (GPU) reservations on Amazon Web Services (AWS).</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Create GPU reservations on AWS by running a command similar to the following example:
+</cmd>
+        <info>
+          <note type="important">
+            <p>The zone of the GPU reservation must match your hosted cluster zone.</p>
+          </note>
+          <codeblock outputclass="language-terminal">$ aws ec2 describe-capacity-block-offerings \
+      --instance-type "p4d.24xlarge"\
+      --instance-count  "1" \
+      --start-date-range "$(date -u +"2025-07-21T10:14:39Z")"  \
+      --end-date-range "$(date -u -d "2 day" +"2025-07-22T10:16:36Z")" \
+      --capacity-duration-hours 24 \
+      --output json</codeblock>
+          <ul>
+            <li><codeph>--instance-type</codeph> defines the type of your AWS instance.</li>
+            <li><codeph>--instance-count</codeph> defines your instance purchase quantity. Valid values are integers ranging from <codeph>1</codeph> to <codeph>64</codeph>.</li>
+            <li><codeph>--start-date-range</codeph> defines the start date range.</li>
+            <li><codeph>--end-date-range</codeph> defines the end date range.</li>
+            <li><codeph>--capacity-duration-hours</codeph> defines the duration of capacity blocks in hours.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Purchase the minimum fee capacity block by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws ec2 purchase-capacity-block \
+      --capacity-block-offering-id "${MIN_FEE_ID}" \
+      --instance-platform "Linux/UNIX"\
+      --tag-specifications 'ResourceType=capacity-reservation,Tags=[{Key=usage-cluster-type,Value=hypershift-hosted}]' \
+      --output json   &gt; "${CR_OUTPUT_FILE}"</codeblock>
+          <ul>
+            <li><codeph>--capacity-block-offering-id</codeph> defines the ID of the capacity block offering.</li>
+            <li><codeph>--instance-platform</codeph> defines the platform of your instance.</li>
+            <li><codeph>--tag-specifications</codeph> defines the tag for your instance.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an environment variable to set the capacity reservation ID by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ CB_RESERVATION_ID=$(jq -r '.CapacityReservation.CapacityReservationId' "${CR_OUTPUT_FILE}")</codeblock>
+          <p>Wait for a couple of minutes for the GPU reservation to become available.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Add a node pool to use the GPU reservation by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ hcp create nodepool aws \
+  --cluster-name &lt;hosted_cluster_name&gt; \
+  --name &lt;node_pool_name&gt; \
+  --node-count &lt;node_pool_count&gt; \
+  --instance-type &lt;instance_type&gt; \
+  --arch &lt;arch_type&gt; \
+  --release-image &lt;release_image&gt; \
+  --render &gt; /tmp/np.yaml</codeblock>
+          <ul>
+            <li><codeph>--cluster-name</codeph> specifies the name of your hosted cluster.</li>
+            <li><codeph>--name</codeph> specifies the name of your node pool.</li>
+            <li><codeph>--node-count</codeph> defines the node pool count, for example, <codeph>1</codeph>.</li>
+            <li><codeph>--instance-type</codeph> defines the instance type, for example, <codeph>p4d.24xlarge</codeph>.</li>
+            <li><codeph>--arch</codeph> defines an architecture type, for example, <codeph>amd64</codeph>.</li>
+            <li><codeph>--release-image</codeph> specifies the release image you want to use.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the <codeph>capacityReservation</codeph> setting in your <codeph>NodePool</codeph> resource by using the following example configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml"># ...
+spec:
+  arch: amd64
+  clusterName: cb-np-hcp
+  management:
+    autoRepair: false
+    upgradeType: Replace
+  platform:
+    aws:
+      instanceProfile: cb-np-hcp-dqppw-worker
+      instanceType: p4d.24xlarge
+      rootVolume:
+        size: 120
+        type: gp3
+      subnet:
+        id: subnet-00000
+      placement:
+        capacityReservation:
+          id: ${CB_RESERVATION_ID}
+          marketType: CapacityBlocks
+    type: AWS
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the node pool configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f /tmp/np.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that your new node pool is created successfully by running the following command:
+<codeblock outputclass="language-terminal">$ oc get np -n clusters</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAMESPACE   NAME    CLUSTER     DESIRED NODES   CURRENT  NODES   AUTOSCALING     AUTOREPAIR   VERSION                               UPDATINGVERSION   UPDATINGCONFIG   MESSAGE
+clusters    cb-np   cb-np-hcp   1               1                False           False        4.22.0-0.nightly-2025-06-05-224220    False             False</codeblock></li>
+        <li>Verify that your new compute nodes are created in the hosted cluster by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nodes</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                           STATUS   ROLES    AGE    VERSION
+ip-10-0-132-74.ec2.internal    Ready    worker   17m    v1.36.3
+ip-10-0-134-183.ec2.internal   Ready    worker   4h5m   v1.36.3</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

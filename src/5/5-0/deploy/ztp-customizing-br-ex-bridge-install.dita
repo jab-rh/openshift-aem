@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-customizing-br-ex-bridge-install">
+  <title>Customizing the br-ex bridge at installation time in the GitOps ZTP pipeline</title>
+  <shortdesc>By default, OpenShift Container Platform automatically configures the Open vSwitch (OVS) <codeph>br-ex</codeph> bridge on bare-metal nodes.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You configured a Git repository where you manage your custom site configuration data.
+The repository must be accessible from the hub cluster and be defined as a source repository for the Argo CD application.</li>
+        <li>You created a <codeph>MachineConfig</codeph> object that includes your customized <codeph>br-ex</codeph> bridge NMState configuration.
+For detailed instructions on creating the NMState configuration and <codeph>MachineConfig</codeph> object, see "Creating a manifest object that includes a customized br-ex bridge".</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>For advanced networking requirements, you can override this default behavior by defining a customized <codeph>br-ex</codeph> bridge in an NMState configuration.
+When you configure the customized <codeph>br-ex</codeph> bridge as part of the GitOps Zero Touch Provisioning (ZTP) installation, the configuration is applied during cluster provisioning.
+This eliminates the need for the Day 2 migration procedure, which requires a node reboot.</p>
+      <p>To customize the <codeph>br-ex</codeph> bridge at installation time in the GitOps ZTP pipeline, you create a <codeph>MachineConfig</codeph> object that includes the customized <codeph>br-ex</codeph> bridge configuration, package it as a <codeph>ConfigMap</codeph>, and reference it in your <codeph>ClusterInstance</codeph> CR.</p>
+      <note type="note">
+        <p>The customized <codeph>br-ex</codeph> bridge configuration cannot be included directly in the <codeph>ClusterInstance</codeph> CR.
+Using a <codeph>MachineConfig</codeph> object as an extra manifest is currently the only supported method to configure a customized <codeph>br-ex</codeph> bridge at installation time.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>In your <codeph>/clusterinstance</codeph> directory, create an <codeph>extra-manifest</codeph> subdirectory and save the <codeph>MachineConfig</codeph> object to a file in this directory, for example, <codeph>extra-manifest/10-br-ex-master.yaml</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Create or update the <codeph>kustomization.yaml</codeph> file to use <codeph>configMapGenerator</codeph> to package the <codeph>MachineConfig</codeph> object into a <codeph>ConfigMap</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - site1-sno-du.yaml
+configMapGenerator:
+  - name: br-ex-extra-manifest
+    namespace: site1-sno-du
+    files:
+      - extra-manifest/10-br-ex-master.yaml
+generatorOptions:
+  disableNameSuffixHash: true</codeblock>
+          <ul>
+            <li>The <codeph>configMapGenerator.namespace</codeph> value must match the <codeph>ClusterInstance</codeph> namespace.</li>
+            <li>Setting <codeph>generatorOptions.disableNameSuffixHash</codeph> to <codeph>true</codeph> disables the hash suffix so the <codeph>ConfigMap</codeph> name is predictable.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>In your <codeph>ClusterInstance</codeph> CR, reference the <codeph>ConfigMap</codeph> in the <codeph>extraManifestsRefs</codeph> field:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: siteconfig.open-cluster-management.io/v1alpha1
+kind: ClusterInstance
+metadata:
+  name: "site1-sno-du"
+  namespace: "site1-sno-du"
+spec:
+  clusterName: "site1-sno-du"
+  networkType: "OVNKubernetes"
+  extraManifestsRefs:
+    - name: br-ex-extra-manifest
+  # ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Commit the <codeph>ClusterInstance</codeph> CR, <codeph>MachineConfig</codeph> object, and <codeph>kustomization.yaml</codeph> file to your Git repository and push the changes.
+</cmd>
+        <info>
+          <p>During cluster provisioning, the SiteConfig Operator applies the <codeph>MachineConfig</codeph> object as an extra manifest, and the customized <codeph>br-ex</codeph> bridge configuration is applied to each node without requiring a reboot.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>On the hub cluster, verify that the <codeph>ConfigMap</codeph> that contains the <codeph>MachineConfig</codeph> object exists by running the following command:
+<codeblock outputclass="language-terminal">$ oc get configmap br-ex-extra-manifest -n site1-sno-du</codeblock></li>
+        <li>After the cluster installation is complete, verify that the <codeph>MachineConfig</codeph> object exists on the managed cluster by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machineconfig 10-br-ex-master</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

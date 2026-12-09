@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "technicalContent/dtd/task.dtd">
+<task id="GUID-9b13eb0e-3bd2-481b-b956-95965883c3ad">
+  <title>Creating a hosted control plane with a PublicAndPrivate topology</title>
+  <shortdesc>You can create a hosted cluster with <codeph>PublicAndPrivate</codeph> Kubernetes API Server topology to enable simultaneous public-internet access and private Azure VNet access.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have an Azure account with permissions to create hosted clusters and the required workload identities, including the Control Plane Operator workload identity.</li>
+        <li>You have an Azure VNet in your target region.</li>
+        <li>You have a public Azure DNS zone for the externally published DNS records of the cluster.</li>
+        <li>You have a dedicated NAT subnet in the VNet of the management cluster with <codeph>privateLinkServiceNetworkPolicies</codeph> disabled.</li>
+        <li>The HyperShift Operator is installed with the <codeph>--private-platform Azure</codeph> flag.</li>
+        <li>When the <codeph>--private-platform</codeph> flag is set to <codeph>Azure</codeph>, the HyperShift Operator requires one of the following flags: <codeph>--azure-private-creds</codeph>, <codeph>--azure-private-secret</codeph>, or <codeph>--azure-pls-managed-identity-client-id</codeph>. The Operator uses those credentials to look up the internal load balancer and create the Private Link Service in the management cluster resource group.</li>
+        <li>External DNS is configured on the management cluster with Azure credentials and a domain filter that enables the DNS to manage records in that zone.</li>
+      </ul>
+      <note type="important">
+        <p>For private Azure hosted clusters, do not set the domain of the OAuth route hostname to <codeph>&lt;cluster_name&gt;.&lt;base_domain&gt;</codeph> or to a parent domain of <codeph>&lt;cluster_name&gt;.&lt;base_domain&gt;</codeph>. The resulting Private DNS zone can shadow <codeph>*.apps</codeph> records and break console and route resolution.</p>
+        <p>For example, if you have the <codeph>hcp-two</codeph> cluster name and <codeph>example.com</codeph> base domain, do not use <codeph>hcp-two.example.com</codeph>. Use a non-overlapping domain, such as <codeph>external-dns.example.com</codeph>. This configuration cannot be corrected after cluster creation; you must re-create the cluster with a different domain.</p>
+      </note>
+    </prereq>
+    <context>
+      <p><codeph>PublicAndPrivate</codeph> topology suits regulated environments that require private control-plane networking while maintaining CI/CD pipeline access from the public internet.</p>
+      <note type="important">
+        <p>The <codeph>topology</codeph> field is immutable for transitions involving <codeph>Public</codeph> topology. You can change between <codeph>PublicAndPrivate</codeph> and <codeph>Private</codeph> after cluster creation, but you cannot change to or from <codeph>Public</codeph> without creating a new cluster. Plan your topology selection carefully before provisioning.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>HostedCluster</codeph> manifest, as shown in the following example.
+</cmd>
+        <info>
+          <note type="note">
+            <p>This example shows only the topology-specific fields.</p>
+          </note>
+          <codeblock outputclass="language-yaml">apiVersion: hypershift.openshift.io/v1beta1
+kind: HostedCluster
+metadata:
+  name: &lt;cluster_name&gt;
+  namespace: clusters
+spec:
+  platform:
+    type: Azure
+    azure:
+      topology: PublicAndPrivate
+      private:
+        type: PrivateLink
+        privateLink:
+          natSubnetID: &lt;nat_subnet_resource_id&gt;</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;cluster_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name of your hosted cluster.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;nat_subnet_resource_id&gt;</codeph>
+                </dt>
+                <dd>Specifies the Azure resource ID of the NAT subnet. This subnet must have <codeph>privateLinkServiceNetworkPolicies</codeph> disabled and must reside in the VNet of the management cluster. This subnet is optional; if it is omitted, the controller creates the NAT subnet in the VNet of the management cluster’s internal load balancer. For more information, see "Preparing a subnet for a private hosted cluster on Azure".</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the manifest to your cluster by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;manifest_file&gt;.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the cluster provisioning status by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get hostedcluster &lt;cluster_name&gt; -n clusters -w</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Check the <codeph>Available</codeph> condition to confirm the control plane is up by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get hostedcluster &lt;cluster_name&gt; -n clusters \
+  -o jsonpath='{.status.conditions[?(@.type=="Available")]}'</codeblock><p>For a full connectivity verification procedure, see "Verifying endpoint accessibility for a PublicAndPrivate hosted cluster on Azure".</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

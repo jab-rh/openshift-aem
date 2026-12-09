@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-pods-image-volume-adding">
+  <title>Adding an image volume to a pod</title>
+  <shortdesc>To mount an Open Container Initiative (OCI)-compliant container image or artifact, use the <codeph>volume</codeph> parameter in your pod spec to include a path to the image or artifact, along with an optional pull policy.</shortdesc>
+  <taskbody>
+    <context>
+      <p>You can create the pod directly or use a controlling object, such as a deployment or replica set.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a YAML file similar to the following.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: image-volume
+spec:
+  containers:
+  - name: image-volume-container
+    command: ["sleep", "infinity"]
+    image: debian
+    volumeMounts:
+    - name: image
+      mountPath: /image
+  - name: artifact-volume-container
+    image: busybox:latest
+    command: ["/bin/sh"]
+    args:
+    - -c
+    - trap 'exit 0' TERM INT; sleep infinity &amp; wait
+    volumeMounts:
+    - name: artifact
+      mountPath: /artifact
+  volumes:
+  - name: image
+    image:
+      reference: quay.io/crio/busybox:1
+      pullPolicy: Always
+  - name: artifact
+    image:
+      reference: quay.io/crio/artifact:singlefile
+      pullPolicy: IfNotPresent</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers</codeph>
+              </dt>
+              <dd>Specifies the configuration for one or more containers.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.volumeMounts</codeph>
+              </dt>
+              <dd>Specifies the name of the volume to mount and where to mount that volume. The first example indicates the container with the name <codeph>image-volume-container</codeph> should mount the <codeph>image</codeph> volume under the path <codeph>/image</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.volumes</codeph>
+              </dt>
+              <dd>Specifies the storage volumes that are available for the containers to use.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.volumes.name</codeph>
+              </dt>
+              <dd>Specifies a name for the volume.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.volumes.image</codeph>
+              </dt>
+              <dd>Specifies an OCI container image or artifact that is available on the host machine.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.volumes.image.reference</codeph>
+              </dt>
+              <dd>Specifies the path to the OCI object.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.volumes.image.pullPolicy</codeph>
+              </dt>
+              <dd>
+                <p>Specifies a pull policy, one of the following options:</p>
+                <div>
+                  <ul>
+                    <li>If <codeph>Always</codeph>, the kubelet always attempts to pull the OCI object. If the pull fails, the kubelet sets the pod to <codeph>Failed</codeph>.</li>
+                    <li>If <codeph>Never</codeph>, the kubelet never pulls the image and only uses an OCI object. The pod becomes <codeph>Failed</codeph> if any layers of the image are not present locally, or if the manifest for that image is not already cached.</li>
+                    <li>If <codeph>IfNotPresent</codeph>, the kubelet pulls the OCI object if it is not present. The pod becomes <codeph>Failed</codeph> if the OCI object is not present and the pull fails. This is the default.</li>
+                  </ul>
+                </div>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the pod by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;file_name&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Examine the pod to view detailed information about the image pull and mount by using a command similar to the following:
+<codeblock outputclass="language-terminal">$ oc describe pod &lt;pod_name&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">Name:             image-volume
+Namespace:        default
+# ...
+Containers:
+  image-volume-container:
+# ...
+    Mounts:
+      /image from image (rw)
+      /var/run/secrets/kubernetes.io/serviceaccount from kube-api-access-svtzn (ro)
+  artifact-volume-container:
+# ...
+    Mounts:
+      /artifact from artifact (rw)
+      /var/run/secrets/kubernetes.io/serviceaccount from kube-api-access-svtzn (ro)
+# ...
+Volumes:
+  image:
+    Type:        Image (a container image or OCI artifact)
+    Reference:   quay.io/crio/busybox:1
+    PullPolicy:  Always
+  artifact:
+    Type:        Image (a container image or OCI artifact)
+    Reference:   quay.io/crio/artifact:singlefile
+    PullPolicy:  IfNotPresent
+# ...
+Events:
+  Type    Reason          Age                From               Message
+  ----    ------          ----               ----               -------
+# ...
+  Normal  Pulling         10s (x3 over 15s)  kubelet            Pulling image "quay.io/crio/busybox:1"
+  Normal  Pulled          10s                kubelet            Successfully pulled image "quay.io/crio/busybox:1" in 555ms (555ms including waiting). Image size: 1468102 bytes.
+# ...
+  Normal  Pulling         15s                kubelet            Pulling image "quay.io/crio/artifact:singlefile"
+  Normal  Pulled          13s                kubelet            Successfully pulled image "quay.io/crio/artifact:singlefile" in 1.493s (1.493s including waiting). Image size: 14 bytes.
+# ...</codeblock><div><ul><li>The <codeph>Containers</codeph> stanza shows that the two containers were created with the configured volume mounts.</li><li>The <codeph>Volumes</codeph> stanza shows that the two volumes were created.</li><li>The <codeph>Events</codeph> stanza shows that the images in the volumes were pulled.</li></ul></div></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

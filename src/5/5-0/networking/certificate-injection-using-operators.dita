@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="certificate-injection-using-operators">
+  <title>Certificate injection using Operators</title>
+  <shortdesc>In OpenShift Container Platform, certificate injection using Operators merges your custom Certificate Authorities (CAs) with system certificates and injects the merged bundle into Operators that request it.</shortdesc>
+  <conbody>
+    <p>You can use this feature so your Operators trust custom certificates without requiring manual certificate bundle management.</p>
+    <note type="important">
+      <p>After adding a <codeph>config.openshift.io/inject-trusted-cabundle="true"</codeph> label to the config map, existing data in it is deleted. The Cluster Network Operator takes ownership of a config map and only accepts <codeph>ca-bundle</codeph> as data.
+You must use a separate config map to store <codeph>service-ca.crt</codeph> by using the <codeph>service.beta.openshift.io/inject-cabundle=true</codeph> annotation or a similar configuration. Adding a <codeph>config.openshift.io/inject-trusted-cabundle="true"</codeph> label and <codeph>service.beta.openshift.io/inject-cabundle=true</codeph> annotation on the same config map can cause issues.</p>
+    </note>
+    <p>Operators request this injection by creating an empty ConfigMap with the
+following label:</p>
+    <codeblock outputclass="language-yaml">config.openshift.io/inject-trusted-cabundle="true"</codeblock>
+    <p>An example of the empty ConfigMap:</p>
+    <codeblock outputclass="language-yaml">apiVersion: v1
+data: {}
+kind: ConfigMap
+metadata:
+  labels:
+    config.openshift.io/inject-trusted-cabundle: "true"
+  name: ca-inject
+  namespace: apache</codeblock>
+    <p>where:</p>
+    <div>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>metadata.name</codeph>
+          </dt>
+          <dd>Specifies the empty ConfigMap name.</dd>
+        </dlentry>
+      </dl>
+    </div>
+    <p>The Operator mounts this ConfigMap into the container’s local trust store.</p>
+    <note type="note">
+      <p>Adding a trusted CA certificate is only needed if the certificate is not
+included in the Red Hat Enterprise Linux CoreOS (RHCOS) trust bundle.</p>
+    </note>
+    <p>Certificate injection is not limited to Operators. The Cluster Network Operator
+injects certificates across any namespace when an empty ConfigMap is created with the
+<codeph>config.openshift.io/inject-trusted-cabundle=true</codeph> label.</p>
+    <p>The ConfigMap can reside in any namespace, but the ConfigMap must be mounted as
+a volume to each container within a pod that requires a custom CA. For example:</p>
+    <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: my-example-custom-ca-deployment
+  namespace: my-example-custom-ca-ns
+spec:
+  ...
+    spec:
+      ...
+      containers:
+        - name: my-container-that-needs-custom-ca
+          volumeMounts:
+          - name: trusted-ca
+            mountPath: /etc/pki/ca-trust/extracted/pem
+            readOnly: true
+      volumes:
+      - name: trusted-ca
+        configMap:
+          name: ca-inject
+          items:
+            - key: ca-bundle.crt
+              path: tls-ca-bundle.pem</codeblock>
+    <p>where:</p>
+    <div>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>volumes.items.key</codeph>
+          </dt>
+          <dd>Specifies the ConfigMap key.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>volumes.items.path</codeph>
+          </dt>
+          <dd>Specifies the ConfigMap path.</dd>
+        </dlentry>
+      </dl>
+    </div>
+  </conbody>
+</concept>

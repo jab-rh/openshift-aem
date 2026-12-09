@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="rhcos-load-firmware-blobs">
+  <title>Load custom firmware blobs in the machine config manifest</title>
+  <shortdesc>You can load local firmware blobs that are not managed by RHCOS into the machine config manifest by updating the search path with a machine config.</shortdesc>
+  <taskbody>
+    <context>
+      <p>By default, the location for firmware blobs in <codeph>/usr/lib</codeph> is read-only.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a Butane config file, <codeph>98-worker-firmware-blob.bu</codeph>, that updates the search path so that it is root-owned and writable to local storage. The following example places the custom blob file from your local workstation onto nodes under <codeph>/var/lib/firmware</codeph>.
+</cmd>
+        <info>
+          <note type="note">
+            <p>The <xref format="html" href="https://coreos.github.io/butane/specs/" scope="external">Butane version</xref> you specify in the config file should match the OpenShift Container Platform version and always ends in <codeph>0</codeph>. For example, <codeph>5.0.0</codeph>. See "Creating machine configs with Butane" for information about Butane.</p>
+          </note>
+          <p>
+            <b>Butane config file for custom firmware blob</b>
+          </p>
+          <codeblock outputclass="language-yaml">variant: openshift
+version: 5.0.0
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: worker
+  name: 98-worker-firmware-blob
+storage:
+  files:
+  - path: /var/lib/firmware/&lt;package_name&gt;
+    contents:
+      local: &lt;package_name&gt;
+    mode: 0644
+openshift:
+  kernel_arguments:
+    - 'firmware_class.path=/var/lib/firmware'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>storage.files.path</codeph>
+              </dt>
+              <dd>Specifies the path on the node where the firmware package is copied to.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>storage.files.contents.local</codeph>
+              </dt>
+              <dd>Specifies a file with contents that are read from a local file directory on the system running Butane. The path of the local file is relative to a <codeph>files-dir</codeph> directory, which must be specified by using the <codeph>--files-dir</codeph> option with Butane in a subsequent step.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>storage.files.mode</codeph>
+              </dt>
+              <dd>Specifies the permissions for the file on the RHCOS node. Red Hat recommends setting <codeph>0644</codeph> permissions.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>openshift.kernel_arguments</codeph>
+              </dt>
+              <dd>Specifies the kernel search path of where to look for the custom firmware blob that was copied from your local workstation onto the root file system of the node. This example uses <codeph>/var/lib/firmware</codeph> as the customized path.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Run Butane to generate a <codeph>MachineConfig</codeph> object file that uses a copy of the firmware blob on your local workstation named <codeph>98-worker-firmware-blob.yaml</codeph>. The firmware blob contains the configuration to be delivered to the nodes. The following example uses the <codeph>--files-dir</codeph> option to specify the directory on your workstation where the local file or files are located:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ butane 98-worker-firmware-blob.bu -o 98-worker-firmware-blob.yaml --files-dir &lt;directory_including_package_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the configurations to the nodes in one of two ways:
+</cmd>
+        <info>
+          <ul>
+            <li>If the cluster is not running yet, after you generate manifest files, add the <codeph>MachineConfig</codeph> object file to the <codeph>&lt;installation_directory&gt;/openshift</codeph> directory, and then continue to create the cluster.</li>
+            <li>If the cluster is already running, apply the file:
+<codeblock outputclass="language-terminal">$ oc apply -f 98-worker-firmware-blob.yaml</codeblock><p>A <codeph>MachineConfig</codeph> object YAML file is created for you to finish configuring your machines.</p></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the Butane config in case you need to update the <codeph>MachineConfig</codeph> object in the future.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

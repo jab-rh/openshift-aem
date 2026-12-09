@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="talo-precache-start_and_update">
+  <title>Creating a ClusterGroupUpgrade CR with pre-caching</title>
+  <shortdesc>For single-node OpenShift, the pre-cache feature allows the required container images to be present on the spoke cluster before the update starts.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the Topology Aware Lifecycle Manager (TALM).</li>
+        <li>Provision one or more managed clusters.</li>
+        <li>Log in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>For pre-caching, TALM uses the <codeph>spec.remediationStrategy.timeout</codeph> value from the <codeph>ClusterGroupUpgrade</codeph> CR. You must set a <codeph>timeout</codeph> value that allows sufficient time for the pre-caching job to complete. When you enable the <codeph>ClusterGroupUpgrade</codeph> CR after pre-caching has completed, you can change the <codeph>timeout</codeph> value to a duration that is appropriate for the update.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Save the contents of the <codeph>ClusterGroupUpgrade</codeph> CR with the <codeph>preCaching</codeph> field set to <codeph>true</codeph> in the <codeph>clustergroupupgrades-group-du.yaml</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: du-upgrade-4918
+  namespace: ztp-group-du-sno
+spec:
+  preCaching: true
+  clusters:
+  - cnfdb1
+  - cnfdb2
+  enable: false
+  managedPolicies:
+  - du-upgrade-platform-upgrade
+  remediationStrategy:
+    maxConcurrency: 2
+    timeout: 240</codeblock>
+          <p>The <codeph>preCaching</codeph> field is set to <codeph>true</codeph>, which enables TALM to pull the container images before starting the update.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>When you want to start pre-caching, apply the <codeph>ClusterGroupUpgrade</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f clustergroupupgrades-group-du.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Check if the <codeph>ClusterGroupUpgrade</codeph> CR exists in the hub cluster by running the following command:
+<codeblock outputclass="language-terminal">$ oc get cgu -A</codeblock><p>Example output:</p><codeblock outputclass="language-terminal">NAMESPACE          NAME              AGE   STATE        DETAILS
+ztp-group-du-sno   du-upgrade-4918   10s   InProgress   Precaching is required and not done</codeblock><p>The CR is created.</p></li>
+        <li>Check the status of the pre-caching task by running the following command:
+<codeblock outputclass="language-terminal">$ oc get cgu -n ztp-group-du-sno du-upgrade-4918 -o jsonpath='{.status}'</codeblock><p>Example output:</p><codeblock outputclass="language-json">{
+  "conditions": [
+    {
+      "lastTransitionTime": "2022-01-27T19:07:24Z",
+      "message": "Precaching is required and not done",
+      "reason": "InProgress",
+      "status": "False",
+      "type": "PrecachingSucceeded"
+    },
+    {
+      "lastTransitionTime": "2022-01-27T19:07:34Z",
+      "message": "Pre-caching spec is valid and consistent",
+      "reason": "PrecacheSpecIsWellFormed",
+      "status": "True",
+      "type": "PrecacheSpecValid"
+    }
+  ],
+  "precaching": {
+    "clusters": [
+      "cnfdb1"
+      "cnfdb2"
+    ],
+    "spec": {
+      "platformImage": "image.example.io"},
+    "status": {
+      "cnfdb1": "Active"
+      "cnfdb2": "Succeeded"}
+    }
+}</codeblock><p>The output lists the identified clusters.
+The <codeph>platformImage</codeph> value in <codeph>status.precaching.spec</codeph> is derived by TALM from the <codeph>ClusterVersion</codeph> object in the managed policies.</p></li>
+        <li>Check the status of the pre-caching job by running the following command on the spoke cluster:
+<codeblock outputclass="language-terminal">$ oc get jobs,pods -n openshift-talo-pre-cache</codeblock><p>Example output:</p><codeblock outputclass="language-terminal">NAME                  COMPLETIONS   DURATION   AGE
+job.batch/pre-cache   0/1           3m10s      3m10s
+
+NAME                     READY   STATUS    RESTARTS   AGE
+pod/pre-cache--1-9bmlr   1/1     Running   0          3m10s</codeblock></li>
+        <li>Check the status of the <codeph>ClusterGroupUpgrade</codeph> CR by running the following command:
+<codeblock outputclass="language-terminal">$ oc get cgu -n ztp-group-du-sno du-upgrade-4918 -o jsonpath='{.status}'</codeblock><p>Example output:</p><codeblock outputclass="language-json">"conditions": [
+    {
+      "lastTransitionTime": "2022-01-27T19:30:41Z",
+      "message": "The ClusterGroupUpgrade CR has all clusters compliant with all the managed policies",
+      "reason": "UpgradeCompleted",
+      "status": "True",
+      "type": "Ready"
+    },
+    {
+      "lastTransitionTime": "2022-01-27T19:28:57Z",
+      "message": "Precaching is completed",
+      "reason": "PrecachingCompleted",
+      "status": "True",
+      "type": "PrecachingSucceeded"
+    }</codeblock></li>
+      </ol>
+      <p>The pre-cache tasks are done.</p>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-cma-autoscaling-custom-trigger-auth-using">
+  <title>Use trigger authentications</title>
+  <shortdesc>You use trigger authentications and cluster trigger authentications by using a custom resource to create the authentication,  then add a reference to a scaled object or scaled job.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The Custom Metrics Autoscaler Operator must be installed.</li>
+        <li>If you are using a bound service account token, the service account must exist.</li>
+        <li>If you are using a bound service account token, a role-based access control (RBAC) object that enables the Custom Metrics Autoscaler Operator to request service account tokens from the service account must exist.
+<codeblock outputclass="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: keda-operator-token-creator
+  namespace: &lt;namespace_name&gt;
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - serviceaccounts/token
+  verbs:
+  - create
+  resourceNames:
+  - thanos
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: keda-operator-token-creator-binding
+  namespace: &lt;namespace_name&gt;
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: keda-operator-token-creator
+subjects:
+- kind: ServiceAccount
+  name: keda-operator
+  namespace: openshift-keda</codeblock><p>where:</p><dl><dlentry><dt><codeph>metadata.namespace</codeph></dt><dd>Specifies the namespace of the service account.</dd></dlentry><dlentry><dt><codeph>rules[].resourceNames[]</codeph></dt><dd>Specifies the name of the service account.</dd></dlentry></dl></li>
+        <li>If you are using a secret, the <codeph>Secret</codeph> object must exist.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>TriggerAuthentication</codeph> or  <codeph>ClusterTriggerAuthentication</codeph> object.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the object:
+</cmd>
+            <info>
+              <p>
+                <b>Example trigger authentication with a bound service account token</b>
+              </p>
+              <codeblock outputclass="language-yaml">kind: TriggerAuthentication
+apiVersion: keda.sh/v1alpha1
+metadata:
+  name: prom-triggerauthentication
+  namespace: my-namespace
+  spec:
+  boundServiceAccountToken:
+    - parameter: token
+      serviceAccountName: thanos</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>metadata.namespace</codeph>
+                  </dt>
+                  <dd>Specifies the namespace of the object you want to scale.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.boundServiceAccountToken</codeph>
+                  </dt>
+                  <dd>Specifies that this trigger authentication uses a bound service account token for authorization when connecting to the metrics endpoint.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.boundServiceAccountToken[].serviceAccountName</codeph>
+                  </dt>
+                  <dd>Specifies the name of the service account to use.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>TriggerAuthentication</codeph> object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f &lt;filename&gt;.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create or edit a <codeph>ScaledObject</codeph> YAML file that uses the trigger authentication:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the object by running the following command:
+</cmd>
+            <info>
+              <p>
+                <b>Example scaled object with a trigger authentication</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: scaledobject
+  namespace: my-namespace
+spec:
+  scaleTargetRef:
+    name: example-deployment
+  maxReplicaCount: 100
+  minReplicaCount: 0
+  pollingInterval: 30
+  triggers:
+  - type: prometheus
+    metadata:
+      serverAddress: https://thanos-querier.openshift-monitoring.svc.cluster.local:9092
+      namespace: kedatest # replace &lt;NAMESPACE&gt;
+      metricName: http_requests_total
+      threshold: '5'
+      query: sum(rate(http_requests_total{job="test-app"}[1m]))
+      authModes: "basic"
+    authenticationRef:
+      name: prom-triggerauthentication
+      kind: TriggerAuthentication</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.triggers[].authenticationRef.name</codeph>
+                  </dt>
+                  <dd>Specifies the name of your trigger authentication object.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.triggers[].authenticationRef.kind</codeph>
+                  </dt>
+                  <dd>
+                    <p>Specifies <codeph>TriggerAuthentication</codeph>. <codeph>TriggerAuthentication</codeph> is the default.</p>
+                    <p>
+                      <b>Example scaled object with a cluster trigger authentication</b>
+                    </p>
+                    <codeblock outputclass="language-yaml">apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: scaledobject
+  namespace: my-namespace
+spec:
+  scaleTargetRef:
+    name: example-deployment
+  maxReplicaCount: 100
+  minReplicaCount: 0
+  pollingInterval: 30
+  triggers:
+  - type: prometheus
+    metadata:
+      serverAddress: https://thanos-querier.openshift-monitoring.svc.cluster.local:9092
+      namespace: kedatest # replace &lt;NAMESPACE&gt;
+      metricName: http_requests_total
+      threshold: '5'
+      query: sum(rate(http_requests_total{job="test-app"}[1m]))
+      authModes: "basic"
+    authenticationRef:
+      name: prom-cluster-triggerauthentication
+      kind: ClusterTriggerAuthentication</codeblock>
+                    <p>where:</p>
+                  </dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.triggers[].authenticationRef.name</codeph>
+                  </dt>
+                  <dd>Specifies the name of your trigger authentication object.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.triggers[].authenticationRef.kind</codeph>
+                  </dt>
+                  <dd>Specifies <codeph>ClusterTriggerAuthentication</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the scaled object by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f &lt;filename&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

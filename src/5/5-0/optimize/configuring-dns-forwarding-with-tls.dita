@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-dns-forwarding-with-tls">
+  <title>Configure DNS forwarding with TLS</title>
+  <shortdesc>Configure DNS forwarding with TLS to secure queries to upstream resolvers.</shortdesc>
+  <taskbody>
+    <context>
+      <p>When working in a highly regulated environment, you might need the ability to secure DNS traffic when forwarding requests to upstream resolvers so that you can ensure additional DNS traffic and data privacy.</p>
+      <p>Be aware that CoreDNS caches forwarded connections for 10 seconds. CoreDNS will hold a TCP connection open for those 10 seconds if no request is issued.</p>
+      <note type="note">
+        <p>With large clusters, ensure that your DNS server is aware that it might get many new connections to hold open because you can initiate a connection per node. Set up your DNS hierarchy accordingly to avoid performance issues.</p>
+      </note>
+      <note product="openshift-dedicated openshift-rosa" type="important">
+        <p>
+          <ph product="openshift-dedicated openshift-rosa">When specifying values for the <codeph>zones</codeph> parameter, ensure that you only forward to specific zones, such as your intranet. You must specify at least one zone. Otherwise, your cluster can lose functionality.</ph>
+        </p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Modify the DNS Operator object named <codeph>default</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit dns.operator/default</codeblock>
+          <p>Cluster administrators can configure transport layer security (TLS) for forwarded DNS queries.</p>
+          <p>
+            <b>Configuring DNS forwarding with TLS</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: DNS
+metadata:
+  name: default
+spec:
+  servers:
+  - name: example_server
+    zones:
+    - example.com
+    forwardPlugin:
+      transportConfig:
+        transport: TLS
+        tls:
+          caBundle:
+            name: mycacert
+          serverName: dnstls.example.com
+      policy: Random
+      upstreams:
+      - 1.1.1.1
+      - 2.2.2.2:5353
+  upstreamResolvers:
+    transportConfig:
+      transport: TLS
+      tls:
+        caBundle:
+          name: mycacert
+        serverName: dnstls.example.com
+    upstreams:
+    - type: Network
+      address: 1.2.3.4
+      port: 53</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.servers.name</codeph>
+              </dt>
+              <dd>Must comply with the <codeph>rfc6335</codeph> service name syntax.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.servers.zones</codeph>
+              </dt>
+              <dd>Must conform to the <codeph>rfc1123</codeph> subdomain syntax. The cluster domain, <codeph>cluster.local</codeph>, is invalid for <codeph>zones</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.servers.forwardPlugin.transportConfig.transport</codeph>
+              </dt>
+              <dd>Must be set to <codeph>TLS</codeph> when configuring TLS forwarding.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.servers.forwardPlugin.transportConfig.tls.serverName</codeph>
+              </dt>
+              <dd>Must be set to the server name indication (SNI) server name used to validate the upstream TLS certificate.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.servers.forwardPlugin.policy</codeph>
+              </dt>
+              <dd>Specifies the upstream selection policy. Defaults to <codeph>Random</codeph>; valid values are <codeph>RoundRobin</codeph> and <codeph>Sequential</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.servers.forwardPlugin.upstreams</codeph>
+              </dt>
+              <dd>Must provide upstream resolvers; maximum 15 entries per <codeph>forwardPlugin</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamResolvers.upstreams</codeph>
+              </dt>
+              <dd>Specifies an optional field to override the default policy for the default domain. Use the <codeph>Network</codeph> type only when TLS is enabled and provide an IP address. If omitted, queries use <codeph>/etc/resolv.conf</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamResolvers.upstreams.address</codeph>
+              </dt>
+              <dd>Must be a valid IPv4 or IPv6 address.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.upstreamResolvers.upstreams.port</codeph>
+              </dt>
+              <dd>
+                <p>Specifies an optional field to provide a port number. Valid values are between <codeph>1</codeph> and <codeph>65535</codeph>; defaults to 853 when omitted.</p>
+                <note type="note">
+                  <p>If <codeph>servers</codeph> is undefined or invalid, the config map only contains the default server.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>View the config map:
+<codeblock outputclass="language-terminal">$ oc get configmap/dns-default -n openshift-dns -o yaml</codeblock><p><b>Sample DNS ConfigMap based on TLS forwarding example</b></p><codeblock outputclass="language-yaml">apiVersion: v1
+data:
+  Corefile: |
+    example.com:5353 {
+        forward . 1.1.1.1 2.2.2.2:5353
+    }
+    bar.com:5353 example.com:5353 {
+      forward . 3.3.3.3 4.4.4.4:5454
+    }
+    .:5353 {
+        errors
+        health
+        kubernetes cluster.local in-addr.arpa ip6.arpa {
+            pods insecure
+            upstream
+            fallthrough in-addr.arpa ip6.arpa
+        }
+        prometheus :9153
+        forward . /etc/resolv.conf 1.2.3.4:53 {
+            policy Random
+        }
+        cache 30
+        reload
+    }
+kind: ConfigMap
+metadata:
+  labels:
+    dns.operator.openshift.io/owning-dns: default
+  name: dns-default
+  namespace: openshift-dns</codeblock><ul><li>The <codeph>data.Corefile</codeph> key contains the Corefile configuration for the DNS server. Changes to the <codeph>forwardPlugin</codeph> triggers a rolling update of the CoreDNS daemon set.</li></ul></li>
+      </ol>
+    </result>
+  </taskbody>
+  <related-links>
+    <link format="html" href="https://coredns.io/plugins/forward/" scope="external">
+      <linktext>CoreDNS forward documentation</linktext>
+    </link>
+  </related-links>
+</task>

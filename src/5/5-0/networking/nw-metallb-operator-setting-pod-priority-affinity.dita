@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-metallb-operator-setting-pod-priority-affinity">
+  <title>Configuring pod priority and pod affinity in a MetalLB deployment</title>
+  <shortdesc>To control scheduling of MetalLB controller and <codeph>speaker</codeph> pods in OpenShift Container Platform, you can assign pod priority and pod affinity in the <codeph>MetalLB</codeph> custom resource. You create a <codeph>PriorityClass</codeph> and set <codeph>priorityClassName</codeph> and affinity in the <codeph>MetalLB</codeph> spec, then apply the configuration.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have installed the MetalLB Operator.</li>
+        <li>You have started the MetalLB Operator on your cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The pod priority indicates the relative importance of a pod on a node and schedules the pod based on this priority. Set a high priority on your <codeph>controller</codeph> or <codeph>speaker</codeph> pod to ensure scheduling priority over other pods on the node.</p>
+      <p>Pod affinity manages relationships among pods. Assign pod affinity to the <codeph>controller</codeph> or <codeph>speaker</codeph> pods to control on what node the scheduler places the pod in the context of pod relationships. For example, you can use pod affinity rules to ensure that certain pods are located on the same node or nodes, which can help improve network communication and reduce latency between those components.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>PriorityClass</codeph> custom resource, such as <codeph>myPriorityClass.yaml</codeph>, to configure the priority level. This example defines a <codeph>PriorityClass</codeph> named <codeph>high-priority</codeph> with a value of <codeph>1000000</codeph>. Pods that are assigned this priority class are considered higher priority during scheduling compared to pods with lower priority classes:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: high-priority
+value: 1000000</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>PriorityClass</codeph> custom resource configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-bash">$ oc apply -f myPriorityClass.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>MetalLB</codeph> custom resource, such as <codeph>MetalLBPodConfig.yaml</codeph>, to specify the <codeph>priorityClassName</codeph> and <codeph>podAffinity</codeph> values:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: MetalLB
+metadata:
+  name: metallb
+  namespace: metallb-system
+spec:
+  logLevel: debug
+  controllerConfig:
+    priorityClassName: high-priority
+    affinity:
+      podAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+             app: metallb
+          topologyKey: kubernetes.io/hostname
+  speakerConfig:
+    priorityClassName: high-priority
+    affinity:
+      podAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+             app: metallb
+          topologyKey: kubernetes.io/hostname</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>spec.controllerConfig.priorityClassName</codeph>
+                </dt>
+                <dd>Specifies the priority class for the MetalLB controller pods. In this case, it is set to <codeph>high-priority</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.controllerConfig.affinity.podAffinity</codeph>
+                </dt>
+                <dd>Specifies that you are configuring pod affinity rules. These rules dictate how pods are scheduled in relation to other pods or nodes. This configuration instructs the scheduler to schedule pods that have the label <codeph>app: metallb</codeph> onto nodes that share the same hostname. This helps to co-locate MetalLB-related pods on the same nodes, potentially optimizing network communication, latency, and resource usage between these pods.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>MetalLB</codeph> custom resource configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f MetalLBPodConfig.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>To view the priority class that you assigned to pods in the <codeph>metallb-system</codeph> namespace, run the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -n metallb-system -o custom-columns=NAME:.metadata.name,PRIORITY:.spec.priorityClassName</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                                 PRIORITY
+controller-584f5c8cd8-5zbvg                          high-priority
+metallb-operator-controller-manager-9c8d9985-szkqg   &lt;none&gt;
+metallb-operator-webhook-server-c895594d4-shjgx      &lt;none&gt;
+speaker-dddf7                                        high-priority</codeblock></li>
+        <li>Verify that the scheduler placed pods according to pod affinity rules by viewing the metadata for the node of the pod. For example:
+<codeblock outputclass="language-terminal">$ oc get pod -o=custom-columns=NODE:.spec.nodeName,NAME:.metadata.name -n metallb-system</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

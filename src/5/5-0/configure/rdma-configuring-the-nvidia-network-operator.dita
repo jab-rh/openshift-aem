@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="rdma-configuring-the-nvidia-network-operator">
+  <title>Configuring the NVIDIA network Operator</title>
+  <shortdesc>The NVIDIA network Operator manages NVIDIA networking resources and networking related components such as drivers and device plugins to enable NVIDIA GPUDirect RDMA workloads.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the NVIDIA network Operator.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Validate that the network Operator is installed and running by confirming the controller is running in the <codeph>nvidia-network-operator</codeph> namespace by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n nvidia-network-operator</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                                          READY   STATUS             RESTARTS        AGE
+nvidia-network-operator-controller-manager-6f7d6956cd-fw5wg   1/1     Running            0                5m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>With the Operator running, create the <codeph>NicClusterPolicy</codeph> custom resource file. The device you choose depends on your system configuration. In this example, the Infiniband interface <codeph>ibs2f0</codeph> is hard coded and is used as the shared NVIDIA GPUDirect RDMA device.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: mellanox.com/v1alpha1
+kind: NicClusterPolicy
+metadata:
+  name: nic-cluster-policy
+spec:
+  nicFeatureDiscovery:
+    image: nic-feature-discovery
+    repository: ghcr.io/mellanox
+    version: v0.0.1
+  docaTelemetryService:
+    image: doca_telemetry
+    repository: nvcr.io/nvidia/doca
+    version: 1.16.5-doca2.6.0-host
+  rdmaSharedDevicePlugin:
+    config: |
+      {
+        "configList": [
+          {
+            "resourceName": "rdma_shared_device_ib",
+            "rdmaHcaMax": 63,
+            "selectors": {
+              "ifNames": ["ibs2f0"]
+            }
+          },
+          {
+            "resourceName": "rdma_shared_device_eth",
+            "rdmaHcaMax": 63,
+            "selectors": {
+              "ifNames": ["ens8f0np0"]
+            }
+          }
+        ]
+      }
+    image: k8s-rdma-shared-dev-plugin
+    repository: ghcr.io/mellanox
+    version: v1.5.1
+  secondaryNetwork:
+    ipoib:
+      image: ipoib-cni
+      repository: ghcr.io/mellanox
+      version: v1.2.0
+  nvIpam:
+    enableWebhook: false
+    image: nvidia-k8s-ipam
+    repository: ghcr.io/mellanox
+    version: v0.2.0
+  ofedDriver:
+    readinessProbe:
+      initialDelaySeconds: 10
+      periodSeconds: 30
+    forcePrecompiled: false
+    terminationGracePeriodSeconds: 300
+    livenessProbe:
+      initialDelaySeconds: 30
+      periodSeconds: 30
+    upgradePolicy:
+      autoUpgrade: true
+      drain:
+        deleteEmptyDir: true
+        enable: true
+        force: true
+        timeoutSeconds: 300
+        podSelector: ''
+      maxParallelUpgrades: 1
+      safeLoad: false
+      waitForCompletion:
+        timeoutSeconds: 0
+    startupProbe:
+      initialDelaySeconds: 10
+      periodSeconds: 20
+    image: doca-driver
+    repository: nvcr.io/nvidia/mellanox
+    version: 24.10-0.7.0.0-0
+    env:
+    - name: UNLOAD_STORAGE_MODULES
+      value: "true"
+    - name: RESTORE_DRIVER_ON_POD_TERMINATION
+      value: "true"
+    - name: CREATE_IFNAMES_UDEV
+      value: "true"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>NicClusterPolicy</codeph> custom resource on the cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f network-sharedrdma-nic-cluster-policy.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">nicclusterpolicy.mellanox.com/nic-cluster-policy created</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Validate the <codeph>NicClusterPolicy</codeph> by running the following command in the DOCA/MOFED container:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pods -n nvidia-network-operator</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                                          READY   STATUS    RESTARTS   AGE
+doca-telemetry-service-hwj65                                  1/1     Running   2          160m
+kube-ipoib-cni-ds-fsn8g                                       1/1     Running   2          160m
+mofed-rhcos4.16-9b5ddf4c6-ds-ct2h5                            2/2     Running   4          160m
+nic-feature-discovery-ds-dtksz                                1/1     Running   2          160m
+nv-ipam-controller-854585f594-c5jpp                           1/1     Running   2          160m
+nv-ipam-controller-854585f594-xrnp5                           1/1     Running   2          160m
+nv-ipam-node-xqttl                                            1/1     Running   2          160m
+nvidia-network-operator-controller-manager-5798b564cd-5cq99   1/1     Running   2         5d23h
+rdma-shared-dp-ds-p9vvg                                       1/1     Running   0          85m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd><codeph>rsh</codeph> into the <codeph>mofed</codeph> container to check the status by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ MOFED_POD=$(oc get pods -n nvidia-network-operator -o name | grep mofed)
+$ oc rsh -n nvidia-network-operator -c mofed-container ${MOFED_POD}
+sh-5.1# ofed_info -s</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">OFED-internal-24.07-0.6.1:</codeblock>
+          <codeblock outputclass="language-terminal">sh-5.1# ibdev2netdev -v</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">0000:0d:00.0 mlx5_0 (MT41692 - 900-9D3B4-00EN-EA0) BlueField-3 E-series SuperNIC 400GbE/NDR single port QSFP112, PCIe Gen5.0 x16 FHHL, Crypto Enabled, 16GB DDR5, BMC, Tall Bracket                                                       fw 32.42.1000 port 1 (ACTIVE) ==&gt; ibs2f0 (Up)
+0000:a0:00.0 mlx5_1 (MT41692 - 900-9D3B4-00EN-EA0) BlueField-3 E-series SuperNIC 400GbE/NDR single port QSFP112, PCIe Gen5.0 x16 FHHL, Crypto Enabled, 16GB DDR5, BMC, Tall Bracket                                                       fw 32.42.1000 port 1 (ACTIVE) ==&gt; ens8f0np0 (Up)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>IPoIBNetwork</codeph> custom resource file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: mellanox.com/v1alpha1
+kind: IPoIBNetwork
+metadata:
+  name: example-ipoibnetwork
+spec:
+  ipam: |
+    {
+      "type": "whereabouts",
+      "range": "192.168.6.225/28",
+      "exclude": [
+       "192.168.6.229/30",
+       "192.168.6.236/32"
+      ]
+    }
+  master: ibs2f0
+  networkNamespace: default</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>IPoIBNetwork</codeph> resource on the cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f ipoib-network.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">ipoibnetwork.mellanox.com/example-ipoibnetwork created</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>MacvlanNetwork</codeph> custom resource file for your other interface:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: mellanox.com/v1alpha1
+kind: MacvlanNetwork
+metadata:
+  name: rdmashared-net
+spec:
+  networkNamespace: default
+  master: ens8f0np0
+  mode: bridge
+  mtu: 1500
+  ipam: '{"type": "whereabouts", "range": "192.168.2.0/24", "gateway": "192.168.2.1"}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the resource on the cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f macvlan-network.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">macvlannetwork.mellanox.com/rdmashared-net created</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-multus-tap-setting-boolean.adoc">
+  <title>Set SELinux boolean for the TAP CNI plugin</title>
+  <shortdesc>To create the tap device with the <codeph>container_t</codeph> SELinux context, enable the <codeph>container_use_devices</codeph> boolean on the host by using the Machine Config Operator (MCO).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a new YAML file with the following details:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>setsebool-container-use-devices.yaml</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: worker
+  name: 99-worker-setsebool
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+    systemd:
+      units:
+      - enabled: true
+        name: setsebool.service
+        contents: |
+          [Unit]
+          Description=Set SELinux boolean for the TAP CNI plugin
+          Before=kubelet.service
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/sbin/setsebool container_use_devices=on
+          RemainAfterExit=true
+
+          [Install]
+          WantedBy=multi-user.target graphical.target</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the new <codeph>MachineConfig</codeph> object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f setsebool-container-use-devices.yaml</codeblock>
+          <note type="note">
+            <p>Applying any changes to the <codeph>MachineConfig</codeph> object causes all affected nodes to gracefully reboot after the change is applied. The MCO might take some time to apply the update.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the change is applied by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machineconfigpools</codeblock><codeblock outputclass="language-terminal">NAME        CONFIG                                                UPDATED   UPDATING   DEGRADED   MACHINECOUNT   READYMACHINECOUNT   UPDATEDMACHINECOUNT   DEGRADEDMACHINECOUNT   AGE
+master      rendered-master-e5e0c8e8be9194e7c5a882e047379cfa      True      False      False      3              3                   3                     0                      7d2h
+worker      rendered-worker-d6c9ca107fba6cd76cdcbfcedcafa0f2      True      False      False      3              3                   3                     0                      7d</codeblock><note type="note"><p>All nodes should be in the <codeph>Updated</codeph> and <codeph>Ready</codeph> state.</p></note></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-dpf-configuring-required-operators">
+  <title>Configure the required Operators</title>
+  <shortdesc>After the required Operators are installed, configure Node Feature Discovery, MetalLB, GitOps, and Cluster Network Operator for the DPF environment. This procedure also verifies that the multicluster engine and hosted control plane components are ready.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have installed the cert-manager Operator for Red Hat OpenShift, MetalLB Operator, Red Hat OpenShift GitOps, and NVIDIA Maintenance Operator.</li>
+        <li>You have installed the Logical Volume Manager Storage Operator, multicluster engine Operator, and the Node Feature Discovery Operator. You can install them by using the Assisted Installer during cluster creation. If you did not install the multicluster engine Operator, follow "Install the multicluster engine Operator" before continuing.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Define the cluster variables:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export CLUSTER_NAME="doca-mgmt"
+$ export BASE_DOMAIN="example.com"
+$ export HOST_CLUSTER_API="api.${CLUSTER_NAME}.${BASE_DOMAIN}"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>CLUSTER_NAME</codeph>
+              </dt>
+              <dd>Specifies the management cluster name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>BASE_DOMAIN</codeph>
+              </dt>
+              <dd>Specifies the management cluster base domain.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>HOST_CLUSTER_API</codeph>
+              </dt>
+              <dd>Specifies the management cluster API endpoint.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file named <codeph>nfd-instance.yaml</codeph> with the following <codeph>NodeFeatureDiscovery</codeph> resource definition:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: nfd.openshift.io/v1
+kind: NodeFeatureDiscovery
+metadata:
+  name: nfd-instance
+  namespace: openshift-nfd
+spec:
+  operand:
+    workerEnvs:
+      - name: KUBERNETES_SERVICE_HOST
+        value: $HOST_CLUSTER_API
+      - name: KUBERNETES_SERVICE_PORT
+        value: "6443"
+  workerConfig:
+    configData: |
+      sources:
+        pci:
+          deviceClassWhitelist:
+            - "0200"
+            - "03"
+            - "12"
+            - "0207"
+          deviceLabelFields:
+            - "vendor"
+            - "device"
+            - "class"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the file by using <codeph>envsubst</codeph> to substitute the environment variables:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ envsubst &lt; nfd-instance.yaml | oc apply -f -</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file named <codeph>nfd-rule.yaml</codeph> with the following <codeph>NodeFeatureRule</codeph> resource definition:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: nfd.openshift.io/v1alpha1
+kind: NodeFeatureRule
+metadata:
+  name: dpu-detection-rule
+  namespace: openshift-nfd
+spec:
+  rules:
+    - labels:
+        dpu-enabled: ""
+      matchFeatures:
+        - feature: pci.device
+          matchExpressions:
+            device:
+              op: In
+              value:
+                - a2d6
+                - a2dc
+            vendor:
+              op: In
+              value:
+                - 15b3
+      name: DPU-detection-rule</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f nfd-rule.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file named <codeph>metallb-config.yaml</codeph> with the following <codeph>MetalLB</codeph> resource definition:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: MetalLB
+metadata:
+  name: metallb
+  namespace: openshift-operators
+spec:
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: ""
+  speakerTolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the MetalLB resource file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f metallb-config.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file named <codeph>argocd-instance.yaml</codeph> with the following <codeph>ArgoCD</codeph> resource definition:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: argoproj.io/v1beta1
+kind: ArgoCD
+metadata:
+  name: argocd
+  namespace: dpf-operator-system
+spec:
+  nodePlacement:
+    nodeSelector:
+      node-role.kubernetes.io/control-plane: ""
+    tolerations:
+    - key: node-role.kubernetes.io/master
+      operator: Exists
+      effect: NoSchedule
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+  server:
+    route:
+      enabled: true
+  controller: {}
+  repo: {}
+  applicationSet:
+    enabled: false
+  resourceExclusions: |
+    - apiGroups:
+      - packages.operators.coreos.com
+      kinds:
+      - PackageManifest
+  sso:
+    provider: dex
+    dex:
+      openShiftOAuth: true
+  notifications:
+    enabled: false</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the Argo CD file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f argocd-instance.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the ArgoCD Redis deployment to be ready:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc wait deployment argocd-redis -n dpf-operator-system \
+  --for=condition=Available --timeout=120s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enable global IP forwarding on the OVN-Kubernetes configuration:
+</cmd>
+        <info>
+          <p>This command enables IP packet forwarding between different networks managed by OVN-Kubernetes.</p>
+          <codeblock outputclass="language-terminal">$ oc patch network.operator.openshift.io cluster --type=merge -p \
+  '{"spec":{"defaultNetwork":{"ovnKubernetesConfig":{"gatewayConfig":{"ipForwarding":"Global"}}}}}'</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the <codeph>MultiClusterEngine</codeph> instance is created:
+<codeblock outputclass="language-terminal">$ oc get multiclusterengine mce</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME   STATUS      AGE     CURRENTVERSION   DESIREDVERSION   MESSAGE
+mce    Available   4m58s   2.17.2           2.17.2           All components available</codeblock></li>
+        <li>Verify that the hosted control plane component is enabled:
+<codeblock outputclass="language-terminal">$ oc get multiclusterengine mce -o jsonpath='{.spec.overrides.components[?(@.name=="hypershift")].enabled}{"\n"}'</codeblock><note type="note"><p>The manual installation procedure creates <codeph>mce</codeph> with <codeph>hypershift</codeph> enabled. If the previous command returns <codeph>true</codeph>, no further action is needed. If it returns <codeph>false</codeph> or an empty result, you must enable the <codeph>hypershift</codeph> component before DPU provisioning can succeed.</p></note><p>To enable the <codeph>hypershift</codeph> component on the <codeph>MultiClusterEngine</codeph> resource, use the following steps.
+In current multicluster engine Operator versions the component is named <codeph>hypershift</codeph>. Earlier versions use <codeph>hypershift-preview</codeph>.</p><ul><li>If the result is empty, check whether the <codeph>components</codeph> list exists:
+<codeblock outputclass="language-terminal">$ oc get multiclusterengine mce -o jsonpath='{.spec.overrides.components}{"\n"}'</codeblock><p>If the list exists but has no <codeph>hypershift</codeph> entry, append it without replacing the other components:</p><codeblock outputclass="language-terminal">$ oc patch multiclusterengine mce --type=json \
+    -p='[{"op":"add","path":"/spec/overrides/components/-","value":{"name":"hypershift","enabled":true}}]'</codeblock><p>If the list is absent, edit the resource instead and create <codeph>spec.overrides.components</codeph> with an entry named <codeph>hypershift</codeph> set to <codeph>enabled: true</codeph>.</p></li><li>If the result is <codeph>false</codeph>, an entry exists but is disabled. Edit the resource and set the <codeph>hypershift</codeph> component to <codeph>enabled: true</codeph>:
+<codeblock outputclass="language-terminal">$ oc edit multiclusterengine mce</codeblock><note type="important"><p>Do not use <codeph>oc patch --type=merge</codeph> to enable the component, because a merge patch replaces the entire <codeph>components</codeph> array and removes the other components. Use the JSON <codeph>add</codeph> patch only when the <codeph>components</codeph> list exists. Otherwise, use <codeph>oc edit</codeph>.</p></note></li></ul></li>
+        <li>Verify that the <codeph>NodeFeatureDiscovery</codeph> instance and <codeph>NodeFeatureRule</codeph> are configured:
+<codeblock outputclass="language-terminal">$ oc get nodefeaturediscovery,nodefeaturerule -n openshift-nfd</codeblock></li>
+        <li>Verify that the <codeph>MetalLB</codeph> instance was created:
+<codeblock outputclass="language-terminal">$ oc get metallb -n openshift-operators</codeblock></li>
+        <li>Verify that the Argo CD pods are running:
+<codeblock outputclass="language-terminal">$ oc get pods -n dpf-operator-system | grep argocd</codeblock></li>
+        <li>Verify that IP forwarding is set to <codeph>Global</codeph>:
+<codeblock outputclass="language-terminal">$ oc get network.operator.openshift.io cluster -o jsonpath='{.spec.defaultNetwork.ovnKubernetesConfig.gatewayConfig.ipForwarding}'</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Global</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

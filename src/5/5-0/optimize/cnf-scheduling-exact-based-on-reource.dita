@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-changing-where-high-performance-workloads-run">
+  <title>Change where high-performance workloads run</title>
+  <shortdesc>To optimize the processing of high-performance workloads, change the default placement behavior of the NUMA-aware secondary scheduler. With this configuration, you can assign workloads to a specific NUMA node within a compute node instead of relying on default resource availability.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>If you want to change where the workloads run, you can add the <codeph>scoringStrategy</codeph> setting to the <codeph>NUMAResourcesScheduler</codeph> custom resource and set its value to either <codeph>MostAllocated</codeph>  or <codeph>BalancedAllocation</codeph>.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Delete the currently running <codeph>NUMAResourcesScheduler</codeph> resource by using the following steps:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Get the active <codeph>NUMAResourcesScheduler</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get NUMAResourcesScheduler</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                     AGE
+numaresourcesscheduler   92m</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete the secondary scheduler resource by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete NUMAResourcesScheduler numaresourcesscheduler</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">numaresourcesscheduler.nodetopology.openshift.io "numaresourcesscheduler" deleted</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Save the following YAML in the file <codeph>nro-scheduler-mostallocated.yaml</codeph>. This example changes the <codeph>scoringStrategy</codeph> to <codeph>MostAllocated</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: nodetopology.openshift.io/v1
+kind: NUMAResourcesScheduler
+metadata:
+  name: numaresourcesscheduler
+spec:
+  imageSpec: "registry.redhat.io/openshift4/noderesourcetopology-scheduler-container-rhel8:v5.0"
+  scoringStrategy:
+        type: "MostAllocated"
+# ...</codeblock>
+          <p><codeph>spec.imageSpec.scoringStrategy</codeph>: If the <codeph>scoringStrategy</codeph> configuration is omitted, the default of <codeph>LeastAllocated</codeph> applies.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the updated <codeph>NUMAResourcesScheduler</codeph> resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f nro-scheduler-mostallocated.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">numaresourcesscheduler.nodetopology.openshift.io/numaresourcesscheduler created</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Check that the NUMA-aware scheduler was successfully deployed by using the following steps:
+<ol><li>Run the following command to check that the custom resource definition (CRD) is created successfully:
+<codeblock outputclass="language-terminal">$ oc get crd | grep numaresourcesschedulers</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                                              CREATED AT
+numaresourcesschedulers.nodetopology.openshift.io                 2022-02-25T11:57:03Z</codeblock></li><li>Check that the new custom scheduler is available by running the following command:
+<codeblock outputclass="language-terminal">$ oc get numaresourcesschedulers.nodetopology.openshift.io</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                     AGE
+numaresourcesscheduler   3h26m</codeblock></li></ol></li>
+        <li>Verify that the <codeph>ScoringStrategy</codeph> has been applied correctly by running the following command to check the relevant <codeph>ConfigMap</codeph> resource for the scheduler:
+<codeblock outputclass="language-terminal">$ oc get -n openshift-numaresources cm topo-aware-scheduler-config -o yaml | grep scoring -A 1</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">scoringStrategy:
+  type: MostAllocated</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

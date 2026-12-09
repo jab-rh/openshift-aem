@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-update-policy-configuration-parameters">
+  <title>Update policy configuration parameters</title>
+  <shortdesc>When workload requirements change, you can update Day 2 values, such as CPU core allocation or SR-IOV parameters, by modifying <codeph>policyTemplateParameters</codeph> in the <codeph>ProvisioningRequest</codeph> custom resource (CR). Red Hat Advanced Cluster Management (RHACM) policies then re-apply the configuration.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The cluster is fully provisioned with <codeph>provisioningPhase: fulfilled</codeph> on the <codeph>ProvisioningRequest</codeph> CR.</li>
+        <li>The parameters you want to update are defined in <codeph>spec.templateParameters.policyTemplateParameters</codeph> field of the associated <codeph>ClusterTemplate</codeph> CR.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The O-Cloud Manager propagates the updated values to the cluster policy <codeph>ConfigMap</codeph> CR.</p>
+      <note type="note">
+        <p>Only policy configuration values exposed in the <codeph>spec.templateParameters.policyTemplateParameters</codeph> field of the associated <codeph>ClusterTemplate</codeph> CR can be updated through the <codeph>ProvisioningRequest</codeph> CR.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Edit the <codeph>ProvisioningRequest</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit provisioningrequests.clcm.openshift.io &lt;uuid&gt;</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;uuid&gt;</codeph>
+                </dt>
+                <dd>Specifies the UUID of the <codeph>ProvisioningRequest</codeph> CR for the target cluster.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the configuration parameters to the desired values:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml"># ...
+spec:
+  templateParameters:
+    policyTemplateParameters:
+      sriov-network-vlan-1: "222"
+      sriov-network-pfNames-1: '["ens2f0"]'
+# ...</codeblock>
+          <ul>
+            <li><codeph>spec.templateParameters.policyTemplateParameters</codeph> contains the policy configuration values to update. The O-Cloud Manager writes these values to the cluster-specific <codeph>&lt;cluster-name&gt;-pg</codeph> ConfigMap resource in the <codeph>ztp-&lt;clustertemplate-namespace&gt;</codeph> namespace.</li>
+            <li>Values specified here take precedence over the defaults defined in the policy <codeph>ConfigMap</codeph> CR referenced by the <codeph>ClusterTemplate</codeph> CR.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the updated <codeph>ProvisioningRequest</codeph> CR to the hub cluster, or commit it to the GitOps repository for ArgoCD synchronization.
+</cmd>
+        <info>
+          <p>The O-Cloud Manager updates the <codeph>&lt;cluster-name&gt;-pg</codeph><codeph>ConfigMap</codeph> CR with the new values. RHACM policies referencing these values report a <codeph>NonCompliant</codeph> status and are re-enforced on the spoke cluster.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the configuration change was applied successfully by running the following command:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                   DISPLAYNAME   AGE    PROVISIONPHASE   PROVISIONDETAILS
+123e4567-e89b-12d3-a456-426614174000                 90m    fulfilled        Provisioning request has completed successfully</codeblock><p>The <codeph>provisioningPhase</codeph> returns to <codeph>fulfilled</codeph> after all policies are re-enforced and compliant on the spoke cluster.</p></li>
+      </ul>
+    </result>
+    <tasktroubleshooting>
+      <ul>
+        <li>If the <codeph>provisioningPhase</codeph> shows <codeph>failed</codeph>, identify which policy is non-compliant by running the following command:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt; \
+  -o jsonpath='{.status.extensions.policies}' | jq .</codeblock><p>The output lists each policy with its <codeph>compliant</codeph> status, <codeph>policyName</codeph>, and <codeph>remediationAction</codeph>. A policy with <codeph>"compliant": "NonCompliant"</codeph> indicates the configuration that failed to apply on the spoke cluster.</p></li>
+      </ul>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

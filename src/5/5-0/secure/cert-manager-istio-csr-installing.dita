@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cert-manager-istio-csr-installing">
+  <title>Creating the <codeph>IstioCSR</codeph> custom resource</title>
+  <shortdesc>To secure your communications, install the Istio-CSR agent by creating the <codeph>IstioCSR</codeph> custom resource through the cert-manager Operator for Red Hat OpenShift.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have enabled the Istio-CSR feature.</li>
+        <li>You have created the <codeph>Issuer</codeph> or <codeph>ClusterIssuer</codeph> resources required for generating certificates for the Istio-CSR agent.
+<note type="note"><p>If you are using <codeph>Issuer</codeph> resource, create the <codeph>Issuer</codeph> and <codeph>Certificate</codeph> resources in the Red Hat OpenShift Service Mesh or <codeph>Istiod</codeph> namespace. Certificate requests are generated in the same namespace, and role-based access control (RBAC) is configured accordingly.</p></note></li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a new project for installing Istio-CSR by running the following command. If you have an existing project for installing Istio-CSR, skip this step.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project &lt;istio_csr_project_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>IstioCSR</codeph> custom resource to enable Istio-CSR agent managed by the cert-manager Operator for Red Hat OpenShift for processing Istio workload and control plane certificate signing requests.
+</cmd>
+        <info>
+          <note type="note">
+            <p>Only one <codeph>IstioCSR</codeph> custom resource (CR) is supported at a time. If multiple <codeph>IstioCSR</codeph> CRs are created, only one will be active. Use the <codeph>status</codeph> sub-resource of <codeph>IstioCSR</codeph> to check if a resource is unprocessed.</p>
+            <ul>
+              <li>If multiple <codeph>IstioCSR</codeph> CRs are created simultaneously, none will be processed.</li>
+              <li>If multiple <codeph>IstioCSR</codeph> CRs are created sequentially, only the first one will be processed.</li>
+              <li>To prevent new requests from being rejected, delete any unprocessed <codeph>IstioCSR</codeph> CRs.</li>
+              <li>The Operator does not automatically remove objects created for <codeph>IstioCSR</codeph>. If an active <codeph>IstioCSR</codeph> resource is deleted and a new one is created in a different namespace without removing the previous deployments, multiple <codeph>istio-csr</codeph> deployments may remain active. This behavior is not recommended and is not supported.</li>
+            </ul>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>IstioCSR</codeph> object by using the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: IstioCSR
+metadata:
+  name: default
+  namespace: &lt;istio_csr_project_name&gt;
+spec:
+  istioCSRConfig:
+    certManager:
+      issuerRef:
+        name: istio-ca
+        kind: Issuer
+        group: cert-manager.io
+    istiodTLSConfig:
+      trustDomain: cluster.local
+    istio:
+      namespace: &lt;istio_project_name&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>name</codeph>
+                  </dt>
+                  <dd>Specifies the <codeph>Issuer</codeph> or <codeph>ClusterIssuer</codeph> name. It should be the same name as the CA issuer defined in the <codeph>issuer.yaml</codeph> file.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>kind</codeph>
+                  </dt>
+                  <dd>Specifies the <codeph>Issuer</codeph> or <codeph>ClusterIssuer</codeph> kind. It should be the same kind as the CA issuer defined in the <codeph>issuer.yaml</codeph> file.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>IstioCSR</codeph> custom resource by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f IstioCSR.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the Istio-CSR deployment is ready by running the following command:
+<codeblock outputclass="language-terminal">$ oc get deployment -n &lt;istio_csr_project_name&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                     READY   UP-TO-DATE   AVAILABLE   AGE
+cert-manager-istio-csr   1/1     1            1           24s</codeblock></li>
+        <li>Verify that the Istio-CSR pods are running by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pod -n &lt;istio_csr_project_name&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                  	 READY   STATUS	  RESTARTS    AGE
+cert-manager-istio-csr-5c979f9b7c-bv57w  1/1     Running  0           45s</codeblock><ul><li>Verify that the Istio-CSR pod is not reporting any errors in the logs by running the following command:
+<codeblock outputclass="language-terminal">$ oc -n &lt;istio_csr_project_name&gt; logs &lt;istio_csr_pod_name&gt;</codeblock></li><li>Verify that the cert-manager Operator for Red Hat OpenShift pod is not reporting any errors by running the following command:
+<codeblock outputclass="language-terminal">$ oc -n cert-manager-operator logs &lt;cert_manager_operator_pod_name&gt;</codeblock></li></ul></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

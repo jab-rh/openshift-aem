@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="persistent-storage-csi-vsphere-top-aware-infra-top">
+  <title>Creating vSphere storage topology without an infra topology</title>
+  <shortdesc>To configure topology-aware storage provisioning without using the <codeph>infrastructure</codeph> object, define vCenter categories and tags, then configure the <codeph>ClusterCSIDriver</codeph> object to recognize topology zones and regions.</shortdesc>
+  <taskbody>
+    <context>
+      <note type="note">
+        <p>OpenShift Container Platform recommends using the infrastructure object for specifying failure domains in a topology aware setup. Specifying failure domains in the infrastructure object and specify topology-categories in the <codeph>ClusterCSIDriver</codeph> object at the same time is an unsupported operation.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>In the VMware vCenter vSphere client GUI, define appropriate zone and region categories and tags.
+</cmd>
+        <info>
+          <p>While vSphere allows you to create categories with any arbitrary name, OpenShift Container Platform strongly recommends use of <codeph>openshift-region</codeph> and <codeph>openshift-zone</codeph> names for defining topology.</p>
+          <p>For more information about vSphere categories and tags, see the "VMware vCenter documentation".</p>
+        </info>
+      </step>
+      <step>
+        <cmd>To allow the container storage interface (CSI) driver to detect this topology, edit the <codeph>clusterCSIDriver</codeph> object YAML file <codeph>driverConfig</codeph> section:
+</cmd>
+        <info>
+          <ul>
+            <li>Specify the <codeph>openshift-zone</codeph> and <codeph>openshift-region</codeph> categories that you created earlier.</li>
+            <li>Set <codeph>driverType</codeph> to <codeph>vSphere</codeph>.
+<codeblock outputclass="language-terminal">~ $ oc edit clustercsidriver csi.vsphere.vmware.com -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">apiVersion: operator.openshift.io/v1
+kind: ClusterCSIDriver
+metadata:
+  name: csi.vsphere.vmware.com
+spec:
+  logLevel: Normal
+  managementState: Managed
+  observedConfig: null
+  operatorLogLevel: Normal
+  unsupportedConfigOverrides: null
+  driverConfig:
+    driverType: vSphere
+      vSphere:
+        topologyCategories:
+        - openshift-zone
+        - openshift-region</codeblock><ul><li><codeph>spec.driverConfig.driverType</codeph>: Ensure that <codeph>driverType</codeph> is set to <codeph>vSphere</codeph>.</li><li><codeph>spec.driverConfig.driverType.vSphere.topologyCategories</codeph>: <codeph>openshift-zone</codeph> and <codeph>openshift-region</codeph> categories created earlier in vCenter.</li></ul></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that <codeph>CSINode</codeph> object has topology keys by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">~ $ oc get csinode</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME DRIVERS AGE
+co8-4s88d-infra-2m5vd 1 27m
+co8-4s88d-master-0 1 70m
+co8-4s88d-master-1 1 70m
+co8-4s88d-master-2 1 70m
+co8-4s88d-worker-j2hmg 1 47m
+co8-4s88d-worker-mbb46 1 47m
+co8-4s88d-worker-zlk7d 1 47m</codeblock>
+          <codeblock outputclass="language-terminal">~ $ oc get csinode co8-4s88d-worker-j2hmg -o yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">...
+spec:
+  drivers:
+  - allocatable:
+      count: 59
+  name: csi-vsphere.vmware.com
+  nodeID: co8-4s88d-worker-j2hmg
+  topologyKeys:
+  - topology.csi.vmware.com/openshift-zone
+  - topology.csi.vmware.com/openshift-region</codeblock>
+          <p><codeph>spec.topologyKeys</codeph> lists the topology keys from vSphere <codeph>openshift-zone</codeph> and <codeph>openshift-region</codeph> categories.</p>
+          <note type="note">
+            <p><codeph>CSINode</codeph> objects might take some time to receive updated topology information. After the driver is updated, <codeph>CSINode</codeph> objects should have topology keys in them.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a tag to assign to datastores across failure domains:
+</cmd>
+        <info>
+          <p>When an OpenShift Container Platform spans more than one failure domain, the datastore might not be shared across those failure domains, which is where topology-aware provisioning of persistent volumes (PVs) is useful.</p>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>In vCenter, create a category for tagging the datastores. For example, <codeph>openshift-zonal-datastore-cat</codeph>. You can use any other category name, provided the category uniquely is used for tagging datastores participating in OpenShift Container Platform cluster. Also, ensure that <codeph>StoragePod</codeph>, <codeph>Datastore</codeph>, and <codeph>Folder</codeph> are selected as Associable Entities for the created category.</cmd>
+          </substep>
+          <substep>
+            <cmd>In vCenter, create a tag that uses the previously created category. This example uses the tag name <codeph>openshift-zonal-datastore</codeph>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Assign the previously created tag (in this example <codeph>openshift-zonal-datastore</codeph>) to each datastore in a failure domain that would be considered for dynamic provisioning.
+</cmd>
+            <info>
+              <note type="note">
+                <p>You can use any names you like for categories and tags. The names used in this example are provided as recommendations. Ensure that the tags and categories that you define uniquely identify only datastores that are shared with all hosts in the OpenShift Container Platform cluster.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a storage policy that targets the tag-based datastores in each failure domain:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>In vCenter, from the main menu, click <b>Policies and Profiles</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>On the <b>Policies and Profiles</b> page, in the navigation pane, click <b>VM Storage Policies</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Click <b>CREATE</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Type a name for the storage policy.</cmd>
+          </substep>
+          <substep>
+            <cmd>For the rules, choose Tag Placement rules and select the tag and category that targets the desired datastores (in this example, the <codeph>openshift-zonal-datastore</codeph> tag).
+</cmd>
+            <info>
+              <p>The datastores are listed in the storage compatibility table.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a new storage class that uses the new zoned storage policy:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Click <b>Storage</b> &gt; <b>StorageClasses</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>On the <b>StorageClasses</b> page, click <b>Create StorageClass</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Type a name for the new storage class in <b>Name</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Under <b>Provisioner</b>, select <b>csi.vsphere.vmware.com</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Under <b>Additional parameters</b>, for the StoragePolicyName parameter, set <b>Value</b> to the name of the new zoned storage policy that you created earlier.</cmd>
+          </substep>
+          <substep>
+            <cmd>Click <b>Create</b>.
+</cmd>
+            <info>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-yaml">kind: StorageClass
+apiVersion: storage.k8s.io/v1
+metadata:
+  name: zoned-sc
+provisioner: csi.vsphere.vmware.com
+parameters:
+  StoragePolicyName: zoned-storage-policy
+reclaimPolicy: Delete
+allowVolumeExpansion: true
+volumeBindingMode: WaitForFirstConsumer</codeblock>
+              <ul>
+                <li><codeph>metadata.name</codeph>: New topology aware storage class name.</li>
+                <li><codeph>parameters.StoragePolicyName</codeph>: Specify zoned storage policy.
+<note type="note"><p>You can also create the storage class by editing the preceding YAML file and running the command <codeph>oc create -f $FILE</codeph>.</p></note></li>
+              </ul>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

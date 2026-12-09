@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-host-network-interfaces-in-the-install-config-yaml-file_install-a-bare-metal-ipi-cluster">
+  <title>Configuring host network interfaces</title>
+  <shortdesc>Before installation, you can set the <codeph>networkConfig</codeph> configuration setting in the <codeph>install-config.yaml</codeph> file to use NMState to configure host network interfaces.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Configure a <codeph>PTR</codeph> DNS record with a valid hostname for each node with a static IP address.</li>
+        <li>Install the NMState CLI (<codeph>nmstate</codeph>).</li>
+      </ul>
+      <note type="important">
+        <p>If you use a provisioning network, configure it by using the <codeph>dnsmasq</codeph> tool in Ironic. To do a fully static deployment, you must use virtual media.</p>
+      </note>
+    </prereq>
+    <context>
+      <p>The most common use case for this functionality is to specify a static IP address on the bare-metal network, but you can also configure other networks such as a storage network. This functionality supports other NMState features such as VLAN, VXLAN, bridges, bonds, routes, MTU, and DNS resolver settings.</p>
+      <note type="warning">
+        <p>Do not set the unsupported <codeph>rotate</codeph> option in the DNS resolver settings for your cluster. The option disrupts the DNS resolution function of the internal API.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Optional: Consider testing the NMState syntax with <codeph>nmstatectl gc</codeph> before including the syntax in the <codeph>install-config.yaml</codeph> file, because the installation program does not check the NMState YAML syntax.
+</cmd>
+        <info>
+          <note type="note">
+            <p>Errors in the YAML syntax might result in a failure to apply the network configuration. Additionally, maintaining the validated YAML syntax is useful when applying changes by using Kubernetes NMState after deployment or when expanding the cluster.</p>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Create an NMState YAML file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">interfaces:
+- name: &lt;nic1_name&gt;
+  type: ethernet
+  state: up
+  ipv4:
+    address:
+    - ip: &lt;ip_address&gt;
+      prefix-length: 24
+    enabled: true
+dns-resolver:
+  config:
+    server:
+    - &lt;dns_ip_address&gt;
+routes:
+  config:
+  - destination: 0.0.0.0/0
+    next-hop-address: &lt;next_hop_ip_address&gt;
+    next-hop-interface: &lt;next_hop_nic1_name&gt;</codeblock>
+              <p>Replace <codeph>&lt;nic1_name&gt;</codeph>, <codeph>&lt;ip_address&gt;</codeph>, <codeph>&lt;dns_ip_address&gt;</codeph>, <codeph>&lt;next_hop_ip_address&gt;</codeph> and <codeph>&lt;next_hop_nic1_name&gt;</codeph> with appropriate values.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Test the configuration file by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ nmstatectl gc &lt;nmstate_yaml_file&gt;</codeblock>
+              <p>Replace <codeph>&lt;nmstate_yaml_file&gt;</codeph> with the configuration file name.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Use the <codeph>networkConfig</codeph> configuration setting by adding the NMState configuration to hosts within the <codeph>install-config.yaml</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">    hosts:
+      - name: openshift-master-0
+        role: master
+        bmc:
+          address: redfish+http://&lt;out_of_band_ip&gt;/redfish/v1/Systems/
+          username: &lt;user&gt;
+          password: &lt;password&gt;
+          disableCertificateVerification: null
+        bootMACAddress: &lt;NIC1_mac_address&gt;
+        bootMode: UEFI
+        rootDeviceHints:
+          deviceName: "/dev/sda"
+        networkConfig:
+          interfaces:
+          - name: &lt;nic1_name&gt;
+            type: ethernet
+            state: up
+            ipv4:
+              address:
+              - ip: &lt;ip_address&gt;
+                prefix-length: 24
+              enabled: true
+          dns-resolver:
+            config:
+              server:
+              - &lt;dns_ip_address&gt;
+          routes:
+            config:
+            - destination: 0.0.0.0/0
+              next-hop-address: &lt;next_hop_ip_address&gt;
+              next-hop-interface: &lt;next_hop_nic1_name&gt;</codeblock>
+          <p>For <codeph>hosts.networkconfig.interfaces</codeph>, add the NMState YAML syntax to configure the host interfaces.</p>
+          <p>Replace <codeph>&lt;nic1_name&gt;</codeph>, <codeph>&lt;ip_address&gt;</codeph>, <codeph>&lt;dns_ip_address&gt;</codeph>, <codeph>&lt;next_hop_ip_address&gt;</codeph> and <codeph>&lt;next_hop_nic1_name&gt;</codeph> with appropriate values.</p>
+          <note type="important">
+            <p>After deploying the cluster, you cannot modify the <codeph>networkConfig</codeph> configuration setting of <codeph>install-config.yaml</codeph> file to make changes to the host network interface. Use the Kubernetes NMState Operator to make changes to the host network interface after deployment.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

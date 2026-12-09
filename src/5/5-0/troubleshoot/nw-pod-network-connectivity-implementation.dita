@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nw-pod-network-connectivity-implementation">
+  <title>Implementation of connection health checks</title>
+  <shortdesc>The connectivity check controller orchestrates connection verification checks in your cluster. The results for the connection tests are stored in <codeph>PodNetworkConnectivity</codeph> objects in the <codeph>openshift-network-diagnostics</codeph> namespace. Connection tests are performed every minute in parallel.</shortdesc>
+  <conbody>
+    <p>The Cluster Network Operator (CNO) deploys several resources to the cluster to send and receive connectivity health checks:</p>
+    <dl>
+      <dlentry>
+        <dt>Health check source</dt>
+        <dd>This program deploys in a single pod replica set managed by a <codeph>Deployment</codeph> object. The program consumes <codeph>PodNetworkConnectivity</codeph> objects and connects to the <codeph>spec.targetEndpoint</codeph> specified in each object.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>Health check target</dt>
+        <dd>A pod deployed as part of a daemon set on every node in the cluster. The pod listens for inbound health checks. The presence of this pod on every node allows for the testing of connectivity to each node.</dd>
+      </dlentry>
+    </dl>
+    <p>You can configure the nodes which network connectivity sources and targets run on with a node selector. Additionally, you can specify permissible <i>tolerations</i> for source and target pods. The configuration is defined in the singleton <codeph>cluster</codeph> custom resource of the <codeph>Network</codeph> API in the <codeph>config.openshift.io/v1</codeph> API group.</p>
+    <p>Pod scheduling occurs after you have updated the configuration. Therefore, you must apply node labels that you intend to use in your selectors before updating the configuration. Labels applied after updating your network connectivity check pod placement are ignored.</p>
+    <p>Refer to the default configuration in the following YAML:</p>
+    <p>
+      <b>Default configuration for connectivity source and target pods</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: Network
+metadata:
+  name: cluster
+spec:
+  # ...
+    networkDiagnostics: <b outputclass="callout">①</b>
+      mode: "All" <b outputclass="callout">②</b>
+      sourcePlacement: <b outputclass="callout">③</b>
+        nodeSelector:
+          checkNodes: groupA
+        tolerations:
+        - key: myTaint
+          effect: NoSchedule
+          operator: Exists
+      targetPlacement: <b outputclass="callout">④</b>
+        nodeSelector:
+          checkNodes: groupB
+        tolerations:
+        - key: myOtherTaint
+          effect: NoExecute
+          operator: Exists</codeblock>
+    <p>where:</p>
+    <dl>
+      <dlentry>
+        <dt>
+          <codeph>spec.networkDiagnostics</codeph>
+        </dt>
+        <dd>Specifies the network diagnostics configuration. If a value is not specified or an empty object is specified, and <codeph>spec.disableNetworkDiagnostics=true</codeph> is set in the <codeph>network.operator.openshift.io</codeph> custom resource named <codeph>cluster</codeph>, network diagnostics are disabled. If set, this value overrides <codeph>spec.disableNetworkDiagnostics=true</codeph>.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.networkDiagnostics.mode</codeph>
+        </dt>
+        <dd>Specifies the diagnostics mode. The value can be the empty string, <codeph>All</codeph>, or <codeph>Disabled</codeph>. The empty string is equivalent to specifying <codeph>All</codeph>.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.networkDiagnostics.sourcePlacement</codeph>
+        </dt>
+        <dd>Optional: Specifies a selector for connectivity check source pods. You can use the <codeph>nodeSelector</codeph> and <codeph>tolerations</codeph> fields to further specify the <codeph>sourceNode</codeph> pods. These are optional for both source and target pods. You can omit them, use both, or use only one of them.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.networkDiagnostics.targetPlacement</codeph>
+        </dt>
+        <dd>Optional: Specifies a selector for connectivity check target pods.
+You can use the <codeph>nodeSelector</codeph> and <codeph>tolerations</codeph> fields to further specify the <codeph>targetNode</codeph> pods. These are optional for both source and target pods. You can omit them, use both, or use only one of them.</dd>
+      </dlentry>
+    </dl>
+  </conbody>
+</concept>

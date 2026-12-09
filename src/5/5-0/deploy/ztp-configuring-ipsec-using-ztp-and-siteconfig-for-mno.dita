@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-configuring-ipsec-using-ztp-and-siteconfig-for-mno">
+  <title>Configuring IPsec encryption for multi-node clusters using GitOps ZTP and ClusterInstance resources</title>
+  <shortdesc>You can enable IPsec encryption in managed multi-node clusters that you install using GitOps ZTP and Red Hat Advanced Cluster Management (RHACM).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in to the hub cluster as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have installed the SiteConfig Operator in the hub cluster.</li>
+        <li>You have configured RHACM and the hub cluster for generating the required installation and policy custom resources (CRs) for managed clusters.</li>
+        <li>You have created a Git repository where you manage your custom site configuration data.
+The repository must be accessible from the hub cluster and be defined as a source repository for the Argo CD application.</li>
+        <li>You have installed the <codeph>butane</codeph> utility version 0.20.0 or later.</li>
+        <li>You have a PKCS#12 certificate for the IPsec endpoint and a CA cert in PEM format.</li>
+        <li>You have installed the NMState Operator.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can encrypt traffic between the managed cluster and IPsec endpoints external to the managed cluster. All network traffic between nodes on the OVN-Kubernetes cluster network is encrypted with IPsec in Transport mode.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Extract the latest version of the <codeph>ztp-site-generate</codeph> container source and merge it with your repository where you manage your custom site configuration data.</cmd>
+      </step>
+      <step>
+        <cmd>Configure the <codeph>optional-extra-manifest/ipsec/ipsec-config-policy.yaml</codeph> file with the required values that configure IPsec in the cluster.
+</cmd>
+        <info>
+          <p>
+            <b><codeph>ConfigurationPolicy</codeph> object for creating an IPsec configuration</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: ConfigurationPolicy
+metadata:
+  name: policy-config
+spec:
+  namespaceSelector:
+    include: ["default"]
+    exclude: []
+    matchExpressions: []
+    matchLabels: {}
+  remediationAction: inform
+  severity: low
+  evaluationInterval:
+    compliant:
+    noncompliant:
+  object-templates-raw: |
+    {{- range (lookup "v1" "Node" "" "").items }}
+    - complianceType: musthave
+      objectDefinition:
+        kind: NodeNetworkConfigurationPolicy
+        apiVersion: nmstate.io/v1
+        metadata:
+          name: {{ .metadata.name }}-ipsec-policy
+        spec:
+          nodeSelector:
+            kubernetes.io/hostname: {{ .metadata.name }}
+          desiredState:
+            interfaces:
+            - name: hosta_conn
+              type: ipsec
+              libreswan:
+                left: '%defaultroute'
+                leftid: '%fromcert'
+                leftmodecfgclient: false
+                leftcert: left_server
+                leftrsasigkey: '%cert'
+                right: &lt;external_host&gt;
+                rightid: '%fromcert'
+                rightrsasigkey: '%cert'
+                rightsubnet: &lt;external_address&gt;
+                ikev2: insist
+                type: tunnel</codeblock>
+          <div>
+            <ul>
+              <li><codeph>leftcert</codeph> must match the name of the certificate used on the remote system.</li>
+              <li><codeph>right</codeph> is the external host IP address or DNS hostname.</li>
+              <li><codeph>rightsubnet</codeph> is the IP subnet of the external host on the other side of the IPsec tunnel.</li>
+              <li><codeph>ikev2: insist</codeph> uses the IKEv2 VPN encryption protocol only. Do not use IKEv1, which is deprecated.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the following certificates to the <codeph>optional-extra-manifest/ipsec</codeph> folder:
+</cmd>
+        <info>
+          <ul>
+            <li><codeph>left_server.p12</codeph>: The certificate bundle for the IPsec endpoints</li>
+            <li><codeph>ca.pem</codeph>: The certificate authority that you signed your certificates with
+<p>The certificate files are required for the Network Security Services (NSS) database on each host. These files are imported as part of the Butane configuration in later steps.</p></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Open a shell prompt at the <codeph>optional-extra-manifest/ipsec</codeph> folder of the Git repository where you maintain your custom site configuration data.</cmd>
+      </step>
+      <step>
+        <cmd>Run the <codeph>optional-extra-manifest/ipsec/import-certs.sh</codeph> script to generate the required Butane and <codeph>MachineConfig</codeph> CRs to import the external certs.
+</cmd>
+        <info>
+          <p>If the PKCS#12 certificate is protected with a password, set the <codeph>-W</codeph> argument.</p>
+          <p>The following example shows the generated output directory structure:</p>
+          <codeblock outputclass="language-terminal">out
+ └── argocd
+      └── example
+           └── optional-extra-manifest
+                └── ipsec
+                     ├── 99-ipsec-master-import-certs.bu
+                     ├── 99-ipsec-master-import-certs.yaml
+                     ├── 99-ipsec-worker-import-certs.bu
+                     ├── 99-ipsec-worker-import-certs.yaml
+                     ├── import-certs.sh
+                     ├── ca.pem
+                     ├── left_server.p12
+                     ├── enable-ipsec.yaml
+                     ├── ipsec-config-policy.yaml
+                     └── README.md</codeblock>
+          <div>
+            <ul>
+              <li>The <codeph>ipsec/import-certs.sh</codeph> script generates the Butane and endpoint configuration CRs.</li>
+              <li>Add the <codeph>ca.pem</codeph> and <codeph>left_server.p12</codeph> certificate files that are relevant to your network.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an <codeph>ipsec-manifests/</codeph> folder in the repository where you manage your custom site configuration data and add the <codeph>enable-ipsec.yaml</codeph> and <codeph>99-ipsec-*</codeph> YAML files to the directory.
+</cmd>
+        <info>
+          <p>
+            <b>Example site configuration directory</b>
+          </p>
+          <codeblock outputclass="language-terminal">site-configs/
+  ├── hub-1/
+  │   └── clusterinstance-site1-mno-du.yaml
+  ├── ipsec-manifests/
+  │   ├── enable-ipsec.yaml
+  │   ├── 99-ipsec-master-import-certs.yaml
+  │   └── 99-ipsec-worker-import-certs.yaml
+  └── kustomization.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>kustomization.yaml</codeph> file that uses <codeph>configMapGenerator</codeph> to package your IPsec manifests into a <codeph>ConfigMap</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - hub-1/clusterinstance-site1-mno-du.yaml
+configMapGenerator:
+  - name: ipsec-manifests-cm
+    namespace: site1-mno-du
+    files:
+      - ipsec-manifests/enable-ipsec.yaml
+      - ipsec-manifests/99-ipsec-master-import-certs.yaml
+      - ipsec-manifests/99-ipsec-worker-import-certs.yaml
+generatorOptions:
+  disableNameSuffixHash: true</codeblock>
+          <div>
+            <ul>
+              <li><codeph>namespace</codeph> must match the <codeph>ClusterInstance</codeph> namespace.</li>
+              <li><codeph>disableNameSuffixHash: true</codeph> disables the hash suffix so the <codeph>ConfigMap</codeph> name is predictable.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>In your <codeph>ClusterInstance</codeph> CR, reference the <codeph>ConfigMap</codeph> in the <codeph>extraManifestsRefs</codeph> field:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: siteconfig.open-cluster-management.io/v1alpha1
+kind: ClusterInstance
+metadata:
+  name: "site1-mno-du"
+  namespace: "site1-mno-du"
+spec:
+  clusterName: "site1-mno-du"
+  networkType: "OVNKubernetes"
+  extraManifestsRefs:
+    - name: ipsec-manifests-cm
+# ...</codeblock>
+          <div>
+            <ul>
+              <li><codeph>extraManifestsRefs.name</codeph> references the <codeph>ConfigMap</codeph> containing the IPsec certificate import manifests.</li>
+            </ul>
+          </div>
+          <note type="note">
+            <p>If you have other extra manifests, you can either include them in the same <codeph>ConfigMap</codeph> or create multiple <codeph>ConfigMap</codeph> resources and reference them all in <codeph>extraManifestsRefs</codeph>.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Include the <codeph>ipsec-config-policy.yaml</codeph> config policy file in the <codeph>source-crs</codeph> directory in GitOps and reference the file in one of the <codeph>PolicyGenerator</codeph> CRs.</cmd>
+      </step>
+      <step>
+        <cmd>Commit the <codeph>ClusterInstance</codeph> CR, IPsec manifest files, and <codeph>kustomization.yaml</codeph> changes in your Git repository and push the changes to provision the managed cluster and configure IPsec encryption.
+</cmd>
+        <info>
+          <p>The Argo CD pipeline detects the changes and begins the managed cluster deployment.</p>
+          <p>During cluster provisioning, the SiteConfig Operator applies the CRs contained in the referenced <codeph>ConfigMap</codeph> resources as extra manifests. The IPsec configuration policy is applied as a Day 2 operation after the cluster is provisioned.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>For information about verifying the IPsec encryption, see "Verifying the IPsec encryption".</p>
+    </result>
+  </taskbody>
+</task>

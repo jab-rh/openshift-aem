@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-registry-osp-creating-custom-pvc">
+  <title>Configuring an image registry with custom storage on clusters that run on RHOSP</title>
+  <shortdesc>After you install a cluster on Red Hat OpenStack Platform (RHOSP), you can use a Cinder volume that is in a specific availability zone for registry storage.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Create a YAML file that specifies the storage class and availability zone to use. For example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: custom-csi-storageclass
+provisioner: cinder.csi.openstack.org
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+parameters:
+  availability: &lt;availability_zone_name&gt;</codeblock>
+          <note type="note">
+            <p>OpenShift Container Platform does not verify the existence of the availability zone you choose. Verify the name of the availability zone before you apply the configuration.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>From a command line, apply the configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;storage_class_file_name&gt;</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">storageclass.storage.k8s.io/custom-csi-storageclass created</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file that specifies a persistent volume claim (PVC) that uses your storage class and the <codeph>openshift-image-registry</codeph> namespace. For example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: csi-pvc-imageregistry
+  namespace: openshift-image-registry
+  annotations:
+    imageregistry.openshift.io: "true"
+spec:
+  accessModes:
+  - ReadWriteOnce
+  volumeMode: Filesystem
+  resources:
+    requests:
+      storage: 100Gi
+  storageClassName: &lt;your_custom_storage_class&gt;</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.namespace</codeph>
+                </dt>
+                <dd>Specifying the <codeph>openshift-image-registry</codeph> namespace allows the Cluster Image Registry Operator to consume the PVC.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.resources.requests.storage</codeph>
+                </dt>
+                <dd>This optional field adjusts the volume size.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.storageClassName</codeph>
+                </dt>
+                <dd>Specifies the name of the storage class that you created.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>From a command line, apply the configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;pvc_file_name&gt;</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">persistentvolumeclaim/csi-pvc-imageregistry created</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Replace the original persistent volume claim in the image registry configuration with the new claim:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch configs.imageregistry.operator.openshift.io/cluster --type 'json' -p='[{"op": "replace", "path": "/spec/storage/pvc/claim", "value": "csi-pvc-imageregistry"}]'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">config.imageregistry.operator.openshift.io/cluster patched</codeblock>
+          <p>Over the next several minutes, the configuration is updated.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>To confirm that the registry is using the resources that you defined:</p>
+      <ol>
+        <li>Verify that the PVC claim value is identical to the name that you provided in your PVC definition:
+<codeblock outputclass="language-terminal">$ oc get configs.imageregistry.operator.openshift.io/cluster -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">...
+status:
+    ...
+    managementState: Managed
+    pvc:
+      claim: csi-pvc-imageregistry
+...</codeblock></li>
+        <li>Verify that the status of the PVC is <codeph>Bound</codeph>:
+<codeblock outputclass="language-terminal">$ oc get pvc -n openshift-image-registry csi-pvc-imageregistry</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                   STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS             AGE
+csi-pvc-imageregistry  Bound    pvc-72a8f9c9-f462-11e8-b6b6-fa163e18b7b5   100Gi      RWO            custom-csi-storageclass  11m</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

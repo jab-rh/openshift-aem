@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-pods-daemonsets-creating">
+  <title>Creating daemonsets</title>
+  <shortdesc>Create a daemon set to automatically deploy and maintain pod replicas across selected nodes in your cluster, using node selectors to control placement.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The default project-wide node selector in your namespace is set to an empty string by using the <codeph>openshift.io/node-selector</codeph> annotation:
+<codeblock outputclass="language-terminal">$ oc patch namespace myproject -p \
+    '{"metadata": {"annotations": {"openshift.io/node-selector": ""}}}'</codeblock><note type="tip"><p>You can alternatively apply the following YAML to disable the default project-wide node selector for a namespace:</p><codeblock outputclass="language-yaml">apiVersion: v1
+kind: Namespace
+metadata:
+  name: &lt;namespace&gt;
+  annotations:
+    openshift.io/node-selector: ''
+#...</codeblock></note></li>
+        <li product="openshift-enterprise openshift-origin microshift">If you are creating a new project, the default node selector is overwritten:
+<codeblock outputclass="language-terminal" product="openshift-enterprise openshift-origin microshift">$ oc adm new-project &lt;name&gt; --node-selector=""</codeblock></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>When creating daemon sets, the <codeph>nodeSelector</codeph> field is used to indicate the
+nodes on which the daemon set should deploy replicas.</p>
+      <note type="important">
+        <ul>
+          <li>If you update a daemon set pod template, the existing pod
+replicas are not affected.</li>
+          <li>If you delete a daemon set and then create a new daemon set
+with a different template but the same label selector, it recognizes any
+existing pod replicas as having matching labels. It does not update them or
+create new replicas despite a mismatch in the pod template.</li>
+          <li>If you change node labels, the daemon set adds pods to nodes that match the new labels and deletes pods from nodes that do not match the new labels.</li>
+        </ul>
+        <p>To update a daemon set, force new pod replicas to be created by deleting the old
+replicas or nodes.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Define the daemon set yaml file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: hello-daemonset
+spec:
+  selector:
+      matchLabels:
+        name: hello-daemonset
+  template:
+    metadata:
+      labels:
+        name: hello-daemonset
+    spec:
+      nodeSelector:
+        role: worker
+      containers:
+      - image: openshift/hello-openshift
+        imagePullPolicy: Always
+        name: registry
+        ports:
+        - containerPort: 80
+          protocol: TCP
+        resources: {}
+        terminationMessagePath: /dev/termination-log
+      serviceAccount: default
+      terminationGracePeriodSeconds: 10
+#...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.selector.matchLabels.name</codeph>
+              </dt>
+              <dd>Specifies the label selector that determines which pods belong to the daemon set.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.template.metadata.labels.name</codeph>
+              </dt>
+              <dd>Specifies the pod template’s label selector. Must match the label selector above.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.template.spec.nodeSelector</codeph>
+              </dt>
+              <dd>Specifies the node selector that determines on which nodes pod replicas should be deployed. A matching label must be present on the node.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the daemon set object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f daemonset.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the pods were created and that each node has a pod replica by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pods</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">hello-daemonset-cx6md   1/1       Running   0          2m
+hello-daemonset-e3md9   1/1       Running   0          2m</codeblock></li>
+        <li>Verify that the pods are placed onto the correct nodes by running the following command:
+<codeblock outputclass="language-terminal">$ oc describe pod/hello-daemonset-cx6md|grep Node</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Node:        openshift-node01.hostname.com/10.14.20.134</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

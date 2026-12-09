@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-registering-with-smo">
+  <title>Register the O-Cloud Manager with an SMO</title>
+  <shortdesc>You can optionally register the O-Cloud Manager with a Service Management and Orchestration (SMO) system by updating the <codeph>Inventory</codeph> custom resource (CR) with the SMO endpoint, OAuth credentials, and CA certificate. Registration is a one-time operation.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The O-Cloud Manager Operator is installed and running on the hub cluster.</li>
+        <li>You configured mTLS for API access. For more information, see "Configure mTLS for API access".</li>
+        <li>You have the SMO endpoint URL and registration endpoint path.</li>
+        <li>You have OAuth2 client credentials for the O-Cloud Manager, obtained from the OAuth2 authorization server administrator.</li>
+        <li>You have the CA certificate bundle if the SMO or OAuth2 server uses certificates signed by a non-public CA.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>For telecommunications use cases, registration enables the SMO to manage infrastructure through the O2 IMS REST APIs.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>If the SMO or OAuth2 server TLS certificates are signed by a non-public CA, create a <codeph>ConfigMap</codeph> with the CA certificate bundle and configure the cluster proxy by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create configmap -n openshift-config &lt;ca_configmap_name&gt; \
+  --from-file=ca-bundle.crt=&lt;path_to_ca_bundle&gt;
+$ oc patch proxy/cluster --type=merge \
+  --patch='{"spec":{"trustedCA":{"name": "&lt;ca_configmap_name&gt;"}}}'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;ca_configmap_name&gt;</codeph>
+              </dt>
+              <dd>Specifies a name for the <codeph>ConfigMap</codeph> that stores the CA certificate bundle, for example <codeph>custom-ca-certs</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;path_to_ca_bundle&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the local file path to the CA certificate bundle that contains the certificates needed to trust the SMO and OAuth2 server endpoints.</p>
+                <note type="warning">
+                  <p>If the cluster proxy already references a custom CA bundle, append the new certificates to the existing bundle rather than replacing it.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>ConfigMap</codeph> with the trust bundle injection label so that the O-Cloud Manager can access both private and public CA certificates:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    config.openshift.io/inject-trusted-cabundle: "true"
+  name: o2ims-trusted-ca-bundle
+  namespace: oran-o2ims</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>ConfigMap</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;trusted_ca_bundle_filename&gt;.yaml</codeblock>
+          <ul>
+            <li>Replace <codeph>&lt;trusted_ca_bundle_filename&gt;.yaml</codeph> with the name of the file.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Secret</codeph> containing the OAuth client credentials by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create secret generic -n oran-o2ims oauth-client-secrets \
+  --from-literal=client-id=&lt;oauth_client_id&gt; \
+  --from-literal=client-secret=&lt;oauth_client_secret&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;oauth_client_id&gt;</codeph>
+              </dt>
+              <dd>Specifies the OAuth2 client ID issued by the SMO’s authorization server.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;oauth_client_secret&gt;</codeph>
+              </dt>
+              <dd>Specifies the corresponding OAuth2 client secret.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the <codeph>Inventory</codeph> CR in the <codeph>oran-o2ims</codeph> namespace to configure the SMO connection. For example, add the following to the <codeph>spec</codeph> section of the <codeph>Inventory</codeph> CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml"># ...
+spec:
+  smo:
+    url: https://&lt;smo_hostname&gt;
+    registrationEndpoint: &lt;registration_endpoint&gt;
+    tls:
+      secretName: oran-o2ims-tls-certificate
+    oauth:
+      url: https://&lt;oauth_server_hostname&gt;/realms/&lt;realm&gt;
+      clientSecretName: oauth-client-secrets
+      tokenEndpoint: /protocol/openid-connect/token
+      scopes:
+        - profile
+        - openid
+        - role:ocloud-manager
+      usernameClaim: preferred_username
+      groupsClaim: roles
+  caBundleName: o2ims-trusted-ca-bundle
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;smo_hostname&gt;</codeph>
+              </dt>
+              <dd>Specifies the hostname or URL of the SMO server.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;registration_endpoint&gt;</codeph>
+              </dt>
+              <dd>Specifies the registration endpoint path on the SMO, for example <codeph>/mock_smo/v1/ocloud_observer</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.smo.tls.secretName</codeph>
+              </dt>
+              <dd>Specifies the TLS <codeph>Secret</codeph>, see "Configure mTLS for API access" for more information. The O-Cloud Manager uses this certificate for outgoing connections to the SMO.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;oauth_server_hostname&gt;/realms/&lt;realm&gt;</codeph>
+              </dt>
+              <dd>Specifies the OAuth2 authorization server hostname and realm used for token exchange.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>clientSecretName</codeph>
+              </dt>
+              <dd>Specifies the name of the <codeph>Secret</codeph> resource containing the OAuth client credentials created in the previous step.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>caBundleName</codeph>
+              </dt>
+              <dd>Specifies the name of the <codeph>ConfigMap</codeph> resource containing the trusted CA bundle. Omit this field if the SMO and OAuth server certificates are signed by a publicly trusted CA.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the updated <codeph>Inventory</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;inventory_filename&gt;.yaml</codeblock>
+          <ul>
+            <li>Replace <codeph>&lt;inventory_filename&gt;.yaml</codeph> with the name of the file.</li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that registration with the SMO completed successfully:
+<codeblock outputclass="language-terminal">$ oc describe inventories.ocloud.openshift.io default -n oran-o2ims</codeblock><p><b>Example output</b></p><codeblock outputclass="language-text">Status:
+  Deployment Status:
+    Conditions:
+      Last Transition Time:  2024-10-04T15:39:46Z
+      Message:               Registered with SMO at: https://smo.example.com
+      Reason:                SmoRegistrationSuccessful
+      Status:                True
+      Type:                  SmoRegistrationCompleted</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

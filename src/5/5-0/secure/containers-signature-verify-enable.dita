@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="containers-signature-verify-enable">
+  <title>Enable signature verification for Red Hat Container Registries</title>
+  <shortdesc>To verify the integrity of the images in the Red Hat Container Registries, you can enable container signature validation for Red Hat Container Registries by writing a signature verification policy file specifying the keys to verify images from these registries.</shortdesc>
+  <taskbody>
+    <context>
+      <p>For RHEL8 nodes, the registries are already defined in <codeph>/etc/containers/registries.d</codeph> by default.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a Butane config file, <codeph>51-worker-rh-registry-trust.bu</codeph>, containing the necessary configuration for the worker nodes.
+</cmd>
+        <info>
+          <note type="note">
+            <p>The <xref format="html" href="https://coreos.github.io/butane/specs/" scope="external">Butane version</xref> you specify in the config file should match the OpenShift Container Platform version and always ends in <codeph>0</codeph>. For example, <codeph>5.0.0</codeph>. See "Creating machine configs with Butane" for information about Butane.</p>
+          </note>
+          <codeblock outputclass="language-yaml">variant: openshift
+version: 5.0.0
+metadata:
+  name: 51-worker-rh-registry-trust
+  labels:
+    machineconfiguration.openshift.io/role: worker
+storage:
+  files:
+  - path: /etc/containers/policy.json
+    mode: 0644
+    overwrite: true
+    contents:
+      inline: |
+        {
+          "default": [
+            {
+              "type": "insecureAcceptAnything"
+            }
+          ],
+          "transports": {
+            "docker": {
+              "registry.access.redhat.com": [
+                {
+                  "type": "signedBy",
+                  "keyType": "GPGKeys",
+                  "keyPath": "/etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release"
+                }
+              ],
+              "registry.redhat.io": [
+                {
+                  "type": "signedBy",
+                  "keyType": "GPGKeys",
+                  "keyPath": "/etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release"
+                }
+              ]
+            },
+            "docker-daemon": {
+              "": [
+                {
+                  "type": "insecureAcceptAnything"
+                }
+              ]
+            }
+          }
+        }</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Use Butane to generate a machine config YAML file, <codeph>51-worker-rh-registry-trust.yaml</codeph>, containing the file to be written to disk on the worker nodes:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ butane 51-worker-rh-registry-trust.bu -o 51-worker-rh-registry-trust.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the created machine config:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f 51-worker-rh-registry-trust.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check that the worker machine config pool has rolled out with the new machine config:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Check that the new machine config was created:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get mc</codeblock>
+              <p>
+                <b>Sample output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                                               GENERATEDBYCONTROLLER                      IGNITIONVERSION   AGE
+00-master                                          a2178ad522c49ee330b0033bb5cb5ea132060b0a   3.5.0             25m
+00-worker                                          a2178ad522c49ee330b0033bb5cb5ea132060b0a   3.5.0             25m
+01-master-container-runtime                        a2178ad522c49ee330b0033bb5cb5ea132060b0a   3.5.0             25m
+01-master-kubelet                                  a2178ad522c49ee330b0033bb5cb5ea132060b0a   3.5.0             25m
+01-worker-container-runtime                        a2178ad522c49ee330b0033bb5cb5ea132060b0a   3.5.0             25m
+01-worker-kubelet                                  a2178ad522c49ee330b0033bb5cb5ea132060b0a   3.5.0             25m
+51-master-rh-registry-trust                                                                   3.5.0             13s
+51-worker-rh-registry-trust                                                                   3.5.0             53s
+99-master-generated-crio-seccomp-use-default                                                  3.5.0             25m
+99-master-generated-registries                     a2178ad522c49ee330b0033bb5cb5ea132060b0a   3.5.0             25m
+99-master-ssh                                                                                 3.2.0             28m
+99-worker-generated-crio-seccomp-use-default                                                  3.5.0             25m
+99-worker-generated-registries                     a2178ad522c49ee330b0033bb5cb5ea132060b0a   3.5.0             25m
+99-worker-ssh                                                                                 3.2.0             28m
+rendered-master-af1e7ff78da0a9c851bab4be2777773b   a2178ad522c49ee330b0033bb5cb5ea132060b0a   3.5.0             8s
+rendered-master-cd51fd0c47e91812bfef2765c52ec7e6   a2178ad522c49ee330b0033bb5cb5ea132060b0a   3.5.0             24m
+rendered-worker-2b52f75684fbc711bd1652dd86fd0b82   a2178ad522c49ee330b0033bb5cb5ea132060b0a   3.5.0             24m
+rendered-worker-be3b3bce4f4aa52a62902304bac9da3c   a2178ad522c49ee330b0033bb5cb5ea132060b0a   3.5.0             48s</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>51-worker-rh-registry-trust</codeph>
+                  </dt>
+                  <dd>Specifies the new machine config.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>rendered-worker-be3b3bce4f4aa52a62902304bac9da3c</codeph>
+                  </dt>
+                  <dd>Specifies the new rendered machine config.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Check that the worker machine config pool is updating with the new machine config:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get mcp</codeblock>
+              <p>
+                <b>Sample output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME     CONFIG                                             UPDATED   UPDATING   DEGRADED   MACHINECOUNT   READYMACHINECOUNT   UPDATEDMACHINECOUNT   DEGRADEDMACHINECOUNT   AGE
+master   rendered-master-af1e7ff78da0a9c851bab4be2777773b   True      False      False      3              3                   3                     0                      30m
+worker   rendered-worker-be3b3bce4f4aa52a62902304bac9da3c   False     True       False      3              0                   0                     0                      30m</codeblock>
+              <p>When the <codeph>UPDATING</codeph> field is <codeph>True</codeph>, the machine config pool is updating with the new machine config. When the field becomes <codeph>False</codeph>, the worker machine config pool has rolled out to the new machine config.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If your cluster uses any RHEL7 worker nodes, when the worker machine config pool is updated, create YAML files on those nodes in the <codeph>/etc/containers/registries.d</codeph> directory, which specify the location of the detached signatures for a given registry server. The following example works only for images hosted in <codeph>registry.access.redhat.com</codeph> and <codeph>registry.redhat.io</codeph>.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Start a debug session to each RHEL7 worker node:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Change your root directory to <codeph>/host</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">sh-4.2# chroot /host</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a <codeph>/etc/containers/registries.d/registry.redhat.io.yaml</codeph> file that contains the following:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">docker:
+     registry.redhat.io:
+         sigstore: https://registry.redhat.io/containers/sigstore</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a <codeph>/etc/containers/registries.d/registry.access.redhat.com.yaml</codeph> file that contains the following:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">docker:
+     registry.access.redhat.com:
+         sigstore: https://access.redhat.com/webassets/docker/content/sigstore</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Exit the debug session.</cmd>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

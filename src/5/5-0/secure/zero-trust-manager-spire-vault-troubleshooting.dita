@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="zero-trust-manager-spire-vault-troubleshooting">
+  <title>Troubleshooting SPIRE Vault UpstreamAuthority plugin</title>
+  <shortdesc>Resolve the most common SPIRE Vault upstream authority failures on OpenShift Container Platform.</shortdesc>
+  <refbody>
+    <section id="zero-trust-manager-vault-quick-reference">
+      <title>Quick reference</title>
+      <table>
+        <tgroup cols="3">
+          <colspec colname="col_1" colwidth="33.3333*"/>
+          <colspec colname="col_2" colwidth="50*"/>
+          <colspec colname="col_3" colwidth="16.6667*"/>
+          <thead>
+            <row>
+              <entry>Symptom or error</entry>
+              <entry>Likely cause</entry>
+              <entry>Section</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>Connection refused, timeout, or unreachable Vault</p>
+              </entry>
+              <entry>
+                <p>Wrong <codeph>vaultAddr</codeph> or network path from the SPIRE Server pod</p>
+              </entry>
+              <entry>
+                <p>
+                  <xref href="zero-trust-manager-spire-vault-troubleshooting.dita#zero-trust-manager-spire-vault-troubleshooting/spire-vault-troubleshooting-connection-tls"/>
+                </p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>x509: certificate signed by unknown authority</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Missing or invalid <codeph>caCertSecretRef</codeph> Secret</p>
+              </entry>
+              <entry>
+                <p>
+                  <xref href="zero-trust-manager-spire-vault-troubleshooting.dita#zero-trust-manager-spire-vault-troubleshooting/spire-vault-troubleshooting-connection-tls"/>
+                </p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Vault <codeph>403</codeph> or Kubernetes auth failure</p>
+              </entry>
+              <entry>
+                <p>Vault role, ServiceAccount binding, or signing policy misconfiguration</p>
+              </entry>
+              <entry>
+                <p>
+                  <xref href="zero-trust-manager-spire-vault-troubleshooting.dita#zero-trust-manager-spire-vault-troubleshooting/spire-vault-troubleshooting-authentication"/>
+                </p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>requested TTL …​ exceeds max_lease_ttl</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p><codeph>caValidity</codeph> exceeds the Vault PKI limit</p>
+              </entry>
+              <entry>
+                <p>
+                  <xref href="zero-trust-manager-spire-vault-troubleshooting.dita#zero-trust-manager-spire-vault-troubleshooting/spire-vault-troubleshooting-ttl"/>
+                </p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+    </section>
+    <section id="spire-vault-troubleshooting-connection-tls">
+      <title>Connection and TLS errors</title>
+      <p>
+        <b>Connection failures</b>
+      </p>
+      <ul>
+        <li>Verify <codeph>spec.upstreamAuthority.vault.vaultAddr</codeph> on the <codeph>SpireServer</codeph> CR.</li>
+        <li>Confirm the SPIRE Server pod can reach Vault from the <codeph>zero-trust-workload-identity-manager</codeph> namespace.</li>
+        <li>For in-cluster Vault, use the Kubernetes service URL, such as <codeph><xref format="html" href="http://vault.vault.svc:8200" scope="external">http://vault.vault.svc:8200</xref></codeph>.</li>
+      </ul>
+      <p>
+        <b>TLS failures</b>
+      </p>
+      <ul>
+        <li>When Vault uses a custom CA, set <codeph>caCertSecretRef</codeph> to a Secret in the <codeph>zero-trust-workload-identity-manager</codeph> namespace with a PEM-encoded CA certificate.</li>
+        <li>Confirm the <codeph>Secret</codeph> name and key match <codeph>caCertSecretRef</codeph>.</li>
+        <li>Omit <codeph>caCertSecretRef</codeph> only for a public CA or in-cluster HTTP.</li>
+        <li>Do not use <codeph>insecureSkipVerify: true</codeph> in production.</li>
+      </ul>
+    </section>
+    <section id="spire-vault-troubleshooting-authentication">
+      <title>Authentication and signing errors</title>
+      <p>SPIRE Server uses Vault Kubernetes authentication with the <codeph>spire-server</codeph> ServiceAccount.</p>
+      <p>Check the following:</p>
+      <ul>
+        <li><codeph>k8sAuth.k8sAuthRoleName</codeph> on the <codeph>SpireServer</codeph> CR matches the Vault Kubernetes auth role.</li>
+        <li>The Vault role binds to ServiceAccount <codeph>spire-server</codeph> in namespace <codeph>zero-trust-workload-identity-manager</codeph>.</li>
+        <li>The role policy grants <codeph>update</codeph> on <codeph>&lt;pki_mount&gt;/root/sign-intermediate</codeph>.</li>
+        <li><codeph>pkiMountPoint</codeph> matches the PKI secrets engine mount in Vault.</li>
+        <li><codeph>k8sAuth.audience</codeph> matches the Vault role when you changed the default from <codeph>vault</codeph>.</li>
+      </ul>
+      <p>Review SPIRE Server logs:</p>
+      <codeblock outputclass="language-terminal">$ oc logs statefulset/spire-server -n zero-trust-workload-identity-manager -c spire-server --tail=100</codeblock>
+    </section>
+    <section id="spire-vault-troubleshooting-ttl">
+      <title>TTL mismatch errors</title>
+      <p><codeph>spec.caValidity</codeph> on the <codeph>SpireServer</codeph> CR must be less than or equal to the Vault PKI <codeph>max_lease_ttl</codeph>.</p>
+      <ul>
+        <li>Reduce <codeph>caValidity</codeph> on the <codeph>SpireServer</codeph> CR, or increase the Vault PKI limit with <codeph>vault secrets tune -max-lease-ttl=…​</codeph>.</li>
+      </ul>
+      <p>For Vault Enterprise namespace errors, set <codeph>spec.upstreamAuthority.vault.vaultNamespace</codeph> to the correct namespace path.</p>
+    </section>
+  </refbody>
+</reference>

@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="defer-application-of-tuning-changes-example">
+  <title>Defer application of tuning changes: An example</title>
+  <shortdesc>The following worked example describes how to defer the application of tuning changes by using the Node Tuning Operator.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have <codeph>cluster-admin</codeph> role access.</li>
+        <li>You have applied a performance profile to your cluster.</li>
+        <li>A <codeph>MachineConfigPool</codeph> resource, for example, <codeph>worker-cnf</codeph> is configured to ensure that the profile is only applied to the designated nodes.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Check what profiles are currently applied to your cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-shell">$ oc -n openshift-cluster-node-tuning-operator get tuned</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-shell">NAME                                     AGE
+default                                  63m
+openshift-node-performance-performance   21m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the machine config pools in your cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-shell">$ oc get mcp</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-shell">NAME         CONFIG                                                 UPDATED   UPDATING   DEGRADED   MACHINECOUNT   READYMACHINECOUNT   UPDATEDMACHINECOUNT   DEGRADEDMACHINECOUNT   AGE
+master       rendered-master-79a26af9f78ced61fa8ccd309d3c859c       True      False      False      3              3                   3                     0                      157m
+worker       rendered-worker-d9352e91a1b14de7ef453fa54480ce0e       True      False      False      2              2                   2                     0                      157m
+worker-cnf   rendered-worker-cnf-f398fc4fcb2b20104a51e744b8247272   True      False      False      1              1                   1                     0                      92m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Describe the current applied performance profile by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-shell">$ oc describe performanceprofile performance | grep Tuned</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-shell">Tuned:                   openshift-cluster-node-tuning-operator/openshift-node-performance-performance</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the existing value of the <codeph>kernel.shmmni</codeph> sysctl parameter:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Run the following command to display the node names:
+</cmd>
+            <info>
+              <codeblock outputclass="language-shell">$ oc get nodes</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-shell">NAME                          STATUS   ROLES                  AGE    VERSION
+ip-10-0-26-151.ec2.internal   Ready    worker,worker-cnf      116m   v1.30.6
+ip-10-0-46-60.ec2.internal    Ready    worker                 115m   v1.30.6
+ip-10-0-52-141.ec2.internal   Ready    control-plane,master   123m   v1.30.6
+ip-10-0-6-97.ec2.internal     Ready    control-plane,master   121m   v1.30.6
+ip-10-0-86-145.ec2.internal   Ready    worker                 117m   v1.30.6
+ip-10-0-92-228.ec2.internal   Ready    control-plane,master   123m   v1.30.6</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Run the following command to display the current value of the <codeph>kernel.shmmni</codeph> sysctl parameters on the node <codeph>ip-10-0-32-74.ec2.internal</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-shell">$ oc debug node/ip-10-0-26-151.ec2.internal  -q -- chroot host sysctl kernel.shmmni</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-shell">kernel.shmmni = 4096</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a profile patch, for example, <codeph>perf-patch.yaml</codeph> that changes the <codeph>kernel.shmmni</codeph> sysctl parameter to <codeph>8192</codeph>. Defer the application of the change to a new manual restart by using the <codeph>always</codeph> method by applying the following configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: tuned.openshift.io/v1
+kind: Tuned
+metadata:
+  name: performance-patch
+  namespace: openshift-cluster-node-tuning-operator
+  annotations:
+    tuned.openshift.io/deferred: "always"
+spec:
+  profile:
+    - name: performance-patch
+      data: |
+        [main]
+        summary=Configuration changes profile inherited from performance created tuned
+        include=openshift-node-performance-performance
+        [sysctl]
+        kernel.shmmni=8192
+  recommend:
+    - machineConfigLabels:
+        machineconfiguration.openshift.io/role: worker-cnf
+      priority: 19
+      profile: performance-patch</codeblock>
+          <p>where:</p>
+          <div>
+            <ul>
+              <li>The <codeph>include</codeph> directive is used to inherit the <codeph>openshift-node-performance-performance</codeph> profile. This is a best practice to ensure that the profile is not missing any required settings.</li>
+              <li>The <codeph>kernel.shmmni</codeph> sysctl parameter is being changed to <codeph>8192</codeph>.</li>
+              <li>The <codeph>machineConfigLabels</codeph> field is used to target the <codeph>worker-cnf</codeph> role.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the profile patch by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-shell">$ oc apply -f perf-patch.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to verify that the profile patch is waiting for the next node restart:
+</cmd>
+        <info>
+          <codeblock outputclass="language-shell">$ oc -n openshift-cluster-node-tuning-operator get profile</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-shell">NAME                          TUNED                     APPLIED   DEGRADED   MESSAGE                                                                            AGE
+ip-10-0-26-151.ec2.internal   performance-patch         False     True       The TuneD daemon profile is waiting for the next node restart: performance-patch   126m
+ip-10-0-46-60.ec2.internal    openshift-node            True      False      TuneD profile applied.                                                             125m
+ip-10-0-52-141.ec2.internal   openshift-control-plane   True      False      TuneD profile applied.                                                             130m
+ip-10-0-6-97.ec2.internal     openshift-control-plane   True      False      TuneD profile applied.                                                             130m
+ip-10-0-86-145.ec2.internal   openshift-node            True      False      TuneD profile applied.                                                             126m
+ip-10-0-92-228.ec2.internal   openshift-control-plane   True      False      TuneD profile applied.                                                             130m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm the value of the <codeph>kernel.shmmni</codeph> sysctl parameter remain unchanged before a restart:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Run the following command to confirm that the application of the <codeph>performance-patch</codeph> change to the <codeph>kernel.shmmni</codeph> sysctl parameter on the node <codeph>ip-10-0-26-151.ec2.internal</codeph> is not applied:
+</cmd>
+            <info>
+              <codeblock outputclass="language-shell">$ oc debug node/ip-10-0-26-151.ec2.internal  -q -- chroot host sysctl kernel.shmmni</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-shell">kernel.shmmni = 4096</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Restart the node <codeph>ip-10-0-26-151.ec2.internal</codeph> to apply the required changes by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-shell">$ oc debug node/ip-10-0-26-151.ec2.internal  -q -- chroot host reboot&amp;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>In another terminal window, run the following command to verify that the node has restarted:
+</cmd>
+        <info>
+          <codeblock outputclass="language-shell">$ watch oc get nodes</codeblock>
+          <p>Wait for the node <codeph>ip-10-0-26-151.ec2.internal</codeph> to transition back to the <codeph>Ready</codeph> state.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to verify that the profile patch is waiting for the next node restart:
+</cmd>
+        <info>
+          <codeblock outputclass="language-shell">$ oc -n openshift-cluster-node-tuning-operator get profile</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-shell">NAME                          TUNED                     APPLIED   DEGRADED   MESSAGE                                                                            AGE
+ip-10-0-20-251.ec2.internal   performance-patch         True      False      TuneD profile applied.                                                             3h3m
+ip-10-0-30-148.ec2.internal   openshift-control-plane   True      False      TuneD profile applied.                                                             3h8m
+ip-10-0-32-74.ec2.internal    openshift-node            True      True       TuneD profile applied.                                                             179m
+ip-10-0-33-49.ec2.internal    openshift-control-plane   True      False      TuneD profile applied.                                                             3h8m
+ip-10-0-84-72.ec2.internal    openshift-control-plane   True      False      TuneD profile applied.                                                             3h8m
+ip-10-0-93-89.ec2.internal    openshift-node            True      False      TuneD profile applied.                                                             179m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check that the value of the <codeph>kernel.shmmni</codeph> sysctl parameter have changed after the restart:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Run the following command to verify that the <codeph>kernel.shmmni</codeph> sysctl parameter change has been applied on the node <codeph>ip-10-0-32-74.ec2.internal</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-shell">$ oc debug node/ip-10-0-32-74.ec2.internal  -q -- chroot host sysctl kernel.shmmni</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-shell">kernel.shmmni = 8192</codeblock>
+              <note type="note">
+                <p>An additional restart results in the restoration of the original value of the <codeph>kernel.shmmni</codeph> sysctl parameter.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

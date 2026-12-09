@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-syncing-new-configmap-changes-to-existing-pgt-crs">
+  <title>Syncing new ConfigMap changes to existing PolicyGenerator or PolicyGentemplate CRs</title>
+  <shortdesc>You can sync updated <codeph>ConfigMap</codeph> CR changes to existing <codeph>PolicyGenerator</codeph> or <codeph>PolicyGentemplate</codeph> CRs deployed on the hub cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in to the hub cluster as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have created a <codeph>PolicyGenerator</codeph> or <codeph>PolicyGentemplate</codeph> CR that pulls information from a <codeph>ConfigMap</codeph> CR using hub cluster templates.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Update the contents of your <codeph>ConfigMap</codeph> CR, and apply the changes in the hub cluster.</cmd>
+      </step>
+      <step>
+        <cmd>To sync the contents of the updated <codeph>ConfigMap</codeph> CR to the deployed policy, do either of the following:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Option 1: Delete the existing policy. ArgoCD uses the <codeph>PolicyGenerator</codeph> or <codeph>PolicyGentemplate</codeph> CR to immediately recreate the deleted policy. For example, run the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete policy &lt;policy_name&gt; -n &lt;policy_namespace&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Option 2: Apply a special annotation <codeph>policy.open-cluster-management.io/trigger-update</codeph> to the policy with a different value every time when you update the <codeph>ConfigMap</codeph>. For example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc annotate policy &lt;policy_name&gt; -n &lt;policy_namespace&gt; policy.open-cluster-management.io/trigger-update="1"</codeblock>
+              <note type="note">
+                <p>You must apply the updated policy for the changes to take effect. For more information, see <xref format="html" href="https://access.redhat.com/documentation/en-us/red_hat_advanced_cluster_management_for_kubernetes/5.0/html-single/governance/index#special-annotation-processing" scope="external">Special annotation for reprocessing</xref>.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Optional: If it exists, delete the <codeph>ClusterGroupUpdate</codeph> CR that contains the policy. For example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete clustergroupupgrade &lt;cgu_name&gt; -n &lt;cgu_namespace&gt;</codeblock>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Create a new <codeph>ClusterGroupUpdate</codeph> CR that includes the policy to apply with the updated <codeph>ConfigMap</codeph> changes. For example, add the following YAML to the file <codeph>cgr-example.yaml</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: &lt;cgr_name&gt;
+  namespace: &lt;policy_namespace&gt;
+spec:
+  managedPolicies:
+    - &lt;managed_policy&gt;
+  enable: true
+  clusters:
+  - &lt;managed_cluster_1&gt;
+  - &lt;managed_cluster_2&gt;
+  remediationStrategy:
+    maxConcurrency: 2
+    timeout: 240</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the updated policy:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f cgr-example.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

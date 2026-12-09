@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-dpt-use-case-azure">
+  <title>Run a data protection test on an Azure object storage</title>
+  <shortdesc>Run the <codeph>DataProtectionTest</codeph> (DPT) custom resource (CR) on Azure object storage by configuring the required Azure credentials, including the <codeph>STORAGE_ACCOUNT_ID</codeph> parameter in the secret object. This helps you validate your OADP configuration and verify CSI snapshot readiness on Azure clusters.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have logged in to the Azure cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have installed the OADP Operator.</li>
+        <li>You have configured a bucket to store the backups.</li>
+        <li>You have an application with persistent volume claims (PVCs) running in a separate namespace.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Add the <codeph>Storage Blob Data Contributor</codeph> role to Azure <codeph>storageAccount</codeph> object to avoid DPT run failure. Run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ az role assignment create \
+--assignee "$AZURE_CLIENT_ID" \
+--role "Storage Blob Data Contributor" \
+--scope "/subscriptions/$AZURE_SUBSCRIPTION_ID/resourceGroups/$AZURE_RESOURCE_GROUP/providers/Microsoft.Storage/storageAccounts/$AZURE_STORAGE_ACCOUNT_ID"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>In your terminal, export the Azure parameters and create a secret credentials file with the parameters as shown in the following example.
+</cmd>
+        <info>
+          <p>To run the DPT CR on Azure, you need to specify the <codeph>STORAGE_ACCOUNT_ID</codeph> parameter in the secret credentials file.</p>
+          <codeblock outputclass="language-terminal">AZURE_SUBSCRIPTION_ID=&lt;subscription_id&gt;
+AZURE_TENANT_ID=&lt;tenant_id&gt;
+AZURE_CLIENT_ID=&lt;client_id&gt;
+AZURE_CLIENT_SECRET=&lt;client_secret&gt;
+AZURE_RESOURCE_GROUP=&lt;resource_group&gt;
+AZURE_STORAGE_ACCOUNT_ID=&lt;storage_account&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Secret</codeph> CR as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create secret generic cloud-credentials-azure -n openshift-adp --from-file cloud=&lt;credentials_file_path&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>DataProtectionApplication</codeph> (DPA) CR by using the configuration shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+metadata:
+  name: ts-dpa
+  namespace: openshift-adp
+spec:
+  configuration:
+    velero:
+      defaultPlugins:
+        - azure
+        - openshift
+  backupLocations:
+    - velero:
+        config:
+          resourceGroup: oadp-....-b7q4-rg
+          storageAccount: oadp...kb7q4
+          subscriptionId: 53b8f5...fd54c8a
+        credential:
+          key: cloud
+          name: cloud-credentials-azure
+        provider: azure
+        default: true
+        objectStorage:
+          bucket: &lt;bucket_name&gt;
+          prefix: velero</codeblock>
+          <p>Replace <codeph>name</codeph> with the name of the <codeph>Secret</codeph> object. In this example, the name is <codeph>cloud-credentials-azure</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the DPT CR by specifying the name of backup storage location (BSL), <codeph>VolumeSnapshotClass</codeph> object, and the persistent volume claim details as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionTest
+metadata:
+  name: dpt-sample
+  namespace: openshift-adp
+spec:
+  backupLocationName: &lt;bsl_name&gt;
+  uploadSpeedTestConfig:
+    fileSize: 40MB
+    timeout: 120s
+  csiVolumeSnapshotTestConfigs:
+    - snapshotClassName: csi-azuredisk-vsc
+      timeout: 90s
+      volumeSnapshotSource:
+        persistentVolumeClaimName: mysql-data
+        persistentVolumeClaimNamespace: ocp-mysql
+    - snapshotClassName: csi-azuredisk-vsc
+      timeout: 120s
+      volumeSnapshotSource:
+        persistentVolumeClaimName: mysql-data1
+        persistentVolumeClaimNamespace: ocp-mysql</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;bsl_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the BSL.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>csi-azuredisk-vsc</codeph>
+              </dt>
+              <dd>Specifies the Azure snapshot class name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>mysql-data</codeph>
+              </dt>
+              <dd>Specifies the name of the persistent volume claim.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>ocp-mysql</codeph>
+              </dt>
+              <dd>Specifies the name of the persistent volume claim namespace.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the DPT CR to verify the snapshot readiness.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

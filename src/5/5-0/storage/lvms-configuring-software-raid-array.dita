@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="lvms-configuring-software-raid-array">
+  <title>Configuring a software RAID array</title>
+  <shortdesc>You can configure a software RAID array for LVM Storage by creating or editing the <codeph>LVMCluster</codeph> custom resource (CR) with RAID configuration parameters.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The LVM Storage Operator is installed on the cluster.</li>
+        <li>You have sufficient unused block devices available on target nodes. The minimum number of devices depends on the RAID level.</li>
+        <li>Nodes have physical disks attached and recognized by the system.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Identify available block devices on the target node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt; -- lsblk</codeblock>
+          <p>Note the device paths, such as <codeph>/dev/disk/by-id</codeph> and <codeph>/dev/disk/by-path</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>LVMCluster</codeph> CR with RAID configuration.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Navigate to the <codeph>deviceClasses</codeph> section.</cmd>
+          </substep>
+          <substep>
+            <cmd>Add the <codeph>raidConfig</codeph> section within a device class.</cmd>
+          </substep>
+          <substep>
+            <cmd>Omit <codeph>thinPoolConfig</codeph> entirely. RAID configurations require thick provisioning.
+</cmd>
+            <info>
+              <note type="note">
+                <p>The LVM Storage Operator validates RAID configurations. For example, RAID5 requires at least 3 disks. Configurations that do not meet minimum requirements are rejected.</p>
+              </note>
+              <p>
+                <b>Example RAID1 configuration</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: lvm.topolvm.io/v1alpha1
+kind: LVMCluster
+metadata:
+  name: lvmcluster-sample
+  namespace: openshift-lvm-storage
+spec:
+  storage:
+    deviceClasses:
+    - name: raid1-vg
+      deviceSelector:
+        paths:
+        - /dev/sdb
+        - /dev/sdc
+      raidConfig:
+        type: raid1
+        mirrors: 1</codeblock>
+              <p>
+                <b>Example RAID5 configuration</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: lvm.topolvm.io/v1alpha1
+kind: LVMCluster
+metadata:
+  name: lvmcluster-sample
+  namespace: openshift-lvm-storage
+spec:
+  storage:
+    deviceClasses:
+    - name: raid5-vg
+      deviceSelector:
+        paths:
+        - /dev/sdb
+        - /dev/sdc
+        - /dev/sdd
+      raidConfig:
+        type: raid5
+        stripes: 2</codeblock>
+              <p>For RAID5, <codeph>raidConfig.stripes</codeph> equals the number of data disks. With 3 total disks, you have 2 data disks and 1 parity disk.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>LVMCluster</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-lvm-storage apply -f lvmcluster.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the device class is ready by running the following command:
+<codeblock outputclass="language-terminal">$ oc -n openshift-lvm-storage get lvmcluster -o yaml</codeblock><p>Successful output shows the device class status as <codeph>Ready</codeph>.</p></li>
+        <li>Verify that the device class appears in the <codeph>LVMCluster</codeph> status by running the following command:
+<codeblock outputclass="language-terminal">$ oc -n openshift-lvm-storage get lvmcluster lvmcluster-sample -o json | jq '.status.deviceClassStatuses'</codeblock></li>
+        <li>Verify that the storage class is automatically created for the RAID device class by running the following command:
+<codeblock outputclass="language-terminal">$ oc get storageclass</codeblock><p>For information about configuring StorageClass options for LVMS device classes, see "StorageClass options for LVMS device classes".</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

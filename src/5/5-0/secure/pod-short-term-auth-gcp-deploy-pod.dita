@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="pod-short-term-auth-gcp-deploy-pod">
+  <title>Deploy customer workloads that authenticate with GCP Workload Identity</title>
+  <shortdesc>To use short-term authentication in your application, you must configure its related pods to use the OpenShift Container Platform service account.
+Use of the OpenShift Container Platform service account triggers the webhook to mutate the pods so they can impersonate the Google Cloud service account.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Your Google Cloud cluster uses GCP Workload Identity.</li>
+        <li>You have created a federated Google Cloud service account.</li>
+        <li>You have created an OpenShift Container Platform service account for Google Cloud.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The following example demonstrates how to deploy a pod that uses the OpenShift Container Platform service account and verify the configuration.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>To create a pod that authenticates with GCP Workload Identity, create a deployment YAML file similar to the following example:
+</cmd>
+        <info>
+          <p>
+            <b>Sample deployment</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ubi9
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ubi9
+  template:
+    metadata:
+      labels:
+        app: ubi9
+    spec:
+      serviceAccountName: "&lt;service_account_name&gt;"
+      containers:
+        - name: ubi
+          image: 'registry.access.redhat.com/ubi9/ubi-micro:latest'
+          command:
+            - /bin/sh
+            - '-c'
+            - |
+              sleep infinity</codeblock>
+          <p>Replace &lt;service_account_name&gt; with the name of the OpenShift Container Platform service account.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the deployment file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f deployment.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>To verify that a pod is using short-term authentication, run the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -o json | jq -r '.items[0].spec.containers[0].env[] | select(.name=="GOOGLE_APPLICATION_CREDENTIALS")'</codeblock><p><b>Example output:</b></p><codeblock outputclass="language-terminal">{   "name": "GOOGLE_APPLICATION_CREDENTIALS",   "value": "/var/run/secrets/workload-identity/federation.json" }</codeblock><p>The presence of the <codeph>GOOGLE_APPLICATION_CREDENTIALS</codeph> environment variable indicates a pod that authenticates with GCP Workload Identity.</p></li>
+        <li>To verify additional configuration details, examine the pod specification.
+<p>The following example pod specification shows the environment variables and volume fields that the webhook mutates.</p><codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: app-x-pod
+  namespace: service-a
+annotations:
+  cloud.google.com/skip-containers: "init-first,sidecar"
+  cloud.google.com/external-credentials-json: |-
+    {
+      "type": "external_account",
+      "audience": "//iam.googleapis.com/projects/&lt;project_number&gt;/locations/global/workloadIdentityPools/on-prem-kubernetes/providers/&lt;identity_provider&gt;",
+      "subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
+      "token_url": "https://sts.googleapis.com/v1/token",
+      "service_account_impersonation_url": "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/app-x@project.iam.gserviceaccount.com:generateAccessToken",
+      "credential_source": {
+        "file": "/var/run/secrets/sts.googleapis.com/serviceaccount/token",
+        "format": {
+          "type": "text"
+        }
+      }
+    }
+spec:
+  serviceAccountName: app-x
+  initContainers:
+  - name: init-first
+    image: container-image:version
+  containers:
+  - name: sidecar
+    image: container-image:version
+  - name: container-name
+    image: container-image:version
+    env:
+    - name: GOOGLE_APPLICATION_CREDENTIALS
+      value: /var/run/secrets/gcloud/config/federation.json
+    - name: CLOUDSDK_COMPUTE_REGION
+      value: asia-northeast1
+    volumeMounts:
+    - name: gcp-iam-token
+      readOnly: true
+      mountPath: /var/run/secrets/sts.googleapis.com/serviceaccount
+    - mountPath: /var/run/secrets/gcloud/config
+      name: external-credential-config
+      readOnly: true
+  volumes:
+  - name: gcp-iam-token
+    projected:
+      sources:
+      - serviceAccountToken:
+          audience: sts.googleapis.com
+          expirationSeconds: 86400
+          path: token
+  - downwardAPI:
+      defaultMode: 288
+      items:
+      - fieldRef:
+          apiVersion: v1
+          fieldPath: metadata.annotations['cloud.google.com/external-credentials-json']
+        path: federation.json
+    name: external-credential-config</codeblock><p>where:</p><dl><dlentry><dt><codeph>annotations.cloud.google.com/external-credentials-json</codeph></dt><dd>Specifies the external credentials configuration generated by the webhook controller. The Kubernetes <codeph>downwardAPI</codeph> volume mounts the configuration into the container filesystem.</dd></dlentry><dlentry><dt><codeph>spec.containers.env</codeph></dt><dd>Specifies the webhook-injected environment variables for token-based authentication.</dd></dlentry></dl></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,338 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-dpf-deploying-traffic-test-pods">
+  <title>Deploy traffic test pods and services</title>
+  <shortdesc>You can deploy traffic test pods and services across the management cluster to validate end-to-end connectivity through the DPU data plane.
+The test workloads include a server pod on a control plane node and worker pods on DPU-enabled nodes, with both standard and host-network configurations.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the DPF Operator and provisioned the DPU hosted cluster.</li>
+        <li>At least one DPU-enabled worker node is available.</li>
+        <li>You have access to the management cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>These test workloads use the <codeph>nicolaka/netshoot</codeph> container image, a community networking-troubleshooting image that is not officially supported by Red Hat or NVIDIA.
+Use it only for connectivity validation and testing, not in production workloads.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a file named <codeph>traffic-pods.yaml</codeph> with the following content:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml"># 1. Namespace
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: workload
+
+# 2. SCC RoleBinding (grants 'default' ServiceAccount in 'workload' NS access to 'privileged' SCC)
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: privileged-scc-default-sa
+  namespace: workload
+subjects:
+- kind: ServiceAccount
+  name: default
+  namespace: workload
+roleRef:
+  kind: ClusterRole
+  name: system:openshift:scc:privileged
+  apiGroup: rbac.authorization.k8s.io
+
+# 3. Deployments and Services
+# Deployment: traffic-test-master
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traffic-test-master
+  namespace: workload
+  labels:
+    app: traffic-test-master
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: traffic-test-master
+  template:
+    metadata:
+      labels:
+        app: traffic-test-master
+    spec:
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app: traffic-test-master
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+      - key: node-role.kubernetes.io/master
+        operator: Exists
+        effect: NoSchedule
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      containers:
+      - name: nginx
+        securityContext:
+          privileged: true
+          capabilities:
+            add:
+            - NET_ADMIN
+        image: nicolaka/netshoot
+        command: ["nc", "-kl", "5000"]
+        ports:
+        - containerPort: 5000
+          name: tcp-server
+        resources:
+          requests:
+            cpu: 1
+            memory: 1Gi
+          limits:
+            cpu: 1
+            memory: 1Gi
+---
+# Service: traffic-test-master
+apiVersion: v1
+kind: Service
+metadata:
+  name: traffic-test-master
+  namespace: workload
+  labels:
+    app: traffic-test-master
+spec:
+  selector:
+    app: traffic-test-master
+  ports:
+  - protocol: TCP
+    port: 5000
+    targetPort: 5000
+---
+# Service: traffic-test-master-nodeport
+apiVersion: v1
+kind: Service
+metadata:
+  name: traffic-test-master-nodeport
+  namespace: workload
+  labels:
+    app: traffic-test-master
+spec:
+  type: NodePort
+  selector:
+    app: traffic-test-master
+  ports:
+  - protocol: TCP
+    port: 5000
+    targetPort: 5000
+---
+# Deployment: traffic-test-worker
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traffic-test-worker
+  namespace: workload
+  labels:
+    app: traffic-test-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: traffic-test-worker
+  template:
+    metadata:
+      labels:
+        app: traffic-test-worker
+    spec:
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app: traffic-test-worker
+      nodeSelector:
+        feature.node.kubernetes.io/dpu-enabled: ""
+      containers:
+      - name: nginx
+        securityContext:
+          privileged: true
+          capabilities:
+            add:
+            - NET_ADMIN
+        image: nicolaka/netshoot
+        command: ["nc", "-kl", "5000"]
+        ports:
+        - containerPort: 5000
+          name: tcp-server
+        resources:
+          requests:
+            cpu: 16
+            memory: 6Gi
+          limits:
+            cpu: 16
+            memory: 6Gi
+---
+# Service: traffic-test-worker
+apiVersion: v1
+kind: Service
+metadata:
+  name: traffic-test-worker
+  namespace: workload
+  labels:
+    app: traffic-test-worker
+spec:
+  selector:
+    app: traffic-test-worker
+  ports:
+  - protocol: TCP
+    port: 5000
+    targetPort: 5000
+---
+# Service: traffic-test-worker-nodeport
+apiVersion: v1
+kind: Service
+metadata:
+  name: traffic-test-worker-nodeport
+  namespace: workload
+  labels:
+    app: traffic-test-worker
+spec:
+  type: NodePort
+  selector:
+    app: traffic-test-worker
+  ports:
+  - protocol: TCP
+    port: 5000
+    targetPort: 5000
+---
+# Deployment: traffic-test-worker-hostnetwork
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traffic-test-worker-hostnetwork
+  namespace: workload
+  labels:
+    app: traffic-test-worker-hostnetwork
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: traffic-test-worker-hostnetwork
+  template:
+    metadata:
+      labels:
+        app: traffic-test-worker-hostnetwork
+    spec:
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app: traffic-test-worker-hostnetwork
+      nodeSelector:
+        feature.node.kubernetes.io/dpu-enabled: ""
+      hostNetwork: true
+      containers:
+      - name: nginx
+        securityContext:
+          privileged: true
+          capabilities:
+            add:
+            - NET_ADMIN
+        image: nicolaka/netshoot
+        command: ["nc", "-kl", "5000"]
+        ports:
+        - containerPort: 5000
+          name: tcp-server
+        resources:
+          requests:
+            cpu: 1
+            memory: 1Gi
+          limits:
+            cpu: 1
+            memory: 1Gi
+---
+# Service: traffic-test-worker-hostnetwork
+apiVersion: v1
+kind: Service
+metadata:
+  name: traffic-test-worker-hostnetwork
+  namespace: workload
+  labels:
+    app: traffic-test-worker-hostnetwork
+spec:
+  selector:
+    app: traffic-test-worker-hostnetwork
+  ports:
+  - protocol: TCP
+    port: 5000
+    targetPort: 5000
+---
+# Service: traffic-test-worker-hostnetwork-nodeport
+apiVersion: v1
+kind: Service
+metadata:
+  name: traffic-test-worker-hostnetwork-nodeport
+  namespace: workload
+  labels:
+    app: traffic-test-worker-hostnetwork
+spec:
+  type: NodePort
+  selector:
+    app: traffic-test-worker-hostnetwork
+  ports:
+  - protocol: TCP
+    port: 5000
+    targetPort: 5000</codeblock>
+          <p>The manifest creates the following resources:</p>
+          <ul>
+            <li>A <codeph>workload</codeph> namespace for the test pods.</li>
+            <li>A <codeph>RoleBinding</codeph> resource that grants the <codeph>default</codeph> service account in the <codeph>workload</codeph> namespace access to the <codeph>privileged</codeph> security context constraint.</li>
+            <li>A <codeph>traffic-test-master</codeph> deployment and <codeph>ClusterIP</codeph> and <codeph>NodePort</codeph> services on a control plane node.</li>
+            <li>A <codeph>traffic-test-worker</codeph> deployment and <codeph>ClusterIP</codeph> and <codeph>NodePort</codeph> services on DPU-enabled worker nodes.</li>
+            <li>A <codeph>traffic-test-worker-hostnetwork</codeph> deployment that uses host networking on DPU-enabled worker nodes, with <codeph>ClusterIP</codeph> and <codeph>NodePort</codeph> services.
+<note type="note"><p>The worker deployments set <codeph>replicas: 1</codeph> for a single DPU worker node.
+Set the replica count of the <codeph>traffic-test-worker</codeph> and <codeph>traffic-test-worker-hostnetwork</codeph> deployments to the number of DPU-enabled worker nodes so that the <codeph>topologySpreadConstraints</codeph> place one pod on each node.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the manifest:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f traffic-pods.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the test pods are running:
+<codeblock outputclass="language-terminal">$ oc get pods -n workload -o wide</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                               READY   STATUS    RESTARTS   AGE     IP             NODE               NOMINATED NODE   READINESS GATES
+traffic-test-master-7448bb5cc-mdftd                1/1     Running   0          2m10s   10.129.0.145   master-2           &lt;none&gt;           &lt;none&gt;
+traffic-test-worker-776486fb68-krz54               1/1     Running   0          2m10s   10.128.2.9     host-worker1       &lt;none&gt;           &lt;none&gt;
+traffic-test-worker-776486fb68-lz8vf               1/1     Running   0          2m10s   10.131.0.9     host-worker2       &lt;none&gt;           &lt;none&gt;
+traffic-test-worker-hostnetwork-596d569d99-cjpns   1/1     Running   0          2m10s   10.0.110.11    host-worker1       &lt;none&gt;           &lt;none&gt;
+traffic-test-worker-hostnetwork-596d569d99-x6m7r   1/1     Running   0          2m10s   10.0.110.12    host-worker2       &lt;none&gt;           &lt;none&gt;</codeblock><p>Confirm that the <codeph>traffic-test-master</codeph> pod is on a control plane node and that the <codeph>traffic-test-worker</codeph> pods are distributed across different DPU-enabled worker nodes.</p></li>
+        <li>Verify that the services are created:
+<codeblock outputclass="language-terminal">$ oc get svc -n workload</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                       TYPE        CLUSTER-IP       EXTERNAL-IP   PORT(S)          AGE
+traffic-test-master                        ClusterIP   172.30.102.123   &lt;none&gt;        5000/TCP         13m
+traffic-test-master-nodeport               NodePort    172.30.98.22     &lt;none&gt;        5000:31368/TCP   13m
+traffic-test-worker                        ClusterIP   172.30.187.147   &lt;none&gt;        5000/TCP         13m
+traffic-test-worker-hostnetwork            ClusterIP   172.30.122.242   &lt;none&gt;        5000/TCP         13m
+traffic-test-worker-hostnetwork-nodeport   NodePort    172.30.122.214   &lt;none&gt;        5000:30209/TCP   13m
+traffic-test-worker-nodeport               NodePort    172.30.108.72    &lt;none&gt;        5000:32570/TCP   13m</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="mco-update-boot-images-aws">
+  <title>Manually updating the boot image on an AWS cluster</title>
+  <shortdesc>You can manually update the boot image for your Amazon Web Services (AWS) cluster by configuring your machine sets to use the latest OpenShift Container Platform image as the boot image to ensure that new nodes can scale up properly.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have completed the general boot image prerequisites as described in the "Prerequisites" section of the <xref format="html" href="https://access.redhat.com/articles/7053165#prerequisites-2" scope="external">OpenShift Container Platform Boot Image Updates knowledgebase article</xref>.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have set boot image skew enforcement to the manual or none mode. For more information, see "Configuring boot image skew enforcement".</li>
+        <li>You have disabled boot image management for the cluster. For more information, see "Disabling boot image management".</li>
+        <li>You have installed the <xref format="html" href="https://aws.amazon.com/cli/" scope="external">AWS CLI</xref>.</li>
+        <li>You configured an AWS account to host the cluster. For information, see "Configuring an AWS account".</li>
+        <li>For a cluster that uses a default RHCOS image, ensure you have met the following additional prerequisites:
+<ul><li>You have downloaded the latest version of the OpenShift Container Platform installation program from the <xref format="html" href="https://console.redhat.com/openshift" scope="external">OpenShift Cluster Manager</xref>. For more information, see "Obtaining the installation program."</li><li>For a cluster that uses a default RHCOS image, you have installed the <xref format="html" href="https://jqlang.org/" scope="external"><codeph>jq</codeph></xref> program.</li></ul></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Use the following procedure to create environment variables that facilitate running the required commands, identify the correct Amazon Machine Image (AMI) to use as the new boot image, and modify your compute machine sets to use that image.</p>
+      <p>The process differs for clusters that use a default Red Hat Enterprise Linux CoreOS (RHCOS) image and clusters that use a custom RHCOS image from the AWS Marketplace. The following procedure helps determine which type of image you use.</p>
+      <note type="note">
+        <p>For clusters that use a default RHCOS image, you can configure the cluster to automatically update the boot image each time the cluster is updated. If you are using the following procedure, ensure that automatic boot image updates are disabled and skew enforcement is in manual mode. For more information, see "Boot image management" and "Boot image skew enforcement".</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Determine if your cluster uses a default RHCOS image or a custom RHCOS image from the AWS Marketplace image:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Obtain the current AWS region where the cluster is installed and set the value in an environment variable by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export REGION=$(oc get infrastructure cluster -o jsonpath='{.status.platformStatus.aws.region}')</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Obtain the current Amazon Machine Image (AMI) ID for your region and set the value in an environment variable by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export CURRENT_AMI=$(oc get machineset -n openshift-machine-api -o jsonpath='{.items[0].spec.template.spec.providerSpec.value.ami.id}')</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Obtain the product ID for your AMI and set the value in an environment variable by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export PRODUCT_ID=$(aws ec2 describe-images --image-ids "$CURRENT_AMI" --region "$REGION" \
+  --query 'Images[0].Name' --output text | \
+  grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')</codeblock>
+              <p><codeph>CURRENT_AMI</codeph> and <codeph>REGION</codeph> are environment variables you created in previous steps.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Display the contents of the <codeph>PRODUCT_ID</codeph> environment variable by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ echo $PRODUCT_ID</codeblock>
+              <ul>
+                <li>If the output for the <codeph>PRODUCT_ID</codeph> environment variable is empty, as shown in the following example, your cluster uses a standard OpenShift Container Platform image.
+<p><b>Example with empty output</b></p><codeblock outputclass="language-terminal"/></li>
+                <li>If the output for the <codeph>PRODUCT_ID</codeph> environment variable is not empty, as shown in the following example, your cluster uses an AWS Marketplace image.
+<p><b>Example with non-empty output</b></p><codeblock outputclass="language-terminal">59ead7de-2540-4653-a8b0-fa7926d5c845</codeblock></li>
+                <li>If the command returns an error, and you are unable to determine your cluster variant, contact Red Hat Support. If Red Hat Support determines that your cluster uses an AWS Marketplace image, you can set the <codeph>PRODUCT_ID</codeph> environment variable with the appropriate product ID from the following table.
+<codeblock outputclass="language-terminal">$ export PRODUCT_ID=&lt;Product_ID_from_table&gt;</codeblock><table><tgroup cols="2"><colspec colname="col_1" colwidth="50*"/><colspec colname="col_2" colwidth="50*"/><thead><row><entry>Variant</entry><entry>Product ID</entry></row></thead><tbody><row><entry><p><xref format="html" href="https://aws.amazon.com/marketplace/procurement/?productId=59ead7de-2540-4653-a8b0-fa7926d5c845" scope="external">OpenShift Container Platform on x86 - NA</xref></p></entry><entry><p><codeph>59ead7de-2540-4653-a8b0-fa7926d5c845</codeph></p></entry></row><row><entry><p><xref format="html" href="https://aws.amazon.com/marketplace/procurement?productId=963b36c3-de6f-48ed-b802-2b38b2a2cdeb" scope="external">OpenShift Kubernetes Engine on x86 - NA</xref></p></entry><entry><p><codeph>963b36c3-de6f-48ed-b802-2b38b2a2cdeb</codeph></p></entry></row><row><entry><p><xref format="html" href="https://aws.amazon.com/marketplace/procurement?productId=f5da01a6-d046-487c-9072-42fe53b1cad4" scope="external">OpenShift Platform Plus on x86 - NA</xref></p></entry><entry><p><codeph>f5da01a6-d046-487c-9072-42fe53b1cad4</codeph></p></entry></row><row><entry><p><xref format="html" href="https://aws.amazon.com/marketplace/procurement?productId=abc249f8-7440-45f7-a4b1-c026baff64c1" scope="external">OpenShift Container Platform on ARM - NA</xref></p></entry><entry><p><codeph>abc249f8-7440-45f7-a4b1-c026baff64c1</codeph></p></entry></row><row><entry><p><xref format="html" href="https://aws.amazon.com/marketplace/procurement?productId=d2d3ebcd-c1ca-43d8-bf0a-530433200f35" scope="external">OpenShift Kubernetes Engine on ARM - NA</xref></p></entry><entry><p><codeph>d2d3ebcd-c1ca-43d8-bf0a-530433200f35</codeph></p></entry></row><row><entry><p><xref format="html" href="https://aws.amazon.com/marketplace/procurement?productId=be6d3e94-c8dc-4a3e-9218-4b449b11f06f" scope="external">OpenShift Platform Plus on ARM - NA</xref></p></entry><entry><p><codeph>be6d3e94-c8dc-4a3e-9218-4b449b11f06f</codeph></p></entry></row><row><entry><p><xref format="html" href="https://aws.amazon.com/marketplace/procurement?productId=962791c7-3ae5-46d1-ba62-c7a5ebac54fd" scope="external">OpenShift Container Platform on x86 - EU, ME and Africa</xref></p></entry><entry><p><codeph>962791c7-3ae5-46d1-ba62-c7a5ebac54fd</codeph></p></entry></row><row><entry><p><xref format="html" href="https://aws.amazon.com/marketplace/procurement?productId=7026c8d7-392c-4010-b93c-f93f7bc5495f" scope="external">OpenShift Kubernetes Engine on x86 - EU, ME and Africa</xref></p></entry><entry><p><codeph>7026c8d7-392c-4010-b93c-f93f7bc5495f</codeph></p></entry></row><row><entry><p><xref format="html" href="https://aws.amazon.com/marketplace/procurement?productId=628c9df3-0254-4f91-bc1f-8619d1b8eaa8" scope="external">OpenShift Platform Plus on x86 - EU, ME and Africa</xref></p></entry><entry><p><codeph>628c9df3-0254-4f91-bc1f-8619d1b8eaa8</codeph></p></entry></row></tbody></tgroup></table></li>
+              </ul>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Determine the AMI for the new boot image by using one of the following steps, depending upon the type of image used in your cluster:
+</cmd>
+        <info>
+          <ul>
+            <li>For a cluster that uses a default RHCOS image, perform the following steps:
+<ol><li>Set an environment variable with your cluster architecture by running the following command:
+<codeblock outputclass="language-terminal">$ export ARCH=&lt;architecture_type&gt;</codeblock><p>Replace <codeph>&lt;architecture_type&gt;</codeph> with one of the following values:</p><div><ul><li>Specify <codeph>aarch64</codeph> for the AArch64 or ARM64 architecture.</li><li>Specify <codeph>ppc64le</codeph> for the IBM Power® (ppc64le) architecture.</li><li>Specify <codeph>s390x</codeph> for the IBM Z® and IBM® LinuxONE (s390x) architecture.</li><li>Specify <codeph>x86_64</codeph> for the x86_64 or AMD64 architecture.</li></ul></div><p>You can find the architecture as a label in any <codeph>MachineSet</codeph> object.</p><p><b>Example machine set with an architecture label</b></p><codeblock outputclass="language-terminal">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+metadata:
+  annotations:
+    capacity.cluster-autoscaler.kubernetes.io/labels: kubernetes.io/arch=amd64
+# ...</codeblock></li><li>Obtain the AMI for the new boot image and set an environment variable with the AMI by running the following command:
+<codeblock outputclass="language-terminal">$ export AMI_ID=$(openshift-install coreos print-stream-json | jq -r ".architectures.\"${ARCH}\".images.aws.regions.\"${REGION}\".image")</codeblock><p><codeph>ARCH</codeph> and <codeph>REGION</codeph> are environment variables you created in previous steps.</p></li><li>View the RHCOS version of the new boot image by running the following command:
+<codeblock outputclass="language-terminal">$ openshift-install coreos print-stream-json | jq -r ".architectures.\"${ARCH}\".images.aws.regions.\"${REGION}\".release"</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">9.6.20251212-1</codeblock><p>Make note of the RHCOS version for later use.</p></li></ol></li>
+            <li>For a cluster that uses a custom RHCOS image, perform the following steps:
+<ol><li>Obtain a list of valid AMI images by running the following command:
+<codeblock outputclass="language-terminal">$ aws ec2 describe-images --region "${REGION}" --filters "Name=name,Values=*${PRODUCT_ID}*" \
+  --query 'reverse(sort_by(Images, &amp;CreationDate))[].[CreationDate,ImageId,Name]' --output table</codeblock><p><codeph>REGION</codeph> and <codeph>PRODUCT_ID</codeph> are environment variables you created in previous steps.</p><p>This command returns the AMIs ordered by creation date, with the latest images first. The RHCOS version of each AMI is contained in the AMI name. Choose the latest image version available.</p><p>Make note of the Red Hat Enterprise Linux CoreOS (RHCOS) version for later use.</p></li><li>Set an environment variable with the AMI of the new boot image by running the following command:
+<codeblock outputclass="language-terminal">$ export AMI_ID=&lt;ami-value&gt;</codeblock></li></ol></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Update each of your compute machine sets to include the new boot image:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Obtain the name of your machine sets for use in the following step by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get machineset -n openshift-machine-api</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                                 DESIRED   CURRENT   READY   AVAILABLE   AGE
+rhhdrbk-b5564-4pcm9-worker-0         3         3         3       3           123m
+ci-ln-xj96skb-72292-48nm5-worker-d   1         1         1       1           27m</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Edit a machine set to update the <codeph>image</codeph> field in the <codeph>providerSpec</codeph> stanza to add your boot image by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc patch machineset &lt;machineset_name&gt; -n openshift-machine-api --type merge -p '{"spec":{"template":{"spec":{"providerSpec":{"value":{"ami":{"id":"'${AMI_ID}'"}}}}}}}'</codeblock>
+              <p>Replace <codeph>&lt;machineset_name&gt;</codeph> with the name of your machine set.</p>
+              <p><codeph>AMI_ID</codeph> is the environment variable you created in a previous step.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If boot image skew enforcement in your cluster is set to the manual mode, update the boot image version in the <codeph>MachineConfiguration</codeph> object as described in "Updating the boot image skew enforcement version."</cmd>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Scale up a machine set to check that the new node is using the new boot image:
+<ol><li>Increase the machine set replicas by one to trigger a new machine by running the following command:
+<codeblock outputclass="language-terminal">$ oc scale --replicas=&lt;count&gt; machineset &lt;machineset_name&gt; -n openshift-machine-api</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;count&gt;</codeph></dt><dd>Specifies the total number of replicas, including any existing replicas, that you want for this machine set.</dd></dlentry><dlentry><dt><codeph>&lt;machineset_name&gt;</codeph></dt><dd>Specifies the name of the machine set to scale.</dd></dlentry></dl></li><li>Optional: View the status of the machine set as it provisions by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machines.machine.openshift.io -n openshift-machine-api -w</codeblock><p>It can take several minutes for the machine set to achieve the <codeph>Running</codeph> state.</p></li><li>Verify that the new node has been created and is in the <codeph>Ready</codeph> state by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nodes</codeblock></li></ol></li>
+        <li>Verify that the new node is using the new boot image by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;new_node&gt; -- chroot /host cat /sysroot/.coreos-aleph-version.json</codeblock><p>Replace <codeph>&lt;new_node&gt;</codeph> with the name of your new node.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">{
+# ...
+    "ref": "docker://ostree-image-signed:oci-archive:/rhcos-9.6.20251212-1-ostree.x86_64.ociarchive",
+    "version": "9.6.20251212-1"
+}</codeblock><p>where:</p><dl><dlentry><dt><codeph>version</codeph></dt><dd>Specifies the boot image version.</dd></dlentry></dl></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nodes-edge-remote-workers-strategies">
+  <title>Remote worker node strategies</title>
+  <shortdesc>You can review the following information to understand how to mitigate problems associated with power or connection loss with remote worker nodes.</shortdesc>
+  <conbody>
+    <p>If you use remote worker nodes, consider which objects to use to run your applications.</p>
+    <p>You can use daemon sets or static pods based on the behavior you want if you experience network issues or power loss. In addition, you can use Kubernetes zones and tolerations to control or avoid pod evictions if the control plane cannot reach remote worker nodes.</p>
+    <dl id="nodes-edge-remote-workers-strategies-daemonsets">
+      <dlentry>
+        <dt>Daemon sets</dt>
+        <dd>
+          <p>Daemon sets are the best approach to managing pods on remote worker nodes for the following reasons:</p>
+          <div>
+            <ul>
+              <li>Daemon sets do not typically need rescheduling behavior. If a node disconnects from the cluster, pods on the node can continue to run. OpenShift Container Platform does not change the state of daemon set pods, and leaves the pods in the state they last reported. For example, if a daemon set pod is in the <codeph>Running</codeph> state, when a node stops communicating, the pod keeps running and is assumed to be running by OpenShift Container Platform.</li>
+              <li>Daemon set pods, by default, are created with <codeph>NoExecute</codeph> tolerations for the <codeph>node.kubernetes.io/unreachable</codeph> and <codeph>node.kubernetes.io/not-ready</codeph> taints with no <codeph>tolerationSeconds</codeph> value, as shown in the following example. These default values ensure that daemon set pods are never evicted if the control plane cannot reach a node.
+<p><b>Tolerations added to daemon set pods by default</b></p><codeblock outputclass="language-yaml">  tolerations:
+    - key: node.kubernetes.io/not-ready
+      operator: Exists
+      effect: NoExecute
+    - key: node.kubernetes.io/unreachable
+      operator: Exists
+      effect: NoExecute
+    - key: node.kubernetes.io/disk-pressure
+      operator: Exists
+      effect: NoSchedule
+    - key: node.kubernetes.io/memory-pressure
+      operator: Exists
+      effect: NoSchedule
+    - key: node.kubernetes.io/pid-pressure
+      operator: Exists
+      effect: NoSchedule
+    - key: node.kubernetes.io/unschedulable
+      operator: Exists
+      effect: NoSchedule</codeblock></li>
+              <li>Daemon sets can use labels to ensure that a workload runs on a matching worker node.</li>
+              <li>You can use an OpenShift Container Platform service endpoint to load balance daemon set pods.</li>
+            </ul>
+          </div>
+          <note type="note">
+            <p>Daemon sets do not schedule pods after a reboot of the node if OpenShift Container Platform cannot reach the node.</p>
+          </note>
+        </dd>
+      </dlentry>
+    </dl>
+    <dl id="nodes-edge-remote-workers-strategies-static">
+      <dlentry>
+        <dt>Static pods</dt>
+        <dd>
+          <p>If you want pods to restart if a node reboots, such as after a power loss, you might use "static pods". The kubelet on a node automatically restarts static pods as the node restarts.</p>
+          <note type="note">
+            <p>Static pods cannot use secrets and config maps.</p>
+          </note>
+        </dd>
+      </dlentry>
+    </dl>
+    <dl id="nodes-edge-remote-workers-strategies-zones">
+      <dlentry>
+        <dt>Kubernetes zones</dt>
+        <dd>
+          <p>"Kubernetes zones" can slow down the rate or, in some cases, completely stop pod evictions.</p>
+          <p>When the control plane cannot reach a node, the node controller, by default, applies <codeph>node.kubernetes.io/unreachable</codeph> taints and evicts pods at a rate of 0.1 nodes per second. However, in a cluster that uses Kubernetes zones, pod eviction behavior is altered.</p>
+          <p>If a zone is fully disrupted, where all nodes in the zone have a <codeph>False</codeph> or <codeph>Unknown</codeph> ready condition, the control plane does not apply the <codeph>node.kubernetes.io/unreachable</codeph> taint to the nodes in that zone.</p>
+          <p>For partially disrupted zones, where more than 55% of the nodes have a <codeph>False</codeph> or <codeph>Unknown</codeph> condition, the pod eviction rate is reduced to 0.01 nodes per second. Nodes in smaller clusters, with fewer than 50 nodes, are not tainted. Your cluster must have more than three zones for these behavior to take effect.</p>
+          <p>You assign a node to a specific zone by applying the <codeph>topology.kubernetes.io/region</codeph> label in the node specification.</p>
+          <p>
+            <b>Sample node labels for Kubernetes zones</b>
+          </p>
+          <codeblock outputclass="language-yaml">kind: Node
+apiVersion: v1
+metadata:
+  labels:
+    topology.kubernetes.io/region=east</codeblock>
+        </dd>
+      </dlentry>
+    </dl>
+    <dl id="nodes-edge-remote-workers-strategies-kubeconfig">
+      <dlentry>
+        <dt>Kubelet config objects</dt>
+        <dd>
+          <p>You can adjust the amount of time that the kubelet checks the state of each node.</p>
+          <p>To set the interval that affects the timing of when the on-premise node controller marks nodes with the <codeph>Unhealthy</codeph> or <codeph>Unreachable</codeph> condition, create a <codeph>KubeletConfig</codeph> object that contains the <codeph>node-status-update-frequency</codeph> and <codeph>node-status-report-frequency</codeph> parameters.</p>
+          <p>The kubelet on each node determines the node status as defined by the <codeph>node-status-update-frequency</codeph> setting and reports that status to the cluster based on the <codeph>node-status-report-frequency</codeph> setting. By default, the kubelet determines the pod status every 10 seconds and reports the status every minute. However, if the node state changes, the kubelet reports the change to the cluster immediately. OpenShift Container Platform uses the <codeph>node-status-report-frequency</codeph> setting only when the Node Lease feature gate is enabled, which is the default state in OpenShift Container Platform clusters. If the Node Lease feature gate is disabled, the node reports its status based on the <codeph>node-status-update-frequency</codeph> setting.</p>
+          <p>
+            <b>Example kubelet config</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: KubeletConfig
+metadata:
+  name: disable-cpu-units
+spec:
+  machineConfigPoolSelector:
+    matchLabels:
+      machineconfiguration.openshift.io/role: worker
+  kubeletConfig:
+    node-status-update-frequency:
+      - "10s"
+    node-status-report-frequency:
+      - "1m"</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>spec.machineConfigPoolSelector.matchLabels.machineconfiguration.openshift.io/role</codeph>
+                </dt>
+                <dd>Specifies the type of node type to which this <codeph>KubeletConfig</codeph> object applies by using the label from the <codeph>MachineConfig</codeph> object.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.kubeletConfig.node-status-update-frequency</codeph>
+                </dt>
+                <dd>Specifies the frequency that the kubelet checks the status of a node associated with this <codeph>MachineConfig</codeph> object. The default value is <codeph>10s</codeph>. If you change this default, the <codeph>node-status-report-frequency</codeph> value is changed to the same value.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.kubeletConfig.node-status-report-frequency</codeph>
+                </dt>
+                <dd>Specifies the frequency that the kubelet reports the status of a node associated with this <codeph>MachineConfig</codeph> object. The default value is <codeph>1m</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>The <codeph>node-status-update-frequency</codeph> parameter works with the <codeph>node-monitor-grace-period</codeph> parameter.</p>
+          <p>The <codeph>node-monitor-grace-period</codeph> parameter specifies how long OpenShift Container Platform waits after a node associated with a <codeph>MachineConfig</codeph> object is marked <codeph>Unhealthy</codeph> if the controller manager does not receive the node heartbeat. Workloads on the node continue to run after this time. If the remote worker node rejoins the cluster after <codeph>node-monitor-grace-period</codeph> expires, pods continue to run. New pods can be scheduled to that node. The <codeph>node-monitor-grace-period</codeph> interval is <codeph>40s</codeph>. The <codeph>node-status-update-frequency</codeph> value must be lower than the <codeph>node-monitor-grace-period</codeph> value.</p>
+          <note type="note">
+            <p>Modifying the <codeph>node-monitor-grace-period</codeph> parameter is not supported.</p>
+          </note>
+        </dd>
+      </dlentry>
+    </dl>
+    <dl id="nodes-edge-remote-workers-strategies-tolerations">
+      <dlentry>
+        <dt>Tolerations</dt>
+        <dd>
+          <p>You can use pod tolerations to mitigate the effects if the on-premise node controller adds a <codeph>node.kubernetes.io/unreachable</codeph> taint with a <codeph>NoExecute</codeph> effect to a node it cannot reach.</p>
+          <p>A taint with the <codeph>NoExecute</codeph> effect affects pods that are running on the node in the following ways:</p>
+          <ul>
+            <li>Pods that do not tolerate the taint are queued for eviction.</li>
+            <li>Pods that tolerate the taint without specifying a <codeph>tolerationSeconds</codeph> value in their toleration specification remain bound forever.</li>
+            <li>Pods that tolerate the taint with a specified <codeph>tolerationSeconds</codeph> value remain bound for the specified amount of time. After the time elapses, the pods are queued for eviction.
+<note type="note"><p>Unless tolerations are explicitly set, Kubernetes automatically adds a toleration for <codeph>node.kubernetes.io/not-ready</codeph> and <codeph>node.kubernetes.io/unreachable</codeph> with <codeph>tolerationSeconds=300</codeph>, meaning that pods remain bound for 5 minutes if either of these taints is detected.</p></note><p>You can delay or avoid pod eviction by configuring pods tolerations with the <codeph>NoExecute</codeph> effect for the <codeph>node.kubernetes.io/unreachable</codeph> and <codeph>node.kubernetes.io/not-ready</codeph> taints.</p><p><b>Example toleration in a pod spec</b></p><codeblock outputclass="language-yaml">...
+tolerations:
+- key: "node.kubernetes.io/unreachable"
+  operator: "Exists"
+  effect: "NoExecute"
+- key: "node.kubernetes.io/not-ready"
+  operator: "Exists"
+  effect: "NoExecute"
+  tolerationSeconds: 600
+...</codeblock><div><ul><li>In the first example, the <codeph>NoExecute</codeph> effect without <codeph>tolerationSeconds</codeph> lets pods remain forever if the control plane cannot reach the node.</li><li>In the second example, the <codeph>NoExecute</codeph> effect with <codeph>tolerationSeconds</codeph>: 600 lets pods remain for 10 minutes if the control plane marks the node as <codeph>Unhealthy</codeph>. You can specify your own <codeph>tolerationSeconds</codeph> value.</li></ul></div></li>
+          </ul>
+        </dd>
+      </dlentry>
+    </dl>
+    <dl id="nodes-edge-remote-workers-strategies-objects">
+      <dlentry>
+        <dt>Other types of OpenShift Container Platform objects</dt>
+        <dd>
+          <p>You can use replica sets, deployments, and replication controllers. The scheduler can reschedule these pods onto other nodes after the node is disconnected for five minutes. Rescheduling onto other nodes can be beneficial for some workloads, such as REST APIs, where an administrator can guarantee a specific number of pods are running and accessible.</p>
+          <note type="note">
+            <p>When working with remote worker nodes, rescheduling pods on different nodes might not be acceptable if remote worker nodes are intended to be reserved for specific functions.</p>
+          </note>
+          <p id="nodes-edge-remote-workers-strategies-statefulset">"Stateful sets" do not get restarted when there is an outage. The pods remain in the <codeph>terminating</codeph> state until the control plane can acknowledge that the pods are terminated.</p>
+          <p>To avoid scheduling a to a node that does not have access to the same type of persistent storage, OpenShift Container Platform cannot migrate pods that require persistent volumes to other zones in the case of network separation.</p>
+        </dd>
+      </dlentry>
+    </dl>
+  </conbody>
+  <related-links>
+    <link format="html" href="https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/" scope="external">
+      <linktext>Static pods</linktext>
+    </link>
+    <link format="html" href="https://kubernetes.io/docs/setup/best-practices/multiple-zones/" scope="external">
+      <linktext>Kubernetes zones</linktext>
+    </link>
+    <link format="html" href="https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/" scope="external">
+      <linktext>Stateful sets</linktext>
+    </link>
+  </related-links>
+</concept>

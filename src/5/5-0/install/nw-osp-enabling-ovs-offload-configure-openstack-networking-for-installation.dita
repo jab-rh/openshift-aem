@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-osp-enabling-ovs-offload_configure-openstack-networking-for-installation">
+  <title>Enabling OVS hardware offloading</title>
+  <shortdesc>For clusters that run on Red Hat OpenStack Platform (RHOSP), you can enable <xref format="html" href="https://www.openvswitch.org/" scope="external">Open vSwitch (OVS)</xref> hardware offloading.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed a cluster on RHOSP that is configured for single-root input/output virtualization (SR-IOV).</li>
+        <li>You installed the SR-IOV Network Operator on your cluster.</li>
+        <li>You created two <codeph>hw-offload</codeph> type virtual function (VF) interfaces on your cluster.</li>
+      </ul>
+      <note type="note">
+        <p>Application layer gateway flows are broken in OpenShift Container Platform version 4.10, 4.11, and 4.12. Also, you cannot offload the application layer gateway flow for OpenShift Container Platform version 4.13.</p>
+      </note>
+    </prereq>
+    <context>
+      <p>OVS is a multi-layer virtual switch that enables large-scale, multi-server network virtualization.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an <codeph>SriovNetworkNodePolicy</codeph> policy for the two <codeph>hw-offload</codeph> type VF interfaces that are on your cluster:
+</cmd>
+        <info>
+          <p>
+            <b>The first virtual function interface</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetworkNodePolicy
+metadata:
+  name: "hwoffload9"
+  namespace: openshift-sriov-network-operator
+spec:
+  deviceType: netdevice
+  isRdma: true
+  nicSelector:
+    pfNames:
+    - ens6
+  nodeSelector:
+    feature.node.kubernetes.io/network-sriov.capable: 'true'
+  numVfs: 1
+  priority: 99
+  resourceName: "hwoffload9"</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>kind</codeph>
+                </dt>
+                <dd>Specifies the <codeph>SriovNetworkNodePolicy</codeph> value.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.nicSelector.pfNames</codeph>
+                </dt>
+                <dd>Specifies the physical function (PF) name. Both interfaces must include PF names.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>
+            <b>The second virtual function interface</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetworkNodePolicy
+metadata:
+  name: "hwoffload10"
+  namespace: openshift-sriov-network-operator
+spec:
+  deviceType: netdevice
+  isRdma: true
+  nicSelector:
+    pfNames:
+    - ens5
+  nodeSelector:
+    feature.node.kubernetes.io/network-sriov.capable: 'true'
+  numVfs: 1
+  priority: 99
+  resourceName: "hwoffload10"</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>kind</codeph>
+                </dt>
+                <dd>Specifies the <codeph>SriovNetworkNodePolicy</codeph> value.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.nicSelector.pfNames</codeph>
+                </dt>
+                <dd>Specifies the physical function (PF) name. Both interfaces must include PF names.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create <codeph>NetworkAttachmentDefinition</codeph> resources for the two interfaces:
+</cmd>
+        <info>
+          <p>
+            <b>A <codeph>NetworkAttachmentDefinition</codeph> resource for the first interface</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  annotations:
+    k8s.v1.cni.cncf.io/resourceName: openshift.io/hwoffload9
+  name: hwoffload9
+  namespace: default
+spec:
+    config: '{ "cniVersion":"0.3.1", "name":"hwoffload9","type":"host-device","device":"ens6"
+    }'</codeblock>
+          <p>
+            <b>A <codeph>NetworkAttachmentDefinition</codeph> resource for the second interface</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  annotations:
+    k8s.v1.cni.cncf.io/resourceName: openshift.io/hwoffload10
+  name: hwoffload10
+  namespace: default
+spec:
+    config: '{ "cniVersion":"0.3.1", "name":"hwoffload10","type":"host-device","device":"ens5"
+    }'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Use the interfaces that you created with a pod. For example:
+</cmd>
+        <info>
+          <p>
+            <b>A pod that uses the two OVS offload interfaces</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: dpdk-testpmd
+  namespace: default
+  annotations:
+    irq-load-balancing.crio.io: disable
+    k8s.v1.cni.cncf.io/resourceName: openshift.io/hwoffload9
+    k8s.v1.cni.cncf.io/resourceName: openshift.io/hwoffload10
+spec:
+  restartPolicy: Never
+  containers:
+  - name: dpdk-testpmd
+    image: quay.io/krister/centos8_nfv-container-dpdk-testpmd:latest</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

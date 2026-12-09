@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-bm-hosts">
+  <title>Creating bare-metal hosts for the hosted cluster</title>
+  <shortdesc>A <i>bare-metal host</i> is an <codeph>openshift-machine-api</codeph> object that encompasses physical and logical details so that it can be identified by a Metal3 Operator. Those details are associated with other Assisted Service objects, known as <i>agents</i>.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Before you create the bare-metal host and destination nodes, you must have the destination machines ready.</li>
+        <li>You have installed a Red Hat Enterprise Linux CoreOS (RHCOS) compute machine on bare-metal infrastructure for use in the cluster.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a YAML file with the following information. For more information about what details to enter for the bare-metal host, see "Provisioning new hosts in a user-provisioned cluster by using the BMO".
+</cmd>
+        <info>
+          <p>Because you have at least one secret that holds the bare-metal host credentials, you need to create at least two objects for each compute node.</p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Secret
+metadata:
+  name: &lt;hosted_cluster_name&gt;-worker0-bmc-secret
+  namespace: &lt;hosted_cluster_namespace&gt;
+data:
+  password: YWRtaW4=
+  username: YWRtaW4=
+type: Opaque
+# ...
+apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: &lt;hosted_cluster_name&gt;-worker0
+  namespace: &lt;hosted_cluster_namespace&gt;
+  labels:
+    infraenvs.agent-install.openshift.io: &lt;hosted_cluster_name&gt;
+  annotations:
+    inspect.metal3.io: disabled
+    bmac.agent-install.openshift.io/hostname: &lt;hosted_cluster_name&gt;-worker0
+spec:
+  automatedCleaningMode: disabled
+  bmc:
+    disableCertificateVerification: true
+    address: redfish-virtualmedia://[192.168.126.1]:9000/redfish/v1/Systems/local/&lt;hosted_cluster_name&gt;-worker0
+    credentialsName: &lt;hosted_cluster_name&gt;-worker0-bmc-secret
+  bootMACAddress: aa:aa:aa:aa:02:11
+  online: true</codeblock>
+          <ul>
+            <li><codeph>metadata.name</codeph> specifies the name of your hosted cluster.</li>
+            <li><codeph>metadata.namespace</codeph> specifies the name of your hosted cluster namespace.</li>
+            <li><codeph>data.password</codeph> specifies the password of the baseboard management controller (BMC) in Base64 format.</li>
+            <li><codeph>data.username</codeph> specifies the user name of the BMC in Base64 format.</li>
+            <li><codeph>metadata.labels.infraenvs.agent-install.openshift.io</codeph> serves as the link between the Assisted Installer and the <codeph>BareMetalHost</codeph> objects.</li>
+            <li><codeph>metadata.annotations.bmac.agent-install.openshift.io/hostname</codeph> represents the node name that is adopted during deployment.</li>
+            <li><codeph>spec.automatedCleaningMode</codeph> prevents the node from being erased by the Metal3 Operator.</li>
+            <li><codeph>spec.bmc.disableCertificateVerification</codeph> is set to <codeph>true</codeph> to bypass certificate validation from the client.</li>
+            <li><codeph>spec.bmc.address</codeph> denotes the BMC address of the compute node.</li>
+            <li><codeph>spec.bmc.credentialsName</codeph> points to the secret where the user and password credentials are stored.</li>
+            <li><codeph>spec.bootMACAddress</codeph> indicates the interface MAC address that the node starts from.</li>
+            <li><codeph>spec.online</codeph> defines the state of the node after the <codeph>BareMetalHost</codeph> object is created.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Deploy the <codeph>BareMetalHost</codeph> object by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f 04-bmh.yaml</codeblock>
+          <p>During the process, the statuses of the bare-metal hosts change from <codeph>Registering</codeph> to <codeph>Provisioning</codeph> to <codeph>Provisioned</codeph>. The nodes start with the <codeph>LiveISO</codeph> of the agent and a default pod that is named <codeph>agent</codeph>. That agent is responsible for receiving instructions from the Assisted Service Operator to install the OpenShift Container Platform payload.</p>
+          <ul>
+            <li>This output indicates that the process is trying to reach the nodes:
+<p><b>Example output</b></p><codeblock outputclass="language-terminal">NAMESPACE         NAME             STATE         CONSUMER   ONLINE   ERROR   AGE
+clusters-hosted   hosted-worker0   registering              true             2s
+clusters-hosted   hosted-worker1   registering              true             2s
+clusters-hosted   hosted-worker2   registering              true             2s</codeblock></li>
+            <li>This output indicates that the nodes are starting:
+<p><b>Example output</b></p><codeblock outputclass="language-terminal">NAMESPACE         NAME             STATE          CONSUMER   ONLINE   ERROR   AGE
+clusters-hosted   hosted-worker0   provisioning              true             16s
+clusters-hosted   hosted-worker1   provisioning              true             16s
+clusters-hosted   hosted-worker2   provisioning              true             16s</codeblock></li>
+            <li>This output indicates that the nodes started successfully:
+<p><b>Example output</b></p><codeblock outputclass="language-terminal">NAMESPACE         NAME             STATE         CONSUMER   ONLINE   ERROR   AGE
+clusters-hosted   hosted-worker0   provisioned              true             67s
+clusters-hosted   hosted-worker1   provisioned              true             67s
+clusters-hosted   hosted-worker2   provisioned              true             67s</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>After the nodes start, notice the agents in the namespace, as shown in this example:
+</cmd>
+        <info>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAMESPACE         NAME                                   CLUSTER   APPROVED   ROLE          STAGE
+clusters-hosted   aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0411             true       auto-assign
+clusters-hosted   aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0412             true       auto-assign
+clusters-hosted   aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0413             true       auto-assign</codeblock>
+          <p>The agents represent nodes that are available for installation. To assign the nodes to a hosted cluster, scale up the node pool.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

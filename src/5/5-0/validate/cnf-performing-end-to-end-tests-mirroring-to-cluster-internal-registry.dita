@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-performing-end-to-end-tests-mirroring-to-cluster-internal-registry">
+  <title>Mirroring images to the cluster OpenShift image registry</title>
+  <shortdesc>To make container images locally available for your deployment, mirror them to the built-in OpenShift image registry. This integrated component runs as a standard workload on your OpenShift Container Platform cluster to ensure continuous access to required files.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Gain external access to the registry by exposing the registry with a route. You can do this task by running a command similar to the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch configs.imageregistry.operator.openshift.io/cluster --patch '{"spec":{"defaultRoute":true}}' --type=merge</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Fetch the registry endpoint by running a command similar to the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ REGISTRY=$(oc get route default-route -n openshift-image-registry --template='{{ .spec.host }}')</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a namespace for exposing the images by running a command similar to the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create ns cnftests</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Make the image stream available to all the namespaces used for tests. This is required to allow the tests namespaces to fetch the images from the <codeph>cnf-tests</codeph> image stream. Run commands similar to the following examples:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc policy add-role-to-user system:image-puller system:serviceaccount:cnf-features-testing:default --namespace=cnftests</codeblock>
+          <codeblock outputclass="language-terminal">$ oc policy add-role-to-user system:image-puller system:serviceaccount:performance-addon-operators-testing:default --namespace=cnftests</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Retrieve the docker secret name by running a command similar to the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ SECRET=$(oc -n cnftests get secret | grep builder-docker | awk {'print $1'}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Retrieve the docker auth token by running a command similar to the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ TOKEN=$(oc -n cnftests get secret $SECRET -o jsonpath="{.data['\.dockercfg']}" | base64 --decode | jq '.["image-registry.openshift-image-registry.svc:5000"].auth')</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>dockerauth.json</codeph> file, for example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-bash">$ echo "{\"auths\": { \"$REGISTRY\": { \"auth\": $TOKEN } }}" &gt; dockerauth.json</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Mirror the image by running a command similar to the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ podman run -v $(pwd)/:/kubeconfig:Z -e KUBECONFIG=/kubeconfig/kubeconfig \
+registry.redhat.io/openshift4/cnf-tests-rhel9:v5.0 \
+/usr/bin/mirror -registry $REGISTRY/cnftests |  oc image mirror --insecure=true \
+-a=$(pwd)/dockerauth.json -f -</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the tests by running a command similar to the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ podman run -v $(pwd)/:/kubeconfig:Z -e KUBECONFIG=/kubeconfig/kubeconfig \
+-e LATENCY_TEST_RUNTIME=&lt;time_in_seconds&gt; \
+-e IMAGE_REGISTRY=image-registry.openshift-image-registry.svc:5000/cnftests cnf-tests-local:latest /usr/bin/test-run.sh --ginkgo.v --ginkgo.timeout="24h"</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="preparing-the-provisioner-node-for-openshift-install_install-a-bare-metal-ipi-cluster">
+  <title>Preparing the provisioner node for OpenShift Container Platform installation</title>
+  <shortdesc>Begin to set up your environment for cluster installation by preparing the provisioner node.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Log in to the provisioner node via <codeph>ssh</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Create a non-root user (<codeph>kni</codeph>) and provide that user with <codeph>sudo</codeph> privileges:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># useradd kni</codeblock>
+          <codeblock outputclass="language-terminal"># passwd kni</codeblock>
+          <codeblock outputclass="language-terminal"># echo "kni ALL=(root) NOPASSWD:ALL" | tee -a /etc/sudoers.d/kni</codeblock>
+          <codeblock outputclass="language-terminal"># chmod 0440 /etc/sudoers.d/kni</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an <codeph>ssh</codeph> key for the new user:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># su - kni -c "ssh-keygen -t ed25519 -f /home/kni/.ssh/id_rsa -N ''"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Log in as the new user on the provisioner node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># su - kni</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Use Red Hat Subscription Manager to register the provisioner node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo subscription-manager register --username=&lt;user&gt; --password=&lt;pass&gt; --auto-attach</codeblock>
+          <codeblock outputclass="language-terminal">$ sudo subscription-manager repos --enable=rhel-9-for-&lt;architecture&gt;-appstream-rpms --enable=rhel-9-for-&lt;architecture&gt;-baseos-rpms</codeblock>
+          <note type="note">
+            <p>For more information about Red Hat Subscription Manager, see <xref format="html" href="https://docs.redhat.com/en/documentation/subscription_central/1-latest/html/getting_started_with_rhel_system_registration/basic-reg-rhel-cli" scope="external">Registering a RHEL system with command-line tools</xref>.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Install the following packages:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo dnf install -y libvirt qemu-kvm mkisofs python3-devel jq ipmitool</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Modify the user to add the <codeph>libvirt</codeph> group to the newly created user:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo usermod --append --groups libvirt &lt;user&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Restart <codeph>firewalld</codeph> and enable the <codeph>http</codeph> service:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo systemctl start firewalld</codeblock>
+          <codeblock outputclass="language-terminal">$ sudo firewall-cmd --zone=public --add-service=http --permanent</codeblock>
+          <codeblock outputclass="language-terminal">$ sudo firewall-cmd --reload</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Start the modular <codeph>libvirt</codeph> daemon sockets:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ for drv in qemu interface network nodedev nwfilter secret storage; do sudo systemctl start virt${drv}d{,-ro,-admin}.socket; done</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>default</codeph> storage pool and start it:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo virsh pool-define-as --name default --type dir --target /var/lib/libvirt/images</codeblock>
+          <codeblock outputclass="language-terminal">$ sudo virsh pool-start default</codeblock>
+          <codeblock outputclass="language-terminal">$ sudo virsh pool-autostart default</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>pull-secret.txt</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ vim pull-secret.txt</codeblock>
+          <p>In a web browser, navigate to <xref format="html" href="https://console.redhat.com/openshift/install/metal/installer-provisioned" scope="external">Install OpenShift on Bare Metal with installer-provisioned infrastructure</xref>. Click <b>Copy pull secret</b>. Paste the contents into the <codeph>pull-secret.txt</codeph> file and save the contents in the <codeph>kni</codeph> user’s home directory.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

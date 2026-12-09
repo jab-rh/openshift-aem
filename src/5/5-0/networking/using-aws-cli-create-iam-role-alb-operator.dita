@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="using-aws-cli-create-iam-role-alb-operator">
+  <title>Create an AWS IAM role by using the AWS CLI</title>
+  <shortdesc>To enable the AWS Load Balancer Operator to interact with subnets and VPCs, create an AWS IAM role by using the AWS CLI. This enables the Operator to access and manage the necessary network resources within the cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You must have access to the AWS Command Line Interface (<codeph>aws</codeph>).</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Generate a trust policy file by using your identity provider by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat &lt;&lt;EOF &gt; albo-operator-trust-policy.json
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Principal": {
+                "Federated": "&lt;oidc_arn&gt;"
+            },
+            "Action": "sts:AssumeRoleWithWebIdentity",
+            "Condition": {
+                "StringEquals": {
+                    "&lt;cluster_oidc_endpoint&gt;:sub": "system:serviceaccount:aws-load-balancer-operator:aws-load-balancer-operator-controller-manager"
+                }
+            }
+        }
+    ]
+}
+EOF</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;oidc_arn&gt;</codeph>
+              </dt>
+              <dd>Specifies the Amazon Resource Name (ARN) of the OIDC identity provider, such as <codeph>arn:aws:iam::777777777777:oidc-provider/rh-oidc.s3.us-east-1.amazonaws.com/28292va7ad7mr9r4he1fb09b14t59t4f</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>serviceaccount</codeph>
+              </dt>
+              <dd>Specifies the service account for the AWS Load Balancer Controller. An example of <codeph>&lt;cluster_oidc_endpoint&gt;</codeph> is <codeph>rh-oidc.s3.us-east-1.amazonaws.com/28292va7ad7mr9r4he1fb09b14t59t4f</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the IAM role with the generated trust policy by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws iam create-role --role-name albo-operator --assume-role-policy-document file://albo-operator-trust-policy.json</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">ROLE	arn:aws:iam::&lt;aws_account_number&gt;:role/albo-operator	2023-08-02T12:13:22Z <b outputclass="callout">①</b>
+ASSUMEROLEPOLICYDOCUMENT	2012-10-17
+STATEMENT	sts:AssumeRoleWithWebIdentity	Allow
+STRINGEQUALS	system:serviceaccount:aws-load-balancer-operator:aws-load-balancer-controller-manager
+PRINCIPAL	arn:aws:iam:&lt;aws_account_number&gt;:oidc-provider/&lt;cluster_oidc_endpoint&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;aws_account_number&gt;</codeph>
+              </dt>
+              <dd>Specifies the ARN of the created AWS IAM role for the AWS Load Balancer Operator, such as <codeph>arn:aws:iam::777777777777:role/albo-operator</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Download the permission policy for the AWS Load Balancer Operator by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -o albo-operator-permission-policy.json https://raw.githubusercontent.com/openshift/aws-load-balancer-operator/main/hack/operator-permission-policy.json</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Attach the permission policy for the AWS Load Balancer Controller to the IAM role by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws iam put-role-policy --role-name albo-operator --policy-name perms-policy-albo-operator --policy-document file://albo-operator-permission-policy.json</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

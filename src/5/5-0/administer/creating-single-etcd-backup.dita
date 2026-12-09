@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="creating-single-etcd-backup">
+  <title>Creating a single automated etcd backup</title>
+  <shortdesc>You can create a single automated etcd backup by applying an <codeph>EtcdBackup</codeph> custom resource (CR). Backup data is stored on either dynamically-provisioned or local storage.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have access to the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>If dynamically-provisioned storage is available, complete the following steps to create a single automated etcd backup:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a persistent volume claim (PVC) named <codeph>etcd-backup-pvc.yaml</codeph> with contents such as the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">kind: PersistentVolumeClaim
+apiVersion: v1
+metadata:
+  name: etcd-backup-pvc
+  namespace: openshift-etcd
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: &lt;storage_amount&gt;
+  volumeMode: Filesystem</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;storage_amount&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the amount of storage available to the PVC. Adjust this value for your requirements, such as <codeph>200Gi</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the PVC by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f etcd-backup-pvc.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the PVC was created by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get pvc</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME              STATUS    VOLUME   CAPACITY   ACCESS MODES   STORAGECLASS   AGE
+etcd-backup-pvc   Bound                                                       51s</codeblock>
+              <note type="note">
+                <p>Dynamic PVCs stay in the <codeph>Pending</codeph> state until they are mounted.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a CR file named <codeph>etcd-single-backup.yaml</codeph> with contents such as the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: EtcdBackup
+metadata:
+  name: etcd-single-backup
+  namespace: openshift-etcd
+spec:
+  pvcName: &lt;pvc_name&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;pvc_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the PVC to save the backup to. Adjust this value according to your environment, such as <codeph>etcd-backup-pvc</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the CR to start a single backup by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f etcd-single-backup.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If dynamically-provisioned storage is not available, complete the following steps to create a single automated etcd backup:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a <codeph>StorageClass</codeph> CR file named <codeph>etcd-backup-local-storage.yaml</codeph> with the following contents:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: etcd-backup-local-storage
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: Immediate</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>StorageClass</codeph> CR by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f etcd-backup-local-storage.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a PV named <codeph>etcd-backup-pv-fs.yaml</codeph> with contents such as the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: etcd-backup-pv-fs
+spec:
+  capacity:
+    storage: &lt;storage_amount&gt;
+  volumeMode: Filesystem
+  accessModes:
+  - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: etcd-backup-local-storage
+  local:
+    path: /mnt
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+      - key: kubernetes.io/hostname
+         operator: In
+         values:
+         - &lt;node_name&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;storage_amount&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the amount of storage available to the PV. Adjust this value for your requirements, such as <codeph>100Gi</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;node_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the control plane node to attach this PV to. Replace with the actual node name.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the PV was created by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get pv</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                    CAPACITY   ACCESS MODES   RECLAIM POLICY   STATUS      CLAIM   STORAGECLASS                REASON   AGE
+etcd-backup-pv-fs       100Gi      RWO            Retain           Available           etcd-backup-local-storage            10s</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a PVC named <codeph>etcd-backup-pvc.yaml</codeph> with contents such as the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">kind: PersistentVolumeClaim
+apiVersion: v1
+metadata:
+  name: etcd-backup-pvc
+  namespace: openshift-etcd
+spec:
+  accessModes:
+  - ReadWriteOnce
+  volumeMode: Filesystem
+  resources:
+    requests:
+      storage: &lt;storage_amount&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;storage_amount&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the amount of storage available to the PVC. Adjust this value for your requirements, such as <codeph>10Gi</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the PVC by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f etcd-backup-pvc.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a CR file named <codeph>etcd-single-backup.yaml</codeph> with contents such as the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: EtcdBackup
+metadata:
+  name: etcd-single-backup
+  namespace: openshift-etcd
+spec:
+  pvcName: &lt;pvc_name&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;pvc_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the PVC to save the backup to. Adjust this value according to your environment, such as <codeph>etcd-backup-pvc</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the CR to start a single backup by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f etcd-single-backup.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

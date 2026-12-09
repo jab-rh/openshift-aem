@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-coordinating-reboots-for-config-changes">
+  <title>Coordinating reboots for configuration changes</title>
+  <shortdesc>You can use Topology Aware Lifecycle Manager (TALM) to coordinate reboots across a fleet of spoke clusters when configuration changes require a reboot, such as deferred tuning changes.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in to the hub cluster as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have deployed and configured TALM.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>TALM reboots all nodes in the targeted <codeph>MachineConfigPool</codeph> on the selected clusters when the reboot policy is applied.</p>
+      <p>Instead of rebooting nodes after each individual change, you can apply all configuration updates through policies and then trigger a single, coordinated reboot.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Generate the configuration policies by creating a <codeph>PolicyGenerator</codeph> custom resource (CR). You can use the following sample manifest:
+</cmd>
+        <info>
+          <ul>
+            <li>
+              <codeph>out/argocd/example/acmpolicygenerator/ran-example-reboot.yaml</codeph>
+            </li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the <codeph>policyDefaults.placement.labelSelector</codeph> field in the <codeph>PolicyGenerator</codeph> CR to target the clusters that you want to reboot. Modify other fields as necessary for your use case.
+</cmd>
+        <info>
+          <p>If you are coordinating a reboot to apply a deferred tuning change, ensure the <codeph>MachineConfigPool</codeph> in the reboot policy matches the value specified in the <codeph>spec.recommend</codeph> field in the <codeph>Tuned</codeph> object.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>PolicyGenerator</codeph> CR to generate and apply the configuration policies. For detailed steps, see "Customizing a managed cluster with PolicyGenerator CRs".</cmd>
+      </step>
+      <step>
+        <cmd>After ArgoCD completes syncing the policies, create and apply the <codeph>ClusterGroupUpgrade</codeph> (CGU) CR.
+</cmd>
+        <info>
+          <p>
+            <b>Example CGU custom resource configuration</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: reboot
+  namespace: default
+spec:
+  clusterLabelSelectors:
+  - matchLabels:
+# ...
+  enable: true
+  managedPolicies:
+  - example-reboot
+  remediationStrategy:
+    timeout: 300
+    maxConcurrency: 10
+# ...</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>matchLabels</codeph>
+                </dt>
+                <dd>Configure the labels that match the clusters you want to reboot.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>managedPolicies</codeph>
+                </dt>
+                <dd>Add all required configuration policies before the reboot policy. TALM applies the configuration changes as specified in the policies, in the order they are listed.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>timeout</codeph>
+                </dt>
+                <dd>Specify the timeout in seconds for the entire upgrade across all selected clusters. Set this field by considering the worst-case scenario.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>After you apply the CGU custom resource, TALM rolls out the configuration policies in order. Once all policies are compliant, it applies the reboot policy and triggers a reboot of all nodes in the specified <codeph>MachineConfigPool</codeph>.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Monitor the CGU rollout status.
+<p>You can monitor the rollout of the CGU custom resource on the hub by checking the status. Verify the successful rollout of the reboot by running the following command:</p><codeblock outputclass="language-terminal">oc get cgu -A</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAMESPACE   NAME     AGE   STATE       DETAILS
+default     reboot   1d    Completed   All clusters are compliant with all the managed policies</codeblock></li>
+        <li>Verify successful reboot on a specific node.
+<p>To confirm that the reboot was successful on a specific node, check the status of the <codeph>MachineConfigPool</codeph> (MCP) for the node by running the following command:</p><codeblock outputclass="language-terminal">oc get mcp master</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME     CONFIG                                             UPDATED   UPDATING   DEGRADED   MACHINECOUNT   READYMACHINECOUNT   UPDATEDMACHINECOUNT   DEGRADEDMACHINECOUNT   AGE
+master   rendered-master-be5785c3b98eb7a1ec902fef2b81e865   True      False      False      3              3                   3                     0                      72d</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

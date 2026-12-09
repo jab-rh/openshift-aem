@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="olm-accessing-images-private-registries">
+  <title>Accessing images for Operators from private registries</title>
+  <shortdesc>To install Operators from private registries by using Operator Lifecycle Manager (OLM) in OpenShift Container Platform, you can create pull secrets and reference them from catalog sources.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have at least one of the following hosted in a private registry:
+<ul><li>An index image or catalog image.</li><li>An Operator bundle image.</li><li>An Operator or Operand image.</li></ul></li>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>If certain images relevant to Operators managed by Operator Lifecycle Manager (OLM) are hosted in an authenticated container image registry, also known as a private registry, OLM and the software catalog are unable to pull the images by default. To enable access, you can create a pull secret that contains the authentication credentials for the registry. By referencing one or more pull secrets in a catalog source, OLM can handle placing the secrets in the Operator and catalog namespace to allow installation.</p>
+      <p>Other images required by an Operator or its Operands might require access to private registries as well. OLM does not handle placing the secrets in target tenant namespaces for this scenario, but authentication credentials can be added to the global cluster pull secret or individual namespace service accounts to enable the required access.</p>
+      <p>The following types of images should be considered when determining whether Operators managed by OLM have appropriate pull access:</p>
+      <dl>
+        <dlentry>
+          <dt>Index images</dt>
+          <dd>A <codeph>CatalogSource</codeph> object can reference an index image, which use the Operator bundle format and are catalog sources packaged as container images hosted in images registries. If an index image is hosted in a private registry, a secret can be used to enable pull access.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Bundle images</dt>
+          <dd>Operator bundle images are metadata and manifests packaged as container images that represent a unique version of an Operator. If any bundle images referenced in a catalog source are hosted in one or more private registries, a secret can be used to enable pull access.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Operator and Operand images</dt>
+          <dd>
+            <p>If an Operator installed from a catalog source uses a private image, either for the Operator image itself or one of the Operand images it watches, the Operator will fail to install because the deployment will not have access to the required registry authentication. Referencing secrets in a catalog source does not enable OLM to place the secrets in target tenant namespaces in which Operands are installed.</p>
+            <p>Instead, the authentication details can be added to the global cluster pull secret in the <codeph>openshift-config</codeph> namespace, which provides access to all namespaces on the cluster. Alternatively, if providing access to the entire cluster is not permissible, the pull secret can be added to the <codeph>default</codeph> service accounts of the target tenant namespaces.</p>
+          </dd>
+        </dlentry>
+      </dl>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a secret for each required private registry.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Log in to the private registry to create or update your registry credentials file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ podman login &lt;registry&gt;:&lt;port&gt;</codeblock>
+              <note type="note">
+                <p>The file path of your registry credentials can be different depending on the container tool used to log in to the registry. For the <codeph>podman</codeph> CLI, the default location is <codeph>${XDG_RUNTIME_DIR}/containers/auth.json</codeph>. For the <codeph>docker</codeph> CLI, the default location is <codeph>/root/.docker/config.json</codeph>.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>It is recommended to include credentials for only one registry per secret, and manage credentials for multiple registries in separate secrets. Multiple secrets can be included in a <codeph>CatalogSource</codeph> object in later steps, and OpenShift Container Platform will merge the secrets into a single virtual credentials file for use during an image pull.
+</cmd>
+            <info>
+              <p>A registry credentials file can, by default, store details for more than one registry or for multiple repositories in one registry. Verify the current contents of your file. For example:</p>
+              <p>
+                <b>File storing credentials for multiple registries</b>
+              </p>
+              <codeblock outputclass="language-json">{
+    "auths": {
+        "registry.redhat.io": {
+            "auth": "FrNHNydQXdzclNqdg=="
+        },
+        "quay.io": {
+            "auth": "fegdsRib21iMQ=="
+        },
+        "https://quay.io/my-namespace/my-user/my-image": {
+            "auth": "eWfjwsDdfsa221=="
+        },
+        "https://quay.io/my-namespace/my-user": {
+            "auth": "feFweDdscw34rR=="
+        },
+        "https://quay.io/my-namespace": {
+            "auth": "frwEews4fescyq=="
+        }
+    }
+}</codeblock>
+              <p>Because this file is used to create secrets in later steps, ensure that you are storing details for only one registry per file. This can be accomplished by using either of the following methods:</p>
+              <div>
+                <ul>
+                  <li>Use the <codeph>podman logout &lt;registry&gt;</codeph> command to remove credentials for additional registries until only the one registry you want remains.</li>
+                  <li>Edit your registry credentials file and separate the registry details to be stored in multiple files. For example:
+<p><b>File storing credentials for one registry</b></p><codeblock outputclass="language-json">{
+        "auths": {
+                "registry.redhat.io": {
+                        "auth": "FrNHNydQXdzclNqdg=="
+                }
+        }
+}</codeblock><p><b>File storing credentials for another registry</b></p><codeblock outputclass="language-json">{
+        "auths": {
+                "quay.io": {
+                        "auth": "Xd2lhdsbnRib21iMQ=="
+                }
+        }
+}</codeblock></li>
+                </ul>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a secret in the <codeph>openshift-marketplace</codeph> namespace that contains the authentication credentials for a private registry:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create secret generic &lt;secret_name&gt; \
+    -n openshift-marketplace \
+    --from-file=.dockerconfigjson=&lt;path/to/registry/credentials&gt; \
+    --type=kubernetes.io/dockerconfigjson</codeblock>
+              <p>Repeat this step to create additional secrets for any other required private registries, updating the <codeph>--from-file</codeph> flag to specify another registry credentials file path.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create or update an existing <codeph>CatalogSource</codeph> object to reference one or more secrets:
+</cmd>
+        <info>
+          <div>
+            <codeblock outputclass="language-yaml">apiVersion: operators.coreos.com/v1alpha1
+kind: CatalogSource
+metadata:
+  name: my-operator-catalog
+  namespace: openshift-marketplace
+spec:
+  sourceType: grpc
+  secrets:
+  - "&lt;secret_name_1&gt;"
+  - "&lt;secret_name_2&gt;"
+  grpcPodConfig:
+    securityContextConfig: &lt;security_mode&gt;
+  image: &lt;registry&gt;:&lt;port&gt;/&lt;namespace&gt;/&lt;image&gt;:&lt;tag&gt;
+  displayName: My Operator Catalog
+  publisher: &lt;publisher_name&gt;
+  updateStrategy:
+    registryPoll:
+      interval: 30m</codeblock>
+            <p>+
+where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>spec.secrets</codeph>
+                </dt>
+                <dd>Specifies required secrets. Add a <codeph>spec.secrets</codeph> section and specify any required secrets.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.grpcPodConfig.securityContextConfig</codeph>
+                </dt>
+                <dd>
+                  <p>Specifies the security context value. Set to <codeph>legacy</codeph> or <codeph>restricted</codeph>. If the field is not set, the default value is <codeph>legacy</codeph>. In a future OpenShift Container Platform release, it is planned that the default value will be <codeph>restricted</codeph>.</p>
+                  <note type="note">
+                    <p>If your catalog cannot run with <codeph>restricted</codeph> permissions, it is recommended that you manually set this field to <codeph>legacy</codeph>.</p>
+                  </note>
+                </dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>If any Operator or Operand images that are referenced by a subscribed Operator require access to a private registry, you can either provide access to all namespaces in the cluster, or individual target tenant namespaces.
+</cmd>
+        <info>
+          <ul>
+            <li>To provide access to all namespaces in the cluster, add authentication details to the global cluster pull secret in the <codeph>openshift-config</codeph> namespace.
+<note type="warning"><p>Cluster resources must adjust to the new global pull secret, which can temporarily limit the usability of the cluster.</p></note><ol><li>Extract the <codeph>.dockerconfigjson</codeph> file from the global pull secret:
+<codeblock outputclass="language-terminal">$ oc extract secret/pull-secret -n openshift-config --confirm</codeblock></li><li>Update the <codeph>.dockerconfigjson</codeph> file with your authentication credentials for the required private registry or registries and save it as a new file:
+<codeblock outputclass="language-terminal">$ cat .dockerconfigjson | \
+    jq --compact-output '.auths["&lt;registry&gt;:&lt;port&gt;/&lt;namespace&gt;/"] |= . + {"auth":"&lt;token&gt;"}' \
+    &gt; new_dockerconfigjson</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;registry&gt;:&lt;port&gt;/&lt;namespace&gt;</codeph></dt><dd>Specifies the private registry details.</dd></dlentry><dlentry><dt><codeph>&lt;token&gt;</codeph></dt><dd>Specifies your authentication credentials.</dd></dlentry></dl></li><li>Update the global pull secret with the new file:
+<codeblock outputclass="language-terminal">$ oc set data secret/pull-secret -n openshift-config \
+    --from-file=.dockerconfigjson=new_dockerconfigjson</codeblock></li></ol></li>
+            <li>To update an individual namespace, add a pull secret to the service account for the Operator that requires access in the target tenant namespace.
+<ol><li>Recreate the secret that you created for the <codeph>openshift-marketplace</codeph> in the tenant namespace:
+<codeblock outputclass="language-terminal">$ oc create secret generic &lt;secret_name&gt; \
+    -n &lt;tenant_namespace&gt; \
+    --from-file=.dockerconfigjson=&lt;path/to/registry/credentials&gt; \
+    --type=kubernetes.io/dockerconfigjson</codeblock></li><li>Verify the name of the service account for the Operator by searching the tenant namespace:
+<div><codeblock outputclass="language-terminal">$ oc get sa -n &lt;tenant_namespace&gt;</codeblock><p>+</p><note type="note"><p>If the Operator was installed in an individual namespace, search that namespace. If the Operator was installed for all namespaces, search the <codeph>openshift-operators</codeph> namespace.</p></note></div><div><codeblock outputclass="language-terminal">NAME            SECRETS   AGE
+builder         2         6m1s
+default         2         6m1s
+deployer        2         6m1s
+etcd-operator   2         5m18s</codeblock></div></li><li>Link the secret to the service account for the Operator:
+<codeblock outputclass="language-terminal">$ oc secrets link &lt;operator_sa&gt; \
+    -n &lt;tenant_namespace&gt; \
+     &lt;secret_name&gt; \
+    --for=pull</codeblock></li></ol></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

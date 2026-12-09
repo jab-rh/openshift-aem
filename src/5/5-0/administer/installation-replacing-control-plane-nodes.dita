@@ -1,0 +1,361 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-replacing-control-plane-nodes">
+  <title>Replacing control plane nodes in a two-node OpenShift Container Platform cluster with fencing</title>
+  <shortdesc>You can replace a failed control plane node in a two-node OpenShift Container Platform cluster. The replacement node must use the same host name and IP address as the failed node.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have a functioning survivor control plane node.</li>
+        <li>You have verified that either the machine is not running or the node is not ready.</li>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You know the host name and IP address of the failed node.</li>
+      </ul>
+      <note type="note">
+        <p>Do an etcd backup before proceeding to ensure that you can restore the cluster if any issues occur.</p>
+      </note>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Check the quorum state by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo pcs quorum status</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Quorum information
+------------------
+Date:             Fri Oct  3 14:15:31 2025
+Quorum provider:  corosync_votequorum
+Nodes:            2
+Node ID:          1
+Ring ID:          1.16
+Quorate:          Yes
+
+Votequorum information
+----------------------
+Expected votes:   2
+Highest expected: 2
+Total votes:      2
+Quorum:           1
+Flags:            2Node Quorate WaitForAll
+
+Membership information
+----------------------
+    Nodeid      Votes    Qdevice Name
+         1          1         NR master-0 (local)
+         2          1         NR master-1</codeblock>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>If quorum is lost and one control plane node is still running, restore quorum manually on the survivor node by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ sudo pcs quorum unblock</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If only one node failed, verify that etcd is running on the survivor node by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ sudo pcs resource status etcd</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If etcd is not running, restart etcd by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ sudo pcs resource cleanup etcd</codeblock>
+              <p>If etcd still does not start, force it manually on the survivor node, skipping fencing:</p>
+              <note type="important">
+                <p>Before running this commands, ensure that the node being replaced is inaccessible. Otherwise, you risk etcd corruption.</p>
+              </note>
+              <codeblock outputclass="language-terminal">$ sudo pcs resource debug-stop etcd</codeblock>
+              <codeblock outputclass="language-terminal">$ sudo OCF_RESKEY_CRM_meta_notify_start_resource='etcd' pcs resource debug-start etcd</codeblock>
+              <p>After recovery, etcd must be running successfully on the survivor node.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Delete etcd secrets for the failed node by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc project openshift-etcd</codeblock>
+          <codeblock outputclass="language-terminal">$ oc delete secret etcd-peer-&lt;node_name&gt;</codeblock>
+          <codeblock outputclass="language-terminal">$ oc delete secret etcd-serving-&lt;node_name&gt;</codeblock>
+          <codeblock outputclass="language-terminal">$ oc delete secret etcd-serving-metrics-&lt;node_name&gt;</codeblock>
+          <note type="note">
+            <p>To replace the failed node, you must delete its etcd secrets first. When etcd is running, it might take some time for the API server to respond to these commands.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Delete resources for the failed node:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>If you have the <codeph>BareMetalHost</codeph> (BMH) objects, list them to identify the host you are replacing by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get bmh -n openshift-machine-api</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete the BMH object for the failed node by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete bmh/&lt;bmh_name&gt; -n openshift-machine-api</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>List the <codeph>Machine</codeph> objects to identify the object that maps to the node that you are replacing by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get machines.machine.openshift.io -n openshift-machine-api</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Get the label with the machine hash value from the <codeph>Machine</codeph> object by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get machines.machine.openshift.io/&lt;machine_name&gt; -n openshift-machine-api \
+  -o jsonpath='Machine hash label: {.metadata.labels.machine\.openshift\.io/cluster-api-cluster}{"\n"}'</codeblock>
+              <p>Replace <codeph>&lt;machine_name&gt;</codeph> with the name of a <codeph>Machine</codeph> object in your cluster. For example, <codeph>ostest-bfs7w-ctrlplane-0</codeph>.</p>
+              <p>You need this label to provision a new <codeph>Machine</codeph> object.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Delete the <codeph>Machine</codeph> object for the failed node by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete machines.machine.openshift.io/&lt;machine_name&gt;-&lt;failed nodename&gt; -n openshift-machine-api</codeblock>
+              <note type="note">
+                <p>The node object is deleted automatically after deleting the <codeph>Machine</codeph> object.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Recreate the failed host by using the same name and IP address:
+</cmd>
+        <info>
+          <note type="important">
+            <p>You must perform this step only if you are using installer-provisioned infrastructure or the Machine API to create the original node.
+For information about replacing a failed bare-metal control plane node, see "Replacing an unhealthy etcd member on bare metal".</p>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Remove the BMH and <codeph>Machine</codeph> objects. The machine controller automatically deletes the node object.</cmd>
+          </substep>
+          <substep>
+            <cmd>Provision a new machine by using the following sample configuration:
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>Machine</codeph> object configuration</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: Machine
+metadata:
+  annotations:
+    metal3.io/BareMetalHost: openshift-machine-api/{bmh_name}
+  finalizers:
+  - machine.machine.openshift.io
+  labels:
+    machine.openshift.io/cluster-api-cluster: {machine_hash_label}
+    machine.openshift.io/cluster-api-machine-role: master
+    machine.openshift.io/cluster-api-machine-type: master
+  name: {machine_name}
+  namespace: openshift-machine-api
+spec:
+  authoritativeAPI: MachineAPI
+  metadata: {}
+  providerSpec:
+    value:
+      apiVersion: baremetal.cluster.k8s.io/v1alpha1
+      customDeploy:
+        method: install_coreos
+      hostSelector: {}
+      image:
+        checksum: ""
+        url: ""
+      kind: BareMetalMachineProviderSpec
+      metadata:
+        creationTimestamp: null
+      userData:
+        name: master-user-data-managed</codeblock>
+              <ul>
+                <li><codeph>metadata.annotations.metal3.io/BareMetalHost</codeph>: Replace <codeph>{bmh_name}</codeph> with the name of the BMH object that is associated with the host that you are replacing.</li>
+                <li><codeph>labels.machine.openshift.io/cluster-api-cluster</codeph>: Replace <codeph>{machine_hash_label}</codeph> with the label that you fetched from the machine you deleted.</li>
+                <li><codeph>metadata.name</codeph>: Replace <codeph>{machine_name}</codeph> with the name of the machine you deleted.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the new BMH object and the secret to store the BMC credentials by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">cat &lt;&lt;EOF | oc apply -f -
+apiVersion: v1
+kind: Secret
+metadata:
+  name: &lt;secret_name&gt;
+  namespace: openshift-machine-api
+data:
+  password: &lt;password&gt;
+  username: &lt;username&gt;
+type: Opaque
+---
+apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: {bmh_name}
+  namespace: openshift-machine-api
+spec:
+  automatedCleaningMode: disabled
+  bmc:
+    address: &lt;redfish_url&gt;/{uuid}
+    credentialsName: &lt;name&gt;
+    disableCertificateVerification: true
+  bootMACAddress: {boot_mac_address}
+  bootMode: UEFI
+  externallyProvisioned: false
+  online: true
+  rootDeviceHints:
+    deviceName: /dev/disk/by-id/scsi-&lt;serial_number&gt;
+  userData:
+    name: master-user-data-managed
+    namespace: openshift-machine-api
+EOF</codeblock>
+              <ul>
+                <li><codeph>metadata.name</codeph>: Specify the name of the secret.</li>
+                <li><codeph>metadata.name</codeph>: Replace <codeph>{bmh_name}</codeph> with the name of the BMH object that you deleted.</li>
+                <li><codeph>bmc.address</codeph>: Replace <codeph>{uuid}</codeph> with the UUID of the node that you created.</li>
+                <li><codeph>bmc.credentialsName</codeph>: Replace <codeph>name</codeph> with the name of the secret that you created.</li>
+                <li><codeph>bootMACAddress</codeph>: Specify the MAC address of the provisioning network interface. This is the MAC address the node uses to identify itself when communicating with Ironic during provisioning.</li>
+              </ul>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Verify that the new node has reached the <codeph>Provisioned</codeph> state by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get bmh -o wide</codeblock>
+          <p>The value of the <codeph>STATUS</codeph> column in the output of this command must be <codeph>Provisioned</codeph>.</p>
+          <note type="note">
+            <p>The provisioning process can take 10 to 20 minutes to complete.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that both control plane nodes are in the <codeph>Ready</codeph> state by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes</codeblock>
+          <p>The value of the <codeph>STATUS</codeph> column in the output of this command must be <codeph>Ready</codeph> for both nodes.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>detached</codeph> annotation to the BMH object to prevent the Machine API from managing it by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc annotate bmh &lt;bmh_name&gt; -n openshift-machine-api baremetalhost.metal3.io/detached='' --overwrite</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Rejoin the replacement node to the pacemaker cluster by running the following commands:
+</cmd>
+        <info>
+          <note type="note">
+            <p>Run the following commands on the survivor control plane node and not on the node being replaced.</p>
+          </note>
+          <codeblock outputclass="language-terminal">$ sudo pcs cluster node remove &lt;node_name&gt;</codeblock>
+          <codeblock outputclass="language-terminal">$ sudo pcs cluster node add &lt;node_name&gt; addr=&lt;node_ip&gt; --start --enable</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the fencing secret so that STONITH can fence the new node. You must update the secret if the replacement node has a different BMC system UUID than the failed node.
+</cmd>
+        <info>
+          <note type="note">
+            <ul>
+              <li>Do not update the STONITH resource directly with the command <codeph>pcs stonith update</codeph>. The cluster etcd Operator manages STONITH configuration and overwrites manual changes.</li>
+              <li>For clusters using MAC-based fencing credentials, run <codeph>update-fencing-credentials.sh</codeph> from a TNF control-plane node. The script locates the existing secret by hostname, MAC hash, or the existing STONITH address, then updates the secret and STONITH configuration.</li>
+            </ul>
+          </note>
+          <p>The fencing secret contains a Redfish URL in its <codeph>address</codeph> field. If the replacement node has a new BMC system UUID, the URL still points to the old UUID and STONITH cannot fence the new node.</p>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Verify the new BMC system UUID by querying the Redfish API:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ curl -k https://&lt;bmc_address&gt;/redfish/v1/Systems/ -u &lt;username&gt;:&lt;password&gt;</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-json">{
+  "Members": [
+    {"@odata.id": "/redfish/v1/Systems/&lt;new_uuid&gt;"}
+  ]
+}</codeblock>
+              <p>The UUID is the last path segment of the <codeph>@odata.id</codeph> value under <codeph>Members</codeph>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Update the fencing secret for the replacement node by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create secret generic fencing-credentials-&lt;node_name&gt; \
+  --namespace openshift-etcd \
+  --from-literal=address='redfish+https://&lt;bmc_address&gt;:&lt;port&gt;/redfish/v1/Systems/&lt;new_uuid&gt;' \
+  --from-literal=username='&lt;username&gt;' \
+  --from-literal=password='&lt;password&gt;' \
+  --from-literal=certificateVerification='&lt;Disabled_or_Enabled&gt;' \
+  --dry-run=client -o yaml | oc apply -f -</codeblock>
+              <p>where:</p>
+              <ul>
+                <li>Replace <codeph>&lt;node_name&gt;</codeph> with the hostname of the replacement node as it appears in <codeph>oc get nodes</codeph> command.</li>
+                <li>Replace <codeph>&lt;bmc_address&gt;</codeph> and <codeph>&lt;port&gt;</codeph> with the BMC IP address and port.</li>
+                <li>Replace <codeph>&lt;new_uuid&gt;</codeph> with the new BMC system UUID.</li>
+                <li>Replace <codeph>&lt;username&gt;</codeph> and <codeph>&lt;password&gt;</codeph> with the BMC credentials.</li>
+                <li>Replace <codeph>&lt;Disabled_or_Enabled&gt;</codeph> with <codeph>Disabled</codeph> to skip certificate validation and match <codeph>disableCertificateVerification: true</codeph> on the BMH object or <codeph>Enabled</codeph> if your BMC has a valid TLS certificate.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the secret is updated successfully by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get secret fencing-credentials-&lt;node_name&gt; -n openshift-etcd \
+  -o jsonpath='{.data.address}' | base64 -d</codeblock>
+              <p>Confirm the output contains the new BMC system UUID.</p>
+              <note type="note">
+                <p>All four keys must be present because the cluster etcd Operator rejects secrets with missing keys.</p>
+                <p>Do not use the <codeph>update-fencing-credentials.sh</codeph> script in this step. The script requires a healthy STONITH device, which is unavailable until the fencing setup completes. Only use this script for subsequent rotations after the cluster is fully operational.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Delete stale jobs for the failed node by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc project openshift-etcd</codeblock>
+          <codeblock outputclass="language-terminal">$ oc delete job tnf-auth-job-&lt;node_name&gt;</codeblock>
+          <codeblock outputclass="language-terminal">$ oc delete job tnf-after-setup-job-&lt;node_name&gt;</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>For information about verifying that both control plane nodes and etcd are operating correctly, see "Verifying etcd health in a two-node OpenShift cluster with fencing".</p>
+    </result>
+  </taskbody>
+</task>

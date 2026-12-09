@@ -1,0 +1,288 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-creating-aws-bootstrap_install-on-aws-in-a-disconnected-environment-upi">
+  <title>Creating the bootstrap node in AWS</title>
+  <shortdesc>To initialize the OpenShift Container Platform control plane, create the bootstrap node in Amazon Web Services (AWS) by uploading the Ignition config to an S3 bucket and launching the <codeph>CloudFormation</codeph> template.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You created and configured DNS, load balancers, and listeners in AWS.</li>
+        <li>You created the security groups and roles required for your cluster in AWS.</li>
+      </ul>
+    </prereq>
+    <context>
+      <ul>
+        <li>Providing a location to serve the <codeph>bootstrap.ign</codeph> Ignition config file to your cluster. This file is in your installation directory. The provided <codeph>CloudFormation</codeph> template assumes that you serve the Ignition config files for your cluster from an S3 bucket. If you choose to serve the files from another location, you must change the templates.</li>
+        <li>Using the provided <codeph>CloudFormation</codeph> template and a custom parameter file to create a stack of AWS resources. The stack represents the bootstrap node that your OpenShift Container Platform installation requires.</li>
+      </ul>
+      <note type="note">
+        <p>If you do not use the provided <codeph>CloudFormation</codeph> template to create your bootstrap node, you must review the provided information and manually create the infrastructure. If your cluster does not initialize correctly, you might have to contact Red Hat support with your installation logs.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the bucket by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws s3 mb s3://&lt;cluster_name&gt;-infra</codeblock>
+          <p>where <codeph>&lt;cluster_name&gt;-infra</codeph> is the bucket name. When creating the <codeph>install-config.yaml</codeph> file, replace <codeph>&lt;cluster_name&gt;</codeph> with the name specified for the cluster.</p>
+          <div>
+            <p>You must use a presigned URL for your S3 bucket, instead of the <codeph>s3://</codeph> schema, if you are:</p>
+            <ul>
+              <li>Deploying to a region that has endpoints that differ from the AWS SDK.</li>
+              <li>Deploying a proxy.</li>
+              <li>Providing your own custom endpoints.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Upload the <codeph>bootstrap.ign</codeph> Ignition config file to the bucket by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws s3 cp &lt;installation_directory&gt;/bootstrap.ign s3://&lt;cluster_name&gt;-infra/bootstrap.ign</codeblock>
+          <p>where <codeph>&lt;installation_directory&gt;</codeph> is the path to the directory that you stored the installation files in.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the file uploaded by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws s3 ls s3://&lt;cluster_name&gt;-infra/</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">2019-04-03 16:15:16     314878 bootstrap.ign</codeblock>
+          <note type="note">
+            <p>The bootstrap Ignition config file does have secrets, such as X.509 keys. The following steps give basic security for the S3 bucket. To give additional security, you can enable an S3 bucket policy to allow only certain users, such as the OpenShift IAM user, to access objects that the bucket has. You can avoid S3 entirely and serve your bootstrap Ignition config file from any address that the bootstrap machine can reach.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a JSON file that has the parameter values that the template requires:
+</cmd>
+        <info>
+          <codeblock outputclass="language-json">[
+  {
+    "ParameterKey": "InfrastructureName",
+    "ParameterValue": "mycluster-&lt;random_string&gt;"
+  },
+  {
+    "ParameterKey": "RhcosAmi",
+    "ParameterValue": "ami-&lt;random_string&gt;"
+  },
+  {
+    "ParameterKey": "AllowedBootstrapSshCidr",
+    "ParameterValue": "0.0.0.0/0"
+  },
+  {
+    "ParameterKey": "PublicSubnet",
+    "ParameterValue": "subnet-&lt;random_string&gt;"
+  },
+  {
+    "ParameterKey": "MasterSecurityGroupId",
+    "ParameterValue": "sg-&lt;random_string&gt;"
+  },
+  {
+    "ParameterKey": "VpcId",
+    "ParameterValue": "vpc-&lt;random_string&gt;"
+  },
+  {
+    "ParameterKey": "BootstrapIgnitionLocation",
+    "ParameterValue": "s3://&lt;bucket_name&gt;/bootstrap.ign"
+  },
+  {
+    "ParameterKey": "AutoRegisterELB",
+    "ParameterValue": "yes"
+  },
+  {
+    "ParameterKey": "RegisterNlbIpTargetsLambdaArn",
+    "ParameterValue": "arn:aws:lambda:&lt;aws_region&gt;:&lt;account_number&gt;:function:&lt;dns_stack_name&gt;-RegisterNlbIpTargets-&lt;random_string&gt;"
+  },
+  {
+    "ParameterKey": "ExternalApiTargetGroupArn",
+    "ParameterValue": "arn:aws:elasticloadbalancing:&lt;aws_region&gt;:&lt;account_number&gt;:targetgroup/&lt;dns_stack_name&gt;-Exter-&lt;random_string&gt;"
+  },
+  {
+    "ParameterKey": "InternalApiTargetGroupArn",
+    "ParameterValue": "arn:aws:elasticloadbalancing:&lt;aws_region&gt;:&lt;account_number&gt;:targetgroup/&lt;dns_stack_name&gt;-Inter-&lt;random_string&gt;"
+  },
+  {
+    "ParameterKey": "InternalServiceTargetGroupArn",
+    "ParameterValue": "arn:aws:elasticloadbalancing:&lt;aws_region&gt;:&lt;account_number&gt;:targetgroup/&lt;dns_stack_name&gt;-Inter-&lt;random_string&gt;"
+  }
+]</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>InfrastructureName</codeph>
+                </dt>
+                <dd>Specifies the name for your cluster infrastructure that your Ignition config files encode for the cluster. Specify the infrastructure name that you extracted from the Ignition config file metadata, which has the format <codeph>&lt;cluster_name&gt;-&lt;random_string&gt;</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>RhcosAmi</codeph>
+                </dt>
+                <dd>Specifies the current Red Hat Enterprise Linux CoreOS (RHCOS) AMI to use for the bootstrap node based on your selected architecture. Specify a valid <codeph>AWS::EC2::Image::Id</codeph> value.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>AllowedBootstrapSshCidr</codeph>
+                </dt>
+                <dd>Specifies the CIDR block to allow SSH access to the bootstrap node. Specify a CIDR block in the format <codeph>x.x.x.x/16-24</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>PublicSubnet</codeph>
+                </dt>
+                <dd>Specifies the public subnet in your VPC to launch the bootstrap node into. Specify the <codeph>PublicSubnetIds</codeph> value from the output of the <codeph>CloudFormation</codeph> template for the VPC.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>MasterSecurityGroupId</codeph>
+                </dt>
+                <dd>Specifies the control plane security group ID for registering temporary rules. Specify the <codeph>MasterSecurityGroupId</codeph> value from the output of the <codeph>CloudFormation</codeph> template for the security group and roles.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>VpcId</codeph>
+                </dt>
+                <dd>Specifies the VPC that the created resources will belong to. Specify the <codeph>VpcId</codeph> value from the output of the <codeph>CloudFormation</codeph> template for the VPC.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>BootstrapIgnitionLocation</codeph>
+                </dt>
+                <dd>Specifies the location to fetch the bootstrap Ignition config file from. Specify the S3 bucket and file name in the form <codeph>s3://&lt;bucket_name&gt;/bootstrap.ign</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>AutoRegisterELB</codeph>
+                </dt>
+                <dd>Specifies whether to register a network load balancer (NLB). Specify <codeph>yes</codeph> or <codeph>no</codeph>. If you specify <codeph>yes</codeph>, you must give a Lambda Amazon Resource Name (ARN) value.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>RegisterNlbIpTargetsLambdaArn</codeph>
+                </dt>
+                <dd>Specifies the ARN for NLB IP target registration lambda group. Specify the <codeph>RegisterNlbIpTargetsLambda</codeph> value from the output of the <codeph>CloudFormation</codeph> template for DNS and load balancing. Use <codeph>arn:aws-us-gov</codeph> if deploying the cluster to an AWS <codeph>GovCloud</codeph> region.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>ExternalApiTargetGroupArn</codeph>
+                </dt>
+                <dd>Specifies the ARN for external API load balancer target group. Specify the <codeph>ExternalApiTargetGroupArn</codeph> value from the output of the <codeph>CloudFormation</codeph> template for DNS and load balancing. Use <codeph>arn:aws-us-gov</codeph> if deploying the cluster to an AWS <codeph>GovCloud</codeph> region.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>InternalApiTargetGroupArn</codeph>
+                </dt>
+                <dd>Specifies the ARN for internal API load balancer target group. Specify the <codeph>InternalApiTargetGroupArn</codeph> value from the output of the <codeph>CloudFormation</codeph> template for DNS and load balancing. Use <codeph>arn:aws-us-gov</codeph> if deploying the cluster to an AWS <codeph>GovCloud</codeph> region.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>InternalServiceTargetGroupArn</codeph>
+                </dt>
+                <dd>Specifies the ARN for internal service load balancer target group. Specify the <codeph>InternalServiceTargetGroupArn</codeph> value from the output of the <codeph>CloudFormation</codeph> template for DNS and load balancing. Use <codeph>arn:aws-us-gov</codeph> if deploying the cluster to an AWS <codeph>GovCloud</codeph> region.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Copy the template from the <b><codeph>CloudFormation</codeph> template for the bootstrap machine</b> section and save it as a YAML file on your computer. This template describes the bootstrap machine that your cluster requires.</cmd>
+      </step>
+      <step>
+        <cmd>Optional: If you are deploying the cluster with a proxy, you must update the ignition in the template to add the  <codeph>ignition.config.proxy</codeph> fields. Additionally, If you have added the Amazon EC2, Elastic Load Balancing, and S3 VPC endpoints to your VPC, you must add these endpoints to the <codeph>noProxy</codeph> field.</cmd>
+      </step>
+      <step>
+        <cmd>Launch the <codeph>CloudFormation</codeph> template to create a stack of AWS resources that represent the bootstrap node:
+</cmd>
+        <info>
+          <note type="important">
+            <p>You must enter the command on a single line.</p>
+          </note>
+          <codeblock outputclass="language-terminal">$ aws cloudformation create-stack --stack-name &lt;name&gt; \
+     --template-body file://&lt;template&gt;.yaml \
+     --parameters file://&lt;parameters&gt;.json \
+     --capabilities CAPABILITY_NAMED_IAM</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name for the <codeph>CloudFormation</codeph> stack, such as <codeph>cluster-bootstrap</codeph>. You need the name of this stack if you remove the cluster.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;template&gt;</codeph>
+                </dt>
+                <dd>Specifies the relative path to and name of the <codeph>CloudFormation</codeph> template YAML file that you saved.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;parameters&gt;</codeph>
+                </dt>
+                <dd>Specifies the relative path to and name of the <codeph>CloudFormation</codeph> parameters JSON file.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>CAPABILITY_NAMED_IAM</codeph>
+                </dt>
+                <dd>You must explicitly declare this capability because the provided template creates some <codeph>AWS::IAM::Role</codeph> and <codeph>AWS::IAM::InstanceProfile</codeph> resources.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">arn:aws:cloudformation:us-east-1:269333783861:stack/cluster-bootstrap/12944486-2add-11eb-9dee-12dace8e3a83</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm that the template components exist:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws cloudformation describe-stacks --stack-name &lt;name&gt;</codeblock>
+          <p>After the <codeph>StackStatus</codeph> displays <codeph>CREATE_COMPLETE</codeph>, the output displays values for the following parameters. You must give these parameter values to the other <codeph>CloudFormation</codeph> templates that you run to create your cluster:</p>
+          <table outputclass="horizontal-dlist">
+            <tgroup cols="2">
+              <colspec colwidth="15*"/>
+              <colspec colwidth="85*"/>
+              <tbody>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>BootstrapInstanceId</codeph>
+                    </b>
+                  </entry>
+                  <entry>The bootstrap Instance ID.</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>BootstrapPublicIp</codeph>
+                    </b>
+                  </entry>
+                  <entry>The bootstrap node public IP address.</entry>
+                </row>
+                <row>
+                  <entry>
+                    <b>
+                      <codeph>BootstrapPrivateIp</codeph>
+                    </b>
+                  </entry>
+                  <entry>The bootstrap node private IP address.</entry>
+                </row>
+              </tbody>
+            </tgroup>
+          </table>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

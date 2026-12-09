@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="restore-determine-state-etcd-member">
+  <title>Determining the state of the unhealthy etcd member</title>
+  <shortdesc>Determine whether the unhealthy etcd member has a stopped machine, an unready node, or a crashlooping etcd pod. Knowing the failure state enables you to follow the correct replacement procedure.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You confirmed access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You identified an unhealthy etcd member.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Depending on the state of your unhealthy etcd member, use one of the following procedures:</p>
+      <ul>
+        <li>Machine not running or node not ready. For more information, see "Replacing an unhealthy etcd member whose machine is not running or whose node is not ready".</li>
+        <li>Bare-metal machine not running or node not ready on installer-provisioned bare metal. For more information, see "Replacing an unhealthy bare metal etcd member whose machine is not running or whose node is not ready".</li>
+        <li>Crashlooping etcd pod. For more information, see "Replacing an unhealthy etcd member whose etcd pod is crashlooping".</li>
+      </ul>
+      <note type="note">
+        <p>If the machine is not running or the node is not ready, you might expect either to recover soon. In that case, you do not need to replace the etcd member. The etcd cluster Operator automatically syncs when the machine or node returns to a healthy state.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Determine if the machine is not running by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machines -A -ojsonpath='{range .items[*]}{@.status.nodeRef.name}{"\t"}{@.status.providerStatus.instanceState}{"\n"}' | grep -v running</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">ip-10-0-131-183.ec2.internal  stopped</codeblock>
+          <p>This output lists the node and the status of the machine of the node. If the status is anything other than <codeph>running</codeph>, then the machine is not running.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Determine if the status of the node is <codeph>NotReady</codeph>.
+</cmd>
+        <info>
+          <p>If either of the following scenarios are true, then the node is not ready.</p>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>If the machine is running, then check whether the node has an <codeph>unreachable</codeph> taint by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get nodes -o jsonpath='{range .items[*]}{"\n"}{.metadata.name}{"\t"}{range .spec.taints[*]}{.key}{" "}' | grep unreachable</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">ip-10-0-131-183.ec2.internal	node-role.kubernetes.io/master node.kubernetes.io/unreachable node.kubernetes.io/unreachable</codeblock>
+              <p>If the node is listed with an <codeph>unreachable</codeph> taint, then the node is not ready.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If the node is still reachable, then check whether the node is listed as <codeph>NotReady</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get nodes -l node-role.kubernetes.io/master | grep "NotReady"</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">ip-10-0-131-183.ec2.internal   NotReady   master   122m   v1.36.3</codeblock>
+              <p>If the node is listed as <codeph>NotReady</codeph>, then the node is not ready.</p>
+              <p>If the <b>node is not ready</b>, then follow the "Replacing an unhealthy etcd member whose machine is not running or whose node is not ready" procedure.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Determine if the etcd pod is crashlooping.
+</cmd>
+        <info>
+          <p>If the machine is running and the node status is <codeph>Ready</codeph>, check the status of the etcd pod.</p>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Verify that all control plane nodes are listed as <codeph>Ready</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get nodes -l node-role.kubernetes.io/master</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                           STATUS   ROLES    AGE     VERSION
+ip-10-0-131-183.ec2.internal   Ready    master   6h13m   v1.36.3
+ip-10-0-164-97.ec2.internal    Ready    master   6h13m   v1.36.3
+ip-10-0-154-204.ec2.internal   Ready    master   6h13m   v1.36.3</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Check whether the status of an etcd pod is either <codeph>Error</codeph> or <codeph>CrashloopBackoff</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc -n openshift-etcd get pods -l k8s-app=etcd</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">etcd-ip-10-0-131-183.ec2.internal                2/3     Error       7          6h9m
+etcd-ip-10-0-164-97.ec2.internal                 3/3     Running     0          6h6m
+etcd-ip-10-0-154-204.ec2.internal                3/3     Running     0          6h6m</codeblock>
+              <p>The etcd pod crashloops because the <codeph>etcd-ip-10-0-131-183.ec2.internal</codeph> is <codeph>Error</codeph>.</p>
+              <p>If the <b>etcd pod is crashlooping</b>, then follow the steps in "Replacing an unhealthy etcd member whose etcd pod is crashlooping".</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="update-service-create-service-cli">
+  <title>Create an OpenShift Update Service application by using the CLI</title>
+  <shortdesc>You can use the OpenShift CLI (<codeph>oc</codeph>) to create an OpenShift Update Service application.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The OpenShift Update Service Operator has been installed.</li>
+        <li>The OpenShift Update Service graph data container image has been created and pushed to a repository that is accessible to the OpenShift Update Service.</li>
+        <li>The current release and update target releases have been mirrored to a registry in the disconnected environment.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Configure the OpenShift Update Service target namespace, for example, <codeph>openshift-update-service</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ NAMESPACE=openshift-update-service</codeblock>
+          <p>The namespace must match the <codeph>targetNamespaces</codeph> value from the operator group.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the name of the OpenShift Update Service application, for example, <codeph>service</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ NAME=service</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the registry and repository for the release images as configured in "Mirroring the OpenShift Container Platform image repository", for example, <codeph>registry.example.com/ocp4/openshift4-release-images</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ RELEASE_IMAGES=registry.example.com/ocp4/openshift4-release-images</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the local pullspec for the graph data image to the graph data container image created in "Creating the OpenShift Update Service graph data container image", for example, <codeph>registry.example.com/openshift/graph-data:latest</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ GRAPH_DATA_IMAGE=registry.example.com/openshift/graph-data:latest</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an OpenShift Update Service application object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n "${NAMESPACE}" create -f - &lt;&lt;EOF
+apiVersion: updateservice.operator.openshift.io/v1
+kind: UpdateService
+metadata:
+  name: ${NAME}
+spec:
+  replicas: 2
+  releases: ${RELEASE_IMAGES}
+  graphDataImage: ${GRAPH_DATA_IMAGE}
+EOF</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the OpenShift Update Service application:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Use the following command to obtain a policy engine route:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ while sleep 1; do POLICY_ENGINE_GRAPH_URI="$(oc -n "${NAMESPACE}" get -o jsonpath='{.status.policyEngineURI}/api/upgrades_info/v1/graph{"\n"}' updateservice "${NAME}")"; SCHEME="${POLICY_ENGINE_GRAPH_URI%%:*}"; if test "${SCHEME}" = http -o "${SCHEME}" = https; then break; fi; done</codeblock>
+              <p>You might need to poll until the command succeeds.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Retrieve a graph from the policy engine. Be sure to specify a valid version for <codeph>channel</codeph>. For example, if running in OpenShift Container Platform 5.0, use <codeph>stable-5.0</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ while sleep 10; do HTTP_CODE="$(curl --header Accept:application/json --output /dev/stderr --write-out "%{http_code}" "${POLICY_ENGINE_GRAPH_URI}?channel=stable-4.6")"; if test "${HTTP_CODE}" -eq 200; then break; fi; echo "${HTTP_CODE}"; done</codeblock>
+              <p>This polls until the graph request succeeds; however, the resulting graph might be empty depending on which release images you have mirrored.</p>
+            </info>
+          </substep>
+        </substeps>
+        <info>
+          <note type="note">
+            <p>The policy engine route name must not be more than 63 characters based on RFC-1123. If you see <codeph>ReconcileCompleted</codeph> status as <codeph>false</codeph>  with the reason <codeph>CreateRouteFailed</codeph> caused by <codeph>host must conform to DNS 1123 naming convention
+and must be no more than 63 characters</codeph>, try creating the Update Service with a shorter name.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

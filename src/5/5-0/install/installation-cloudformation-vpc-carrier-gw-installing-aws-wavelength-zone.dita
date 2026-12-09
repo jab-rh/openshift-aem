@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="installation-cloudformation-vpc-carrier-gw_installing-aws-wavelength-zone">
+  <title>CloudFormation template for the VPC Carrier Gateway</title>
+  <shortdesc>Use the CloudFormation template to deploy the Carrier Gateway on Amazon Web Services (AWS) Wavelength infrastructure. The template automates the creation of an AWS Carrier Gateway for OpenShift Container Platform.</shortdesc>
+  <refbody>
+    <section>
+      <p>The template provisions an <codeph>AWS::EC2::CarrierGateway</codeph> and associates it with the cluster VPC to enable traffic routing to provide direct internet connectivity for resources in Wavelength Zones that use carrier networks.</p>
+      <p>
+        <b>CloudFormation template for VPC Carrier Gateway</b>
+      </p>
+      <codeblock outputclass="language-yaml">AWSTemplateFormatVersion: 2010-09-09
+Description: Template for Creating Wavelength Zone Gateway (Carrier Gateway).
+
+Parameters:
+  VpcId:
+    Description: VPC ID to associate the Carrier Gateway.
+    Type: String
+    AllowedPattern: ^(?:(?:vpc)(?:-[a-zA-Z0-9]+)?\b|(?:[0-9]{1,3}\.){3}[0-9]{1,3})$
+    ConstraintDescription: VPC ID must be with valid name, starting with vpc-.*.
+  ClusterName:
+    Description: Cluster Name or Prefix name to prepend the tag Name for each subnet.
+    Type: String
+    AllowedPattern: ".+"
+    ConstraintDescription: ClusterName parameter must be specified.
+
+Resources:
+  CarrierGateway:
+    Type: "AWS::EC2::CarrierGateway"
+    Properties:
+      VpcId: !Ref VpcId
+      Tags:
+      - Key: Name
+        Value: !Join ['-', [!Ref ClusterName, "cagw"]]
+
+  PublicRouteTable:
+    Type: "AWS::EC2::RouteTable"
+    Properties:
+      VpcId: !Ref VpcId
+      Tags:
+      - Key: Name
+        Value: !Join ['-', [!Ref ClusterName, "public-carrier"]]
+
+  PublicRoute:
+    Type: "AWS::EC2::Route"
+    DependsOn: CarrierGateway
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      CarrierGatewayId: !Ref CarrierGateway
+
+  S3Endpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      PolicyDocument:
+        Version: 2012-10-17
+        Statement:
+        - Effect: Allow
+          Principal: '*'
+          Action:
+          - '*'
+          Resource:
+          - '*'
+      RouteTableIds:
+      - !Ref PublicRouteTable
+      ServiceName: !Join
+      - ''
+      - - com.amazonaws.
+        - !Ref 'AWS::Region'
+        - .s3
+      VpcId: !Ref VpcId
+
+Outputs:
+  PublicRouteTableId:
+    Description: Public Route table ID
+    Value: !Ref PublicRouteTable</codeblock>
+    </section>
+  </refbody>
+</reference>

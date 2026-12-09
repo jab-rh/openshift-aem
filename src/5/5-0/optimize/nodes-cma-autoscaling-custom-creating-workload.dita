@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-cma-autoscaling-custom-creating-workload">
+  <title>Add a custom metrics autoscaler to a workload</title>
+  <shortdesc>You can create a custom metrics autoscaler for a workload that is created by a <codeph>Deployment</codeph>, <codeph>StatefulSet</codeph>, or <codeph>custom resource</codeph> object.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The Custom Metrics Autoscaler Operator must be installed.</li>
+        <li>If you use a custom metrics autoscaler for scaling based on CPU or memory:
+<ul><li>Your cluster administrator must have properly configured cluster metrics. You can use the <codeph>oc describe PodMetrics &lt;pod-name&gt;</codeph> command to determine if metrics are configured. If metrics are configured, the output appears similar to the following, with CPU and Memory displayed under Usage.
+<codeblock outputclass="language-terminal">$ oc describe PodMetrics openshift-kube-scheduler-ip-10-0-135-131.ec2.internal</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">Name:         openshift-kube-scheduler-ip-10-0-135-131.ec2.internal
+Namespace:    openshift-kube-scheduler
+Labels:       &lt;none&gt;
+Annotations:  &lt;none&gt;
+API Version:  metrics.k8s.io/v1beta1
+Containers:
+  Name:  wait-for-host-port
+  Usage:
+    Memory:  0
+  Name:      scheduler
+  Usage:
+    Cpu:     8m
+    Memory:  45440Ki
+Kind:        PodMetrics
+Metadata:
+  Creation Timestamp:  2019-05-23T18:47:56Z
+  Self Link:           /apis/metrics.k8s.io/v1beta1/namespaces/openshift-kube-scheduler/pods/openshift-kube-scheduler-ip-10-0-135-131.ec2.internal
+Timestamp:             2019-05-23T18:47:56Z
+Window:                1m0s
+Events:                &lt;none&gt;</codeblock></li><li>The pods associated with the object you want to scale must include specified memory and CPU limits. For example:
+<p><b>Example pod spec</b></p><codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+# ...
+spec:
+  containers:
+  - name: app
+    image: images.my-company.example/app:v4
+    resources:
+      limits:
+        memory: "128Mi"
+        cpu: "500m"
+# ...</codeblock></li></ul></li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a YAML file similar to the following. Only the name <codeph>&lt;2&gt;</codeph>, object name <codeph>&lt;4&gt;</codeph>, and object kind <codeph>&lt;5&gt;</codeph> are required:
+</cmd>
+        <info>
+          <p>
+            <b>Example scaled object</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  annotations:
+    autoscaling.keda.sh/paused-replicas: "0"
+  name: scaledobject
+  namespace: my-namespace
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    name: example-deployment
+    kind: Deployment
+    envSourceContainerName: .spec.template.spec.containers[0]
+  cooldownPeriod:  200
+  maxReplicaCount: 100
+  minReplicaCount: 0
+  metricsServer:
+    auditConfig:
+      logFormat: "json"
+      logOutputVolumeClaim: "persistentVolumeClaimName"
+      policy:
+        rules:
+        - level: Metadata
+        omitStages: "RequestReceived"
+        omitManagedFields: false
+      lifetime:
+        maxAge: "2"
+        maxBackup: "1"
+        maxSize: "50"
+  fallback:
+    failureThreshold: 3
+    replicas: 6
+    behavior: static
+  pollingInterval: 30
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      name: keda-hpa-scale-down
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+          - type: Percent
+            value: 100
+            periodSeconds: 15
+  triggers:
+  - type: prometheus
+    metadata:
+      serverAddress: https://thanos-querier.openshift-monitoring.svc.cluster.local:9092
+      namespace: kedatest
+      metricName: http_requests_total
+      threshold: '5'
+      query: sum(rate(http_requests_total{job="test-app"}[1m]))
+      authModes: basic
+    authenticationRef:
+      name: prom-triggerauthentication
+      kind: TriggerAuthentication</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.annotations.autoscaling.keda.sh/paused-replicas</codeph>
+              </dt>
+              <dd>Specifies that the Custom Metrics Autoscaler Operator is to scale the replicas to the specified value and stop autoscaling, as described in the "Pausing the custom metrics autoscaler for a workload" section. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies a name for this custom metrics autoscaler.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.scaleTargetRef.apiVersion</codeph>
+              </dt>
+              <dd>Specifies the API version of the target resource. The default is <codeph>apps/v1</codeph>. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.scaleTargetRef.name</codeph>
+              </dt>
+              <dd>Specifies the name of the object that you want to scale.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.scaleTargetRef.kind</codeph>
+              </dt>
+              <dd>Specifies the <codeph>kind</codeph> as <codeph>Deployment</codeph>, <codeph>StatefulSet</codeph> or <codeph>CustomResource</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.scaleTargetRef.envSourceContainerName</codeph>
+              </dt>
+              <dd>Specifies the name of the container in the target resource, from which the custom metrics autoscaler gets environment variables holding secrets and so forth. The default is <codeph>.spec.template.spec.containers[0]</codeph>. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.cooldownPeriod</codeph>
+              </dt>
+              <dd>Specifies the period in seconds to wait after the last trigger is reported before scaling the deployment back to <codeph>0</codeph> if the <codeph>minReplicaCount</codeph> is set to <codeph>0</codeph>. The default is <codeph>300</codeph>. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.maxReplicaCount</codeph>
+              </dt>
+              <dd>Specifies the maximum number of replicas when scaling up. The default is <codeph>100</codeph>. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.minReplicaCount</codeph>
+              </dt>
+              <dd>Specifies the minimum number of replicas when scaling down. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.metricsServer</codeph>
+              </dt>
+              <dd>Specifies the parameters for audit logs. as described in the "Configuring audit logging" section. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.fallback</codeph>
+              </dt>
+              <dd>Specifies the number of replicas to fall back to if a scaler fails to get metrics from the source for the number of times defined by the <codeph>failureThreshold</codeph> parameter. For more information on fallback behavior, see the <xref format="html" href="https://keda.sh/docs/latest/reference/scaledobject-spec/#fallback" scope="external">KEDA documentation</xref>. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.fallback.behavior</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the replica count to be used if a fallback occurs. Enter one of the following options or omit the parameter. This field is optional.</p>
+                <ul>
+                  <li>Enter <codeph>static</codeph> to use the number of replicas specified by the <codeph>fallback.replicas</codeph> parameter. This is the default.</li>
+                  <li>Enter <codeph>currentReplicas</codeph> to maintain the current number of replicas.</li>
+                  <li>Enter <codeph>currentReplicasIfHigher</codeph> to maintain the current number of replicas, if that number is higher than the <codeph>fallback.replicas</codeph> parameter. If the current number of replicas is lower than the <codeph>fallback.replicas</codeph> parameter, use the <codeph>fallback.replicas</codeph> value.</li>
+                  <li>Enter <codeph>currentReplicasIfLower</codeph> to maintain the current number of replicas, if that number is lower than the <codeph>fallback.replicas</codeph> parameter. If the current number of replicas is higher than the <codeph>fallback.replicas</codeph> parameter, use the <codeph>fallback.replicas</codeph> value.</li>
+                </ul>
+              </dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.pollingInterval</codeph>
+              </dt>
+              <dd>Specifies the interval in seconds to check each trigger on. The default is <codeph>30</codeph>. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.advanced.restoreToOriginalReplicaCount</codeph>
+              </dt>
+              <dd>Specifies whether to scale back the target resource to the original replica count after the scaled object is deleted. The default is <codeph>false</codeph>, which keeps the replica count as it is when the scaled object is deleted. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.advanced.horizontalPodAutoscalerConfig.name</codeph>
+              </dt>
+              <dd>Specifies a name for the horizontal pod autoscaler. The default is <codeph>keda-hpa-{scaled-object-name}</codeph>. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.advanced.horizontalPodAutoscalerConfig.behavior</codeph>
+              </dt>
+              <dd>Specifies a scaling policy to use to control the rate to scale pods up or down, as described in the "Scaling policies" section. This field is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.triggers[].type</codeph>
+              </dt>
+              <dd>Specifies the trigger to use as the basis for scaling, as described in the "Understanding the custom metrics autoscaler triggers" section. This example uses OpenShift Container Platform monitoring.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.triggers[].authenticationRef</codeph>
+              </dt>
+              <dd>
+                <p>Specifies a trigger authentication or a cluster trigger authentication. For more information, see "Understanding the custom metrics autoscaler trigger authentication". This field is optional.</p>
+                <ul>
+                  <li>Enter <codeph>TriggerAuthentication</codeph> to use a trigger authentication. This is the default.</li>
+                  <li>Enter <codeph>ClusterTriggerAuthentication</codeph> to use a cluster trigger authentication.</li>
+                </ul>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the custom metrics autoscaler by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;filename&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>View the command output to verify that the custom metrics autoscaler was created:
+<codeblock outputclass="language-terminal">$ oc get scaledobject &lt;scaled_object_name&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME            SCALETARGETKIND      SCALETARGETNAME        MIN   MAX   TRIGGERS     AUTHENTICATION               READY   ACTIVE   FALLBACK   AGE
+scaledobject    apps/v1.Deployment   example-deployment     0     50    prometheus   prom-triggerauthentication   True    True     True       17s</codeblock><p>Note the following fields in the output:</p><div><ul><li><codeph>TRIGGERS</codeph>: Indicates the trigger, or scaler, that is being used.</li><li><codeph>AUTHENTICATION</codeph>: Indicates the name of any trigger authentication being used.</li><li><codeph>READY</codeph>: Indicates whether the scaled object is ready to start scaling:
+<ul><li>If <codeph>True</codeph>, the scaled object is ready.</li><li>If <codeph>False</codeph>, the scaled object is not ready because of a problem in one or more of the objects you created.</li></ul></li><li><codeph>ACTIVE</codeph>: Indicates whether scaling is taking place:
+<ul><li>If <codeph>True</codeph>, scaling is taking place.</li><li>If <codeph>False</codeph>, scaling is not taking place because there are no metrics or there is a problem in one or more of the objects you created.</li></ul></li><li><codeph>FALLBACK</codeph>: Indicates whether the custom metrics autoscaler is able to get metrics from the source
+<ul><li>If <codeph>False</codeph>, the custom metrics autoscaler is getting metrics.</li><li>If <codeph>True</codeph>, the custom metrics autoscaler is getting metrics because there are no metrics or there is a problem in one or more of the objects you created.</li></ul></li></ul></div></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

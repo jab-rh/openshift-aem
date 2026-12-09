@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="core-cluster-upgrade-worker-node-management">
+  <title>Pausing and unpausing worker nodes by using TALM</title>
+  <shortdesc>You can pause worker nodes before updating the control plane by using Topology Aware Lifecycle Manager (TALM) policies.
+After the control plane update completes, you can unpause worker nodes to apply the update to compute resources during a separate maintenance window.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to clusters with cluster-admin privileges.</li>
+        <li>Topology Aware Lifecycle Manager (TALM) is installed on the Red Hat Advanced Cluster Management (RHACM) hub cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Pausing worker nodes prevents the <codeph>MachineConfigPool</codeph> resource from updating worker nodes while the control plane updates, minimizing workload disruption.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a RHACM policy for each <codeph>MachineConfigPool</codeph> resource that needs to be paused during the update:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: pause-&lt;mcp_name&gt;
+  namespace: openshift-upgrade-policies
+spec:
+  disabled: false
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        evaluationInterval:
+          compliant: never
+        kind: ConfigurationPolicy
+        metadata:
+          name: pause-&lt;mcp_name&gt;
+        spec:
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: machineconfiguration.openshift.io/v1
+                kind: MachineConfigPool
+                metadata:
+                  name: &lt;mcp_name&gt;
+                spec:
+                  paused: true
+          remediationAction: inform
+          severity: low
+  remediationAction: inform</codeblock>
+          <p>where <codeph>&lt;mcp_name&gt;</codeph> is the name of the machine config pool to pause, for example <codeph>mcp-1</codeph>. This value is used in both the policy name and the <codeph>MachineConfigPool</codeph> resource name.</p>
+          <note type="important">
+            <p>Create a separate policy for each <codeph>MachineConfigPool</codeph> resource that you need to pause during the cluster update. If the machine config pool is not paused, any machine configuration change triggers a node reboot. Pausing the machine config pool allows all configuration changes to be applied in a single reboot when the pool is unpaused.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the policy to RHACM by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f pause-&lt;mcp_name&gt;-policy.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Include the pause policy in your <codeph>ClusterGroupUpgrade</codeph> custom resource (CR) before the update policy:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: &lt;cgu_name&gt;
+  namespace: &lt;namespace&gt;
+spec:
+  clusters:
+  - &lt;cluster_name&gt;
+  managedPolicies:
+  - pause-&lt;mcp_name&gt;
+  - &lt;upgrade_policy_name&gt;
+  enable: false
+  remediationStrategy:
+    maxConcurrency: 1
+    timeout: 120</codeblock>
+          <p>TALM applies the pause policy before applying the update policy, ensuring workers remain paused during the control plane update.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>After the control plane update completes and you are ready to update worker nodes, create an unpause policy for each <codeph>MachineConfigPool</codeph> resource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: unpause-&lt;mcp_name&gt;
+  namespace: openshift-upgrade-policies
+spec:
+  disabled: false
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        evaluationInterval:
+          compliant: never
+        kind: ConfigurationPolicy
+        metadata:
+          name: unpause-&lt;mcp_name&gt;
+        spec:
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: machineconfiguration.openshift.io/v1
+                kind: MachineConfigPool
+                metadata:
+                  name: &lt;mcp_name&gt;
+                spec:
+                  paused: false
+          remediationAction: inform
+          severity: low
+  remediationAction: inform</codeblock>
+          <p>where <codeph>&lt;mcp_name&gt;</codeph> is the name of the machine config pool to unpause, for example <codeph>mcp-1</codeph>.</p>
+          <p>The unpause policies for each machine config pool are included as managed policies in the final <codeph>ClusterGroupUpgrade</codeph> CR. When TALM enforces these policies, the machine config pools unpause and all accumulated configuration changes are applied in a single reboot per node.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the unpause policy by using a <codeph>ClusterGroupUpgrade</codeph> CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: &lt;cgu_name&gt;
+  namespace: &lt;namespace&gt;
+spec:
+  clusters:
+  - &lt;cluster_name&gt;
+  managedPolicies:
+  - unpause-&lt;mcp_name&gt;
+  enable: false
+  remediationStrategy:
+    maxConcurrency: 1</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply and enable the <codeph>ClusterGroupUpgrade</codeph> CR to unpause workers by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;unpause_cgu_cr_filename&gt;.yaml
+$ oc patch cgu &lt;cgu_name&gt; \
+  -n &lt;namespace&gt; \
+  --type merge \
+  -p '{"spec":{"enable":true}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor worker node updates after unpausing by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get mcp &lt;mcp_name&gt; -w</codeblock>
+          <p>The <codeph>MachineConfigPool</codeph> status shows the rolling update progress.
+Nodes update in a rolling fashion based on the <codeph>maxUnavailable</codeph> setting.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that worker nodes are updated and workloads are healthy by running the following commands:
+<codeblock outputclass="language-terminal">$ oc get nodes
+$ oc get mcp &lt;mcp_name&gt;
+$ oc get pods -A | grep -v Running | grep -v Completed</codeblock><p>All nodes must show <codeph>Ready</codeph> status and the expected kubelet version.
+For the <codeph>MachineConfigPool</codeph> output, verify that <codeph>MACHINECOUNT</codeph> = <codeph>READYMACHINECOUNT</codeph> = <codeph>UPDATEDMACHINECOUNT</codeph>.
+The <codeph>oc get pods</codeph> command must return no unexpected pods.</p></li>
+      </ol>
+    </result>
+    <tasktroubleshooting>
+      <ul>
+        <li>If the pause policy does not take effect, verify the policy is enforced in RHACM by running the following command:
+<codeblock outputclass="language-terminal">$ oc get policy &lt;pause_policy_name&gt; -n &lt;namespace&gt;</codeblock></li>
+        <li>If workers update despite being paused, check for manual <codeph>MachineConfigPool</codeph> edits that override the policy.</li>
+        <li>If a worker node update gets stuck, check the node status by running the following command:
+<codeblock outputclass="language-terminal">$ oc describe node &lt;worker_node_name&gt;</codeblock></li>
+        <li>Common issues include pod disruption budgets blocking node draining, pods with local storage that cannot be evicted, or node cordoning preventing new pods from scheduling.
+<p>To identify blocking pod disruption budgets, run the following command:</p><codeblock outputclass="language-terminal">$ oc get pdb -A -o jsonpath='{range .items[?(@.status.disruptionsAllowed==0)]}{.metadata.namespace}{"\t"}{.metadata.name}{"\n"}{end}'</codeblock></li>
+      </ul>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

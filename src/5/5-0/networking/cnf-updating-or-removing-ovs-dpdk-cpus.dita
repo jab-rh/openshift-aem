@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-updating-or-removing-ovs-dpdk-cpus">
+  <title>Update or remove OVS-DPDK CPU reservation</title>
+  <shortdesc>Change the <codeph>spec.cpu.ovsDpdk</codeph> CPU set on a Day 2 retune, or remove the field when you no longer need OVS-DPDK CPU isolation. Keep CPU sets disjoint, wait for the Machine Config Operator (MCO) to apply changes, and re-verify isolation or cleanup on the node.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have a <codeph>PerformanceProfile</codeph> custom resource (CR) with <codeph>spec.cpu.ovsDpdk</codeph> already applied.</li>
+        <li>You have workload partitioning enabled, or the <codeph>kubelet</codeph> CPU Manager <codeph>strict-cpu-reservation</codeph> policy option configured on the target nodes.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Choose one of the following options:
+</cmd>
+        <info>
+          <div>
+            <ul>
+              <li>To change the OVS-DPDK CPU set, edit the performance profile and replace <codeph>spec.cpu.ovsDpdk</codeph> with the new CPU list. Adjust <codeph>spec.cpu.isolated</codeph> and <codeph>spec.cpu.reserved</codeph> so that the sets do not overlap.
+<p><b>Example expansion of the OVS-DPDK set (before)</b></p><codeblock outputclass="language-yaml">spec:
+  cpu:
+    isolated: "4-7"
+    ovsDpdk: "2-3"
+    reserved: "0-1"</codeblock><p><b>Example expansion of the OVS-DPDK set (after)</b></p><codeblock outputclass="language-yaml">spec:
+  cpu:
+    isolated: "6-7"
+    ovsDpdk: "2-5"
+    reserved: "0-1"</codeblock></li>
+              <li>To remove OVS-DPDK CPU reservation, edit the performance profile, delete <codeph>spec.cpu.ovsDpdk</codeph>, remove the <codeph>performance.openshift.io/cpu-load-balancing-ovs-dpdk</codeph> annotation if present, and move the former OVS-DPDK CPUs into <codeph>isolated</codeph> or another appropriate set so that your CPU layout remains valid.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the updated performance profile by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f my-performance-profile.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for the Machine Config Operator to apply the configuration and for the target nodes to reboot. Confirm that the relevant machine config pool has finished updating by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get mcp -w</codeblock>
+          <p>The pool that matches your profile selector must show <codeph>UPDATED=True</codeph> and <codeph>UPDATING=False</codeph>.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>For an updated <codeph>ovsDpdk</codeph> set, repeat the verification checks from <i>Reserve OVS-DPDK CPUs with a performance profile</i> against the new CPU list. Additionally, confirm that CPUs that left the <codeph>ovsDpdk</codeph> set are no longer banned or exclusively assigned for OVS-DPDK, and they match their new role in <codeph>isolated</codeph> or <codeph>reserved</codeph>.</li>
+        <li>For a removed <codeph>ovsDpdk</codeph> field, confirm that no OVS-DPDK isolation artifacts remain:
+<ul><li><codeph>reservedSystemCPUs</codeph> no longer includes the former <codeph>ovsDpdk</codeph> CPUs (unless those CPUs were moved into <codeph>reserved</codeph>).</li><li><codeph>IRQBALANCE_BANNED_CPUS</codeph> and <codeph>default_smp_affinity</codeph> no longer isolate those CPUs for OVS-DPDK.</li><li>The <codeph>ovsdpdk.slice</codeph> directory under <codeph>ovs.slice/ovs-vswitchd.service/</codeph> is gone.</li><li>Former <codeph>ovsDpdk</codeph> CPUs behave according to their new role in the performance profile.</li></ul></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

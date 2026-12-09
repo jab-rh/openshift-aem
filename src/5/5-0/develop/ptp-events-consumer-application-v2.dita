@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="ptp-events-consumer-application-v2">
+  <title>PTP events REST API v2 consumer application reference</title>
+  <shortdesc>Use this reference to understand the required features and example implementation for PTP event consumer applications that use the PTP events REST API v2.</shortdesc>
+  <refbody>
+    <section>
+      <p>PTP event consumer applications require the following features:</p>
+      <ol>
+        <li>A web service running with a <codeph>POST</codeph> handler to receive the cloud native PTP events JSON payload</li>
+        <li>A <codeph>createSubscription</codeph> function to subscribe to the PTP events producer</li>
+        <li>A <codeph>getCurrentState</codeph> function to poll the current state of the PTP events producer</li>
+      </ol>
+      <p>The following example Go snippets illustrate these requirements:</p>
+      <p>
+        <b>Example PTP events consumer server function in Go</b>
+      </p>
+      <codeblock outputclass="language-go">func server() {
+  http.HandleFunc("/event", getEvent)
+  http.ListenAndServe(":9043", nil)
+}
+
+func getEvent(w http.ResponseWriter, req *http.Request) {
+  defer req.Body.Close()
+  bodyBytes, err := io.ReadAll(req.Body)
+  if err != nil {
+    log.Errorf("error reading event %v", err)
+  }
+  e := string(bodyBytes)
+  if e != "" {
+    processEvent(bodyBytes)
+    log.Infof("received event %s", string(bodyBytes))
+  }
+  w.WriteHeader(http.StatusNoContent)
+}</codeblock>
+      <p>
+        <b>Example PTP events createSubscription function in Go</b>
+      </p>
+      <codeblock outputclass="language-go">import (
+"github.com/redhat-cne/sdk-go/pkg/pubsub"
+"github.com/redhat-cne/sdk-go/pkg/types"
+v1pubsub "github.com/redhat-cne/sdk-go/v1/pubsub"
+)
+
+// Subscribe to PTP events using v2 REST API
+s1,_:=createsubscription("/cluster/node/&lt;node_name&gt;/sync/sync-status/sync-state")
+s2,_:=createsubscription("/cluster/node/&lt;node_name&gt;/sync/ptp-status/lock-state")
+s3,_:=createsubscription("/cluster/node/&lt;node_name&gt;/sync/gnss-status/gnss-sync-status")
+s4,_:=createsubscription("/cluster/node/&lt;node_name&gt;/sync/sync-status/os-clock-sync-state")
+s5,_:=createsubscription("/cluster/node/&lt;node_name&gt;/sync/ptp-status/clock-class")
+
+// Create PTP event subscriptions POST
+func createSubscription(resourceAddress string) (sub pubsub.PubSub, err error) {
+  var status int
+  apiPath := "/api/ocloudNotifications/v2/"
+  localAPIAddr := "consumer-events-subscription-service.cloud-events.svc.cluster.local:9043" // vDU service API address
+  apiAddr := "ptp-event-publisher-service-&lt;node_name&gt;.openshift-ptp.svc.cluster.local:9043"
+  apiVersion := "2.0"
+
+  subURL := &amp;types.URI{URL: url.URL{Scheme: "http",
+    Host: apiAddr
+    Path: fmt.Sprintf("%s%s", apiPath, "subscriptions")}}
+  endpointURL := &amp;types.URI{URL: url.URL{Scheme: "http",
+    Host: localAPIAddr,
+    Path: "event"}}
+
+  sub = v1pubsub.NewPubSub(endpointURL, resourceAddress, apiVersion)
+  var subB []byte
+
+  if subB, err = json.Marshal(&amp;sub); err == nil {
+    rc := restclient.New()
+    if status, subB = rc.PostWithReturn(subURL, subB); status != http.StatusCreated {
+      err = fmt.Errorf("error in subscription creation api at %s, returned status %d", subURL, status)
+    } else {
+      err = json.Unmarshal(subB, &amp;sub)
+    }
+  } else {
+    err = fmt.Errorf("failed to marshal subscription for %s", resourceAddress)
+  }
+  return
+}</codeblock>
+      <note type="note">
+        <p>Replace <codeph>&lt;node_name&gt;</codeph> with the FQDN of the node that is generating the PTP events. For example, <codeph>compute-1.example.com</codeph>.</p>
+      </note>
+      <p>
+        <b>Example PTP events consumer getCurrentState function in Go</b>
+      </p>
+      <codeblock outputclass="language-go">//Get PTP event state for the resource
+func getCurrentState(resource string) {
+  //Create publisher
+  url := &amp;types.URI{URL: url.URL{Scheme: "http",
+    Host: "ptp-event-publisher-service-&lt;node_name&gt;.openshift-ptp.svc.cluster.local:9043",
+    Path: fmt.SPrintf("/api/ocloudNotifications/v2/%s/CurrentState",resource}}
+  rc := restclient.New()
+  status, event := rc.Get(url)
+  if status != http.StatusOK {
+    log.Errorf("CurrentState:error %d from url %s, %s", status, url.String(), event)
+  } else {
+    log.Debugf("Got CurrentState: %s ", event)
+  }
+}</codeblock>
+      <note type="note">
+        <p>Replace <codeph>&lt;node_name&gt;</codeph> with the FQDN of the node that is generating the PTP events. For example, <codeph>compute-1.example.com</codeph>.</p>
+      </note>
+    </section>
+  </refbody>
+</reference>

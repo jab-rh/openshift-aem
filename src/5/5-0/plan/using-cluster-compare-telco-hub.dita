@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="using-cluster-compare-telco_hub">
+  <title>Comparing a cluster with the telco hub reference configuration</title>
+  <shortdesc>After you deploy a telco hub cluster, you can use the <codeph>cluster-compare</codeph> plugin to assess the cluster’s compliance with the telco hub reference design specifications (RDS).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have credentials to access the <codeph>registry.redhat.io</codeph> container image registry.</li>
+        <li>You installed the <codeph>cluster-compare</codeph> plugin.</li>
+        <li>You extracted the telco hub reference configuration from the <codeph>openshift-telco-hub-rds-rhel9</codeph> container image.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The <codeph>cluster-compare</codeph> plugin is an OpenShift CLI (<codeph>oc</codeph>) plugin. The plugin uses a telco hub reference configuration to validate the cluster with the telco hub custom resources (CRs).</p>
+      <p>The plugin-specific reference configuration for telco hub is packaged in a container image with the telco hub CRs.</p>
+      <p>For further information about the <codeph>cluster-compare</codeph> plugin, see "Understanding the cluster-compare plugin".</p>
+      <p>The following example shows how to compare the configuration of a cluster to the telco hub reference configuration by using <codeph>must-gather</codeph> data.</p>
+      <note type="note">
+        <p>When comparing a cluster to the telco hub reference configuration by using <codeph>must-gather</codeph> data, you must use the <codeph>--all-images</codeph> flag when generating the <codeph>must-gather</codeph> data. You must also collect cluster-scoped resource information and Operator and registry configurations. Without this data, the plugin might report false positives.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Collect data about your cluster by running the <codeph>must-gather</codeph> command with the <codeph>--all-images</codeph> flag:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm must-gather --all-images</codeblock>
+          <ul>
+            <li>The <codeph>--all-images</codeph> flag ensures that the <codeph>must-gather</codeph> command collects all the data required by the telco hub reference configuration.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Collect cluster-scoped resource information by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm inspect clusterroles,clusterrolebindings,namespaces,nodes --dest-dir=./cluster-scoped</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Collect Operator and registry configurations by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm inspect imagedigestmirrorset,imagetagmirrorset,catalogsource,clusterserviceversion,customresourcedefinition,operatorhub --dest-dir=./cluster-config</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Compare the collected data to a reference configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc cluster-compare -r &lt;path_to_reference_config&gt;/metadata.yaml -f "must-gather*/*/cluster-scoped-resources","must-gather*/*/namespaces","cluster-scoped","cluster-config" -R</codeblock>
+          <ul>
+            <li><codeph>-r</codeph> specifies a path to the <codeph>metadata.yaml</codeph> file of the reference configuration. You can specify a local directory or a URI.</li>
+            <li><codeph>-f</codeph> specifies the path to the <codeph>must-gather</codeph> data directory. You can specify a local directory or a URI. This example restricts the comparison to the relevant cluster configuration directories in the <codeph>must-gather</codeph> data, and also the <codeph>cluster-config</codeph> and <codeph>cluster-scoped</codeph> directories you created.</li>
+            <li><codeph>-R</codeph> searches the target directories recursively.
+<p><b>Example output</b></p><codeblock outputclass="language-terminal">W0309 13:08:01.564387   29400 compare.go:476] Reference Contains Templates With Types (kind) Not Supported By Cluster: AgentServiceConfig, AppProject, Application, Certificate, ClusterIssuer, ClusterLogForwarder, LocalVolume, ManagedClusterSetBinding, MultiClusterEngine, MultiClusterHub, MultiClusterObservability, ObjectBucketClaim, Placement, PlacementBinding, Policy, StorageCluster
+...
+
+**********************************
+
+Cluster CR: operator.openshift.io/v1_IngressController_openshift-ingress-operator_default
+Reference File: optional/cert-manager/ingressControllerConfig.yaml
+Diff Output: diff -u -N /tmp/MERGED-3542158379/operator-openshift-io-v1_ingresscontroller_openshift-ingress-operator_default /tmp/LIVE-285048405/operator-openshift-io-v1_ingresscontroller_openshift-ingress-operator_default
+--- /tmp/MERGED-3542158379/operator-openshift-io-v1_ingresscontroller_openshift-ingress-operator_default	2026-03-09 13:09:32.985703558 +0000
++++ /tmp/LIVE-285048405/operator-openshift-io-v1_ingresscontroller_openshift-ingress-operator_default	2026-03-09 13:09:32.985703558 +0000
+@@ -4,5 +4,17 @@
+   name: default
+   namespace: openshift-ingress-operator
+ spec:
+-  defaultCertificate:
+-    name: ingress-wildcard-cert
++  clientTLS:
++    clientCA:
++      name: ""
++    clientCertificatePolicy: ""
++  closedClientConnectionPolicy: Continue
++  httpCompression: {}
++  httpEmptyRequestsPolicy: Respond
++  httpErrorCodePages:
++    name: ""
++  idleConnectionTerminationPolicy: Immediate
++  replicas: 2
++  tuningOptions:
++    reloadInterval: 0s
++  unsupportedConfigOverrides: null
+
+**********************************
+
+Summary
+CRs with diffs: 5/5
+CRs in reference missing from the cluster: 43
+optional-cert-manager:
+  cert-manager-apiserver:
+    Missing CRs:
+    - optional/cert-manager/apiServerCertificate.yaml
+  cert-manager-ingress:
+    Missing CRs:
+    - optional/cert-manager/ingressCertificate.yaml
+
+...
+
+No CRs are unmatched to reference CRs
+Metadata Hash: 6297bc738df2373467cc6f5acc3a6aa23f3c3d0b0ce2ac23887d7914a6241d92
+No patched CRs</codeblock><ul><li><codeph>Cluster CR</codeph> shows the CR with a difference from the corresponding template.</li><li><codeph>Reference File</codeph> shows the template file that the tool uses in its comparison with the cluster CR. The output in Linux diff format shows the difference between the template and the cluster CR.</li><li><codeph>CRs with diffs</codeph> shows the number of CRs in the comparison with differences from the corresponding templates.</li><li><codeph>CRs in reference missing from the cluster</codeph> shows the number of CRs represented in the reference configuration, but missing from the live cluster.</li><li><codeph>Missing CRs</codeph> shows the list of CRs represented in the reference configuration, but missing from the live cluster.</li><li><codeph>No CRs are unmatched to reference CRs</codeph> indicates that all CRs in the cluster matched to a corresponding template in the reference configuration.</li><li><codeph>Metadata Hash</codeph> shows the metadata hash that identifies the reference configuration.</li><li><codeph>No patched CRs</codeph> indicates that there are no patched CRs in the cluster.</li></ul></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

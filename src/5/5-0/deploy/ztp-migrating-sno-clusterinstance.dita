@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-migrating-sno-clusterinstance">
+  <title>Performing the migration from SiteConfig CR to ClusterInstance CR</title>
+  <shortdesc>Migrate a single-node OpenShift cluster from using a <codeph>SiteConfig</codeph> CR to a <codeph>ClusterInstance</codeph> CR by removing the <codeph>SiteConfig</codeph> CR from the old pipeline, and adding a corresponding <codeph>ClusterInstance</codeph> CR to the new pipeline.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have logged in to the hub cluster as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have set up the parallel Argo CD pipeline, including the Argo CD project and application, that will manage the cluster using the <codeph>ClusterInstance</codeph> CR.</li>
+        <li>The Argo CD application managing the original <codeph>SiteConfig</codeph> CR pipeline is configured with the sync policy <codeph>prune=false</codeph>. This setting ensures that resources remain intact after you remove the target cluster from this application.</li>
+        <li>You have access to the Git repository that contains your single-node OpenShift cluster configurations.</li>
+        <li>You have Red Hat Advanced Cluster Management (RHACM) version 2.12 or later installed in the hub cluster.</li>
+        <li>The SiteConfig Operator is installed and running in the hub cluster.</li>
+        <li>You have installed Podman and you have access to the registry.redhat.io container image registry.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Mirror the <codeph>site-configs</codeph> folder structure to the new <codeph>site-configs-v2</codeph> directory that will contain the <codeph>ClusterInstance</codeph> CRs, for example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-text">site-configs-v2/
+├── hub-1/
+│   └── extra-manifest/
+├── pre-reqs/
+│   └── sno1/
+├── reference-manifest/
+│   └── 5.0/
+└── resources/</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>hub-1/</codeph>
+              </dt>
+              <dd>Contains the <codeph>ClusterInstance</codeph> CR for each cluster.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>pre-reqs/sno1/</codeph>
+              </dt>
+              <dd>Contains the required pre-requisite resources for the target cluster, such as the image registry pull secret and the baseboard management controller credentials.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove the target cluster from the original Argo CD application by commenting out the resources in the related files in Git:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Comment out the target cluster from the <codeph>site-configs/kustomization.yaml</codeph> file, for example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-bash">$ cat site-configs/kustomization.yaml</codeblock>
+              <p>
+                <b>Example updated <codeph>site-configs/kustomization.yaml</codeph> file</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+   - pre-reqs/
+   #- resources/
+generators:
+   #- hub-1/sno1.yaml
+   - hub-1/sno2.yaml
+   - hub-1/sno3.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Comment out the target cluster from the <codeph>site-configs/pre-reqs/kustomization.yaml</codeph> file.
+This removes the <codeph>site-configs/pre-reqs/sno1</codeph> folder, which also requires migration and has resources such as the image registry pull secret, the baseboard management controller credentials, and so on, for example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-bash">$ cat site-configs/pre-reqs/kustomization.yaml</codeblock>
+              <p>
+                <b>Example updated <codeph>site-configs/pre-reqs/kustomization.yaml</codeph> file</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  #- sno1/
+  - sno2/
+  - sno3/</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Commit the changes to the Git repository.
+</cmd>
+        <info>
+          <note type="note">
+            <p>After you commit the changes, the original Argo CD application reports an <codeph>OutOfSync</codeph> sync status because the Argo CD application still attempts to monitor the status of the taget cluster’s resources. However, because the sync policy is set to <codeph>prune=false</codeph>, the Argo CD application does not delete any resources.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>To ensure that the original Argo CD application no longer manages the cluster resources, you can remove the Argo CD application label from the resources by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-bash">$ for cr in bmh,hfs,clusterdeployment,agentclusterinstall,infraenv,nmstateconfig,configmap,klusterletaddonconfig,secrets; do oc label $cr app.kubernetes.io/instance- --all -n sno1; done &amp;&amp; oc label ns sno1 app.kubernetes.io/instance- &amp;&amp; oc label managedclusters sno1 app.kubernetes.io/instance-</codeblock>
+          <p>The Argo CD application label is removed from all resources in the <codeph>sno1</codeph> namespace and the sync status returns to <codeph>Synced</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ClusterInstance</codeph> CR for the target cluster by using the <codeph>siteconfig-converter</codeph> tool packaged with the <codeph>ztp-site-generate</codeph> container image:
+</cmd>
+        <info>
+          <note type="note">
+            <p>The siteconfig-converter tool cannot translate earlier versions of the <codeph>AgentClusterInstall</codeph> resource that uses the following deprecated fields in the <codeph>SiteConfig</codeph> CR:</p>
+            <ul>
+              <li>
+                <codeph>apiVIP</codeph>
+              </li>
+              <li>
+                <codeph>ingressVIP</codeph>
+              </li>
+              <li>
+                <codeph>manifestsConfigMapRef</codeph>
+              </li>
+            </ul>
+            <p>To solve this issue, you can do one of the following options:</p>
+            <ul>
+              <li>Create a custom cluster template that includes these fields. For more information about creating custom templates, see <xref format="html" href="https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.13/html/multicluster_engine_operator_with_red_hat_advanced_cluster_management/siteconfig-intro#create-custom-templates" scope="external">Creating custom templates with the SiteConfig operator</xref></li>
+              <li>Suppress the creation of the <codeph>AgentClusterInstall</codeph> resource by adding it to the <codeph>suppressedManifests</codeph> list in the <codeph>ClusterInstance</codeph> CR, or by using the <codeph>-s</codeph> flag in the <codeph>siteconfig-converter</codeph> tool. You must remove the resource from the <codeph>suppressedManifests</codeph> list when reinstalling the cluster.</li>
+            </ul>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Pull the <codeph>ztp-site-generate</codeph> container image by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-bash">podman pull registry.redhat.io/openshift5/ztp-site-generate-rhel9:v5.0</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Run the <codeph>siteconfig-converter</codeph> tool interactively through the container by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-bash">$ podman run -v "${PWD}":/resources:Z,U -it registry.redhat.io/openshift5/ztp-site-generate-rhel9:v5.0 siteconfig-converter -d /resources/&lt;output_folder&gt; /resources/&lt;path_to_siteconfig_resource&gt;</codeblock>
+              <ul>
+                <li>Replace <codeph>&lt;output_folder&gt;</codeph> with the output directory for the generated files.</li>
+                <li>Replace <codeph>&lt;path_to_siteconfig_resource&gt;</codeph> with the path to the target <codeph>SiteConfig</codeph> CR file.
+<p><b>Example output</b></p><codeblock outputclass="language-bash">Successfully read SiteConfig: sno1/sno1
+Converted cluster 1 (sno1) to ClusterInstance: /resources/output/sno1.yaml
+WARNING: Added default extraManifest ConfigMap 'extra-manifests-cm' to extraManifestsRefs. This configmap is created automatically.
+Successfully converted 1 cluster(s) to ClusterInstance files in /resources/output: sno1.yaml
+Generating ConfigMap kustomization files...
+Using ConfigMap name: extra-manifests-cm, namespace: sno1, manifests directory: extra-manifests
+Generating ConfigMap kustomization files with name: extra-manifests-cm, namespace: sno1, manifests directory: extra-manifests
+Generating extraManifests for SiteConfig: /resources/sno1.yaml
+Successfully generated extra manifests in /resources/output/extra-manifests
+--- Kustomization.yaml Generator ---
+Scanning directory: /resources/output/extra-manifests
+Found and adding: extra-manifests/enable-crun-master.yaml
+Found and adding: extra-manifests/enable-crun-worker.yaml
+------------------------------------
+kustomization-configMapGenerator-snippet.yaml generated successfully at: /resources/output/kustomization-configMapGenerator-snippet.yaml
+Content:
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+configMapGenerator:
+    - files:
+        - extra-manifests/enable-crun-master.yaml
+        - extra-manifests/enable-crun-worker.yaml
+      name: extra-manifests-cm
+      namespace: sno1
+generatorOptions:
+    disableNameSuffixHash: true
+
+------------------------------------</codeblock><note type="note"><p>The <codeph>ClusterInstance</codeph> CR requires the extra manifests to be defined in a <codeph>ConfigMap</codeph> resource.</p><p>To meet this requirement, the <codeph>siteconfig-converter</codeph> tool generates a <codeph>kustomization.yaml</codeph> snippet. The generated snippet uses Kustomize’s <codeph>configMapGenerator</codeph> to automatically package your manifest files into the required <codeph>ConfigMap</codeph> resource. You must merge this snippet into your original <codeph>kustomization.yaml</codeph> file to ensure that the <codeph>ConfigMap</codeph> resource is created and managed alongside your other cluster resources.</p></note></li>
+              </ul>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Configure the new Argo CD application to manage the target cluster by referencing it in the new pipelines <codeph>Kustomization</codeph> files, for example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-bash">$ cat site-configs-v2/kustomization.yaml</codeblock>
+          <p>
+            <b>Example updated <codeph>site-configs-v2/kustomization.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - resources/
+  - pre-reqs/
+  - hub-1/sno1.yaml</codeblock>
+          <codeblock outputclass="language-bash">$ cat  site-configs-v2/pre-reqs/kustomization.yaml</codeblock>
+          <p>
+            <b>Example updated <codeph>site-configs-v2/pre-reqs/kustomization.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - sno1/</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Commit the changes to the Git repository.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the <codeph>ClusterInstance</codeph> CR is successfully deployed and the provisioning status complete by running the following command:
+<codeblock outputclass="language-bash">$ oc get clusterinstance -A</codeblock><p><b>Example output</b></p><codeblock outputclass="language-bash">NAME                                                         PAUSED   PROVISIONSTATUS   PROVISIONDETAILS         AGE
+clusterinstance.siteconfig.open-cluster-management.io/sno1            Completed         Provisioning completed   27s</codeblock><p>At this point, the new Argo CD application that uses the <codeph>ClusterInstance</codeph> CR is managing the <codeph>sno1</codeph> cluster. You can continue to migrate one or more clusters at a time by repeating these steps until all target clusters are migrated to the new pipeline.</p></li>
+        <li>Verify the folder structure and files in the <codeph>site-configs-v2/</codeph> directory contain the migrated resources for the <codeph>sno1</codeph> cluster, for example:
+<codeblock outputclass="language-text">site-configs-v2/
+├── hub-1/
+│   ├── sno1.yaml
+├── extra-manifest/
+│   ├── enable-crun-worker.yaml
+│   └── enable-crun-master.yaml
+├── kustomization.yaml
+├── pre-reqs/
+│   └── sno1/
+│       ├── bmc-credentials.yaml
+│       ├── namespace.yaml
+│       └── pull-secret.yaml
+├── kustomization.yaml
+├── reference-manifest/
+│   └── 5.0/
+└── resources/
+    ├── active-ocp-version.yaml
+    └── kustomization.yaml</codeblock><p>where:</p><dl><dlentry><dt><codeph>hub-1/sno1.yaml</codeph></dt><dd>The <codeph>ClusterInstance</codeph> CR for the <codeph>sno1</codeph> cluster.</dd></dlentry><dlentry><dt><codeph>extra-manifest/</codeph></dt><dd>Contains the extra manifests automatically generated by the <codeph>siteconfig-converter</codeph> tool and referenced by the <codeph>ClusterInstance</codeph> CR.</dd></dlentry><dlentry><dt><codeph>kustomization.yaml</codeph></dt><dd>The <codeph>kustomization.yaml</codeph> snippet generated by the tool to create the <codeph>ConfigMap</codeph> resources that specify the extra manifests. Merge this snippet with your original <codeph>kustomization.yaml</codeph> file.</dd></dlentry></dl></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

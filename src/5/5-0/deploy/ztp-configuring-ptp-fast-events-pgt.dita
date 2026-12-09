@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-configuring-ptp-fast-events">
+  <title>Configuring PTP events that use HTTP transport</title>
+  <shortdesc>You can configure PTP events that use HTTP transport on managed clusters that you deploy with the GitOps Zero Touch Provisioning (ZTP) pipeline.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have created a Git repository where you manage your custom site configuration data.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Apply the following <codeph>PolicyGenTemplate</codeph> changes to <codeph>{group-3node-ranGen}</codeph>, <codeph>{group-sno-ranGen}</codeph>, or <codeph>{group-standard-ranGen}</codeph> files according to your requirements:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>In <codeph>spec.sourceFiles</codeph>, add the <codeph>PtpOperatorConfig</codeph> CR file that configures the transport host:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">- fileName: PtpOperatorConfigForEvent.yaml
+  policyName: "config-policy"
+  spec:
+    daemonNodeSelector: {}
+    ptpEventConfig:
+      enableEventPublisher: true
+      transportHost: http://ptp-event-publisher-service-NODE_NAME.openshift-ptp.svc.cluster.local:9043</codeblock>
+              <note type="note">
+                <p>In OpenShift Container Platform 4.13 or later, you do not need to set the <codeph>transportHost</codeph> field in the <codeph>PtpOperatorConfig</codeph> resource when you use HTTP transport with PTP events.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Configure the <codeph>linuxptp</codeph> and <codeph>phc2sys</codeph> for the PTP clock type and interface. For example, add the following YAML into <codeph>spec.sourceFiles</codeph>:
+</cmd>
+            <info>
+              <div>
+                <codeblock outputclass="language-yaml">- fileName: PtpConfigSlave.yaml
+  policyName: "config-policy"
+  metadata:
+    name: "du-ptp-slave"
+  spec:
+    profile:
+    - name: "slave"
+      interface: "ens5f1"
+      ptp4lOpts: "-2 -s --summary_interval -4"
+      phc2sysOpts: "-a -r -m -n 24 -N 8 -R 16"
+    ptpClockThreshold:
+      holdOverTimeout: 30 # seconds
+      maxOffsetThreshold: 100  # nano seconds
+      minOffsetThreshold: -100</codeblock>
+                <p>where:</p>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>fileName</codeph>
+                    </dt>
+                    <dd>Specifies <codeph>PtpConfigMaster.yaml</codeph> or <codeph>PtpConfigSlave.yaml</codeph> depending on your requirements. For configurations based on <codeph>{group-sno-ranGen}</codeph> or <codeph>{group-3node-ranGen}</codeph>, use <codeph>PtpConfigSlave.yaml</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.profile.interface</codeph>
+                    </dt>
+                    <dd>Specifies the device specific interface name.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.profile.ptp4lOpts</codeph>
+                    </dt>
+                    <dd>Specifies the ptp4l options. You must append the <codeph>--summary_interval -4</codeph> value to <codeph>ptp4lOpts</codeph> in <codeph>.spec.sourceFiles.spec.profile</codeph> to enable PTP fast events.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.profile.phc2sysOpts</codeph>
+                    </dt>
+                    <dd>Specifies the required <codeph>phc2sysOpts</codeph> values. <codeph>-m</codeph> prints messages to <codeph>stdout</codeph>. The <codeph>linuxptp-daemon</codeph><codeph>DaemonSet</codeph> parses the logs and generates Prometheus metrics.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.ptpClockThreshold</codeph>
+                    </dt>
+                    <dd>Specifies the PTP clock threshold settings. Optional. If the <codeph>ptpClockThreshold</codeph> stanza is not present, default values are used for the <codeph>ptpClockThreshold</codeph> fields. The stanza shows default <codeph>ptpClockThreshold</codeph> values. The <codeph>ptpClockThreshold</codeph> values configure how long after the PTP master clock is disconnected before PTP events are triggered. <codeph>holdOverTimeout</codeph> is the time value in seconds before the PTP clock event state changes to <codeph>FREERUN</codeph> when the PTP master clock is disconnected. The <codeph>maxOffsetThreshold</codeph> and <codeph>minOffsetThreshold</codeph> settings configure offset values in nanoseconds that compare against the values for <codeph>CLOCK_REALTIME</codeph> (<codeph>phc2sys</codeph>) or master offset (<codeph>ptp4l</codeph>). When the <codeph>ptp4l</codeph> or <codeph>phc2sys</codeph> offset value is outside this range, the PTP clock state is set to <codeph>FREERUN</codeph>. When the offset value is within this range, the PTP clock state is set to <codeph>LOCKED</codeph>.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Merge any other required changes and files with your custom site repository.</cmd>
+      </step>
+      <step>
+        <cmd>Push the changes to your site configuration repository to deploy PTP fast events to new sites using GitOps ZTP.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

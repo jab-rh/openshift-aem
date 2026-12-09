@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="registry-exposing-secure-registry-manually">
+  <title>Expose a secure registry manually</title>
+  <shortdesc>You can gain external access to the OpenShift image registry by exposing it with a route. External access lets you log in from outside the cluster and tag and push images to an existing project by using the route host.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The following prerequisites are automatically performed:
+<ul><li>Deploy the Registry Operator.</li><li>Deploy the Ingress Operator.</li></ul></li>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can expose the route by using <codeph>DefaultRoute</codeph> parameter in the <codeph>configs.imageregistry.operator.openshift.io</codeph> resource or by using custom routes.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>To expose the registry using <codeph>DefaultRoute</codeph> parameter, set <codeph>DefaultRoute</codeph> to <codeph>True</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch configs.imageregistry.operator.openshift.io/cluster --patch '{"spec":{"defaultRoute":true}}' --type=merge</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Log in with <codeph>podman</codeph> by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ HOST=$(oc get route default-route -n openshift-image-registry --template='{{ .spec.host }}')</codeblock>
+          <codeblock outputclass="language-terminal">$ podman login -u kubeadmin -p $(oc whoami -t) --tls-verify=false $HOST</codeblock>
+          <ul>
+            <li><codeph>--tls-verify=false</codeph>: Set this parameter to <codeph>false</codeph> if the default certificate of the cluster for routes is untrusted. You can set a custom, trusted certificate as the default certificate with the Ingress Operator.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>To expose the registry using custom routes, create a secret with your route’s TLS keys. This step is optional. If you do not create a secret, the route uses the default TLS configuration from the Ingress Operator.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create secret tls public-route-tls \
+    -n openshift-image-registry \
+    --cert=&lt;/path/to/tls.crt&gt; \
+    --key=&lt;/path/to/tls.key&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>On the Registry Operator, enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit configs.imageregistry.operator.openshift.io/cluster</codeblock>
+          <codeblock outputclass="language-yaml">spec:
+  routes:
+    - name: public-routes
+      hostname: myregistry.mycorp.organization
+      secretName: public-route-tls
+...</codeblock>
+          <note type="note">
+            <p>Only set <codeph>secretName</codeph> if you are providing a custom TLS configuration for the route of the registry.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <tasktroubleshooting>
+      <ul>
+        <li>
+          <xref format="html" href="https://access.redhat.com/solutions/5419501" scope="external">Error creating TLS secret</xref>
+        </li>
+      </ul>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

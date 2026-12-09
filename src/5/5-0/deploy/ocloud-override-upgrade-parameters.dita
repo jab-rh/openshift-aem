@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-override-upgrade-parameters">
+  <title>Override upgrade parameters for a ProvisioningRequest</title>
+  <shortdesc>You can override the default upgrade parameters in the <codeph>ClusterTemplate</codeph> custom resource (CR) by specifying <codeph>upgradeParameters</codeph> in the <codeph>ProvisioningRequest</codeph> CR. Override values are merged with the <codeph>upgradeDefaults</codeph> values and take precedence.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>A <codeph>ClusterTemplate</codeph> CR is prepared for the target release with <codeph>upgradeDefaults</codeph> configured.</li>
+        <li>The <codeph>templateParameterSchema</codeph> in the <codeph>ClusterTemplate</codeph> CR exposes the <codeph>upgradeParameters</codeph> sub-schema.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>For image-based upgrades, the <codeph>plan</codeph> field is an array and is merged by index position. Element 0 of the override merges with element 0 of the defaults, element 1 with element 1, and so on.</p>
+      </note>
+      <note type="note">
+        <p>Both <codeph>upgradeDefaults</codeph> in the <codeph>ClusterTemplate</codeph> CR and <codeph>upgradeParameters</codeph> in the <codeph>ProvisioningRequest</codeph> CR must conform to the <codeph>templateParameterSchema</codeph> schema defined in the <codeph>ClusterTemplate</codeph> CR. Invalid overrides are rejected during validation.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Edit the <codeph>ProvisioningRequest</codeph> CR to add or update the <codeph>spec.templateParameters.upgradeParameters</codeph> field by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit provisioningrequests.clcm.openshift.io &lt;uuid&gt;</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;uuid&gt;</codeph>
+                </dt>
+                <dd>Specifies the UUID of the <codeph>ProvisioningRequest</codeph> CR for the target cluster.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>For single-node image-based upgrades, you can override any upgrade parameter defined in the <codeph>templateParameterSchema</codeph>. The following example overrides the seed image and stage timeouts:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">spec:
+  templateParameters:
+    upgradeParameters:
+      imageBasedGroupUpgrade:
+        ibuSpec:
+          seedImageRef:
+            image: "quay.io/seed-repo/seed-image:4.Y.Z+1-v2"
+        plan:
+          - actions: ["Prep"] # index 0
+            rolloutStrategy:
+              timeout: 20
+          - actions: ["AbortOnFailure"] # index 1
+          - actions: ["Upgrade"] # index 2
+            rolloutStrategy:
+              timeout: 90</codeblock>
+              <ul>
+                <li><codeph>seedImageRef.image</codeph> overrides the seed image to use a different image tag.</li>
+                <li><codeph>rolloutStrategy.timeout</codeph> sets the <codeph>Prep</codeph> stage timeout to 20 minutes and the <codeph>Upgrade</codeph> stage timeout to 90 minutes.</li>
+                <li>Fields not specified in <codeph>upgradeParameters</codeph> are inherited from the <codeph>upgradeDefaults</codeph> field of the <codeph>ClusterTemplate</codeph> CR.
+<note type="note"><p>During an in-progress image-based upgrade, all parameter changes are ignored until the upgrade completes or fails.</p></note></li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>For multi-node standard platform upgrades, you can override any upgrade parameter defined in the <codeph>templateParameterSchema</codeph>. The following example overrides the timeout and channel specifications:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">spec:
+  templateParameters:
+    upgradeParameters:
+      clusterVersion:
+        clusterUpgradeTimeout: "6h"
+        cvSpec:
+          channel: "eus-4.22"</codeblock>
+              <note type="note">
+                <p>During an in-progress upgrade, only <codeph>clusterVersion.clusterUpgradeTimeout</codeph> is recognized as an update. Other parameter changes are ignored until the upgrade completes or fails.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Apply the updated <codeph>ProvisioningRequest</codeph> CR to the hub cluster, or commit it to the GitOps repository for ArgoCD synchronization.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the override is accepted by checking that the upgrade proceeds with the modified parameters by running the following command:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt; -o jsonpath='{.status.conditions[?(@.type=="UpgradeCompleted")]}'</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

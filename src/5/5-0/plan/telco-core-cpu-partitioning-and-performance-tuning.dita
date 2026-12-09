@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="telco-core-cpu-partitioning-and-performance-tuning">
+  <title>CPU partitioning and performance tuning</title>
+  <shortdesc>CPU partitioning separates sensitive workloads from general-purpose tasks, interrupts, and driver work queues to improve performance and reduce latency.</shortdesc>
+  <refbody>
+    <section>
+      <dl>
+        <dlentry>
+          <dt>New in this release</dt>
+          <dd>
+            <ul>
+              <li>The reference design includes a tuning update for <codeph>GOMAXPROCS</codeph>.</li>
+            </ul>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Description</dt>
+          <dd>CPU partitioning improves performance and reduces latency by separating sensitive workloads from general-purpose tasks, interrupts, and driver work queues.
+The CPUs allocated to those auxiliary processes are referred to as <b>reserved</b> in the following sections.
+In a system with Hyper-Threading enabled, a CPU is one hyper-thread.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Limits and requirements</dt>
+          <dd>
+            <ul>
+              <li>Allocate CPUs to the reserved (management) partition so the operating system can run platform tasks, including kernel networking.
+The minimum number of reserved cores depends on the application workload and must be assessed for a production-scale deployment.
+The number of reserved cores can differ between control plane and worker nodes.</li>
+              <li>In a system with Hyper-Threading enabled, core sibling threads must always be in the same pool of CPUs because they influence each other.
+<note type="warning"><p>Keep all CPUs from the same logical group in one pool. On AMD Zen 4 and later processors, a logical group is a core complex (CCX), and those cores share an L3 cache. On some Intel processors, a logical group is the set of cores that share an L2 cache, for example Intel Sierra Forest.</p></note></li>
+              <li>The set of reserved and isolated cores must include all CPU cores.</li>
+              <li>Core 0 of each NUMA node must be included in the reserved CPU set.</li>
+              <li>Low latency workloads require special configuration to avoid being affected by interrupts, kernel scheduler, or other parts of the platform.</li>
+            </ul>
+          </dd>
+        </dlentry>
+      </dl>
+      <p>For more information, see "Creating a performance profile".</p>
+      <dl>
+        <dlentry>
+          <dt>Engineering considerations</dt>
+          <dd>
+            <ul>
+              <li>As of OpenShift 4.19, <codeph>cgroup v1</codeph> is no longer supported and has been removed.
+All workloads must now be compatible with <codeph>cgroup v2</codeph>.
+For more information, see <xref format="html" href="https://www.redhat.com/en/blog/rhel-9-changes-context-red-hat-openshift-workloads" scope="external">Red Hat Enterprise Linux 9 changes in the context of Red Hat OpenShift workloads</xref>.</li>
+              <li>The minimum reserved capacity (<codeph>systemReserved</codeph>) required can be found by following the guidance in <xref format="html" href="https://access.redhat.com/solutions/5843241" scope="external">Which amount of CPU and memory are recommended to reserve for the system in OCP 4 nodes?</xref>.
+<ul><li>The specific values must be custom-tuned for each cluster based on its size and application workload.</li><li>The minimum recommended <codeph>systemReserved</codeph> memory is 11Gi for worker nodes and 30Gi for control plane nodes.</li></ul></li>
+              <li>For schedulable control planes, the minimum recommended reserved capacity is at least 16 CPUs.</li>
+              <li>For worker MachineConfigPools, reserve at least one full core (2 hyper-threads when Hyper-Threading is enabled).
+Additional reserved cores on worker nodes may be required depending on the application workload.</li>
+              <li>The actual required reserved CPU capacity depends on the cluster configuration and workload attributes.</li>
+              <li>The reserved CPU value must be rounded up to a full core (2 hyper-threads) alignment.</li>
+              <li>Changes to CPU partitioning cause the nodes contained in the relevant machine config pool to be drained and rebooted.</li>
+              <li>The reserved CPUs reduce the pod density, because the reserved CPUs are removed from the allocatable capacity of the OpenShift Container Platform node.</li>
+              <li>The real-time workload hint should be enabled for real-time capable workloads.
+<ul><li>Applying the <codeph>workloadHints.realtime</codeph> setting results in the <codeph>nohz_full</codeph> kernel command line parameter being applied to improve performance of high performance applications.</li></ul></li>
+              <li>The reference <codeph>PerformanceProfile</codeph> CR sets <codeph>globallyDisableIrqLoadBalancing</codeph> to <codeph>false</codeph>.</li>
+              <li>Hardware without IRQ affinity support affects isolated CPUs.
+All server hardware must support IRQ affinity to ensure that pods with guaranteed CPU QoS can fully use allocated CPUs.</li>
+              <li>OVS dynamically manages its <codeph>cpuset</codeph> entry to adapt to network traffic needs.
+You do not need to reserve an additional CPU for handling high network throughput on the primary CNI.</li>
+              <li>If workloads running on the cluster use kernel level networking, the RX/TX queue count for the participating NICs should be set to 16 or 32 queues if the hardware permits it.
+Be aware of the default queue count.
+With no configuration, the default queue count is one RX/TX queue per online CPU; which can result in too many interrupts being allocated.</li>
+              <li>The irdma kernel module might result in the allocation of too many interrupt vectors on systems with high core counts.
+To prevent this condition the reference configuration excludes this kernel module from loading through a kernel commandline argument in the <codeph>PerformanceProfile</codeph> resource.
+Typically Core workloads do not require this kernel module.</li>
+              <li>To enable the <codeph>acpi_idle</codeph> CPUIdle driver, for example for Intel FlexRAN workloads, add <codeph>intel_idle.max_cstate=0</codeph> to the <codeph>additionalKernelArgs</codeph> list in the <codeph>PerformanceProfile</codeph> resource.</li>
+              <li>The <codeph>TunedPerformancePatch.yaml</codeph> file in the reference configures the <codeph>kernel.panic_on_unrecovered_nmi</codeph> sysctl parameter to enable triggering a kernel panic through BMC Non-Maskable Interrupt (NMI) on x86_64 architures.
+This provides a mechanism to force a kernel panic for system recovery and diagnostic purposes when nodes become unresponsive.
+<note type="note"><p>Some drivers do not deallocate the interrupts even after reducing the queue count.</p></note></li>
+            </ul>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+  </refbody>
+</reference>

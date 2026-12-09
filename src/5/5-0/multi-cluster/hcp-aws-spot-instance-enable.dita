@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-aws-spot-instance-enable">
+  <title>Enabling Amazon Spot Instance support for node pools</title>
+  <shortdesc>Enable Amazon Spot Instances for your compute nodes in hosted cluster node pools to reduce cloud infrastructure costs for non-critical and fault-tolerant workloads.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You set up Amazon Simple Queue Service (SQS) and Amazon EventBridge to receive Amazon EC2 interruption events.</li>
+        <li>You have the URL of your Amazon SQS queue, which you created in "Configuring Amazon SQS and Amazon EventBridge to receive Amazon EC2 interruption events".</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Set the Amazon SQS queue URL on your hosted cluster.
+</cmd>
+        <info>
+          <ul>
+            <li>If you are setting the SQS queue URL on a new hosted cluster, take the following steps:
+<ol><li>Configure the <codeph>HostedCluster</codeph> resource as follows:
+<codeblock outputclass="language-yaml">apiVersion: hypershift.openshift.io/v1beta1
+kind: HostedCluster
+metadata:
+  name: &lt;my_hosted_cluster&gt;
+  namespace: &lt;my_hosted_cluster_namespace&gt;
+spec:
+  platform:
+    type: AWS
+    aws:
+      region: us-east-1
+      terminationHandlerQueueURL: "https://sqs.us-east-1.amazonaws.com/123456789012/my-cluster-spot-interruption-queue"
+...</codeblock><p>where:</p><dl><dlentry><dt><codeph>spec.platform.aws.terminationHandlerQueueURL</codeph></dt><dd>Specifies the SQS queue URL.</dd></dlentry></dl></li><li>Apply the configuration by entering the following command:
+<codeblock outputclass="language-terminal">$ oc apply -f &lt;hosted_cluster_config&gt;.yaml</codeblock></li></ol></li>
+            <li>If you are setting the SQS queue URL on an existing hosted cluster, patch the <codeph>HostedCluster</codeph> resource as follows:
+<codeblock outputclass="language-terminal">$ oc patch hostedcluster my-cluster -n clusters --type merge -p '{
+  "spec": {
+    "platform": {
+      "aws": {
+        "terminationHandlerQueueURL": "https://sqs.us-east-1.amazonaws.com/123456789012/my-cluster-spot-interruption-queue"
+      }
+    }
+  }
+}'</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>NodePool</codeph> object that has the Spot market type configured, as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: hypershift.openshift.io/v1beta1
+kind: NodePool
+metadata:
+  name: spot-workers
+  namespace: &lt;my_hosted_cluster_namespace&gt;
+spec:
+  clusterName: &lt;my_hosted_cluster&gt;
+  replicas: 3
+  release:
+    image: quay.io/openshift-release-dev/ocp-release:4.22.0-x86_64
+  management:
+    autoRepair: true
+    upgradeType: Replace
+  platform:
+    type: AWS
+    aws:
+      instanceType: m5.xlarge
+      instanceProfile: my-cluster-worker
+      rootVolume:
+        size: 120
+        type: gp3
+      placement:
+        marketType: Spot</codeblock>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>marketType: Spot</codeph>
+              </dt>
+              <dd>Specifies that all <codeph>Machine</codeph> objects and <codeph>Node</codeph> objects have the <codeph>hypershift.openshift.io/interruptible-instance</codeph> label and that the EC2 instances have the <codeph>aws-node-termination-handler/managed</codeph> tag so they can be identified by the termination-handling components. You can specify <codeph>spot</codeph> options only when the <codeph>marketType</codeph> field is set to <codeph>Spot</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the configuration by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;node_pool_config&gt;.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

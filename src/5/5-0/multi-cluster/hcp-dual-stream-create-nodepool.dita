@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "technicalContent/dtd/task.dtd">
+<task id="GUID-5655b33c-01cf-496e-9299-13d38a53918c">
+  <title>Creating a NodePool with a specific RHCOS major version</title>
+  <shortdesc>Pinning the RHCOS stream at creation time gives you control over the operating system version running on your compute nodes and prevents unexpected stream transitions during future Red Hat OpenShift upgrades.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>An Red Hat OpenShift 5.0 or later cluster running hosted control planes is available.</li>
+        <li>The <codeph>oc</codeph> CLI is installed and configured to access the <codeph>HostedCluster</codeph> namespace.</li>
+        <li>You have reviewed the <xref href="hcp-dual-stream-arch.dita">supported architectures and platform boot images</xref> to confirm that RHEL 10 is available for your target platform and architecture.</li>
+        <li>No <codeph>ContainerRuntimeConfig</codeph> resources in the cluster set <codeph>defaultRuntime: runc</codeph> for workloads that you intend to run on RHEL 10 nodes. For more information, see "Container runtime compatibility for RHEL 10 node pools".</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can create a <codeph>NodePool</codeph> resource that runs RHEL 9 or RHEL 10 worker nodes by setting the <codeph>spec.osImageStream</codeph> field in the <codeph>NodePool</codeph> manifest.</p>
+      <p>If you do not set <codeph>spec.osImageStream</codeph> field, the <codeph>NodePool</codeph> resource uses the version-derived default: <codeph>rhel-9</codeph> on Red Hat OpenShift releases before 5.0, and <codeph>rhel-10</codeph> on Red Hat OpenShift 5.0 and later.</p>
+      <note type="important">
+        <p>If you change the <codeph>spec.osImageStream.name</codeph> field on an existing <codeph>NodePool</codeph>, you trigger a rolling node replacement. All nodes in the pool are reprovisioned by using the new RHCOS boot image. This results in temporary capacity reduction during the rollout.</p>
+        <p>Changing <codeph>spec.osImageStream.name</codeph> from <codeph>rhel-10</codeph> to <codeph>rhel-9</codeph> on an existing <codeph>NodePool</codeph> is not supported. The API rejects the change with the following error:</p>
+        <codeblock>OS stream downgrade from rhel-10 to rhel-9 is not allowed; create a new NodePool instead</codeblock>
+        <p>Instead, create a <codeph>NodePool</codeph> resource with <codeph>spec.osImageStream.name: rhel-9</codeph> and migrate workloads to the new pool.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>NodePool</codeph> manifest file, for example <codeph>nodepool.yaml</codeph>, with <codeph>spec.osImageStream.name</codeph> field set to the target RHCOS stream. </cmd>
+        <info>
+          <ul>
+            <li>For RHEL 10, create a manifest file as shown in the following example:
+              <codeblock outputclass="language-yaml">apiVersion: hypershift.openshift.io/v1beta1
+kind: NodePool
+metadata:
+  name: &lt;nodepool_name&gt;
+  namespace: &lt;namespace_name&gt;
+spec:
+  clusterName: &lt;cluster_name&gt;
+  replicas: &lt;replica_count&gt;
+  osImageStream:
+    name: rhel-10
+  platform:
+    type: AWS
+    aws:
+      instanceType: m5.xlarge</codeblock>
+              <ul>
+                <li>Replace <codeph>&lt;nodepool_name&gt;</codeph> with the name for the <codeph>NodePool</codeph> resource.</li>
+                <li>Replace <codeph>&lt;cluster_name&gt;</codeph> with the name of the <codeph>HostedCluster</codeph> resource that this <codeph>NodePool</codeph> resource belongs to.</li>
+                <li>Replace <codeph>&lt;replica_count&gt;</codeph> with the number of compute nodes to provision.</li>
+                <li>Replace <codeph>&lt;namespace_name&gt;</codeph> with the namespace for the <codeph>NodePool</codeph> resource. The conventional namespace for <codeph>NodePool</codeph> resources in hosted control planes is <codeph>clusters</codeph>, but <codeph>NodePool</codeph> resources can reside in other namespaces.</li>
+              </ul>
+            </li>
+            <li>For RHEL 9, create a manifest file as shown in the following example:
+              <codeblock outputclass="language-yaml">apiVersion: hypershift.openshift.io/v1beta1
+kind: NodePool
+metadata:
+  name: &lt;nodepool_name&gt;
+  namespace: &lt;namespace_name&gt;
+spec:
+  clusterName: &lt;cluster_name&gt;
+  replicas: &lt;replica_count&gt;
+  osImageStream:
+    name: rhel-9
+  platform:
+    type: AWS
+    aws:
+      instanceType: m5.xlarge</codeblock>
+              <ul>
+                <li>Replace <codeph>&lt;nodepool_name&gt;</codeph> with the name for the <codeph>NodePool</codeph> resource.</li>
+                <li>Replace <codeph>&lt;cluster_name&gt;</codeph> with the name of the <codeph>HostedCluster</codeph> resource that this <codeph>NodePool</codeph> resource belongs to.</li>
+                <li>Replace <codeph>&lt;replica_count&gt;</codeph> with the number of compute nodes to provision.</li>
+                <li>Replace <codeph>&lt;namespace_name&gt;</codeph> with the namespace for the <codeph>NodePool</codeph> resource. The conventional namespace for <codeph>NodePool</codeph> resources in hosted control planes is <codeph>clusters</codeph>, but <codeph>NodePool</codeph> resources can reside in other namespaces.</li>
+              </ul>
+            </li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>NodePool</codeph> manifest by entering the following command: </cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f nodepool.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the <codeph>NodePool</codeph> resource until the nodes reach <codeph>Ready</codeph> status by entering the following command: </cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodepool &lt;nodepool_name&gt; -n &lt;namespace&gt; -w</codeblock>
+          <p>Node provisioning typically takes 5–15 minutes depending on platform. If the <codeph>NodePool</codeph> resource does not reach a ready state within 30 minutes, check events by entering <codeph>oc describe nodepool &lt;nodepool_name&gt; -n &lt;namespace&gt;</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that <codeph>status.osImageStream</codeph> reflects the intended stream by entering the following command: </cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodepool &lt;nodepool_name&gt; -n &lt;namespace&gt; -o jsonpath='{.status.osImageStream}'</codeblock>
+          <p>The following example shows expected output for RHEL 10:</p>
+          <codeblock outputclass="language-terminal">rhel-10</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Confirm that the <codeph>NodePool</codeph> nodes are running and that the status shows the correct RHCOS stream by entering the following command:
+          <codeblock outputclass="language-terminal">$ oc get nodepool &lt;nodepool_name&gt; -n &lt;namespace&gt;</codeblock>
+          <p>The <codeph>READY</codeph> column shows <codeph>True</codeph> when all nodes in the pool are available.</p>
+          <note type="note">
+            <p>The <codeph>spec.osImageStream</codeph> field cannot be removed from a <codeph>NodePool</codeph> spec after it has been set. If you need to use a different stream, you must create a new <codeph>NodePool</codeph> resource.</p>
+          </note>
+        </li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

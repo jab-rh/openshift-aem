@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="machine-user-infra-machines-ibm-z">
+  <title>Creating RHCOS machines on IBM Z with z/VM</title>
+  <shortdesc>You can create more Red Hat Enterprise Linux CoreOS (RHCOS) compute machines running on IBM Z® with z/VM and attach them to your existing cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have a domain name server (DNS) that can perform hostname and reverse lookup for the nodes.</li>
+        <li>You have an HTTP or HTTPS server running on your provisioning machine that is accessible to the machines you create.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Extract the Ignition config file from the cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc extract -n openshift-machine-api secret/worker-user-data-managed --keys=userData --to=- &gt; worker.ign</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Upload the <codeph>worker.ign</codeph> Ignition config file you exported from your cluster to your HTTP server. Note the URL of this file.</cmd>
+      </step>
+      <step>
+        <cmd>Validate that the Ignition file is available on the URL. The following example gets the Ignition config file for the compute node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -k http://&lt;http_server&gt;/worker.ign</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Download the RHEL live <codeph>kernel</codeph>, <codeph>initramfs</codeph>, and <codeph>rootfs</codeph> files by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -LO $(oc -n openshift-machine-config-operator get configmap/coreos-bootimages -o jsonpath='{.data.stream}' \
+| jq -r '.architectures.s390x.artifacts.metal.formats.pxe.kernel.location')</codeblock>
+          <codeblock outputclass="language-terminal">$ curl -LO $(oc -n openshift-machine-config-operator get configmap/coreos-bootimages -o jsonpath='{.data.stream}' \
+| jq -r '.architectures.s390x.artifacts.metal.formats.pxe.initramfs.location')</codeblock>
+          <codeblock outputclass="language-terminal">$ curl -LO $(oc -n openshift-machine-config-operator get configmap/coreos-bootimages -o jsonpath='{.data.stream}' \
+| jq -r '.architectures.s390x.artifacts.metal.formats.pxe.rootfs.location')</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Move the downloaded RHEL live <codeph>kernel</codeph>, <codeph>initramfs</codeph>, and <codeph>rootfs</codeph> files to an HTTP or HTTPS server that is accessible from the RHCOS guest you want to add.</cmd>
+      </step>
+      <step>
+        <cmd>Create a parameter file for the guest. The following parameters are specific to the virtual machine:
+</cmd>
+        <info>
+          <ul>
+            <li>Optional: To specify a static IP address, add an <codeph>ip=</codeph> parameter with the following entries, with each separated by a colon:
+<ol><li>The IP address for the machine.</li><li>An empty string.</li><li>The gateway.</li><li>The netmask.</li><li>The machine host and domain name in the form <codeph>hostname.domainname</codeph>. If you omit this value, RHCOS obtains the hostname through a reverse DNS lookup.</li><li>The network interface name. If you omit this value, RHCOS applies the IP configuration to all available interfaces.</li><li>The value <codeph>none</codeph>.</li></ol></li>
+            <li>For <codeph>coreos.inst.ignition_url=</codeph>, specify the URL to the <codeph>worker.ign</codeph> file. Only HTTP and HTTPS protocols are supported.</li>
+            <li>For <codeph>coreos.live.rootfs_url=</codeph>, specify the matching rootfs artifact for the <codeph>kernel</codeph> and <codeph>initramfs</codeph> you are booting. Only HTTP and HTTPS protocols are supported.</li>
+            <li>For installations on DASD-type disks, complete the following tasks:
+<ol><li>For <codeph>coreos.inst.install_dev=</codeph>, specify <codeph>/dev/dasda</codeph>.</li><li>Use <codeph>rd.dasd=</codeph> to specify the DASD where RHCOS is to be installed.</li><li>You can adjust further parameters if required.
+<p>The following is an example parameter file, <codeph>additional-worker-dasd.parm</codeph>:</p><codeblock outputclass="language-terminal">cio_ignore=all,!condev rd.neednet=1 \
+console=ttysclp0 \
+coreos.inst.install_dev=/dev/dasda \
+coreos.inst.ignition_url=http://&lt;http_server&gt;/worker.ign \
+coreos.live.rootfs_url=http://&lt;http_server&gt;/rhcos-&lt;version&gt;-live-rootfs.&lt;architecture&gt;.img \
+ip=&lt;ip&gt;::&lt;gateway&gt;:&lt;netmask&gt;:&lt;hostname&gt;::none nameserver=&lt;dns&gt; \
+rd.znet=qeth,0.0.bdf0,0.0.bdf1,0.0.bdf2,layer2=1,portno=0 \
+rd.dasd=0.0.3490 \
+zfcp.allow_lun_scan=0</codeblock><p>Write all options in the parameter file as a single line and make sure that you have no newline characters.</p></li></ol></li>
+            <li>For installations on FCP-type disks, complete the following tasks:
+<ol><li>Use <codeph>rd.zfcp=&lt;adapter&gt;,&lt;wwpn&gt;,&lt;lun&gt;</codeph> to specify the FCP disk where RHCOS is to be installed. For multipathing, repeat this step for each additional path.
+<note type="note"><p>When you install with multiple paths, you must enable multipathing directly after the installation. Enabling multipathing much later can cause problems for your cluster.</p></note></li><li>Set the install device as: <codeph>coreos.inst.install_dev=/dev/sda</codeph>.
+<note type="note"><p>If additional LUNs are configured with NPIV, FCP requires <codeph>zfcp.allow_lun_scan=0</codeph>. If you must enable <codeph>zfcp.allow_lun_scan=1</codeph> because you use a CSI driver, for example, you must configure your NPIV so that each node cannot access the boot partition of another node.</p></note></li><li>You can adjust further parameters if required.
+<note type="important"><p>Additional postinstallation steps are required to fully enable multipathing. For more information, see “Enabling multipathing with kernel arguments on RHCOS" in <i>Machine configuration</i>.</p></note><p>The following is an example parameter file, <codeph>additional-worker-fcp.parm</codeph> for a worker node with multipathing:</p><codeblock outputclass="language-terminal">cio_ignore=all,!condev rd.neednet=1 \
+console=ttysclp0 \
+coreos.inst.install_dev=/dev/sda \
+coreos.live.rootfs_url=http://&lt;http_server&gt;/rhcos-&lt;version&gt;-live-rootfs.&lt;architecture&gt;.img \
+coreos.inst.ignition_url=http://&lt;http_server&gt;/worker.ign \
+ip=&lt;ip&gt;::&lt;gateway&gt;:&lt;netmask&gt;:&lt;hostname&gt;::none nameserver=&lt;dns&gt; \
+rd.znet=qeth,0.0.bdf0,0.0.bdf1,0.0.bdf2,layer2=1,portno=0 \
+zfcp.allow_lun_scan=0 \
+rd.zfcp=0.0.1987,0x50050763070bc5e3,0x4008400B00000000 \
+rd.zfcp=0.0.19C7,0x50050763070bc5e3,0x4008400B00000000 \
+rd.zfcp=0.0.1987,0x50050763071bc5e3,0x4008400B00000000 \
+rd.zfcp=0.0.19C7,0x50050763071bc5e3,0x4008400B00000000</codeblock><p>Write all options in the parameter file as a single line and make sure that you have no newline characters.</p></li></ol></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Transfer the <codeph>initramfs</codeph>, <codeph>kernel</codeph>, parameter files, and RHCOS images to z/VM, for example, by using FTP. For details about how to transfer the files with FTP and boot from the virtual reader, see <xref format="html" href="https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html-single/interactively_installing_rhel_over_the_network/index#installing-under-z-vm_booting-the-installation-media" scope="external">Booting the installation on IBM Z® to install RHEL in z/VM</xref>.</cmd>
+      </step>
+      <step>
+        <cmd>Punch the files to the virtual reader of the z/VM guest virtual machine.
+</cmd>
+        <info>
+          <p>See <xref format="html" href="https://www.ibm.com/docs/en/zvm/latest?topic=commands-punch" scope="external">PUNCH</xref> in IBM® Documentation.</p>
+          <note type="tip">
+            <p>You can use the CP PUNCH command or, if you use Linux, the <codeph>vmur</codeph> command to transfer files between two z/VM guest virtual machines.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Log in to CMS on the bootstrap machine.</cmd>
+      </step>
+      <step>
+        <cmd>IPL the bootstrap machine from the reader by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ipl c</codeblock>
+          <p>See <xref format="html" href="https://www.ibm.com/docs/en/zvm/latest?topic=commands-ipl" scope="external">IPL</xref> in IBM® Documentation.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

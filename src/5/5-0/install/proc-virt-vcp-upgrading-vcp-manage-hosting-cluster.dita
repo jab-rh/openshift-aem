@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="proc_virt-vcp-upgrading_vcp-manage-hosting-cluster">
+  <title>Update a hosting cluster for virtualized control planes</title>
+  <shortdesc>Update the hosting cluster and {VirtProductName} while maintaining the availability of the target clusters.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Control plane VMs are distributed across hosting cluster nodes by using anti-affinity rules.</li>
+        <li>A <codeph>PodDisruptionBudget</codeph> with <codeph>minAvailable: 2</codeph> is configured for each target cluster’s control plane VMs.</li>
+        <li>The VM eviction strategy is set to <codeph>None</codeph> for all control plane VMs.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>During a hosting cluster update, the Machine Config Operator drains and reboots nodes one at a time.
+If pod disruption budgets and anti-affinity rules are configured correctly, the update proceeds without losing <codeph>etcd</codeph> quorum in any target cluster.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Verify that all target cluster control plane VMs are healthy before starting the update by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get vm -A -l &lt;vm_selector_label&gt;=&lt;value&gt;</codeblock>
+          <p>Replace <codeph>&lt;vm_selector_label&gt;=&lt;value&gt;</codeph> with the label you configured in your KubeVirt Redfish <codeph>vm_selector</codeph>, for example <codeph>redfish-enabled=true</codeph>.</p>
+          <p>All control plane VMs must show a <codeph>Running</codeph> status.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify <codeph>etcd</codeph> health on each target cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig=&lt;target_cluster_kubeconfig&gt; get etcd -o=jsonpath='{range .items[0].status.conditions[?(@.type=="EtcdMembersAvailable")]}{.message}{end}'</codeblock>
+          <ul>
+            <li><codeph>target_cluster_kubeconfig</codeph> is the path to the target cluster’s kubeconfig file.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Start the hosting cluster update by following the standard OpenShift Container Platform update process.
+</cmd>
+        <info>
+          <p>The Machine Config Operator drains and reboots each node in sequence.
+The <codeph>PodDisruptionBudget</codeph> CR prevents more than one control plane VM for each target cluster from being evicted at a time.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the update progress by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get clusterversion
+$ oc get nodes</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>After the hosting cluster update completes, update {VirtProductName} if a new version is available.</cmd>
+      </step>
+      <step>
+        <cmd>Verify that all control plane VMs are running after the update by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get vm -A -l &lt;vm_selector_label&gt;=&lt;value&gt;</codeblock>
+          <p>Replace <codeph>&lt;vm_selector_label&gt;=&lt;value&gt;</codeph> with the label you configured in your KubeVirt Redfish <codeph>vm_selector</codeph>, for example <codeph>redfish-enabled=true</codeph>.</p>
+          <p>All control plane VMs must show a <codeph>Running</codeph> status.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify <codeph>etcd</codeph> health on each target cluster after the update by running the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig=&lt;target_cluster_kubeconfig&gt; get etcd -o=jsonpath='{range .items[0].status.conditions[?(@.type=="EtcdMembersAvailable")]}{.message}{end}'</codeblock><ul><li><codeph>target_cluster_kubeconfig</codeph> is the path to the target cluster’s kubeconfig file.</li></ul></li>
+        <li>Verify that the target cluster API is responsive by running the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig=&lt;target_cluster_kubeconfig&gt; get nodes</codeblock><ul><li><codeph>target_cluster_kubeconfig</codeph> is the path to the target cluster’s kubeconfig file.</li></ul></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

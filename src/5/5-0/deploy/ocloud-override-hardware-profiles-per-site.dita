@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-override-hardware-profiles-per-site">
+  <title>Override hardware profiles for each deployment site</title>
+  <shortdesc>When deployments share a cluster topology but differ in hardware at each site, you can use a single <codeph>ClusterTemplate</codeph> CR across sites by overriding <codeph>hwMgmtDefaults</codeph> with the <codeph>hwMgmtParameters</codeph> field in each <codeph>ProvisioningRequest</codeph> CR. This avoids a separate template for every site.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The O-Cloud Manager Operator is installed on the hub cluster.</li>
+        <li>A validated <codeph>ClusterTemplate</codeph> CR exists with <codeph>hwMgmtParameters</codeph> defined in its <codeph>templateParameterSchema</codeph>.</li>
+        <li>Bare-metal servers at the target site are onboarded with labels matching the override criteria.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Ensure the <codeph>ClusterTemplate</codeph> CR includes <codeph>hwMgmtParameters</codeph> in the <codeph>templateParameterSchema</codeph> to permit overrides. The following snippet shows the required schema section for this example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml"># ...
+spec:
+  templateParameterSchema:
+    properties:
+      hwMgmtParameters:
+        properties:
+          hardwareProvisioningTimeout:
+            type: string
+          nodeGroupData:
+            items:
+              properties:
+                name:
+                  type: string
+                hwProfile:
+                  type: string
+                resourceSelector:
+                  type: object
+                  additionalProperties:
+                    type: string
+              required:
+                - name
+              type: object
+            type: array
+        type: object
+# ...</codeblock>
+          <p>The <codeph>hwMgmtParameters</codeph> schema defines which fields a <codeph>ProvisioningRequest</codeph> CR can override. Only fields declared in the schema are accepted during validation.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>ProvisioningRequest</codeph> CR that includes <codeph>hwMgmtParameters</codeph> in <codeph>templateParameters</codeph> to override the template defaults for this site, for example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: clcm.openshift.io/v1alpha1
+kind: ProvisioningRequest
+metadata:
+  name: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+spec:
+  name: site-boston-rack3
+  description: "Cluster for Boston site using local server model"
+  templateName: sno-ran-du
+  templateVersion: v4-Y-Z-1
+  templateParameters:
+    nodeClusterName: boston-sno1
+    oCloudSiteId: site-boston-rack3
+    hwMgmtParameters:
+      hardwareProvisioningTimeout: "120m"
+      nodeGroupData:
+        - name: controller
+          hwProfile: rh-profile-xr8620t-bios-settings
+          resourceSelector:
+            server-type: dell-xr8620t
+    clusterInstanceParameters:
+      clusterName: boston-sno1
+      baseDomain: boston.example.com
+      nodes:
+        - hostName: boston-sno1.boston.example.com
+    policyTemplateParameters:
+      cpu-isolated: "2-63"
+      cpu-reserved: "0-1"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>hwMgmtParameters.hardwareProvisioningTimeout</codeph>
+              </dt>
+              <dd>Overrides the timeout duration for hardware provisioning at this site. If not specified, the value from the <codeph>ClusterTemplate</codeph> CR’s <codeph>hwMgmtDefaults</codeph> section applies.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hwMgmtParameters.nodeGroupData[].name</codeph>
+              </dt>
+              <dd>Identifies the node group to override. This value must match the <codeph>name</codeph> field of a node group in the template’s <codeph>hwMgmtDefaults.nodeGroupData[]</codeph>. Node groups are matched by name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hwMgmtParameters.nodeGroupData[].hwProfile</codeph>
+              </dt>
+              <dd>Overrides the <codeph>HardwareProfile</codeph> CR for this node group at this site. For example, a site with Dell XR8620t servers uses a different firmware profile than a site with HPE DL110 servers.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>hwMgmtParameters.nodeGroupData[].resourceSelector</codeph>
+              </dt>
+              <dd>
+                <p>Overrides or adds resource selector criteria for this node group. The O-Cloud Manager merges these values with the base selectors from the <codeph>ClusterTemplate</codeph> CR using the following rules:</p>
+                <ul>
+                  <li>Override values replace existing values for the same key.</li>
+                  <li>New keys in the override are added to the base configuration.</li>
+                  <li>Existing keys not present in the override are preserved unchanged.</li>
+                  <li>Keys cannot be removed from the base template through an override.
+<p>When both the <codeph>ClusterTemplate</codeph> CR and the <codeph>ProvisioningRequest</codeph> CR specify the same field, the <codeph>ProvisioningRequest</codeph> value takes precedence.</p><note type="note"><p>Node groups in the override that do not match any existing group by name are appended as new groups. This supports scaling scenarios where a <codeph>ProvisioningRequest</codeph> CR adds a <codeph>worker</codeph> node group not defined in the template defaults.</p></note></li>
+                </ul>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>ProvisioningRequest</codeph> CR to the hub cluster, or commit it to the GitOps repository for ArgoCD synchronization.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the provisioning request is accepted and progressing by running the following command:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io a1b2c3d4-e5f6-7890-abcd-ef1234567890</codeblock><p>A <codeph>provisioningPhase</codeph> of <codeph>fulfilled</codeph> indicates that the overridden hardware profile and resource selector were applied successfully and the cluster provisioning completed.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-hybrid-ovnkubernetes">
+  <title>Configure hybrid networking with OVN-Kubernetes</title>
+  <shortdesc>To configure hybrid networking with OVN-Kubernetes, you can set <codeph>hybridOverlayConfig</codeph> during installation or patch the Cluster Network Operator (CNO) after installation.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Log in to the cluster as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>Ensure that the cluster uses the OVN-Kubernetes network plugin.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>This configuration is necessary to run both Linux and Windows nodes in the same cluster.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>To configure the OVN-Kubernetes hybrid network overlay, enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch networks.operator.openshift.io cluster --type=merge \
+  -p '{
+    "spec":{
+      "defaultNetwork":{
+        "ovnKubernetesConfig":{
+          "hybridOverlayConfig":{
+            "hybridClusterNetwork":[
+              {
+                "cidr": "&lt;cidr&gt;",
+                "hostPrefix": &lt;prefix&gt;
+              }
+            ],
+            "hybridOverlayVXLANPort": &lt;overlay_port&gt;
+          }
+        }
+      }
+    }
+  }'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;cidr&gt;</codeph>
+              </dt>
+              <dd>Specifies the CIDR configuration used for nodes on the additional overlay network. This CIDR must not overlap with the cluster network CIDR.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;prefix&gt;</codeph>
+              </dt>
+              <dd>Specifies the subnet prefix length to assign to each individual node. For example, if <codeph>hostPrefix</codeph> is set to <codeph>23</codeph>, then each node is assigned a <codeph>/23</codeph> subnet out of the given <codeph>cidr</codeph>, which allows for 510 (2^(32 - 23) - 2) pod IP addresses. If you are required to provide access to nodes from an external network, configure load balancers and routers to manage the traffic.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;overlay_port&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies a custom VXLAN port for the additional overlay network. This is required for running Windows nodes in a cluster installed on vSphere, and must not be configured for any other cloud provider. The custom port can be any open port excluding the default <codeph>6081</codeph> port. For more information on this requirement, see <xref format="html" href="https://docs.microsoft.com/en-us/virtualization/windowscontainers/kubernetes/common-problems#pod-to-pod-connectivity-between-hosts-is-broken-on-my-kubernetes-cluster-running-on-vsphere" scope="external">Pod-to-pod connectivity between hosts is broken</xref> in the Microsoft documentation.</p>
+                <note type="note">
+                  <p>Windows Server Long-Term Servicing Channel (LTSC): Windows Server 2019 is not supported on clusters with a custom <codeph>hybridOverlayVXLANPort</codeph> value because this Windows server version does not support selecting a custom VXLAN port.</p>
+                </note>
+                <p>
+                  <b>Example output</b>
+                </p>
+                <codeblock outputclass="language-text">network.operator.openshift.io/cluster patched</codeblock>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>To confirm that the configuration is active, enter the following command. It can take several minutes for the update to apply.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get network.operator.openshift.io -o jsonpath="{.items[0].spec.defaultNetwork.ovnKubernetesConfig}"</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

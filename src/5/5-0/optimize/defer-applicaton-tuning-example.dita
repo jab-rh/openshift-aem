@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="defer-application-of-tuning-changes">
+  <title>Deferring application of tuning changes</title>
+  <shortdesc>As an administrator, use the Node Tuning Operator (NTO) to update custom resources (CRs) on a running system and make tuning changes.</shortdesc>
+  <conbody>
+    <p>For example, they can update or add a sysctl parameter to the [sysctl] section of the tuned object. When administrators apply a tuning change, the NTO prompts TuneD to reprocess all configurations, causing the tuned process to roll back all tuning and then reapply it.</p>
+    <p>Latency-sensitive applications may not tolerate the removal and reapplication of the tuned profile, as it can briefly disrupt performance. This is particularly critical for configurations that partition CPUs and manage process or interrupt affinity using the performance profile. To avoid this issue, OpenShift Container Platform introduced new methods for applying tuning changes. Before OpenShift Container Platform 4.17, the only available method, immediate, applied changes instantly, often triggering a tuned restart.</p>
+    <p>The following additional methods are supported:</p>
+    <ul>
+      <li><codeph>always</codeph>: Every change is applied at the next node restart.</li>
+      <li><codeph>update</codeph>: When a tuning change modifies a tuned profile, it is applied immediately by default and takes effect as soon as possible. When a tuning change does not cause a tuned profile to change and its values are modified in place, it is treated as always.</li>
+    </ul>
+    <p>Enable this feature by adding the annotation <codeph>tuned.openshift.io/deferred</codeph>. The following table summarizes the possible values for the annotation:</p>
+    <table>
+      <tgroup cols="2">
+        <colspec colname="col_1" colwidth="50*"/>
+        <colspec colname="col_2" colwidth="50*"/>
+        <thead>
+          <row>
+            <entry>Annotation value</entry>
+            <entry>Description</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>
+              <p>missing</p>
+            </entry>
+            <entry>
+              <p>The change is applied immediately.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>always</p>
+            </entry>
+            <entry>
+              <p>The change is applied at the next node restart.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>update</p>
+            </entry>
+            <entry>
+              <p>The change is applied immediately if it causes a profile change, otherwise at the next node restart.</p>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+    <p>The following example demonstrates how to apply a change to the <codeph>kernel.shmmni</codeph> sysctl parameter by using the <codeph>always</codeph> method:</p>
+    <p>
+      <b>Example</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: tuned.openshift.io/v1
+kind: Tuned
+metadata:
+  name: performance-patch
+  namespace: openshift-cluster-node-tuning-operator
+  annotations:
+    tuned.openshift.io/deferred: "always"
+spec:
+  profile:
+    - name: performance-patch
+      data: |
+        [main]
+        summary=Configuration changes profile inherited from performance created tuned
+        include=openshift-node-performance-performance
+        [sysctl]
+        kernel.shmmni=8192
+  recommend:
+    - machineConfigLabels:
+        machineconfiguration.openshift.io/role: worker-cnf
+      priority: 19
+      profile: performance-patch</codeblock>
+    <p>where:</p>
+    <ul>
+      <li>The <codeph>include</codeph> directive is used to inherit the <codeph>openshift-node-performance-performance</codeph> profile. This is a best practice to ensure that the profile is not missing any required settings.</li>
+      <li>The <codeph>kernel.shmmni</codeph> sysctl parameter is being changed to <codeph>8192</codeph>.</li>
+      <li>The <codeph>machineConfigLabels</codeph> field is used to target the <codeph>worker-cnf</codeph> role. Configure a <codeph>MachineConfigPool</codeph> resource to ensure the profile is applied only to the correct nodes.</li>
+    </ul>
+    <note type="note">
+      <p>You can use Topology Aware Lifecycle Manager to perform a controlled reboot across a fleet of spoke clusters to apply a deferred tuning change. For more information about coordinated reboots, see "Coordinating reboots for configuration changes".</p>
+    </note>
+  </conbody>
+</concept>

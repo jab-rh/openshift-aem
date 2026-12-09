@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="etcd-network-latency-jitter">
+  <title>Measure network jitter between control plane nodes</title>
+  <shortdesc>Measure network jitter between control plane nodes to validate latency for etcd heartbeats. High jitter causes missed heartbeats, leader loss, and Kubernetes API request failures.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You built your own <codeph>iPerf</codeph>  image. For more information, see the following Red Hat Knowledgebase articles:
+<ul><li><xref format="html" href="https://access.redhat.com/articles/5233541" scope="external">Testing Network Bandwidth in OpenShift using iPerf Container</xref></li><li><xref format="html" href="https://access.redhat.com/solutions/6129701" scope="external">How to run iPerf network performance test in OpenShift 4</xref></li></ul></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The value of the heartbeat interval should be around the maximum of the average round-trip time (RTT) between members, normally around 1.5 times the RTT. With the OpenShift Container Platform default heartbeat interval of 100 ms, the recommended RTT between control plane nodes is less than approximately 33 ms. The maximum RTT should be less than 66 ms (66 ms multiplied by 1.5 equals 99 ms). For more information, see "Setting tuning parameters for etcd". Any network latency that is higher might cause service-affecting events and cluster instability.</p>
+      <p>The network latency is influenced by many factors, including but not limited to the following factors:</p>
+      <ul>
+        <li>The technology of the transport networks, such as copper, fiber, wireless, or satellite</li>
+        <li>The number and quality of the network devices in the transport network</li>
+      </ul>
+      <p>A good evaluation reference is the comparison of the network latency in the organization with the commercial latencies that are published by telecommunications providers, such as monthly IP latency statistics.</p>
+      <p>Consider network latency with network jitter for more accurate calculations. <i>Network jitter</i> is the variance in network latency or, more specifically, the variation in the delay of received packets. On ideal network conditions, the jitter is as close to zero as possible. Network jitter affects the network latency calculations for etcd because the actual network latency over time will be the RTT plus or minus jitter. For example, a network with a maximum latency of 80 ms and jitter of 30 ms will experience latencies of 110 ms, which means etcd is missing heartbeats, causing request timeouts and temporary leader loss. During a leader loss and reelection, the Kubernetes API cannot process any request that causes a service-affecting event and instability of the cluster.</p>
+      <p>It is important to measure the network jitter among all control plane nodes. To do so, you can use the <codeph>iPerf3</codeph> tool in UDP mode.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Connect to one of the control plane nodes and run the <codeph>iPerf</codeph>  container as <codeph>iPerf</codeph>  server in host network mode. When you are running in server mode, the tool accepts TCP and UDP tests. Enter the following command, being careful to replace <codeph>&lt;iperf_image&gt;</codeph> with your <codeph>iPerf</codeph>  image:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># podman run -ti --rm --net host &lt;iperf_image&gt; iperf3 -s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Connect to another control plane node and run the <codeph>iPerf3</codeph> tool in UDP client mode by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># podman run -ti --rm --net host &lt;iperf_image&gt; iperf3 -u -c &lt;node_iperf_server&gt; -t 300</codeblock>
+          <p>The default test runs for 10 seconds, and at the end, the client output shows the average jitter from the client perspective.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the debug node mode by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># oc debug node/m1</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Starting pod/m1-debug ...
+To use host binaries, run `chroot /host`
+Pod IP: 198.18.111.13
+If you do not see a command prompt, try pressing Enter.</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enter the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">sh-4.4# chroot /host</codeblock>
+          <codeblock outputclass="language-terminal">sh-4.4# podman run -ti --rm --net host &lt;iperf_image&gt; iperf3 -u -c m0</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Connecting to host m0, port 5201
+[  5] local 198.18.111.13 port 60878 connected to 198.18.111.12 port 5201
+[ ID] Interval           Transfer     Bitrate         Total Datagrams
+[  5]   0.00-1.00   sec   129 KBytes  1.05 Mbits/sec  91
+[  5]   1.00-2.00   sec   127 KBytes  1.04 Mbits/sec  90
+[  5]   2.00-3.00   sec   129 KBytes  1.05 Mbits/sec  91
+[  5]   3.00-4.00   sec   129 KBytes  1.05 Mbits/sec  91
+[  5]   4.00-5.00   sec   127 KBytes  1.04 Mbits/sec  90
+[  5]   5.00-6.00   sec   129 KBytes  1.05 Mbits/sec  91
+[  5]   6.00-7.00   sec   127 KBytes  1.04 Mbits/sec  90
+[  5]   7.00-8.00   sec   129 KBytes  1.05 Mbits/sec  91
+[  5]   8.00-9.00   sec   127 KBytes  1.04 Mbits/sec  90
+[  5]   9.00-10.00  sec   129 KBytes  1.05 Mbits/sec  91
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  5]   0.00-10.00  sec  1.25 MBytes  1.05 Mbits/sec  0.000 ms  0/906 (0%)  sender
+[  5]   0.00-10.04  sec  1.25 MBytes  1.05 Mbits/sec  1.074 ms  0/906 (0%)  receiver
+
+iperf Done.</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>On the <codeph>iPerf</codeph> server, the output shows the jitter on every second interval. The average is shown at the end. For the purpose of this test, you want to identify the maximum jitter that is experienced during the test, ignoring the output of the first second as it might contain an invalid measurement. Enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># oc debug node/m0</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Starting pod/m0-debug ...
+To use host binaries, run `chroot /host`
+Pod IP: 198.18.111.12
+If you do not see a command prompt, try pressing Enter.</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enter the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">sh-4.4# chroot /host</codeblock>
+          <codeblock outputclass="language-terminal">sh-4.4# podman run -ti --rm --net host &lt;iperf_image&gt; iperf3 -s</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">-----------------------------------------------------------
+Server listening on 5201
+-----------------------------------------------------------
+Accepted connection from 198.18.111.13, port 44136
+[  5] local 198.18.111.12 port 5201 connected to 198.18.111.13 port 60878
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  5]   0.00-1.00   sec   124 KBytes  1.02 Mbits/sec  4.763 ms  0/88 (0%)
+[  5]   1.00-2.00   sec   127 KBytes  1.04 Mbits/sec  4.735 ms  0/90 (0%)
+[  5]   2.00-3.00   sec   129 KBytes  1.05 Mbits/sec  0.568 ms  0/91 (0%)
+[  5]   3.00-4.00   sec   127 KBytes  1.04 Mbits/sec  2.443 ms  0/90 (0%)
+[  5]   4.00-5.00   sec   129 KBytes  1.05 Mbits/sec  1.372 ms  0/91 (0%)
+[  5]   5.00-6.00   sec   127 KBytes  1.04 Mbits/sec  2.769 ms  0/90 (0%)
+[  5]   6.00-7.00   sec   129 KBytes  1.05 Mbits/sec  2.393 ms  0/91 (0%)
+[  5]   7.00-8.00   sec   127 KBytes  1.04 Mbits/sec  0.883 ms  0/90 (0%)
+[  5]   8.00-9.00   sec   129 KBytes  1.05 Mbits/sec  0.594 ms  0/91 (0%)
+[  5]   9.00-10.00  sec   127 KBytes  1.04 Mbits/sec  0.953 ms  0/90 (0%)
+[  5]  10.00-10.04  sec  5.66 KBytes  1.30 Mbits/sec  1.074 ms  0/4 (0%)
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  5]   0.00-10.04  sec  1.25 MBytes  1.05 Mbits/sec  1.074 ms  0/906 (0%)  receiver
+-----------------------------------------------------------
+Server listening on 5201
+-----------------------------------------------------------</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the calculated jitter as a penalty to the network latency. For example, if the network latency is 80 ms and the jitter is 30 ms, consider an effective network latency of 110 ms for the purposes of the control plane. In this example, that value goes above the 100 ms threshold, and the system will miss heartbeats.</cmd>
+      </step>
+      <step>
+        <cmd>When you calculate the network latency for etcd, use the effective network latency, which is the sum of the following equation:
+</cmd>
+        <info>
+          <p>RTT + jitter</p>
+          <p>You might be able to use the average jitter value to calculate the penalty, but the cluster can sporadically miss heartbeats if the etcd heartbeat timer is lower than the sum of the following equation:</p>
+          <p>RTT + max(jitter)</p>
+          <p>Instead, consider using the 99th percentile or max jitter value for a more resilient deployment:</p>
+          <p>Effective Network Latency = RTT + max(jitter)</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,376 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-sigstore-configure-image-policy">
+  <title>Create an image policy CR</title>
+  <shortdesc>A cluster administrator or application developer can use an <codeph>ImagePolicy</codeph> custom resource (CR) to configure a sigstore signature verification policy for a specific namespace.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have a sigstore-supported public key infrastructure (PKI) key, a Bring Your Own Public Key Infrastructure (BYOPKI) certificate, or provide a Cosign public and private key pair for signing operations.</li>
+        <li>You have a signing process in place to sign your images.</li>
+        <li>You have access to a registry that supports Cosign signatures, if you are using Cosign signatures.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The MCO watches <codeph>ImagePolicy</codeph> instances in different namespaces and updates the <codeph>/etc/crio/policies/&lt;namespace&gt;.json</codeph> and <codeph>/etc/containers/registries.d/sigstore-registries.yaml</codeph> files on all the nodes in the cluster.</p>
+      <note type="note">
+        <p>If a scoped image or repository in an image policy is nested under one of the scoped images or repositories in a cluster image policy, only the policy from cluster image policy is applied. However, the image policy object is created with an error message. For example, if an image policy specifies <codeph>example.com/global/image</codeph>, and the cluster image policy specifies <codeph>example.com/global</codeph>, the namespace inherits the policy from the cluster image policy.</p>
+      </note>
+      <p>The following example shows general guidelines on how to configure an <codeph>ImagePolicy</codeph> object. For more details on the parameters, see "About cluster and image policy parameters".</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an image policy object similar to the following examples. See "About cluster and image policy parameters" for specific details on these parameters.
+</cmd>
+        <info>
+          <div>
+            <p>The following example image policy object uses a public key policy and the <codeph>MatchRepository</codeph> match policy:</p>
+            <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: ImagePolicy
+metadata:
+  name: p0
+  namespace: mynamespace
+spec:
+  scopes:
+    - example.io/crio/signed
+  policy:
+    rootOfTrust:
+      policyType: PublicKey
+      publicKey:
+        keyData: a2V5RGF0YQ==
+        rekorKeyData: cmVrb3JLZXlEYXRh
+    signedIdentity:
+      matchPolicy: MatchRepository</codeblock>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>kind</codeph>
+                </dt>
+                <dd>Specifies that the configuration is for a <codeph>ImagePolicy</codeph> object.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.namespace</codeph>
+                </dt>
+                <dd>Specifies the namespace where the image policy is applied.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.scopes</codeph>
+                </dt>
+                <dd>Specifies a list of repositories or images assigned to this policy.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy</codeph>
+                </dt>
+                <dd>Specifies the parameters that define how the images are verified.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust</codeph>
+                </dt>
+                <dd>Specifies a root of trust for the policy.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust.policyType</codeph>
+                </dt>
+                <dd>Specifies the policy types that define the root of trust, either a public key, a BYOPKI certificate, or a Fulcio certificate. Here, a public key with Rekor verification.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust.publicKey.keyData</codeph>
+                </dt>
+                <dd>For a public key policy, specifies a base64-encoded public key in the PEM format. The maximum length is 8192 characters.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust.publicKey.rekorKeyData</codeph>
+                </dt>
+                <dd>Optional: Specifies a base64-encoded Rekor public key in the PEM format. The maximum length is 8192 characters.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.signedIdentity.matchPolicy</codeph>
+                </dt>
+                <dd>
+                  <p>Optional: Specifies one of the following processes to verify the identity in the signature and the actual image identity:</p>
+                  <ul>
+                    <li><codeph>MatchRepoDigestOrExact</codeph>.</li>
+                    <li><codeph>MatchRepository</codeph>.</li>
+                    <li><codeph>ExactRepository</codeph>. The <codeph>exactRepository</codeph> parameter must be specified.</li>
+                    <li><codeph>RemapIdentity</codeph>. The <codeph>prefix</codeph> and <codeph>signedPrefix</codeph> parameters must be specified.</li>
+                  </ul>
+                </dd>
+              </dlentry>
+            </dl>
+          </div>
+          <div>
+            <p>The following example image policy object uses a BYOPKI policy and the <codeph>MatchRepository</codeph> match policy:</p>
+            <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: ImagePolicy
+metadata:
+  name: pki-policy
+  namespace: mynamespace
+spec:
+  scopes:
+  - example.io
+  policy:
+    rootOfTrust:
+      policyType: PKI
+      pki:
+        caRootsData: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk....RVJUSUZJQ0FURS0tLS0t
+        caIntermediatesData: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSURkVENDQ....0QT09Ci0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0=
+        pkiCertificateSubject:
+          email: email@example.com
+          hostname: myhost.example.com
+    signedIdentity:
+      matchPolicy: MatchRepository</codeblock>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>kind</codeph>
+                </dt>
+                <dd>Specifies that the configuration is for a <codeph>ImagePolicy</codeph> object.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.namespace</codeph>
+                </dt>
+                <dd>Specifies the namespace where the image policy is applied.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.scopes</codeph>
+                </dt>
+                <dd>Specifies a list of repositories or images assigned to this policy.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy</codeph>
+                </dt>
+                <dd>Specifies the parameters that define how the images are verified.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust</codeph>
+                </dt>
+                <dd>Specifies a root of trust for the policy.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust.policyType</codeph>
+                </dt>
+                <dd>Specifies the policy types that define the root of trust, either a public key, a BYOPKI certificate, or a Fulcio certificate. Here, a BYOPKI certificate.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust.pki</codeph>
+                </dt>
+                <dd>For a BYOPKI certificate, specifies <codeph>caRootsData</codeph>. This parameter specifies a base64-encoded CA root certificate in the PEM format. The maximum length is 8192 characters. Optionally with <codeph>caIntermediatesData</codeph>, specifies a base64-encoded intermediate CA root certificate in the PEM format. The maximum length is 8192 characters.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust.pki.pkiCertificateSubject</codeph>
+                </dt>
+                <dd>
+                  <p>Specifies a subject alternative name (SAN) to authenticate the user’s identity by using a hostname and an email address:</p>
+                  <ul>
+                    <li><codeph>email</codeph>. Specifies the email address specified when the certificate was generated.</li>
+                    <li><codeph>hostname</codeph>. Specifies the hostname specified when the certificate was generated.</li>
+                  </ul>
+                </dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.signedIdentity.matchPolicy</codeph>
+                </dt>
+                <dd>For a BYOPKI certificate, specify <codeph>MatchRepository</codeph> to verify the identity in the signature and the actual image identity. The default signed identity is <codeph>matchRepoDigestOrExact</codeph>, which requires digest specification. The signature in this case was not created for digested image.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <div>
+            <p>The following example image policy object uses a Fulcio certificate policy and the <codeph>ExactRepository</codeph> match policy:</p>
+            <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: ImagePolicy
+metadata:
+  name: p1
+  namespace: mynamespace
+spec:
+  scopes:
+    - example.io/crio/signed
+  policy:
+    rootOfTrust:
+      policyType: FulcioCAWithRekor
+      fulcioCAWithRekor:
+        fulcioCAData: a2V5RGF0YQ==
+        fulcioSubject:
+          oidcIssuer: "https://expected.OIDC.issuer/"
+          signedEmail: "expected-signing-user@example.com"
+        rekorKeyData: cmVrb3JLZXlEYXRh
+    signedIdentity:
+      matchPolicy: ExactRepository
+      exactRepository:
+        repository: quay.io/crio/signed</codeblock>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>kind</codeph>
+                </dt>
+                <dd>Specifies that the configuration is for a <codeph>ImagePolicy</codeph> object.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.namespace</codeph>
+                </dt>
+                <dd>Specifies the namespace where the image policy is applied.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.scopes</codeph>
+                </dt>
+                <dd>Specifies a list of repositories or images assigned to this policy.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy</codeph>
+                </dt>
+                <dd>Specifies the parameters that define how the images are verified.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust</codeph>
+                </dt>
+                <dd>Specifies a root of trust for the policy.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust.policyType</codeph>
+                </dt>
+                <dd>Specifies the policy types that define the root of trust, either a public key, a BYOPKI certificate, or a <xref format="html" href="https://docs.sigstore.dev/certificate_authority/overview/" scope="external">Fulcio certificate</xref>. Here, a Fulcio certificate with required Rekor verification.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust.fulcioCAWithRekor</codeph>
+                </dt>
+                <dd>
+                  <p>For a Fulcio certificate policy, the following parameters are required:</p>
+                  <ul>
+                    <li><codeph>fulcioCAData</codeph>: Specifies a base64-encoded Fulcio certificate in the PEM format. The maximum length is 8192 characters.</li>
+                    <li><codeph>fulcioSubject</codeph>: Specifies the OIDC issuer and the email of the Fulcio authentication configuration.</li>
+                    <li><codeph>rekorKeyData</codeph>: Specifies a base64-encoded Rekor public key in the PEM format. This parameter is required when the <codeph>policyType</codeph> is <codeph>FulcioCAWithRekor</codeph>. The maximum length is 8192 characters.</li>
+                  </ul>
+                </dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.signedIdentity.matchPolicy</codeph>
+                </dt>
+                <dd>
+                  <p>Optional: Specifies one of the following processes to verify the identity in the signature and the actual image identity:</p>
+                  <ul>
+                    <li><codeph>MatchRepoDigestOrExact</codeph>.</li>
+                    <li><codeph>MatchRepository</codeph>.</li>
+                    <li><codeph>ExactRepository</codeph>. The <codeph>exactRepository</codeph> parameter must be specified.</li>
+                    <li><codeph>RemapIdentity</codeph>. The <codeph>prefix</codeph> and <codeph>signedPrefix</codeph> parameters must be specified.</li>
+                  </ul>
+                </dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.signedIdentity.exactRepository.repository</codeph>
+                </dt>
+                <dd>For the <codeph>exactRepository</codeph> match policy, specifies the repository that contains the image identity and signature.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the image policy object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;file_name&gt;.yaml</codeblock>
+          <p>The Machine Config Operator (MCO) updates the machine config pools (MCP) in your cluster.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>After the nodes in your cluster are updated, you can verify that the image policy has been configured:
+<ol><li>Start a debug pod for the node by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock></li><li>Set <codeph>/host</codeph> as the root directory within the debug shell by running the following command:
+<codeblock outputclass="language-terminal">sh-5.1# chroot /host/</codeblock></li><li>Examine the <codeph>&lt;namespace&gt;.json</codeph> file by running the following command:
+<codeblock outputclass="language-terminal">sh-5.1# cat /etc/crio/policies/&lt;namespace&gt;.json</codeblock><p><b>Example output for the image policy object with a public key showing the new image policy</b></p><codeblock outputclass="language-json"># ...
+ "transports": {
+# ...
+  "docker": {
+   "example.io/crio/signed": [
+    {
+     "type": "sigstoreSigned",
+     "keyData": "a2V5RGF0YQ==",
+     "rekorPublicKeyData": "cmVrb3JLZXlEYXRh",
+     "signedIdentity": {
+      "type": "matchRepository",
+      "dockerRepository": "example.org/crio/signed"
+     }
+# ...</codeblock><p><b>Example output for the image policy object for a BYOPKI certificate showing the new image policy</b></p><codeblock outputclass="language-json"># ...
+ "transports": {
+# ...
+    "docker": {
+      "docker.io": [
+        {
+          "type": "sigstoreSigned",
+          "pki": {
+            "caRootsData": "LS0t...LS0t",
+            "caIntermediatesData": "LS0t...LS0t"
+            "subjectEmail": "email@example.com",
+            "subjectHostname": "myhost.example.com"
+          },
+          "signedIdentity": {
+            "type": "matchRepository"
+          }
+        }
+      ],</codeblock><p><b>Example output for the image policy object with a Fulcio certificate showing the new image policy</b></p><codeblock outputclass="language-json"># ...
+ "transports": {
+# ...
+  "docker": {
+   "example.io/crio/signed": [
+    {
+     "type": "sigstoreSigned",
+     "fulcio": {
+      "caData": "a2V5RGF0YQ==",
+      "oidcIssuer": "https://expected.OIDC.issuer/",
+      "subjectEmail": "expected-signing-user@example.com"
+     },
+     "rekorPublicKeyData": "cmVrb3JLZXlEYXRh",
+     "signedIdentity": {
+      "type": "exactRepository",
+      "dockerRepository": "quay.io/crio/signed"
+     }
+    }
+   ],
+# ...</codeblock></li><li>Examine the <codeph>sigstore-registries.yaml</codeph> file  by running the following command:
+<codeblock outputclass="language-terminal">sh-5.1# cat /etc/containers/registries.d/sigstore-registries.yaml</codeblock><p><b>Example output showing that the scoped registry was added</b></p><codeblock outputclass="language-yaml">docker:
+  example.io/crio/signed:
+    use-sigstore-attachments: true
+  quay.io/openshift-release-dev/ocp-release:
+    use-sigstore-attachments: true</codeblock><p>where:</p><dl><dlentry><dt><codeph>docker.example.com.use-sigstore-attachments</codeph></dt><dd>When <codeph>true</codeph>, specifies that sigstore signatures are going to be read along with the image.</dd></dlentry></dl></li><li>Check the crio log for sigstore signature verification by running the following command:
+<codeblock outputclass="language-terminal">sh-5.1#  journalctl -u crio | grep -A 100 "Pulling image: example.io/crio"</codeblock><p><b>Example output with timestamp removed</b></p><codeblock outputclass="language-terminal"># ...
+msg="IsRunningImageAllowed for image docker:example.io/crio/signed:latest" file="signature/policy_eval.go:274"
+msg="Using transport \"docker\" specific policy section \"example.io/crio/signed\"" file="signature/policy_eval.go:150"
+msg="Reading /var/lib/containers/sigstore/crio/signed@sha256=18b42e8ea347780f35d979a829affa178593a8e31d90644466396e1187a07f3a/signature-1" file="docker/docker_image_src.go:545"
+msg="Looking for Sigstore attachments in quay.io/crio/signed:sha256-18b42e8ea347780f35d979a829affa178593a8e31d90644466396e1187a07f3a.sig" file="docker/docker_client.go:1138"
+msg="GET https://quay.io/v2/crio/signed/manifests/sha256-18b42e8ea347780f35d979a829affa178593a8e31d90644466396e1187a07f3a.sig" file="docker/docker_client.go:617"
+msg="Content-Type from manifest GET is \"application/vnd.oci.image.manifest.v1+json\"" file="docker/docker_client.go:989"
+msg="Found a Sigstore attachment manifest with 1 layers" file="docker/docker_image_src.go:639"
+msg="Fetching Sigstore attachment 1/1: sha256:8276724a208087e73ae5d9d6e8f872f67808c08b0acdfdc73019278807197c45" file="docker/docker_image_src.go:644"
+# ...</codeblock><div><p>The <codeph>IsRunningImageAllowed</codeph> line confirms that image is allowed by the configured sigstore verification policy.</p><p>The <codeph>Using transport \"docker\" specific policy section \"example.io/crio/signed\"" file="signature/policy_eval.go:150</codeph> line confirms that the image policy has been applied.</p></div></li></ol></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

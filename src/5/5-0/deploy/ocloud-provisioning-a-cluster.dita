@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-provisioning-a-cluster">
+  <title>Provision a cluster using a ProvisioningRequest</title>
+  <shortdesc>You can provision a cluster by creating a <codeph>ProvisioningRequest</codeph> custom resource that references a validated <codeph>ClusterTemplate</codeph> CR and supplies site-specific parameters. The O-Cloud Manager validates the request, allocates hardware from resource pools, and orchestrates the end-to-end provisioning flow.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have <codeph>cluster-admin</codeph> permissions on the hub cluster.</li>
+        <li>You prepared the O-Cloud Manager environment, including installing the O-Cloud Manager Operator and configuring the GitOps repository.</li>
+        <li>You defined and applied a valid <codeph>ClusterTemplate</codeph> CR on the hub cluster.</li>
+        <li>You onboarded bare-metal servers with resource selector labels matching the <codeph>ClusterTemplate</codeph> CR requirements.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>ProvisioningRequest</codeph> CR that references the <codeph>ClusterTemplate</codeph> CR and supplies site-specific parameters:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: clcm.openshift.io/v1alpha1
+kind: ProvisioningRequest
+metadata:
+  name: 123e4567-e89b-12d3-a456-426614174000
+spec:
+  name: sno1-request
+  description: "SNO cluster for site rack-a"
+  templateName: sno-ran-du
+  templateVersion: v4-Y-Z-1
+  templateParameters:
+    nodeClusterName: sno1
+    oCloudSiteId: site-rack-a
+    clusterInstanceParameters:
+      clusterName: sno1
+      nodeGroups:
+        - name: master
+          nodeNetwork:
+            config:
+              dns-resolver:
+                config:
+                  server:
+                    - 192.0.2.22
+          nodes:
+          - hostName: sno1.example.com
+            nodeNetwork:
+              interfaces:
+                - name: ens3f0
+                  addresses:
+                    ipv4: ["192.0.2.10/24"]
+    policyTemplateParameters:
+      cpu-isolated: "2-31"
+      cpu-reserved: "0-1,32-33"</codeblock>
+          <ul>
+            <li><codeph>metadata.name</codeph> must be a valid UUID. Any attempt to create a <codeph>ProvisioningRequest</codeph> CR with an invalid name is rejected by the webhook.</li>
+            <li><codeph>spec.templateName</codeph> and <codeph>spec.templateVersion</codeph> identify the <codeph>ClusterTemplate</codeph> CR to use.</li>
+            <li><codeph>spec.templateParameters.clusterInstanceParameters</codeph> provides site-specific values that are merged with the values in the <codeph>ConfigMap</codeph> CR that define the cluster instance defaults. The merged data is used to render the <codeph>ClusterInstance</codeph> CR.</li>
+            <li><codeph>nodeGroups[].name</codeph> must match an existing <codeph>nodeGroups</codeph> entry in the <codeph>ConfigMap</codeph> CR that defines the cluster instance defaults. The interface name <codeph>nodeGroups[].nodes[].nodeNetwork.interfaces[].name</codeph> must also already exist in the defaults.</li>
+            <li><codeph>spec.templateParameters.policyTemplateParameters</codeph> provides site-specific values for Day 2 configuration policies. These values take precedence over the defaults. Specify only values that differ from the defaults.
+<note type="note"><p>You cannot override <codeph>extraLabels</codeph> and <codeph>extraAnnotations</codeph> keys that are already defined in the <codeph>clusterinstance-defaults</codeph><codeph>ConfigMap</codeph> CR at the group or node level. You can only append new keys. All other fields follow standard merge rules where site-specific values take precedence over defaults.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>ProvisioningRequest</codeph> resource to the hub cluster, or commit it to the GitOps repository for ArgoCD synchronization.
+</cmd>
+        <info>
+          <note type="note">
+            <p>Each provisioning stage has a default timeout: 90 minutes for hardware provisioning, 90 minutes for cluster installation, and 30 minutes for cluster configuration. You can override these timeouts in the <codeph>ClusterTemplate</codeph> by setting <codeph>hardwareProvisioningTimeout</codeph> in <codeph>hwMgmtDefaults</codeph>, <codeph>clusterInstallationTimeout</codeph> in the <codeph>clusterinstance-defaults</codeph> ConfigMap, or <codeph>clusterConfigurationTimeout</codeph> in the <codeph>policytemplates-defaults</codeph> ConfigMap.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that provisioning completes successfully by running the following command:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io 123e4567-e89b-12d3-a456-426614174000</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                   DISPLAYNAME    AGE   PROVISIONPHASE   PROVISIONDETAILS
+123e4567-e89b-12d3-a456-426614174000   sno1-request   71m   fulfilled        The cluster provisioning has completed successfully</codeblock><p>A <codeph>provisioningPhase</codeph> of <codeph>fulfilled</codeph> indicates that hardware allocation, cluster installation, and configuration are all complete.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

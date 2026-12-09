@@ -1,0 +1,250 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="enabling-OVS-balance-slb-mode_install-on-bare-metal-upi">
+  <title>Enabling OVS balance-slb mode for your cluster</title>
+  <shortdesc>You can enable the Open vSwitch (OVS) <codeph>balance-slb</codeph> mode so that two or more physical interfaces can share their network traffic.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have more than one physical interface attached to your primary network and you defined the interfaces in a <codeph>MachineConfig</codeph> file.</li>
+        <li>You created a manifest object and defined a customized <codeph>br-ex</codeph> bridge in the object configuration file.</li>
+        <li>You have more than one physical interfaces attached to your primary network and you defined the interfaces in a NAD CRD file.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>A <codeph>balance-slb</codeph> mode interface can give source load balancing (SLB) capabilities to a cluster that runs virtualization workloads, without requiring load balancing negotiation with the network switch.</p>
+      <p>Currently, source load balancing runs on a bond interface, where the interface connects to an auxiliary bridge, such as  <codeph>br-phy</codeph>. Source load balancing balances only across different Media Access Control (MAC) address and virtual local area network (VLAN) combinations. Note that all OVN-Kubernetes pod traffic uses the same MAC address and VLAN, so this traffic cannot be load balanced across many physical interfaces.</p>
+      <p>The following diagram shows <codeph>balance-slb</codeph> mode on a simple cluster infrastructure layout. Virtual machines (VMs) connect to specific localnet <codeph>NetworkAttachmentDefinition</codeph> (NAD) custom resource definition (CRDs), <codeph>NAD 0</codeph> or <codeph>NAD 1</codeph>. Each NAD provides VMs with access to the underlying physical network, supporting VLAN-tagged or untagged traffic. A <codeph>br-ex</codeph> OVS bridge receives traffic from VMs and passes the traffic to the next OVS bridge, <codeph>br-phy</codeph>. The <codeph>br-phy</codeph> bridge functions as the controller for the SLB bond. The SLB bond balances traffic from different VM ports over the physical interface links, such as <codeph>eno0</codeph> and <codeph>eno1</codeph>. Additionally, ingress traffic from either physical interface can pass through the set of OVS bridges to reach the VMs.</p>
+      <fig>
+        <title>OVS <codeph>balance-slb</codeph> mode operating on a localnet with two NADs</title>
+        <image href="../images/552_OpenShift_slb_mode_0625.png" placement="break">
+          <alt>OVS `balance-slb` mode ` operating on a localnet with two NADs</alt>
+        </image>
+      </fig>
+      <p>You can integrate the <codeph>balance-slb</codeph> mode interface into primary or secondary network types by using OVS bonding. Note the following points about OVS bonding:</p>
+      <ul>
+        <li>Supports the OVN-Kubernetes CNI plugin and easily integrates with the plugin.</li>
+        <li>Natively supports <codeph>balance-slb</codeph> mode.</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>For each bare-metal host that exists in a cluster, in the <codeph>install-config.yaml</codeph> file for your cluster define a <codeph>networkConfig</codeph> section similar to the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml"># ...
+networkConfig:
+  interfaces:
+    - name: enp1s0
+      type: ethernet
+      state: up
+      ipv4:
+        dhcp: true
+        enabled: true
+      ipv6:
+        enabled: false
+    - name: enp2s0
+      type: ethernet
+      state: up
+      mtu: 1500
+      ipv4:
+        dhcp: true
+        enabled: true
+      ipv6:
+        dhcp: true
+        enabled: true
+    - name: enp3s0
+      type: ethernet
+      state: up
+      mtu: 1500
+      ipv4:
+        enabled: false
+      ipv6:
+        enabled: false
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>enp1s0</codeph>
+              </dt>
+              <dd>The interface for the provisioned network interface controller (NIC).</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>enp2s0</codeph>
+              </dt>
+              <dd>The first bonded interface that pulls in the Ignition config file for the bond interface.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>mtu</codeph>
+              </dt>
+              <dd>Manually set the <codeph>br-ex</codeph> maximum transmission unit (MTU) on the bond ports.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>enp3s0</codeph>
+              </dt>
+              <dd>The second bonded interface is part of a minimal configuration that pulls ignition during cluster installation.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Define each network interface in an NMState configuration file:
+</cmd>
+        <info>
+          <p>
+            <b>Example NMState configuration file that defines many network interfaces</b>
+          </p>
+          <codeblock outputclass="language-yaml">ovn:
+  bridge-mappings:
+    - localnet: localnet-network
+      bridge: br-ex
+      state: present
+interfaces:
+  - name: br-ex
+    type: ovs-bridge
+    state: up
+    bridge:
+      allow-extra-patch-ports: true
+      port:
+        - name: br-ex
+        - name: patch-ex-to-phy
+    ovs-db:
+      external_ids:
+        bridge-uplink: "patch-ex-to-phy"
+  - name: br-ex
+    type: ovs-interface
+    state: up
+    mtu: 1500
+    ipv4:
+      enabled: true
+      dhcp: true
+      auto-route-metric: 48
+    ipv6:
+      enabled: false
+      dhcp: false
+      auto-route-metric: 48
+  - name: br-phy
+    type: ovs-bridge
+    state: up
+    bridge:
+      allow-extra-patch-ports: true
+      port:
+        - name: patch-phy-to-ex
+        - name: ovs-bond
+          link-aggregation:
+            mode: balance-slb
+            port:
+              - name: enp2s0
+              - name: enp3s0
+  - name: patch-ex-to-phy
+    type: ovs-interface
+    state: up
+    patch:
+      peer: patch-phy-to-ex
+  - name: patch-phy-to-ex
+    type: ovs-interface
+    state: up
+    patch:
+      peer: patch-ex-to-phy
+  - name: enp1s0
+    type: ethernet
+    state: up
+    ipv4:
+      dhcp: true
+      enabled: true
+    ipv6:
+      enabled: false
+  - name: enp2s0
+    type: ethernet
+    state: up
+    mtu: 1500
+    ipv4:
+      enabled: false
+    ipv6:
+      enabled: false
+  - name: enp3s0
+    type: ethernet
+    state: up
+    mtu: 1500
+    ipv4:
+      enabled: false
+    ipv6:
+      enabled: false
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>mtu</codeph>
+              </dt>
+              <dd>Manually set the <codeph>br-ex</codeph> MTU on the bond ports.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Use the <codeph>base64</codeph> command to encode the interface content of the NMState configuration file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ base64 -w0  &lt;nmstate_configuration&gt;.yml</codeblock>
+          <p><codeph>&lt;nmstate_configuration&gt;</codeph>: Where the <codeph>-w0</codeph> option prevents line wrapping during the base64 encoding operation.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create <codeph>MachineConfig</codeph> manifest files for the <codeph>master</codeph> role and the <codeph>worker</codeph> role. Ensure that you embed the base64-encoded string from an earlier command into each <codeph>MachineConfig</codeph> manifest file. The following example manifest file configures the <codeph>master</codeph> role for all nodes that exist in a cluster. You can also create a manifest file for <codeph>master</codeph> and <codeph>worker</codeph> roles specific to a node.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: master
+  name: 10-br-ex-master
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+    storage:
+      files:
+      - contents:
+          source: data:text/plain;charset=utf-8;base64,&lt;base64_encoded_nmstate_configuration&gt;
+        mode: 0644
+        overwrite: true
+        path: /etc/nmstate/openshift/cluster.yml</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>name</codeph>
+              </dt>
+              <dd>The name of the policy.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>source</codeph>
+              </dt>
+              <dd>Writes the encoded base64 information to the specified path.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>path</codeph>
+              </dt>
+              <dd>Specify the path to the <codeph>cluster.yml</codeph> file. For each node in your cluster, you can specify the short hostname path to your node, such as <codeph>&lt;node_short_hostname&gt;</codeph>.yml.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Save each <codeph>MachineConfig</codeph> manifest file to the <codeph>./&lt;installation_directory&gt;/manifests</codeph> directory, where <codeph>&lt;installation_directory&gt;</codeph> is the directory in which the installation program creates files.
+</cmd>
+        <info>
+          <p>The Machine Config Operator (MCO) takes the content from each manifest file and consistently applies the content to all selected nodes during a rolling update.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-self-service-creating-nab">
+  <title>Create a NonAdminBackup CR</title>
+  <shortdesc>Create a <codeph>NonAdminBackup</codeph> (NAB) custom resource (CR) to back up application resources in your authorized namespace. This helps you to protect your application data and configuration without requiring cluster administrator privileges.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are logged in to the cluster as a namespace admin user.</li>
+        <li>The cluster administrator has installed the OADP Operator.</li>
+        <li>The cluster administrator has configured the <codeph>DataProtectionApplication</codeph> (DPA) CR to enable OADP Self-Service.</li>
+        <li>The cluster administrator has created a namespace for you and has authorized you to operate from that namespace.</li>
+        <li>Optional: You can create and use a <codeph>NonAdminBackupStorageLocation</codeph> (NABSL) CR to store the backup data. If you do not use a NABSL CR, then the backup is stored in the default backup storage location configured in the DPA.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>After you create a NAB CR, the CR undergoes the following phases:</p>
+      <ul>
+        <li>The initial phase for the CR is <codeph>New</codeph>.</li>
+        <li>The CR creation request goes to the <codeph>NonAdminController</codeph> (NAC) for reconciliation and validation.</li>
+        <li>Upon successful validation and creation of the <codeph>Velero</codeph> backup object, the <codeph>status.phase</codeph> field of the NAB CR is updated to the next phase, which is, <codeph>Created</codeph>.</li>
+      </ul>
+      <p>Review the following important points when creating a NAB CR:</p>
+      <ul>
+        <li>The <codeph>NonAdminBackup</codeph> CR creates the <codeph>Velero</codeph> backup object securely so that other namespace admin users cannot access the CR.</li>
+        <li>As a namespace admin user, you can only specify your authorized namespace in the NAB CR. You get an error when you specify a namespace you are not authorized to use.</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>To create a <codeph>NonAdminBackup</codeph> CR, create a YAML manifest file with the following configuration:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>NonAdminBackup</codeph> CR</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: NonAdminBackup
+metadata:
+  name: test-nab
+spec:
+  backupSpec:
+    defaultVolumesToFsBackup: true
+    snapshotMoveData: false
+    storageLocation: test-bsl</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>name</codeph>
+              </dt>
+              <dd>Specifies a name for the NAB CR. For example, <codeph>test-nab</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>defaultVolumesToFsBackup</codeph>
+              </dt>
+              <dd>Specifies whether to use File System Backup (FSB). Set to <codeph>true</codeph> to use FSB.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>snapshotMoveData</codeph>
+              </dt>
+              <dd>Specifies whether to back up data volumes by using the Data Mover. Set to <codeph>true</codeph> to use Data Mover. This example uses FSB for backup.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>storageLocation</codeph>
+              </dt>
+              <dd>Specifies a NABSL CR as a storage location. If you do not set a <codeph>storageLocation</codeph>, then the default backup storage location configured in the DPA is used.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>To apply the NAB CR configuration, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;nab_cr_filename&gt;</codeblock>
+          <p>Replace <codeph>&lt;nab_cr_filename&gt;</codeph> with the file name containing the NAB CR configuration.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>To verify that the NAB CR is successfully created, run the following command:
+<codeblock outputclass="language-terminal">$ oc get nab test-nab -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: NonAdminBackup
+metadata:
+  creationTimestamp: "2025-03-06T10:02:56Z"
+  finalizers:
+  - nonadminbackup.oadp.openshift.io/finalizer
+  generation: 2
+  name: test-nab
+  namespace: test-nac-ns
+  resourceVersion: "134316"
+  uid: c5...4c8a8
+spec:
+  backupSpec:
+    csiSnapshotTimeout: 0s
+    defaultVolumesToFsBackup: true
+    hooks: {}
+    itemOperationTimeout: 0s
+    metadata: {}
+    storageLocation: test-bsl
+    ttl: 0s
+status:
+  conditions:
+  - lastTransitionTime: "202...56Z"
+    message: backup accepted
+    reason: BackupAccepted
+    status: "True"
+    type: Accepted
+  - lastTransitionTime: "202..T10:02:56Z"
+    message: Created Velero Backup object
+    reason: BackupScheduled
+    status: "True"
+    type: Queued
+  dataMoverDataUploads: {}
+  fileSystemPodVolumeBackups:
+    completed: 2
+    total: 2
+  phase: Created
+  queueInfo:
+    estimatedQueuePosition: 0
+  veleroBackup:
+    nacuuid: test-nac-test-nab-d2...a9b14
+    name: test-nac-test-nab-d2...b14
+    namespace: openshift-adp
+    spec:
+      csiSnapshotTimeout: 10m0s
+      defaultVolumesToFsBackup: true
+      excludedResources:
+      - nonadminbackups
+      - nonadminrestores
+      - nonadminbackupstoragelocations
+      - securitycontextconstraints
+      - clusterroles
+      - clusterrolebindings
+      - priorityclasses
+      - customresourcedefinitions
+      - virtualmachineclusterinstancetypes
+      - virtualmachineclusterpreferences
+      hooks: {}
+      includedNamespaces:
+      - test-nac-ns
+      itemOperationTimeout: 4h0m0s
+      metadata: {}
+      snapshotMoveData: false
+      storageLocation: test-nac-test-bsl-bf..02b70a
+      ttl: 720h0m0s
+    status:
+      completionTimestamp: "2025-0..3:13Z"
+      expiration: "2025..2:56Z"
+      formatVersion: 1.1.0
+      hookStatus: {}
+      phase: Completed
+      progress:
+        itemsBackedUp: 46
+        totalItems: 46
+      startTimestamp: "2025-..56Z"
+      version: 1
+      warnings: 1</codeblock><p>where:</p><dl><dlentry><dt><codeph>namespace</codeph></dt><dd>Specifies the namespace name that the <codeph>NonAdminController</codeph> CR sets on the <codeph>Velero</codeph> backup object to back up.</dd></dlentry><dlentry><dt><codeph>message: backup accepted</codeph></dt><dd>Specifies that the NAC has reconciled and validated the NAB CR and has created the <codeph>Velero</codeph> backup object.</dd></dlentry><dlentry><dt><codeph>fileSystemPodVolumeBackups</codeph></dt><dd>Specifies the number of volumes that are backed up by using FSB.</dd></dlentry><dlentry><dt><codeph>phase: Created</codeph></dt><dd>Specifies that the NAB CR is in the <codeph>Created</codeph> phase.</dd></dlentry><dlentry><dt><codeph>estimatedQueuePosition</codeph></dt><dd>Specifies the queue position of the backup object. There can be multiple backups in process, and each backup object is assigned a queue position. When the backup is complete, the queue position is set to <codeph>0</codeph>.</dd></dlentry><dlentry><dt><codeph>nacuuid</codeph></dt><dd>Specifies that the NAC creates the <codeph>Velero</codeph> backup object and sets the value for the <codeph>nacuuid</codeph> field.</dd></dlentry><dlentry><dt><codeph>name</codeph></dt><dd>Specifies the name of the associated <codeph>Velero</codeph> backup object.</dd></dlentry><dlentry><dt><codeph>status</codeph></dt><dd>Specifies the status of the <codeph>Velero</codeph> backup object.</dd></dlentry><dlentry><dt><codeph>phase: Completed</codeph></dt><dd>Specifies that the <codeph>Velero</codeph> backup object is in the <codeph>Completed</codeph> phase and the backup is successful.</dd></dlentry></dl></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

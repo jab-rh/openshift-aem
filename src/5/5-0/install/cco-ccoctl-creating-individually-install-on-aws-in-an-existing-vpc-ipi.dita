@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cco-ccoctl-creating-individually_install-on-aws-in-an-existing-vpc-ipi">
+  <title>Creating AWS resources individually</title>
+  <shortdesc>If you need to review the JSON files that the <codeph>ccoctl</codeph> tool creates before modifying AWS resources, or if the process the <codeph>ccoctl</codeph> tool uses to create AWS resources automatically does not meet the requirements of your organization, you can create the AWS resources individually.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Extract and prepare the <codeph>ccoctl</codeph> binary.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>This option might be useful for an organization that shares the responsibility for creating these resources among different users or departments.</p>
+      <p>Otherwise, you can use the <codeph>ccoctl aws create-all</codeph> command to create the AWS resources automatically. For more information, see "Creating AWS resources with a single command".</p>
+      <note type="note">
+        <p>By default, <codeph>ccoctl</codeph> creates objects in the directory in which the commands are run. To create the objects in a different directory, use the <codeph>--output-dir</codeph> flag. This procedure uses <codeph>&lt;path_to_ccoctl_output_dir&gt;</codeph> to refer to this directory.</p>
+        <p>Some <codeph>ccoctl</codeph> commands make AWS API calls to create or modify AWS resources. You can use the <codeph>--dry-run</codeph> flag to avoid making API calls. Using this flag creates JSON files on the local file system instead. You can review and modify the JSON files and then apply them with the AWS CLI tool using the <codeph>--cli-input-json</codeph> parameters.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Generate the public and private RSA key files that are used to set up the OpenID Connect provider for the cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ccoctl aws create-key-pair</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">2021/04/13 11:01:02 Generating RSA keypair
+2021/04/13 11:01:03 Writing private key to /&lt;path_to_ccoctl_output_dir&gt;/serviceaccount-signer.private
+2021/04/13 11:01:03 Writing public key to /&lt;path_to_ccoctl_output_dir&gt;/serviceaccount-signer.public
+2021/04/13 11:01:03 Copying signing key for use by installer</codeblock>
+          <p>where <codeph>serviceaccount-signer.private</codeph> and <codeph>serviceaccount-signer.public</codeph> are the generated key files.</p>
+          <p>This command also creates a private key that the cluster requires during installation in <codeph>/&lt;path_to_ccoctl_output_dir&gt;/tls/bound-service-account-signing-key.key</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an OpenID Connect identity provider and S3 bucket on AWS by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ccoctl aws create-identity-provider \
+  --name=&lt;name&gt; \
+  --region=&lt;aws_region&gt; \
+  --public-key-file=&lt;path_to_ccoctl_output_dir&gt;/serviceaccount-signer.public</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name used to tag any cloud resources that are created for tracking.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;aws_region&gt;</codeph>
+                </dt>
+                <dd>Specifies the AWS region in which cloud resources will be created.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;path_to_ccoctl_output_dir&gt;</codeph>
+                </dt>
+                <dd>Specifies the path to the public key file that the <codeph>ccoctl aws create-key-pair</codeph> command generated.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">2021/04/13 11:16:09 Bucket &lt;name&gt;-oidc created
+2021/04/13 11:16:10 OpenID Connect discovery document in the S3 bucket &lt;name&gt;-oidc at .well-known/openid-configuration updated
+2021/04/13 11:16:10 Reading public key
+2021/04/13 11:16:10 JSON web key set (JWKS) in the S3 bucket &lt;name&gt;-oidc at keys.json updated
+2021/04/13 11:16:18 Identity Provider created with ARN: arn:aws:iam::&lt;aws_account_id&gt;:oidc-provider/&lt;name&gt;-oidc.s3.&lt;aws_region&gt;.amazonaws.com</codeblock>
+          <p>where <codeph>openid-configuration</codeph> is a discovery document and <codeph>keys.json</codeph> is a JSON web key set file.</p>
+          <p>This command also creates a YAML configuration file in <codeph>/&lt;path_to_ccoctl_output_dir&gt;/manifests/cluster-authentication-02-config.yaml</codeph>. This file sets the issuer URL field for the service account tokens that the cluster generates, so that the AWS IAM identity provider trusts the tokens.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create IAM roles for each component in the cluster:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Set a <codeph>$RELEASE_IMAGE</codeph> variable with the release image from your installation file by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ RELEASE_IMAGE=$(./openshift-install version | awk '/release image/ {print $3}')</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Extract the list of <codeph>CredentialsRequest</codeph> objects from the OpenShift Container Platform release image:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm release extract \
+  --from=$RELEASE_IMAGE \
+  --credentials-requests \
+  --included \
+  --install-config=&lt;path_to_directory_with_installation_configuration&gt;/install-config.yaml \
+  --to=&lt;path_to_directory_for_credentials_requests&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>--included</codeph>
+                  </dt>
+                  <dd>Specifies the <codeph>--included</codeph> parameter, which includes only the manifests that your specific cluster configuration requires.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>--install-config</codeph>
+                  </dt>
+                  <dd>Specifies the location of the <codeph>install-config.yaml</codeph> file.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>-to</codeph>
+                  </dt>
+                  <dd>Specifies the path to the directory where you want to store the <codeph>CredentialsRequest</codeph> objects. If the specified directory does not exist, this command creates it.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Use the <codeph>ccoctl</codeph> tool to process all <codeph>CredentialsRequest</codeph> objects by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ccoctl aws create-iam-roles \
+  --name=&lt;name&gt; \
+  --region=&lt;aws_region&gt; \
+  --credentials-requests-dir=&lt;path_to_credentials_requests_directory&gt; \
+  --identity-provider-arn=arn:aws:iam::&lt;aws_account_id&gt;:oidc-provider/&lt;name&gt;-oidc.s3.&lt;aws_region&gt;.amazonaws.com</codeblock>
+              <note type="note">
+                <p>For AWS environments that use alternative IAM API endpoints, such as GovCloud, you must also specify your region with the <codeph>--region</codeph> parameter.</p>
+                <p>If your cluster uses Technology Preview features that are enabled by the <codeph>TechPreviewNoUpgrade</codeph> feature set, you must include the <codeph>--enable-tech-preview</codeph> parameter.</p>
+              </note>
+              <p>For each <codeph>CredentialsRequest</codeph> object, <codeph>ccoctl</codeph> creates an IAM role with a trust policy that is tied to the specified OIDC identity provider, and a permissions policy as defined in each <codeph>CredentialsRequest</codeph> object from the OpenShift Container Platform release image.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>To verify that the OpenShift Container Platform secrets are created, list the files in the <codeph>&lt;path_to_ccoctl_output_dir&gt;/manifests</codeph> directory:
+<codeblock outputclass="language-terminal">$ ls &lt;path_to_ccoctl_output_dir&gt;/manifests</codeblock><p><b>Example output</b></p><codeblock outputclass="language-text">cluster-authentication-02-config.yaml
+openshift-cloud-credential-operator-cloud-credential-operator-iam-ro-creds-credentials.yaml
+openshift-cloud-network-config-controller-cloud-credentials-credentials.yaml
+openshift-cluster-api-capa-manager-bootstrap-credentials-credentials.yaml
+openshift-cluster-csi-drivers-ebs-cloud-credentials-credentials.yaml
+openshift-image-registry-installer-cloud-credentials-credentials.yaml
+openshift-ingress-operator-cloud-credentials-credentials.yaml
+openshift-machine-api-aws-cloud-credentials-credentials.yaml</codeblock><p>You can verify that the IAM roles are created by querying AWS. For more information, refer to AWS documentation on listing IAM roles.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

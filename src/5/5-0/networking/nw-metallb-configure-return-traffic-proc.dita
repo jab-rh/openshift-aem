@@ -1,0 +1,359 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-metallb-configure-return-traffic-proc">
+  <title>Configure symmetric routing by using VRFs with MetalLB</title>
+  <shortdesc>To ensure that applications behind a MetalLB service use the same network path for both ingress and egress, configure symmetric routing by using Virtual Routing and Forwarding (VRF).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Log in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>Install the Kubernetes NMState Operator.</li>
+        <li>Install the MetalLB Operator.</li>
+        <li>Create a namespace for your application workload. The examples in this procedure use a namespace called <codeph>test</codeph>.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The example in the procedure associates a VRF routing table with MetalLB and an egress service to enable symmetric routing for ingress and egress traffic for pods behind a <codeph>LoadBalancer</codeph> service.</p>
+      <note type="important">
+        <ul>
+          <li>If you use the <codeph>sourceIPBy: "LoadBalancerIP"</codeph> setting in the <codeph>EgressService</codeph> CR, you must specify the <codeph>LoadBalancer</codeph> node in the <codeph>BGPAdvertisement</codeph> custom resource (CR).</li>
+          <li>You can use the <codeph>sourceIPBy: "Network"</codeph> setting on clusters that use OVN-Kubernetes configured with the <codeph>gatewayConfig.routingViaHost</codeph> specification set to <codeph>true</codeph> only. Additionally, if you use the <codeph>sourceIPBy: "Network"</codeph> setting, you must schedule the application workload on nodes configured with the network VRF instance.</li>
+        </ul>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Label the nodes that you want to participate in the VRF configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label node &lt;node_name&gt; vrf=true</codeblock>
+          <p>The examples in this procedure use the label <codeph>vrf: "true"</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>NodeNetworkConfigurationPolicy</codeph> CR to define the VRF instance:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file, such as <codeph>node-network-vrf.yaml</codeph>, with content like the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: vrfpolicy
+spec:
+  nodeSelector:
+    vrf: "true"
+  maxUnavailable: 3
+  desiredState:
+    interfaces:
+    - name: ens4vrf
+      type: vrf
+      state: up
+      vrf:
+        port:
+        - ens4
+        route-table-id: 2
+    - name: ens4
+      type: ethernet
+      state: up
+      ipv4:
+        address:
+        - ip: 192.168.130.130
+          prefix-length: 24
+        dhcp: false
+        enabled: true
+    routes:
+      config:
+      - destination: 0.0.0.0/0
+        metric: 150
+        next-hop-address: 192.168.130.1
+        next-hop-interface: ens4
+        table-id: 2
+    route-rules:
+      config:
+      - ip-to: 172.30.0.0/16
+        priority: 998
+        route-table: 254
+      - ip-to: 10.128.0.0/14
+        priority: 998
+        route-table: 254
+      - ip-to: 169.254.0.0/17
+        priority: 998
+        route-table: 254
+# ...</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>metadata.name</codeph>
+                  </dt>
+                  <dd>Specifies the name of the policy.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>nodeSelector.vrf</codeph>
+                  </dt>
+                  <dd>Specifies the policy for all nodes with the label <codeph>vrf:true</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>interfaces.name.ens4vrf</codeph>
+                  </dt>
+                  <dd>Specifies the name of the interface.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>interfaces.type</codeph>
+                  </dt>
+                  <dd>Specifies the type of interface. This example creates a VRF instance.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>vrf.port</codeph>
+                  </dt>
+                  <dd>Specifies the node interface that the VRF attaches to.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>vrf.route-table-id</codeph>
+                  </dt>
+                  <dd>Specifies the name of the route table ID for the VRF.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>interfaces.name.ens4</codeph>
+                  </dt>
+                  <dd>Specifies the IPv4 address of the interface associated with the VRF.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>routes</codeph>
+                  </dt>
+                  <dd>Specifies the configuration for network routes. The <codeph>next-hop-address</codeph> field defines the IP address of the next hop for the route. The <codeph>next-hop-interface</codeph> field defines the outgoing interface for the route. In this example, the VRF routing table is <codeph>2</codeph>, which references the ID that you define in the <codeph>EgressService</codeph> CR.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>route-rules</codeph>
+                  </dt>
+                  <dd>Specifies additional route rules. The <codeph>ip-to</codeph> fields must match the <codeph>Cluster Network</codeph> CIDR, <codeph>Service Network</codeph> CIDR, and <codeph>Internal Masquerade</codeph> subnet CIDR. You can view the values for these CIDR address specifications by running the following command: <codeph>oc describe network.operator/cluster</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>route-rules.route-table</codeph>
+                  </dt>
+                  <dd>Specifies the main routing table that the Linux kernel uses when calculating routes has the ID <codeph>254</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the policy by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f node-network-vrf.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the policy is applied by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get nncp vrfpolicy</codeblock>
+              <p>The output must show <codeph>Available</codeph> in the <codeph>STATUS</codeph> column before you continue to the next step.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a <codeph>BGPPeer</codeph> custom resource (CR):
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file, such as <codeph>frr-via-vrf.yaml</codeph>, with content like the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta2
+kind: BGPPeer
+metadata:
+  name: frrviavrf
+  namespace: metallb-system
+spec:
+  myASN: 100
+  peerASN: 200
+  peerAddress: 192.168.130.1
+  vrf: ens4vrf
+# ...</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.vrf</codeph>
+                  </dt>
+                  <dd>Specifies the VRF instance to associate with the BGP peer. MetalLB can advertise services and make routing decisions based on the routing information in the VRF.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration for the BGP peer by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f frr-via-vrf.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create an <codeph>IPAddressPool</codeph> CR:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file, such as <codeph>first-pool.yaml</codeph>, with content like the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: first-pool
+  namespace: metallb-system
+spec:
+  addresses:
+  - 192.169.10.0/32
+# ...</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration for the IP address pool by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f first-pool.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a <codeph>BGPAdvertisement</codeph> CR:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file, such as <codeph>first-adv.yaml</codeph>, with content like the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: BGPAdvertisement
+metadata:
+  name: first-adv
+  namespace: metallb-system
+spec:
+  ipAddressPools:
+    - first-pool
+  peers:
+    - frrviavrf
+  nodeSelectors:
+    - matchLabels:
+        egress-service.k8s.ovn.org/test-server1: ""
+# ...</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>peers</codeph>
+                  </dt>
+                  <dd>In this example, MetalLB advertises a range of IP addresses from the <codeph>first-pool</codeph> IP address pool to the <codeph>frrviavrf</codeph> BGP peer.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>nodeSelectors</codeph>
+                  </dt>
+                  <dd>In this example, the <codeph>EgressService</codeph> CR configures the source IP address for egress traffic to use the <codeph>LoadBalancer</codeph> service IP address. Therefore, you must specify the <codeph>LoadBalancer</codeph> node for return traffic to use the same return path for the traffic originating from the pod.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration for the BGP advertisement by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f first-adv.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create an <codeph>EgressService</codeph> CR:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file, such as <codeph>egress-service.yaml</codeph>, with content like the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: k8s.ovn.org/v1
+kind: EgressService
+metadata:
+  name: server1
+  namespace: test
+spec:
+  sourceIPBy: "LoadBalancerIP"
+  nodeSelector:
+    matchLabels:
+      vrf: "true"
+  network: "2"
+# ...</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>metadata.name</codeph>
+                  </dt>
+                  <dd>Specifies the name for the egress service. The name of the <codeph>EgressService</codeph> resource must match the name of the <codeph>LoadBalancer</codeph> service that you want to modify.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>metadata.namespace</codeph>
+                  </dt>
+                  <dd>Specifies the namespace for the egress service. The namespace for the <codeph>EgressService</codeph> must match the namespace of the <codeph>LoadBalancer</codeph> service that you want to modify. The egress service is namespace-scoped.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.sourceIPBy</codeph>
+                  </dt>
+                  <dd>Specifies the <codeph>LoadBalancer</codeph> service ingress IP address as the source IP address for egress traffic.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>matchLabels.vrf</codeph>
+                  </dt>
+                  <dd>If you specify <codeph>LoadBalancer</codeph> for the <codeph>sourceIPBy</codeph> specification, a single node handles the <codeph>LoadBalancer</codeph> service traffic. In this example, only a node with the label <codeph>vrf: "true"</codeph> can handle the service traffic. If you do not specify a node, OVN-Kubernetes selects a worker node to handle the service traffic. When a node is selected, OVN-Kubernetes labels the node in the following format: <codeph>egress-service.k8s.ovn.org/&lt;svc_namespace&gt;-&lt;svc_name&gt;: ""</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>network</codeph>
+                  </dt>
+                  <dd>Specifies the routing table ID for egress traffic. Ensure that the value matches the <codeph>route-table-id</codeph> ID defined in the <codeph>NodeNetworkConfigurationPolicy</codeph> resource, for example, <codeph>route-table-id: 2</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration for the egress service by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f egress-service.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Get the external IP address for the <codeph>LoadBalancer</codeph> service by running the following command:
+<codeblock outputclass="language-terminal">$ oc get svc &lt;service_name&gt; -n &lt;namespace&gt;</codeblock><p>where <codeph>&lt;service_name&gt;</codeph> is the name of your <codeph>LoadBalancer</codeph> service and <codeph>&lt;namespace&gt;</codeph> is the namespace where the service is deployed. Note the <codeph>EXTERNAL-IP</codeph> value from the output.</p></li>
+        <li>Verify that you can access the application endpoint of the pods running behind the MetalLB service by running the following command:
+<codeblock outputclass="language-terminal">$ curl &lt;external_ip_address&gt;:&lt;port_number&gt;</codeblock><p>where <codeph>&lt;external_ip_address&gt;</codeph> is the <codeph>EXTERNAL-IP</codeph> value from the previous step, and <codeph>&lt;port_number&gt;</codeph> is the port number of your application endpoint.</p></li>
+        <li>Optional: If you assigned the <codeph>LoadBalancer</codeph> service ingress IP address as the source IP address for egress traffic, verify this configuration by using tools such as <codeph>tcpdump</codeph> to analyze packets received at the external client.</li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

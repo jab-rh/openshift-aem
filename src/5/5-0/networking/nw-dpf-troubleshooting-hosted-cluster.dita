@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-dpf-troubleshooting-hosted-cluster">
+  <title>Troubleshoot hosted cluster issues</title>
+  <shortdesc>You can diagnose and resolve DPU hosted cluster issues, including CSR approval failures, kubeconfig access problems, and worker node join failures.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The DPF HCP Provisioner is installed and configured.</li>
+        <li>DPU provisioning has completed on the management cluster.</li>
+        <li>You have access to kubeconfig files for both the management cluster and the hosted cluster.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Verify that the hosted cluster is accessible by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export KUBECONFIG=/path/to/hosted-cluster.kubeconfig</codeblock>
+          <codeblock outputclass="language-terminal">$ oc cluster-info</codeblock>
+          <p>If the hosted cluster API server is not accessible, check the hosted control plane status on the management cluster.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Switch to the management cluster context and verify that the hosted control plane components are running:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export KUBECONFIG=/path/to/management-cluster.kubeconfig</codeblock>
+          <codeblock outputclass="language-terminal">$ oc get pods -n clusters-$HOSTED_CLUSTER_NAME</codeblock>
+          <p>Verify that the <codeph>etcd</codeph>, <codeph>kube-apiserver</codeph>, <codeph>kube-controller-manager</codeph>, and <codeph>kube-scheduler</codeph> pods are all in a <codeph>Running</codeph> state.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the DPF HCP Provisioner status for any error conditions:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get dpfhcpprovisioner -n dpf-operator-system -o yaml</codeblock>
+          <p>Review the <codeph>status.conditions</codeph> field for any conditions that indicate a failure.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Return to the hosted cluster context and check for pending CSRs:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export KUBECONFIG=/path/to/hosted-cluster.kubeconfig</codeblock>
+          <codeblock outputclass="language-terminal">$ oc get csr --sort-by=.metadata.creationTimestamp</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME        AGE   SIGNERNAME                                    REQUESTOR                  CONDITION
+csr-abc12   30s   kubernetes.io/kubelet-serving                 system:node:dpu-worker1    Pending
+csr-def34   25s   kubernetes.io/kube-apiserver-client-kubelet   system:bootstrap:abc123    Pending</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Approve any pending CSRs. To approve a single CSR, run the following command, replacing <codeph>&lt;csr-name&gt;</codeph> with the CSR name:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm certificate approve &lt;csr-name&gt;</codeblock>
+          <p>To approve all pending CSRs in a single command, run:</p>
+          <codeblock outputclass="language-terminal">$ oc get csr -o name | xargs oc adm certificate approve</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the DPU workers are joining the hosted cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                 STATUS   ROLES    AGE   VERSION
+dpu-worker1          Ready    worker   5m    v1.36.3
+dpu-worker2          Ready    worker   5m    v1.36.3</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>If nodes are not joining, check whether the bootstrap token is still valid by running the following command on the hosted cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get secrets -n kube-system | grep bootstrap-token</codeblock>
+          <p>Bootstrap tokens have a limited lifetime. The DPF HCP Provisioner should create new tokens automatically. If tokens are expired and not being renewed, check the provisioner logs for errors.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the kubelet logs on the DPU for authentication or certificate errors. Switch to the management cluster context and open a debug shell on the DPU-enabled worker node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export KUBECONFIG=/path/to/management-cluster.kubeconfig</codeblock>
+          <codeblock outputclass="language-terminal">$ oc debug node/&lt;dpu-enabled-worker-node&gt;</codeblock>
+          <p>Inside the debug shell, run the following commands to stream the kubelet logs:</p>
+          <codeblock outputclass="language-terminal">sh-5.1# chroot /host</codeblock>
+          <codeblock outputclass="language-terminal">sh-5.1# journalctl -u kubelet -f</codeblock>
+          <p>Look for authentication errors or certificate-related failures in the log output.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that OVN-Kubernetes is running correctly on the hosted cluster. Switch to the hosted cluster context and run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export KUBECONFIG=/path/to/hosted-cluster.kubeconfig</codeblock>
+          <codeblock outputclass="language-terminal">$ oc get pods -n openshift-ovn-kubernetes -o wide</codeblock>
+          <p>Ensure that OVN-Kubernetes pods are running on the DPU ARM cores.</p>
+        </info>
+      </step>
+    </steps>
+    <tasktroubleshooting>
+      <p><b>CSR approval failures</b>: Verify that the DPF HCP Provisioner has the required RBAC permissions to approve CSRs, check the provisioner logs for certificate-related errors, and ensure that the cluster CA is configured correctly.</p>
+      <p><b>Node join failures</b>: Verify that the bootstrap kubeconfig was correctly generated by the provisioner, check network connectivity between the DPUs and the hosted control plane API server, and ensure that the kubelet configuration includes the correct API server endpoint.</p>
+      <p><b>Control plane access issues</b>: Verify that the hosted cluster virtual IP address is configured and accessible, check the <codeph>LoadBalancer</codeph> service status for the hosted API server, and ensure that MetalLB is correctly configured and announcing the VIP.</p>
+      <p><b>Network connectivity problems</b>: Verify the VTEP network configuration between DPUs, check that the DPU high-speed network interfaces are operational, and ensure that the required ports are open for inter-DPU communication.</p>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

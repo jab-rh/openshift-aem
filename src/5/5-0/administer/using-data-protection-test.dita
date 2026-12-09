@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="using-data-protection-test">
+  <title>Use the DataProtectionTest custom resource</title>
+  <shortdesc>Configure and run the <codeph>DataProtectionTest</codeph> (DPT) custom resource (CR) to verify Container Storage Interface (CSI) snapshot readiness and data upload performance to your storage bucket. This helps you validate your OADP environment before performing backup and restore operations.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have logged in to the OpenShift Container Platform cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have installed the OADP Operator.</li>
+        <li>You have created the <codeph>DataProtectionApplication</codeph> (DPA) CR.</li>
+        <li>You have configured a backup storage location (BSL) to store the backups.</li>
+        <li>You have an application with persistent volume claims (PVCs) running in a separate namespace.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a manifest file for the DPT CR as shown in the example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionTest
+metadata:
+  name: dpt-sample
+  namespace: openshift-adp
+spec:
+  backupLocationName: &lt;bsl_name&gt;
+  csiVolumeSnapshotTestConfigs:
+  - snapshotClassName: csi-gce-pd-vsc
+    timeout: 90s
+    volumeSnapshotSource:
+      persistentVolumeClaimName: &lt;pvc1_name&gt;
+      persistentVolumeClaimNamespace: &lt;pvc_namespace&gt;
+  - snapshotClassName: csi-gce-pd-vsc
+    timeout: 120s
+    volumeSnapshotSource:
+      persistentVolumeClaimName: &lt;pvc2_name&gt;
+      persistentVolumeClaimNamespace: &lt;pvc_namespace&gt;
+  forceRun: false
+  uploadSpeedTestConfig:
+    fileSize: 200MB
+    timeout: 120s</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;bsl_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the BSL.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>csiVolumeSnapshotTestConfigs</codeph>
+              </dt>
+              <dd>Specifies a list for <codeph>csiVolumeSnapshotTestConfigs</codeph>. In this example, two PVCs are being tested.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;pvc1_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the first PVC.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;pvc_namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace of the PVC.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;pvc2_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the second PVC.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>forceRun</codeph>
+              </dt>
+              <dd>Set to <codeph>false</codeph> if you want to make the OADP controller skip re-running tests.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>uploadSpeedTestConfig</codeph>
+              </dt>
+              <dd>Configures the upload speed test by setting the <codeph>fileSize</codeph> and <codeph>timeout</codeph> fields.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the DPT CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;dpt_file_name&gt;</codeblock>
+          <p>Replace <codeph>&lt;dpt_file_name&gt;</codeph> with the file name of the DPT manifest.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the phase of the DPT CR is <codeph>Complete</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ oc get dpt dpt-sample</codeblock><p>The example output is as following:</p><codeblock outputclass="language-terminal">NAME         PHASE      LASTTESTED   UPLOADSPEED(MBPS)   ENCRYPTION   VERSIONING   SNAPSHOTS    AGE
+dpt-sample   Complete   17m          546                 AES256       Enabled      2/2 passed   17m</codeblock></li>
+        <li>Verify that the CSI snapshots are ready and the data upload tests are successful by running the following command:
+<codeblock outputclass="language-terminal">$ oc get dpt dpt-sample -o yaml</codeblock><p>The example output is as following:</p><codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionTest
+....
+status:
+  bucketMetadata:
+    encryptionAlgorithm: AES256
+    versioningStatus: Enabled
+  lastTested: "202...:47:51Z"
+  phase: Complete
+  s3Vendor: AWS
+  snapshotSummary: 2/2 passed
+  snapshotTests:
+  - persistentVolumeClaimName: mysql-data
+    persistentVolumeClaimNamespace: ocp-mysql
+    readyDuration: 24s
+    status: Ready
+  - persistentVolumeClaimName: mysql-data1
+    persistentVolumeClaimNamespace: ocp-mysql
+    readyDuration: 40s
+    status: Ready
+  uploadTest:
+    duration: 3.071s
+    speedMbps: 546
+    success: true</codeblock><p>where:</p><dl><dlentry><dt><codeph>bucketMetadata</codeph></dt><dd>Specifies the bucket metadata information.</dd></dlentry><dlentry><dt><codeph>s3Vendor</codeph></dt><dd>Specifies the S3 bucket vendor.</dd></dlentry><dlentry><dt><codeph>snapshotSummary</codeph></dt><dd>Specifies the summary of the CSI snapshot tests.</dd></dlentry><dlentry><dt><codeph>uploadTest</codeph></dt><dd>Specifies the upload test details.</dd></dlentry></dl></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

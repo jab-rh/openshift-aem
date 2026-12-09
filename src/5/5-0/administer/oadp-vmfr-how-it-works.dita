@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="oadp-vmfr-how-it-works">
+  <title>How OADP VMFR works</title>
+  <shortdesc>Review how OADP virtual machine file restore (VMFR) processes file-level restore requests through a two-phase workflow that discovers virtual machine (VM) backups and makes their contents accessible for browsing and downloading.</shortdesc>
+  <conbody>
+    <section id="_backup_discovery_phase">
+      <title>Backup discovery phase</title>
+      <p>The backup discovery phase identifies which Velero backups contain a specified VM. When you create a <codeph>VirtualMachineBackupsDiscovery</codeph> (VMBD) CR, the discovery controller performs the following steps:</p>
+      <ol>
+        <li>Compiles a list of candidate backups from explicitly named backups or all cluster backups.</li>
+        <li>Filters candidates by time range if you specify <codeph>startTime</codeph> and <codeph>endTime</codeph> boundaries.</li>
+        <li>Validates that each candidate backup is in the <codeph>Completed</codeph> phase.</li>
+        <li>Verifies that the specified VM is present in each candidate backup by querying Velero metadata.</li>
+        <li>Updates the VMBD status with categorized results of valid and invalid backups.</li>
+      </ol>
+    </section>
+    <section id="_file_restore_phase">
+      <title>File restore phase</title>
+      <p>The file restore phase makes the discovered backup files accessible. When you create a <codeph>VirtualMachineFileRestore</codeph> (VMFR) CR, the restore controller performs the following steps:</p>
+      <ol>
+        <li>Validates that the referenced VMBD CR exists and is in the <codeph>Completed</codeph> phase.</li>
+        <li>Verifies that the selected backups exist in the valid discovery results.</li>
+        <li>Extracts persistent volume claim (PVC) metadata from the selected backup manifests.</li>
+        <li>Creates a temporary namespace to isolate file-serving resources.</li>
+        <li>Triggers Velero restore objects for the PVCs for each backup. The restore objects use <codeph>includedResources</codeph> to restore only <codeph>PersistentVolumeClaims</codeph> (PVCs) and <codeph>VolumeSnapshots</codeph>, and use <codeph>orLabelSelectors</codeph> to target specific PVCs by their <codeph>velero.kubevirt.io/pvc-uid</codeph> label. A <codeph>namespaceMapping</codeph> redirects the restored PVCs to the temporary namespace.</li>
+        <li>Creates a file-serving pod with an initialization container and access sidecars.</li>
+      </ol>
+    </section>
+    <section id="_file_serving_pod_architecture">
+      <title>File-serving pod architecture</title>
+      <p>The file-serving pod uses <codeph>libguestfs</codeph> and FUSE to mount VM disk images without requiring privileged access. The initialization container performs the following steps:</p>
+      <ol>
+        <li>Scans PVCs to locate VM disk image files.</li>
+        <li>Detects disk image formats, including <codeph>qcow2</codeph> and <codeph>raw</codeph>.</li>
+        <li>Mounts disk images as read-only under the <codeph>/backups/</codeph> directory.</li>
+        <li>Organizes files by backup name and PVC name.</li>
+      </ol>
+      <p>After initialization, the sidecars provide file access through web or SSH methods.</p>
+      <p>The mounted directory structure provides an intuitive organization as shown in the following example:</p>
+      <codeblock outputclass="language-terminal">/backups/
+  &lt;backup_name_1&gt;/
+    &lt;vm_disk_root&gt;/
+      etc/
+      var/
+    &lt;vm_disk_data&gt;/
+      application-data/
+  &lt;backup_name_2&gt;/
+    &lt;vm_disk_root&gt;/
+      etc/
+      var/</codeblock>
+    </section>
+  </conbody>
+</concept>

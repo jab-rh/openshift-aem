@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="update-mirroring-images-to-registry">
+  <title>Mirror images to a mirror registry</title>
+  <shortdesc>Before you can update a cluster in a disconnected environment, you must mirror the required OpenShift Container Platform release images onto a local registry mirror.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You configured a mirror registry to use in your disconnected environment and can access the certificate and credentials that you configured.</li>
+        <li product="openshift-enterprise openshift-dedicated openshift-rosa openshift-rosa-hcp microshift">You downloaded the <xref format="html" href="https://console.redhat.com/openshift/install/pull-secret" scope="external">pull secret from Red Hat OpenShift Cluster Manager</xref> and modified it to include authentication to your mirror repository.</li>
+        <li product="openshift-origin">You have created a pull secret for your mirror repository.</li>
+        <li>If you use self-signed certificates, you have specified a Subject Alternative Name in the certificates.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="important">
+        <p>To avoid excessive memory usage by the OpenShift Update Service application, you must mirror release images to a separate repository as described in the following procedure.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Use the <xref format="html" href="https://access.redhat.com/labs/ocpupgradegraph/update_channel" scope="external">Red Hat OpenShift Container Platform Update Graph visualizer and update planner</xref> to plan an update from one version to another. The OpenShift Update Graph provides channel graphs and a way to confirm that there is an update path between your current and intended cluster versions.</cmd>
+      </step>
+      <step>
+        <cmd>Set the required environment variables:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Export the release version:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export OCP_RELEASE=&lt;release_version&gt;</codeblock>
+              <p>For <codeph>&lt;release_version&gt;</codeph>, specify the tag that corresponds to the version of OpenShift Container Platform to which you want to update, such as <codeph>4.5.4</codeph>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Export the local registry name and host port:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ LOCAL_REGISTRY='&lt;local_registry_host_name&gt;:&lt;local_registry_host_port&gt;'</codeblock>
+              <ul>
+                <li>For <codeph>&lt;local_registry_host_name&gt;</codeph>, specify the registry domain name for your mirror
+repository.</li>
+                <li>For <codeph>&lt;local_registry_host_port&gt;</codeph>, specify the port that it
+serves content on.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Export the local repository name:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ LOCAL_REPOSITORY='&lt;local_repository_name&gt;'</codeblock>
+              <p>For <codeph>&lt;local_repository_name&gt;</codeph>, specify the name of the repository to create in your
+registry, such as <codeph>ocp4/openshift4</codeph>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If you are using the OpenShift Update Service, export an additional local repository name to contain the release images:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ LOCAL_RELEASE_IMAGES_REPOSITORY='&lt;local_release_images_repository_name&gt;'</codeblock>
+              <p>For <codeph>&lt;local_release_images_repository_name&gt;</codeph>, specify the name of the repository to
+create in your registry, such as <codeph>ocp4/openshift4-release-images</codeph>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Export the name of the repository to mirror:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ PRODUCT_REPO='openshift-release-dev'</codeblock>
+              <p>For a production release, you must specify <codeph>openshift-release-dev</codeph>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Export the path to your registry pull secret:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ LOCAL_SECRET_JSON='&lt;path_to_pull_secret&gt;'</codeblock>
+              <p>For <codeph>&lt;path_to_pull_secret&gt;</codeph>, specify the absolute path to and file name of the pull secret for your mirror registry that you created.</p>
+              <note type="note">
+                <p>If your cluster uses an <codeph>ImageContentSourcePolicy</codeph> object to configure repository mirroring, you can use only global pull secrets for mirrored registries. You cannot add a pull secret to a project.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Export the release mirror:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ RELEASE_NAME="ocp-release"</codeblock>
+              <p>For a production release, you must specify <codeph>ocp-release</codeph>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Export the type of architecture for your cluster:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ARCHITECTURE=&lt;cluster_architecture&gt;</codeblock>
+              <p>For <codeph>&lt;cluster_architecture&gt;</codeph>, specify the architecture of the cluster, such as <codeph>x86_64</codeph>, <codeph>aarch64</codeph>, <codeph>s390x</codeph>, or <codeph>ppc64le</codeph>.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Export the path to the directory to host the mirrored images:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ REMOVABLE_MEDIA_PATH=&lt;path&gt;</codeblock>
+              <p>For <codeph>&lt;path&gt;</codeph>, specify the full path, including the initial forward slash (/) character.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Review the images and configuration manifests to mirror:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm release mirror -a ${LOCAL_SECRET_JSON} --to-dir=${REMOVABLE_MEDIA_PATH}/mirror quay.io/${PRODUCT_REPO}/${RELEASE_NAME}:${OCP_RELEASE}-${ARCHITECTURE} --dry-run</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Mirror the version images to the mirror registry.
+</cmd>
+        <info>
+          <ul>
+            <li>If your mirror host does not have internet access, take the following actions:
+<ol><li>Connect the removable media to a system that is connected to the internet.</li><li>Mirror the images and configuration manifests to a directory on the removable media:
+<codeblock outputclass="language-terminal">$ oc adm release mirror -a ${LOCAL_SECRET_JSON} --to-dir=${REMOVABLE_MEDIA_PATH}/mirror quay.io/${PRODUCT_REPO}/${RELEASE_NAME}:${OCP_RELEASE}-${ARCHITECTURE}</codeblock><note type="note"><p>This command also generates and saves the mirrored release image signature config map onto the removable media.</p></note></li><li>Take the media to the disconnected environment and upload the images to the local container registry.
+<codeblock outputclass="language-terminal">$ oc image mirror  -a ${LOCAL_SECRET_JSON} --from-dir=${REMOVABLE_MEDIA_PATH}/mirror "file://openshift/release:${OCP_RELEASE}*" ${LOCAL_REGISTRY}/${LOCAL_REPOSITORY}</codeblock><p>For <codeph>REMOVABLE_MEDIA_PATH</codeph>, you must use the same path that you specified when you mirrored the images.</p></li><li>Use <codeph>oc</codeph> command-line interface (CLI) to log in to the cluster that you are updating.</li><li>Apply the mirrored release image signature config map to the connected cluster:
+<codeblock outputclass="language-terminal">$ oc apply -f ${REMOVABLE_MEDIA_PATH}/mirror/config/&lt;image_signature_file&gt;</codeblock><p>For <codeph>&lt;image_signature_file&gt;</codeph>, specify the path and name of the file, for example, <codeph>signature-sha256-81154f5c03294534.yaml</codeph>.</p></li><li>If you are using the OpenShift Update Service, mirror the release image to a separate repository:
+<codeblock outputclass="language-terminal">$ oc image mirror -a ${LOCAL_SECRET_JSON} ${LOCAL_REGISTRY}/${LOCAL_REPOSITORY}:${OCP_RELEASE}-${ARCHITECTURE} ${LOCAL_REGISTRY}/${LOCAL_RELEASE_IMAGES_REPOSITORY}:${OCP_RELEASE}-${ARCHITECTURE}</codeblock></li></ol></li>
+            <li>If the local container registry and the cluster are connected to the mirror host, take the following actions:
+<ol><li>Directly push the release images to the local registry and apply the config map  to the cluster by using following command:
+<codeblock outputclass="language-terminal">$ oc adm release mirror -a ${LOCAL_SECRET_JSON} --from=quay.io/${PRODUCT_REPO}/${RELEASE_NAME}:${OCP_RELEASE}-${ARCHITECTURE} \
+  --to=${LOCAL_REGISTRY}/${LOCAL_REPOSITORY} --apply-release-image-signature</codeblock><note type="note"><p>If you include the <codeph>--apply-release-image-signature</codeph> option, do not create the config map for image signature verification.</p></note></li><li>If you are using the OpenShift Update Service, mirror the release image to a separate repository:
+<codeblock outputclass="language-terminal">$ oc image mirror -a ${LOCAL_SECRET_JSON} ${LOCAL_REGISTRY}/${LOCAL_REPOSITORY}:${OCP_RELEASE}-${ARCHITECTURE} ${LOCAL_REGISTRY}/${LOCAL_RELEASE_IMAGES_REPOSITORY}:${OCP_RELEASE}-${ARCHITECTURE}</codeblock></li></ol></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

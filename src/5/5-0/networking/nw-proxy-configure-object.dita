@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-proxy-configure-object">
+  <title>Enabling the cluster-wide proxy</title>
+  <shortdesc>To enable the cluster-wide egress proxy for your OpenShift Container Platform cluster, you can modify the <codeph>Proxy</codeph> object to configure HTTP and HTTPS proxy settings and specify domains that bypass the proxy.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have cluster administrator permissions.</li>
+        <li>You installed the OpenShift Container Platform <codeph>oc</codeph> CLI tool.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>When a cluster is installed or upgraded without the proxy configured, a <codeph>Proxy</codeph> object is still generated but it has a nil <codeph>spec</codeph>. For example:</p>
+      <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: Proxy
+metadata:
+  name: cluster
+spec:
+  trustedCA:
+    name: ""
+status:</codeblock>
+      <note type="note">
+        <p>Only the <codeph>Proxy</codeph> object named <codeph>cluster</codeph> is supported, and no additional proxies can be created.</p>
+      </note>
+      <p>A cluster administrator can configure the proxy for OpenShift Container Platform by modifying the <codeph>cluster</codeph><codeph>Proxy</codeph> object.</p>
+      <note type="warning">
+        <p>After you enable the cluster-wide proxy capability for your cluster and you save the <codeph>Proxy</codeph> object file, the Machine Config Operator (MCO) reboots all nodes in your cluster so that each node can access connections that exist outside of the cluster. You do not need to manually reboot these nodes.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a config map that contains any additional CA certificates required for proxying HTTPS connections.
+</cmd>
+        <info>
+          <note type="note">
+            <p>You can skip this step if the identity certificate of the proxy is signed by an authority from the Red Hat Enterprise Linux CoreOS (RHCOS) trust bundle.</p>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Create a file called <codeph>user-ca-bundle.yaml</codeph>, and provide the values of your PEM-encoded certificates:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+data:
+  ca-bundle.crt: | <b outputclass="callout">①</b>
+    &lt;MY_PEM_ENCODED_CERTS&gt; <b outputclass="callout">②</b>
+kind: ConfigMap
+metadata:
+  name: user-ca-bundle <b outputclass="callout">③</b>
+  namespace: openshift-config <b outputclass="callout">④</b></codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>data.ca-bundle.crt</codeph>
+                    </dt>
+                    <dd>Specifies the data key that must be named <codeph>ca-bundle.crt</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>&lt;MY_PEM_ENCODED_CERTS&gt;</codeph>
+                    </dt>
+                    <dd>Specifies one or more PEM-encoded X.509 certificates used to sign the proxy’s identity certificate.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>user-ca-bundle</codeph>
+                    </dt>
+                    <dd>Specifies the config map name that is referenced from the <codeph>Proxy</codeph> object.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>openshift-config</codeph>
+                    </dt>
+                    <dd>Specifies the namespace that the config map must exist in.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the config map from the <codeph>user-ca-bundle.yaml</codeph> file by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f user-ca-bundle.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Use the <codeph>oc edit</codeph> command to modify the <codeph>Proxy</codeph> object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit proxy/cluster</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the necessary fields for the proxy:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: Proxy
+metadata:
+  name: cluster
+spec:
+  httpProxy: http://&lt;username&gt;:&lt;pswd&gt;@&lt;ip&gt;:&lt;port&gt; <b outputclass="callout">①</b>
+  httpsProxy: https://&lt;username&gt;:&lt;pswd&gt;@&lt;ip&gt;:&lt;port&gt; <b outputclass="callout">②</b>
+  noProxy: example.com <b outputclass="callout">③</b>
+  readinessEndpoints:
+  - http://www.google.com <b outputclass="callout">④</b>
+  - https://www.google.com
+  trustedCA:
+    name: user-ca-bundle <b outputclass="callout">⑤</b></codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>httpProxy</codeph>
+                </dt>
+                <dd>Specifies the proxy URL to use for creating HTTP connections outside the cluster. The URL scheme must be <codeph>http</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>httpsProxy</codeph>
+                </dt>
+                <dd>Specifies the proxy URL to use for creating HTTPS connections outside the cluster. The URL scheme must be either <codeph>http</codeph> or <codeph>https</codeph>. Specify a URL for the proxy that supports the URL scheme. For example, most proxies report an error if they are configured to use <codeph>https</codeph> but they only support <codeph>http</codeph>. This failure message may not propagate to the logs and can appear to be a network connection failure instead. If using a proxy that listens for <codeph>https</codeph> connections from the cluster, you might need to configure the cluster to accept the CAs and certificates that the proxy uses.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>noProxy</codeph>
+                </dt>
+                <dd>
+                  <p>Specifies a comma-separated list of destination domain names, domains, IP addresses (or other network CIDRs), and port numbers to exclude proxying. Note that Port numbers are only supported when configuring IPv6 addresses. Port numbers are not supported when configuring IPv4 addresses.</p>
+                  <p>Preface a domain with <codeph>.</codeph> to match subdomains only. For example, <codeph>.y.com</codeph> matches <codeph>x.y.com</codeph>, but not <codeph>y.com</codeph>. Use <codeph>*</codeph> to bypass proxy for all destinations.</p>
+                  <p>If your <codeph>noproxy</codeph> field needs to include a domain address, you must explicitly specify that FQDN, or prefix-matched subdomain, in the <codeph>noproxy</codeph> field. You cannot use the IP address or CIDR range that encapsulates the domain. This is because the cluster does not wait for DNS to return the IP address before assigning the route connection, and checks explicitly against the request being made.
+For example, if you have a CIDR block value, such as <codeph>10.0.0.0/24</codeph>, for the <codeph>noproxy</codeph> field and the field attempts to access <codeph>https://10.0.0.11</codeph>, the addresses successfully match. However, attempting to access <codeph>https://exampleserver.externaldomain.com</codeph>, whose A record entry is <codeph>10.0.0.11</codeph>, fails. An additional value of <codeph>.externaldomain.com</codeph> for your <codeph>noproxy</codeph> field is necessary.</p>
+                  <p>If you scale up compute nodes that are not included in the network defined by the <codeph>networking.machineNetwork[].cidr</codeph> field from the installation configuration, you must add them to this list to prevent connection issues.</p>
+                  <p>This field is ignored if neither the <codeph>httpProxy</codeph> or <codeph>httpsProxy</codeph> fields are set.</p>
+                </dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>readinessEndpoints</codeph>
+                </dt>
+                <dd>Specifies one or more URLs external to the cluster to use to perform a readiness check before writing the <codeph>httpProxy</codeph> and <codeph>httpsProxy</codeph> values to status.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>trustedCA</codeph>
+                </dt>
+                <dd>Specifies a reference to the config map in the <codeph>openshift-config</codeph> namespace that contains additional CA certificates required for proxying HTTPS connections. Note that the config map must already exist before referencing it here. This field is required unless the proxy’s identity certificate is signed by an authority from the RHCOS trust bundle.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the file to apply the changes.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

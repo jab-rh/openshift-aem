@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-creating-an-additional-sriov-network-with-vrf-plug-in">
+  <title>Creating an additional SR-IOV network attachment with the CNI VRF plugin</title>
+  <shortdesc>The SR-IOV Network Operator manages additional network definitions. When you specify an additional SR-IOV network to create, the SR-IOV Network Operator creates the <codeph>NetworkAttachmentDefinition</codeph> custom resource (CR) automatically.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Log in to the OpenShift Container Platform cluster as a user with cluster-admin privileges.</li>
+        <li>The SR-IOV Network Operator is installed.</li>
+        <li>The SR-IOV network devices are configured for the <codeph>resourceName</codeph> you specify.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>Do not edit <codeph>NetworkAttachmentDefinition</codeph> custom resources that the SR-IOV Network Operator manages. Doing so might disrupt network traffic on your additional network.</p>
+      </note>
+      <p>To create an additional SR-IOV network attachment with the CNI virtual routing and forwarding (VRF) plugin, perform the following procedure.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>SriovNetwork</codeph> custom resource (CR) for the additional SR-IOV network attachment and insert the <codeph>metaPlugins</codeph> configuration, as in the following example CR. Save the YAML as the file <codeph>sriov-network-attachment.yaml</codeph>.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetwork
+metadata:
+  name: example-network
+  namespace: additional-sriov-network-1
+spec:
+  ipam: |
+    {
+      "type": "host-local",
+      "subnet": "10.56.217.0/24",
+      "rangeStart": "10.56.217.171",
+      "rangeEnd": "10.56.217.181",
+      "routes": [{
+        "dst": "0.0.0.0/0"
+      }],
+      "gateway": "10.56.217.1"
+    }
+  vlan: 0
+  resourceName: intelnics
+  metaPlugins : |
+    {
+      "type": "vrf", <b outputclass="callout">①</b>
+      "vrfname": "example-vrf-name"
+    }</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metaPlugins.type</codeph>
+              </dt>
+              <dd>Set the <codeph>type</codeph> parameter to <codeph>vrf</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metaPlugins.vrfname</codeph>
+              </dt>
+              <dd>Specify a name for the VRF in the <codeph>vrfname</codeph> parameter. An interface gets assigned to the VRF. If you do not specify a name for the VRF in a pod, the SR-IOV Network Operator automatically generates a name for the VRF.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetwork</codeph> resource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f sriov-network-attachment.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Confirm that the SR-IOV Network Operator created the <codeph>NetworkAttachmentDefinition</codeph> CR by running the following command. The expected output shows the name of the NAD CR and the creation age in minutes.
+<codeblock outputclass="language-terminal">$ oc get network-attachment-definitions -n &lt;namespace&gt;</codeblock><ul><li><codeph>&lt;namespace&gt;</codeph>: Replace <codeph>&lt;namespace&gt;</codeph> with the namespace that you specified when configuring the network attachment, for example, <codeph>additional-sriov-network-1</codeph>.
+<note type="note"><p>There might be a delay before the SR-IOV Network Operator creates the CR.</p></note></li></ul></li>
+        <li>To verify that the VRF CNI is correctly configured and that the additional SR-IOV network attachment is attached, do the following:
+<ol><li>Create an SR-IOV network that uses the VRF CNI.</li><li>Assign the network to a pod.</li><li>Verify that the pod network attachment connects to the SR-IOV additional network. Ensure that you remote shell login into the pod and run the following command. The expected output shows the name of the VRF interface and its unique ID in the routing table.
+<codeblock outputclass="language-terminal">$ ip vrf show</codeblock></li><li>Confirm that the VRF interface is <codeph>master</codeph> for the secondary interface by running the following command. Example output shows <codeph>5: net1: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 1500 qdisc noqueue master red state UP mode</codeph>.
+<codeblock outputclass="language-terminal">$ ip link</codeblock></li></ol></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

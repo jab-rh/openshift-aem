@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="kueue-dra-resourceclaimtemplates">
+  <title>Configuring the resource claim template path</title>
+  <shortdesc>You can configure Red Hat build of Kueue to manage quota for workloads that explicitly reference <codeph>ResourceClaimTemplate</codeph> objects. This requires configuring the <codeph>deviceClassMappings</codeph> entry in the Red Hat build of Kueue custom resource (CR) and adding the DRA resource to your <codeph>ClusterQueue</codeph> object.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed Red Hat build of Kueue by using the Red Hat Build of Kueue Operator.</li>
+        <li>You have created a <codeph>Kueue</codeph> custom resource (CR).</li>
+        <li>Your cluster is running OpenShift Container Platform 4.21 or later.</li>
+        <li>A DRA driver is installed in the cluster, for example, <codeph>nvidia-dra-driver</codeph>. You can verify that the DRA driver is publishing device information by running the following command:
+<codeblock outputclass="language-terminal">$ oc get resourceslices</codeblock><p>If the command returns one or more <codeph>ResourceSlice</codeph> objects, the DRA driver is running.</p></li>
+        <li>At least one <codeph>DeviceClass</codeph> object exists in the cluster. You can verify this by running the following command:
+<codeblock outputclass="language-terminal">$ oc get deviceclass</codeblock></li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Use the following command to add a <codeph>deviceClassMappings</codeph> entry to the Red Hat build of Kueue configuration that maps each <codeph>DeviceClass</codeph> to a logical resource name for quota:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">$ oc patch kueue cluster -n openshift-kueue-operator --type=merge -p '{
+  "spec": {
+    "config": {
+      "resources": {
+        "deviceClassMappings": [{
+          "name": "nvidia.com/gpu",
+          "deviceClassNames": ["gpu.nvidia.com"]
+        }]
+      }
+    }
+  }
+}'</codeblock>
+          <p>Replace <codeph>"nvidia.com/gpu"</codeph> with the resource name used in <codeph>ClusterQueue</codeph> quotas and <codeph>Workload</codeph> status.</p>
+          <p>Replace <codeph>"gpu.nvidia.com"</codeph> with one or more <codeph>DeviceClass</codeph> names that map to this resource.</p>
+          <p>Multiple device classes can map to the same logical resource name. For example, if you have separate device classes for different GPU models but want a single quota pool, as shown in the following example:</p>
+          <codeblock outputclass="language-yaml">resources:
+  deviceClassMappings:
+  - name: nvidia.com/gpu
+    deviceClassNames:
+    - gpu-a100.nvidia.com
+    - gpu-h100.nvidia.com</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file called <codeph>rct-queues.yaml</codeph> that contains the following content:
+</cmd>
+        <info>
+          <p>
+            <b>Example quota configuration for a <codeph>ResourceClaimTemplate</codeph> object</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: "default-flavor"
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: "cluster-queue"
+spec:
+  namespaceSelector: {}
+  resourceGroups:
+  - coveredResources: ["cpu", "memory", "nvidia.com/gpu"]
+    flavors:
+    - name: "default-flavor"
+      resources:
+      - name: "cpu"
+        nominalQuota: 40
+      - name: "memory"
+        nominalQuota: 200Gi
+      - name: "nvidia.com/gpu"
+        nominalQuota: 8
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  namespace: "default"
+  name: "user-queue"
+spec:
+  clusterQueue: "cluster-queue"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>rct-queues.yaml</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f rct-queues.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>ResourceClaimTemplate</codeph> object and a workload to verify the configuration. Create a file called <codeph>rct-job.yaml</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f rct-job.yaml</codeblock>
+          <p>
+            <b>Example <codeph>ResourceClaimTemplate</codeph> workload</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: resource.k8s.io/v1
+kind: ResourceClaimTemplate
+metadata:
+  name: my-gpu
+  namespace: default
+spec:
+  spec:
+    devices:
+      requests:
+      - name: gpu
+        exactly:
+          deviceClassName: gpu.nvidia.com
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: rct-test-job-
+  namespace: default
+  labels:
+    kueue.x-k8s.io/queue-name: user-queue
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      resourceClaims:
+      - name: gpu
+        resourceClaimTemplateName: my-gpu
+      containers:
+      - name: worker
+        image: registry.k8s.io/e2e-test-images/agnhost:2.53
+        args: ["pause"]
+        resources:
+          claims:
+          - name: gpu
+          requests:
+            cpu: "1"
+            memory: "200Mi"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.spec.drivers.requests.exactly.deviceClassName:</codeph>
+              </dt>
+              <dd>References the <codeph>DeviceClass</codeph> object configured in the <codeph>deviceClassMappings</codeph> entry.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>metadata.labels.kueue.x-k8s.io/queue-name:</codeph>
+              </dt>
+              <dd>Identifies the local queue to submit the job to.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.template.spec.resourceClaims.resourceClaimTemplateName:</codeph>
+              </dt>
+              <dd>References the <codeph>ResourceClaimTemplate</codeph> object defined above. The template must exist in the same namespace as the job.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.template.spec.containers.resources.claims.name:</codeph>
+              </dt>
+              <dd>Attaches the resource claim to this container.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the workload has been created and admitted:
+<codeblock outputclass="language-terminal">$ oc -n default get workloads</codeblock></li>
+        <li>Verify that a <codeph>ResourceClaim</codeph> object was created from the template:
+<codeblock outputclass="language-terminal">$ oc -n default get resourceclaims</codeblock><p>If the workload is not admitted, verify the following:</p><ul><li>Check if the namespace is managed by Red Hat build of Kueue:
+<codeblock outputclass="language-terminal">$ oc label namespace default kueue.openshift.io/managed=true</codeblock></li><li>The <codeph>deviceClassMappings</codeph> in the <codeph>Kueue</codeph> CR maps the <codeph>DeviceClass</codeph> object to the resource name in the <codeph>coveredResources</codeph> parameter.</li><li>The <codeph>ClusterQueue</codeph> object has sufficient quota available.</li><li>The <codeph>ResourceClaimTemplate</codeph> object exists in the same namespace as the job.</li></ul></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

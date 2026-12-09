@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="priority-expander-autoscaler-hcp">
+  <title>Set the priority expander in a hosted cluster</title>
+  <shortdesc>You can define the priority for your node pools and create high priority machines before low priority machines by using the priority expander in your hosted cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have created the <codeph>HostedCluster</codeph> and <codeph>NodePool</codeph> resources.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>To define the priority for your node pools, create a config map named <codeph>priority-expander-configmap.yaml</codeph> in your hosted cluster. Node pools with low numbers receive high priority. See the following example configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-autoscaler-priority-expander
+  namespace: kube-system
+# ...
+data:
+  priorities: |-
+    10:
+      - ".*&lt;node_pool_name1&gt;.*"
+    100:
+      - ".*&lt;node_pool_name2&gt;.*"
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Generate the <codeph>kubeconfig</codeph> file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ hcp create kubeconfig --name &lt;hosted_cluster_name&gt; --namespace &lt;hosted_cluster_namespace&gt; &gt; nested.config</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ConfigMap</codeph> object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig nested.config create -f priority-expander-configmap.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enable cluster autoscaling by setting the priority expander for your hosted cluster. Run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch -n &lt;hosted_cluster_namespace&gt; \
+  hostedcluster &lt;hosted_cluster_name&gt; \
+  --type=merge \
+  --patch='{"spec": {"autoscaling": {"scaling": "ScaleUpOnly", "maxPodGracePeriod": 60, "expanders": ["Priority"]}}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove the <codeph>spec.replicas</codeph> field from the <codeph>NodePool</codeph> resource to allow the cluster autoscaler to manage the node count. Run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch -n &lt;hosted_cluster_namespace&gt; \
+  nodepool &lt;node_pool_name&gt; \
+  --type=json
+  --patch='[{"op": "remove", "path": "/spec/replicas"}]'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enable cluster autoscaling to configure the minimum and maximum node counts for your node pools. Run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch -n &lt;hosted_cluster_namespace&gt; \
+  nodepool &lt;nodepool_name&gt; \
+  --type=merge --patch='{"spec": {"autoScaling": {"max": 3, "min": 1}}}'</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>After you apply new workloads, verify that the compute nodes associated with the priority node pool are scaled up first. Run the following command to check the status of the compute node:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig nested.config get nodes -l 'hypershift.openshift.io/nodePool=&lt;node_pool_name&gt;'</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

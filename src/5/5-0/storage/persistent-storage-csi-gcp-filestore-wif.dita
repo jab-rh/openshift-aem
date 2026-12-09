@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="persistent-storage-csi-gcp-filestore-wif">
+  <title>Preparing to install the Google Cloud Filestore CSI Driver Operator with Workload Identity</title>
+  <shortdesc>If you are planning to use GCP Workload Identity with Google Compute Platform Filestore, you must obtain certain parameters that you will use during the installation of the Google Cloud Filestore Container Storage Interface (CSI) Driver Operator.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to the cluster as a user with the cluster-admin role.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Obtain the project number:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Obtain the project ID by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export PROJECT_ID=$(oc get infrastructure/cluster -o jsonpath='{.status.platformStatus.gcp.projectID}')</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Obtain the project number, using the project ID, by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gcloud projects describe $PROJECT_ID --format="value(projectNumber)"</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Find the identity pool ID and the provider ID:
+</cmd>
+        <info>
+          <p>During cluster installation, the names of these resources are provided to the Cloud Credential Operator utility (<codeph>ccoctl</codeph>) with the <codeph>--name parameter</codeph>. See "Creating Google Cloud resources with the Cloud Credential Operator utility".</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create Workload Identity resources for the Google Cloud Filestore Operator:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a <codeph>CredentialsRequest</codeph> file using the following example file:
+</cmd>
+            <info>
+              <p>
+                <b>Example Credentials Request YAML file</b>
+              </p>
+              <codeblock outputclass="language-YAML">apiVersion: cloudcredential.openshift.io/v1
+kind: CredentialsRequest
+metadata:
+  name: openshift-gcp-filestore-csi-driver-operator
+  namespace: openshift-cloud-credential-operator
+  annotations:
+    include.release.openshift.io/self-managed-high-availability: "true"
+    include.release.openshift.io/single-node-developer: "true"
+spec:
+  serviceAccountNames:
+  - gcp-filestore-csi-driver-operator
+  - gcp-filestore-csi-driver-controller-sa
+  secretRef:
+    name: gcp-filestore-cloud-credentials
+    namespace: openshift-cluster-csi-drivers
+  providerSpec:
+    apiVersion: cloudcredential.openshift.io/v1
+	kind: GCPProviderSpec
+    predefinedRoles:
+    - roles/file.editor
+    - roles/resourcemanager.tagUser
+    skipServiceCheck: true</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Use the <codeph>CredentialsRequest</codeph> file to create a Google Cloud service account by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ./ccoctl gcp create-service-accounts --name=&lt;filestore-service-account&gt; \//
+  --workload-identity-pool=&lt;workload-identity-pool&gt; \//
+  --workload-identity-provider=&lt;workload-identity-provider&gt; \//
+  --project=&lt;project-id&gt; \//
+  --credentials-requests-dir=/tmp/credreq</codeblock>
+              <div>
+                <ul>
+                  <li><codeph>&lt;filestore-service-account&gt;</codeph> is a user-chosen name.</li>
+                  <li><codeph>&lt;workload-identity-pool&gt;</codeph> comes from Step 2 above.</li>
+                  <li><codeph>&lt;workload-identity-provider&gt;</codeph> comes from Step 2 above.</li>
+                  <li><codeph>&lt;project-id&gt;</codeph> comes from Step 1.a above.</li>
+                  <li><codeph>credentials-requests-dir</codeph> is the name of directory where the <codeph>CredentialsRequest</codeph> file resides.</li>
+                </ul>
+              </div>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">2025/02/10 17:47:39 Credentials loaded from gcloud CLI defaults
+2025/02/10 17:47:42 IAM service account filestore-service-account-openshift-gcp-filestore-csi-driver-operator created
+2025/02/10 17:47:44 Unable to add predefined roles to IAM service account, retrying...
+2025/02/10 17:47:59 Updated policy bindings for IAM service account filestore-service-account-openshift-gcp-filestore-csi-driver-operator
+2025/02/10 17:47:59 Saved credentials configuration to: /tmp/install-dir/
+openshift-cluster-csi-drivers-gcp-filestore-cloud-credentials-credentials.yaml</codeblock>
+              <p>Where <codeph>/tmp/install-dir/</codeph> is the current directory.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Find the service account email of the newly created service account by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ cat /tmp/install-dir/manifests/openshift-cluster-csi-drivers-gcp-filestore-cloud-credentials-credentials.yaml | yq '.data["service_account.json"]' | base64 -d | jq '.service_account_impersonation_url'</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/filestore-se-openshift-g-ch8cm@openshift-gce-devel.iam.gserviceaccount.com:generateAccessToken</codeblock>
+              <p>In this example output, the service account email is <codeph>filestore-se-openshift-g-ch8cm@openshift-gce-devel.iam.gserviceaccount.com</codeph>.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <p>You now have the following parameters that you need to install the Google Cloud Filestore CSI Driver Operator:</p>
+      <ul>
+        <li>Project number - from Step 1.b</li>
+        <li>Pool ID - from Step 2</li>
+        <li>Provider ID - from Step 2</li>
+        <li>Service account email - from Step 3.c</li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

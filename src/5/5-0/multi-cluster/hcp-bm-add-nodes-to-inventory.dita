@@ -1,0 +1,251 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-bm-add-nodes-to-inventory">
+  <title>Creating an InfraEnv resource and adding nodes</title>
+  <shortdesc>To ensure that your hardware is provisioned correctly before you create a hosted cluster on bare metal, create an <codeph>InfraEnv</codeph> resource. You can create the resource and add nodes by using the command-line interface (CLI).</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Create a namespace to store your hardware inventory by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig ~/&lt;directory_example&gt;/mgmt-kubeconfig create \
+  namespace &lt;namespace_example&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>&lt;directory_example&gt;</dt>
+              <dd>Is the name of the directory where the <codeph>kubeconfig</codeph> file for the management cluster is saved.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>&lt;namespace_example&gt;</dt>
+              <dd>
+                <p>Is the name of the namespace that you are creating; for example, <codeph>hardware-inventory</codeph>.</p>
+                <p>
+                  <b>Example output</b>
+                </p>
+                <codeblock outputclass="language-terminal">namespace/hardware-inventory created</codeblock>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Copy the pull secret of the management cluster by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig ~/&lt;directory_example&gt;/mgmt-kubeconfig \
+  -n openshift-config get secret pull-secret -o yaml \
+  | grep -vE "uid|resourceVersion|creationTimestamp|namespace" \
+  | sed "s/openshift-config/&lt;namespace_example&gt;/g" \
+  | oc --kubeconfig ~/&lt;directory_example&gt;/mgmt-kubeconfig \
+  -n &lt;namespace&gt; apply -f -</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>&lt;directory_example&gt;</dt>
+              <dd>Is the name of the directory where the <codeph>kubeconfig</codeph> file for the management cluster is saved.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>&lt;namespace_example&gt;</dt>
+              <dd>
+                <p>Is the name of the namespace that you are creating; for example, <codeph>hardware-inventory</codeph>.</p>
+                <p>
+                  <b>Example output</b>
+                </p>
+                <codeblock outputclass="language-terminal">secret/pull-secret created</codeblock>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>InfraEnv</codeph> resource by adding the following content to a YAML file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: agent-install.openshift.io/v1beta1
+kind: InfraEnv
+metadata:
+  name: hosted
+  namespace: &lt;namespace_example&gt;
+spec:
+  additionalNTPSources:
+  - &lt;ip_address&gt;
+  pullSecretRef:
+    name: pull-secret
+  sshAuthorizedKey: &lt;ssh_public_key&gt;
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the changes to the YAML file by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;infraenv_config&gt;.yaml</codeblock>
+          <p>Replace <codeph>&lt;infraenv_config&gt;</codeph> with the name of your file.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>InfraEnv</codeph> resource was created by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig ~/&lt;directory_example&gt;/mgmt-kubeconfig \
+  -n &lt;namespace_example&gt; get infraenv hosted</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add bare-metal hosts by following one of two methods:
+</cmd>
+        <info>
+          <ul>
+            <li>If you do not use the Metal3 Operator, obtain the discovery ISO from the <codeph>InfraEnv</codeph> resource and boot the hosts manually by completing the following steps:
+<ol><li>Download the live ISO by entering the following commands:
+<codeblock outputclass="language-terminal">$ oc get infraenv -A</codeblock><codeblock outputclass="language-terminal">$ oc get infraenv &lt;namespace_example&gt; -o jsonpath='{.status.isoDownloadURL}' -n &lt;namespace_example&gt; &lt;iso_url&gt;</codeblock></li><li>Boot the ISO. The node communicates with the Assisted Service and registers as an agent in the same namespace as the <codeph>InfraEnv</codeph> resource.</li><li>For each agent, set the installation disk ID and hostname, and approve it to indicate that the agent is ready for use.
+<ol><li>Enter the following command to get the agents for your hosted control plane namespace:
+<codeblock outputclass="language-terminal">$ oc -n &lt;hosted_control_plane_namespace&gt; get agents</codeblock><p>In this example, two agents are listed.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                   CLUSTER   APPROVED   ROLE          STAGE
+example-agent-1                        auto-assign
+example-agent-2                        auto-assign</codeblock></li><li>Enter the following command to set the installation disk ID and hostname for the first agent:
+<codeblock outputclass="language-terminal">$ oc -n &lt;hosted_control_plane_namespace&gt; \
+  patch agent example-agent-1 \
+  -p '{"spec":{"installation_disk_id":"/dev/sda","approved":true,"hostname":"worker-0.example.krnl.es"}}' \
+  --type merge</codeblock></li><li>Enter the following command to set the installation disk ID and hostname for the second agent:
+<codeblock outputclass="language-terminal">$ oc -n &lt;hosted_control_plane_namespace&gt; \
+  patch agent example-agent-2 -p \
+  '{"spec":{"installation_disk_id":"/dev/sda","approved":true,"hostname":"worker-1.example.krnl.es"}}' \
+  --type merge</codeblock></li></ol></li></ol></li>
+            <li>If you use the Metal3 Operator, you can automate the bare-metal host registration by creating the following objects:
+<ol><li>Create a YAML file and add the following content to it:
+<codeblock outputclass="language-yaml">apiVersion: v1
+kind: Secret
+metadata:
+  name: hosted-worker0-bmc-secret
+  namespace: &lt;namespace_example&gt;
+data:
+  password: &lt;password&gt;
+  username: &lt;username&gt;
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: hosted-worker1-bmc-secret
+  namespace: &lt;namespace_example&gt;
+data:
+  password: &lt;password&gt;
+  username: &lt;username&gt;
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: hosted-worker2-bmc-secret
+  namespace: &lt;namespace_example&gt;
+data:
+  password: &lt;password&gt;
+  username: &lt;username&gt;
+type: Opaque
+---
+apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: hosted-worker0
+  namespace: &lt;namespace_example&gt;
+  labels:
+    infraenvs.agent-install.openshift.io: hosted
+  annotations:
+    inspect.metal3.io: disabled
+    bmac.agent-install.openshift.io/hostname: hosted-worker0
+spec:
+  automatedCleaningMode: disabled
+  bmc:
+    disableCertificateVerification: True
+    address: &lt;bmc_address&gt;
+    credentialsName: hosted-worker0-bmc-secret
+  bootMACAddress: aa:aa:aa:aa:02:01
+  online: true
+---
+apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: hosted-worker1
+  namespace: &lt;namespace_example&gt;
+  labels:
+    infraenvs.agent-install.openshift.io: hosted
+  annotations:
+    inspect.metal3.io: disabled
+    bmac.agent-install.openshift.io/hostname: hosted-worker1
+spec:
+  automatedCleaningMode: disabled
+  bmc:
+    disableCertificateVerification: True
+    address: &lt;bmc_address&gt;
+    credentialsName: hosted-worker1-bmc-secret
+  bootMACAddress: aa:aa:aa:aa:02:02
+  online: true
+---
+apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: hosted-worker2
+  namespace: &lt;namespace_example&gt;
+  labels:
+    infraenvs.agent-install.openshift.io: hosted
+  annotations:
+    inspect.metal3.io: disabled
+    bmac.agent-install.openshift.io/hostname: hosted-worker2
+spec:
+  automatedCleaningMode: disabled
+  bmc:
+    disableCertificateVerification: True
+    address: &lt;bmc_address&gt;
+    credentialsName: hosted-worker2-bmc-secret
+  bootMACAddress: aa:aa:aa:aa:02:03
+  online: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: capi-provider-role
+  namespace: &lt;namespace_example&gt;
+rules:
+- apiGroups:
+  - agent-install.openshift.io
+  resources:
+  - agents
+  verbs:
+  - '*'</codeblock><p>where:</p><dl><dlentry><dt>&lt;namespace_example&gt;</dt><dd>Is the your namespace.</dd></dlentry><dlentry><dt>&lt;password&gt;</dt><dd>Is the password for your secret.</dd></dlentry><dlentry><dt>&lt;username&gt;</dt><dd>Is the user name for your secret.</dd></dlentry><dlentry><dt>&lt;bmc_address&gt;</dt><dd><p>Is the BMC address for the <codeph>BareMetalHost</codeph> object.</p><note type="note"><p>When you apply this YAML file, the following objects are created:</p><ul><li>Secrets with credentials for the Baseboard Management Controller (BMCs)</li><li>The <codeph>BareMetalHost</codeph> objects</li><li>A role for the HyperShift Operator to be able to manage the agents</li></ul><p>Notice how the <codeph>InfraEnv</codeph> resource is referenced in the <codeph>BareMetalHost</codeph> objects by using the <codeph>infraenvs.agent-install.openshift.io: hosted</codeph> custom label. This ensures that the nodes are booted with the ISO generated.</p></note></dd></dlentry></dl></li><li>Apply the changes to the YAML file by entering the following command:
+<codeblock outputclass="language-terminal">$ oc apply -f &lt;bare_metal_host_config&gt;.yaml</codeblock><p>Replace <codeph>&lt;bare_metal_host_config&gt;</codeph> with the name of your file.</p></li></ol></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Enter the following command, and then wait a few minutes for the <codeph>BareMetalHost</codeph> objects to move to the <codeph>Provisioning</codeph> state:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig ~/&lt;directory_example&gt;/mgmt-kubeconfig -n &lt;namespace_example&gt; get bmh</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME             STATE          CONSUMER   ONLINE   ERROR   AGE
+hosted-worker0   provisioning              true             106s
+hosted-worker1   provisioning              true             106s
+hosted-worker2   provisioning              true             106s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enter the following command to verify that nodes are booting and showing up as agents. This process can take a few minutes, and you might need to enter the command more than once.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig ~/&lt;directory_example&gt;/mgmt-kubeconfig -n &lt;namespace_example&gt; get agent</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                   CLUSTER   APPROVED   ROLE          STAGE
+aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0201             true       auto-assign
+aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0202             true       auto-assign
+aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0203             true       auto-assign</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

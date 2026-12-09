@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-nmstate-enable-per-interface-ip-forwarding">
+  <title>Enable IP forwarding on specific interfaces</title>
+  <shortdesc>You can enable IPv4 forwarding on specific network interfaces by configuring the <codeph>forwarding</codeph> field in a <codeph>NodeNetworkConfigurationPolicy</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed Kubernetes NMState Operator.</li>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have identified the network interfaces that require IPv4 forwarding.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Enabling IP forwarding is useful when you need specific secondary network interfaces to forward IP packets. For example, MetalLB load balancers on secondary network interfaces require IP forwarding to function. IP forwarding at the interface level enables this functionality, while retaining global forwarding rules that still disable IP forwarding at the node or cluster level.</p>
+      <note type="important">
+        <p>The Kubernetes NMState Operator configures forwarding on secondary network interfaces for IPv4 packets only.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>NodeNetworkConfigurationPolicy</codeph> manifest file to enable IP forwarding on the target interface:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: enable-forwarding-eth1
+spec:
+  nodeSelector:
+    node-role.kubernetes.io/worker: ""
+  desiredState:
+    interfaces:
+    - name: eth1
+      type: ethernet
+      state: up
+      ipv4:
+        enabled: true
+        forwarding: true</codeblock>
+          <p>where:</p>
+          <ul>
+            <li><codeph>metadata.name</codeph> defines the name of the policy.</li>
+            <li><codeph>spec.nodeSelector</codeph> specifies which nodes to apply the policy to based on node labels or roles.</li>
+            <li><codeph>interfaces.name</codeph> defines the name of the interface on which to enable IP forwarding. This can be a physical, bond, or VLAN interface.</li>
+            <li><codeph>interfaces.ipv4.enabled</codeph> defines whether the IPv4 protocol is active.</li>
+            <li><codeph>interfaces.ipv4.forwarding</codeph> specifies whether IPv4 forwarding is enabled on the interface. Setting this to <codeph>true</codeph> enables IPv4 forwarding on the interface.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the policy by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f enable-forwarding-eth1.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the policy was applied successfully by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nncp</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                      STATUS      REASON
+enable-forwarding-eth1    Available   SuccessfullyConfigured</codeblock><p>The <codeph>SuccessfullyConfigured</codeph> status indicates that the policy was successfully applied.</p></li>
+        <li>Start a debug session on a target node and access the root file system:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;
+# chroot /host</codeblock><ul><li>Replace <codeph>&lt;node_name&gt;</codeph> with the name of the node.</li></ul></li>
+        <li>Verify that IP forwarding is enabled on the interface:
+<codeblock outputclass="language-terminal"># sysctl net.ipv4.conf.eth1.forwarding</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">net.ipv4.conf.eth1.forwarding = 1</codeblock><p>A value of <codeph>1</codeph> indicates that IPv4 forwarding is enabled on the interface.</p></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

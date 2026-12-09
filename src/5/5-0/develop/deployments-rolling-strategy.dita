@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="deployments-rolling-strategy">
+  <title>Rolling strategy</title>
+  <shortdesc>To update an application with little or no downtime in OpenShift Container Platform, you can use the rolling deployment strategy. New pods replace previous instances gradually after readiness checks succeed. This strategy is the default when none is specified on a <codeph>DeploymentConfig</codeph> object.</shortdesc>
+  <conbody>
+    <p>A rolling deployment typically waits for new pods to become <codeph>ready</codeph> via a readiness check before scaling down the old components. If a significant issue occurs, the rolling deployment can be aborted.</p>
+    <p>
+      <b>When to use a rolling deployment:</b>
+    </p>
+    <ul>
+      <li>When you want to take no downtime during an application update.</li>
+      <li>When your application supports having old code and new code running at the same time.</li>
+    </ul>
+    <p>A rolling deployment means you have both old and new versions of your code running at the same time. This typically requires that your application handle N-1 compatibility.</p>
+    <p>
+      <b>Example rolling strategy definition</b>
+    </p>
+    <codeblock outputclass="language-yaml">kind: DeploymentConfig
+apiVersion: apps.openshift.io/v1
+metadata:
+  name: example-dc
+# ...
+spec:
+# ...
+  strategy:
+    type: Rolling
+    rollingParams:
+      updatePeriodSeconds: 1
+      intervalSeconds: 1
+      timeoutSeconds: 120
+      maxSurge: "20%"
+      maxUnavailable: "10%"
+      pre: {}
+     post: {}</codeblock>
+    <ul>
+      <li><codeph>spec.strategy.rollingParams.updatePeriodSeconds</codeph> is the time to wait between individual pod updates. If unspecified, this value defaults to <codeph>1</codeph>.</li>
+      <li><codeph>spec.strategy.rollingParams.intervalSeconds</codeph> is the time to wait between polling the deployment status after update. If unspecified, this value defaults to <codeph>1</codeph>.</li>
+      <li><codeph>spec.strategy.rollingParams.timeoutSeconds</codeph> is the time to wait for a scaling event before giving up. Optional; the default is <codeph>600</codeph>. Here, <i>giving up</i> means automatically rolling back to the previous complete deployment.</li>
+      <li><codeph>spec.strategy.rollingParams.maxSurge</codeph> is optional and defaults to <codeph>25%</codeph> if not specified. See the information below the following procedure.</li>
+      <li><codeph>spec.strategy.rollingParams.maxUnavailable</codeph> is optional and defaults to <codeph>25%</codeph> if not specified. See the information below the following procedure.</li>
+      <li><codeph>spec.strategy.rollingParams.pre</codeph> and <codeph>spec.strategy.rollingParams.post</codeph> are lifecycle hooks.</li>
+    </ul>
+    <p>The rolling strategy:</p>
+    <ol>
+      <li>Executes any <codeph>pre</codeph> lifecycle hook.</li>
+      <li>Scales up the new replication controller based on the surge count.</li>
+      <li>Scales down the old replication controller based on the max unavailable count.</li>
+      <li>Repeats this scaling until the new replication controller has reached the desired replica count and the old replication controller has been scaled to zero.</li>
+      <li>Executes any <codeph>post</codeph> lifecycle hook.</li>
+    </ol>
+    <note type="important">
+      <p>When scaling down, the rolling strategy waits for pods to become ready so it can decide whether further scaling would affect availability. If scaled up pods never become ready, the deployment process will eventually time out and result in a deployment failure.</p>
+    </note>
+    <p>The <codeph>maxUnavailable</codeph> parameter is the maximum number of pods that can be unavailable during the update. The <codeph>maxSurge</codeph> parameter is the maximum number of pods that can be scheduled above the original number of pods. Both parameters can be set to either a percentage (e.g., <codeph>10%</codeph>) or an absolute value (e.g., <codeph>2</codeph>). The default value for both is <codeph>25%</codeph>.</p>
+    <p>These parameters allow the deployment to be tuned for availability and speed. For example:</p>
+    <ul>
+      <li><codeph>maxUnavailable*=0</codeph> and <codeph>maxSurge*=20%</codeph> ensures full capacity is maintained during the update and rapid scale up.</li>
+      <li><codeph>maxUnavailable*=10%</codeph> and <codeph>maxSurge*=0</codeph> performs an update using no extra capacity (an in-place update).</li>
+      <li><codeph>maxUnavailable*=10%</codeph> and <codeph>maxSurge*=10%</codeph> scales up and down quickly with some potential for capacity loss.</li>
+    </ul>
+    <p>Generally, if you want fast rollouts, use <codeph>maxSurge</codeph>. If you have to take into account resource quota and can accept partial unavailability, use
+<codeph>maxUnavailable</codeph>.</p>
+    <note type="warning">
+      <p>The default setting for <codeph>maxUnavailable</codeph> is <codeph>1</codeph> for all the machine config pools in OpenShift Container Platform. It is recommended to not change this value and update one control plane node at a time. Do not change this value to <codeph>3</codeph> for the control plane pool.</p>
+    </note>
+  </conbody>
+</concept>

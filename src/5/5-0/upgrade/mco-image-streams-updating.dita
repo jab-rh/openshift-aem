@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="mco-image-streams-updating">
+  <title>Updating the nodes in an existing cluster from RHCOS 9.x to RHCOS 10.x</title>
+  <shortdesc>For an existing OpenShift Container Platform 5.0 cluster that is using Red Hat Enterprise Linux CoreOS (RHCOS) 9.x, you can move the nodes to RHCOS 10.x.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The boot image in your cluster is at least RHCOS 9.x. Note that the boot image on each node remains at RHCOS 9.x after installing or upgrading to RHCOS 10.x. After you configure RHCOS 10.x in your cluster, new nodes boot using RHCOS 9.x initially and automatically upgrade to RHCOS 10.x. For more information, see "Manually updating the boot image".</li>
+        <li>Your cluster is updated to OpenShift Container Platform 5.0.</li>
+        <li>The nodes in your cluster use <xref format="html" href="https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/10.2_release_notes/overview#in_place_upgrade_from_rhel_9_to_rhel_10" scope="external">hardware compatible with RHCOS 10.x</xref>. For example, <codeph>x86-64-v2</codeph> CPUs are not compatible with RHCOS 10.x, and must be replaced with newer CPUs before initiating an update to RHCOS 10.x.</li>
+        <li>The nodes in your cluster are configured to use crun as the default container runtime. You cannot update the RHCOS version on nodes that use the runC container runtime, because runC is deprecated in OpenShift Container Platform 5.0. If you attempt to update a machine config pool (MCP) that has runC nodes, the nodes in the pool will degrade and will not update. The MCP status reports the following error:
+<codeblock outputclass="language-terminal">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfigPool
+metadata:
+  name: worker
+# ...
+status
+# ...
+  conditions
+  - lastTransitionTime: "2026-09-24T22:42:24Z"
+    message: 'Failed to render configuration for pool worker: MachineConfigPool worker
+      targets a RHEL 10 OS image where runc is not available. To unblock, migrate
+      to crun by removing any ContainerRuntimeConfig that sets defaultRuntime to runc,
+      and removing any MachineConfig that sets default_runtime = "runc" in CRI-O configuration
+      under /etc/crio/crio.conf.d/'
+    reason: ""
+    status: "True"
+    type: RenderDegraded
+  - lastTransitionTime: "2026-09-24T22:42:29Z"
+    message: ""
+    reason: ""
+    status: "True"
+    type: Degraded</codeblock><p>You must configure your cluster to use the crun container runtime. For more information, see "Configuring the container runtime".</p></li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="important">
+        <p>Running a cluster with a mixture of RHCOS 9.x and 10.x nodes is not supported. You must move all of your nodes to RHCOS 10.x.</p>
+      </note>
+      <p>The following procedure shows how to upgrade the nodes in your cluster to run RHCOS 10.x.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Confirm that your cluster has the RHCOS 10.x stream available by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get osImageStreams/cluster -o yaml | grep rhel-10</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">  - name: rhel-10</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the nodes in your cluster to use RHCOS 10.x by running the following command to edit the <codeph>OSImageStream</codeph> custom resource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch osimagestream cluster --type merge -p '{"spec":{"defaultStream":"rhel-10"}}'</codeblock>
+          <p>The <codeph>spec.defaultStream: rhel-10</codeph> parameter specifies that new nodes use the image referenced in <codeph>status.availableStreams.osImage.name: rhel-10</codeph> in the <codeph>OSImageStream</codeph> custom resource.</p>
+          <note type="important">
+            <p>Running a cluster with a mixture of RHCOS 9.x and 10.x nodes is not supported. You must move all of your nodes to RHCOS 10.x.</p>
+          </note>
+          <p>Wait for the pools to finish rolling out the update.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>After the nodes have returned to the <codeph>READY</codeph> state, check the machine config pool status for the nodes in a machine config pool to view the current RHCOS version by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machineconfigpool -n openshift-machine-config-operator &lt;machine_config_pool_name&gt; -o yaml</codeblock><p>Replace <codeph>&lt;machine_config_pool_name&gt;</codeph> with the name of a machine config pool.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfigPool
+metadata:
+  name: worker
+# ...
+status
+# ...
+  osImageStream:
+    name: rhel-10</codeblock></li>
+        <li>Examine the <codeph>/etc/redhat-release</codeph> file on a node to see the current RHCOS version on that node by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt; -- chroot /host cat /etc/redhat-release</codeblock><p>Replace <codeph>&lt;node_name&gt;</codeph> with the name of the node.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">Red Hat Enterprise Linux release 10.2 (Coughlan)</codeblock></li>
+        <li>Examine the <codeph>/etc/os-release</codeph> file on a node to see the current RHCOS version on that node by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt; -- chroot /host cat /etc/os-release</codeblock><p>Replace <codeph>&lt;node_name&gt;</codeph> with the name of the node.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME="Red Hat Enterprise Linux CoreOS"
+VERSION="10.2.20260824-0 (Coughlan)"
+RELEASE_TYPE=stable
+ID="rhel"
+ID_LIKE="centos fedora"
+VERSION_ID="10.2"
+PLATFORM_ID="platform:el10"
+PRETTY_NAME="Red Hat Enterprise Linux CoreOS 10.2.20260824-0 (Coughlan)"
+# ...</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

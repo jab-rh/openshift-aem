@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-ptp-configuring-field-tunable-timing-parameters-gnrd">
+  <title>Configuring the HardwareConfig CR for a Telecom Grandmaster clock on Intel Granite Rapids-D hardware</title>
+  <shortdesc>Configuring an Intel Granite Rapids-D (GNR-D) Telecom Grandmaster (T-GM) deployment requires that you create a <codeph>HardwareConfig</codeph> custom resource (CR) in addition to the <codeph>PtpConfig</codeph> CR.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift Container Platform CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have installed the PTP Operator.</li>
+        <li>You have applied a <codeph>PtpConfig</codeph> custom resource (CR) for Telecom Grandmaster configuration on Intel Granite Rapids-D hardware, as described in "Configuring linuxptp services as a Telecom Grandmaster clock on Intel Granite Rapids-D hardware". The <codeph>relatedPtpProfileName</codeph> value in the <codeph>HardwareConfig</codeph> CR must match the profile name in that <codeph>PtpConfig</codeph> CR.</li>
+        <li>You have Dell PowerEdge XR8720t hardware with a NAC adapter and 2 Carter Flat NICs installed.</li>
+        <li>You have connected a GNSS antenna to the NAC adapter with clear sky view.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The <codeph>HardwareConfig</codeph> CR defines the hardware parameters for the deployment, including GNSS initialization and the relationships between the hardware cards in the server.
+The <codeph>HardwareConfig</codeph> CR references named hardware profiles through the <codeph>hardwareSpecificDefinitions</codeph> field, which provide predefined configuration for specific hardware so that you do not set each parameter manually.
+You can adjust holdover thresholds, GNSS source settings, and DPLL parameters in the <codeph>HardwareConfig</codeph> CR without requiring kernel or firmware upgrades.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>HardwareConfig</codeph> custom resource (CR) YAML file named <codeph>hardwareconfig-tgm.yaml</codeph> with the following content:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: ptp.openshift.io/v2alpha1
+kind: HardwareConfig
+metadata:
+  name: gnrd-tgm
+  namespace: openshift-ptp
+spec:
+  profile:
+    name: gnrd-tgm
+    clockType: T-GM
+    clockChain:
+      structure:
+        - name: nac
+          hardwareSpecificDefinitions: dell/XR8720t
+          dpll:
+            holdoverParameters:
+              maxInSpecOffset: 100
+              localMaxHoldoverOffset: 1500
+              localHoldoverTimeout: 14400
+        - name: cf1
+          hardwareSpecificDefinitions: intel/e830
+          dpll:
+            networkInterface: enp108s0f0np0
+        - name: cf2
+          hardwareSpecificDefinitions: intel/e830
+          dpll:
+            networkInterface: enp110s0f0np0
+      behavior:
+        sources:
+          - name: GNSS
+            sourceType: gnss
+            subsystem: nac
+            gnssConfig:
+              init:
+                antennaVoltage: true
+                constellations:
+                  - GPS
+                  - Galileo
+                survey:
+                  observationTime: 86400
+                  accuracy: 1
+  relatedPtpProfileName: grandmaster</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>structure</codeph>
+                </dt>
+                <dd>Lists each timing subsystem in the clock chain. For each entry, set <codeph>name</codeph>, the <codeph>hardwareSpecificDefinitions</codeph> behavior profile for the hardware, and the <codeph>dpll</codeph> parameters. Use <codeph>dell/XR8720t</codeph> for the onboard NAC subsystem and <codeph>intel/e830</codeph> for each Carter Flat card.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>networkInterface</codeph>
+                </dt>
+                <dd>Specifies the Carter Flat interface for the subsystem. The example values <codeph>enp108s0f0np0</codeph> and <codeph>enp110s0f0np0</codeph> are the RHEL 10 names. Replace them with your Carter Flat interface names. Add or remove Carter Flat entries to match the number of expansion cards.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>maxInSpecOffset</codeph>
+                </dt>
+                <dd>Specifies the holdover specification threshold in nanoseconds. When the offset exceeds this threshold, the DPLL enters FREERUN. The default value is <codeph>100</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>localMaxHoldoverOffset</codeph>
+                </dt>
+                <dd>Specifies the maximum offset during holdover in nanoseconds. The default value is <codeph>1500</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>localHoldoverTimeout</codeph>
+                </dt>
+                <dd>Specifies the holdover timeout duration in seconds. The default value is <codeph>14400</codeph>, which assumes a DPLL oscillator that can maintain time for 4 hours. Set this value based on your hardware. For hardware with an 8-hour oscillator, set this value to <codeph>28800</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>sources</codeph>
+                </dt>
+                <dd>Lists the timing sources for the clock chain. For a T-GM, define a GNSS source with <codeph>sourceType: gnss</codeph> and set <codeph>subsystem</codeph> to the name of the subsystem that receives the GNSS signal, for example, <codeph>nac</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>antennaVoltage</codeph>
+                </dt>
+                <dd>Enables antenna voltage control on the GNSS antenna port. The default value is <codeph>true</codeph>. Set this value to <codeph>true</codeph> if you use an active GNSS antenna that requires DC bias power and supports health monitoring. Set this value to <codeph>false</codeph> if you use a passive antenna.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>constellations</codeph>
+                </dt>
+                <dd>Lists the GNSS constellations to enable. Specify one or more of <codeph>GPS</codeph>, <codeph>Galileo</codeph>, <codeph>GLONASS</codeph>, <codeph>BeiDou</codeph>, and <codeph>SBAS</codeph>. If you omit this field, the default is <codeph>GPS</codeph>. For a Telecom Grandmaster deployment, enable <codeph>GPS</codeph> and <codeph>Galileo</codeph>, as shown in the example.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>observationTime</codeph>
+                </dt>
+                <dd>Specifies the survey mode observation time in seconds. The default value is <codeph>86400</codeph> (24 hours).</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>accuracy</codeph>
+                </dt>
+                <dd>Specifies the survey mode accuracy threshold in meters. The recommended value is <codeph>1</codeph> (1 meter). If you omit the <codeph>survey</codeph> configuration, no survey runs.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>relatedPtpProfileName</codeph>
+                </dt>
+                <dd>Specifies the profile name that must match the profile name in your <codeph>PtpConfig</codeph> CR, for example, <codeph>grandmaster</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <note type="note">
+            <p>For the Dell PowerEdge XR8720t platform, the GNSS receiver serial port is detected automatically.
+Do not set a serial device in the <codeph>HardwareConfig</codeph> CR.
+When you use the <codeph>HardwareConfig</codeph> mechanism, the <codeph>ts2phc.nmea_serialport</codeph> value in the <codeph>ts2phcConf</codeph> field of the <codeph>PtpConfig</codeph> CR is ignored.
+The software detects the serial device and injects it into <codeph>ts2phc</codeph> automatically.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>HardwareConfig</codeph> CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f hardwareconfig-tgm.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">hardwareconfig.ptp.openshift.io/gnrd-tgm created</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>HardwareConfig</codeph> CR is created:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get hardwareconfig -n openshift-ptp</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                      AGE
+gnrd-tgm                  10s</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Check the <codeph>linuxptp-daemon</codeph> pod logs to verify that the daemon loaded and applied the profile:
+<codeblock outputclass="language-terminal">$ oc logs -n openshift-ptp -l app=linuxptp-daemon -c linuxptp-daemon-container | grep -iE "load profiles|Successfully applied profile"</codeblock><p>Confirm that the output contains <codeph>load profiles</codeph> and <codeph>Successfully applied profile</codeph>, which indicate that the daemon loaded the <codeph>PtpConfig</codeph> profile and applied the <codeph>HardwareConfig</codeph> CR.</p></li>
+        <li>Verify that the applied <codeph>HardwareConfig</codeph> CR references the correct <codeph>PtpConfig</codeph> profile:
+<codeblock outputclass="language-terminal">$ oc get hardwareconfig -n openshift-ptp -o yaml | grep relatedPtpProfileName</codeblock><p>Confirm that <codeph>relatedPtpProfileName</codeph> matches the profile name in your <codeph>PtpConfig</codeph> CR, for example, <codeph>grandmaster</codeph>.</p></li>
+        <li>Verify that the holdover parameters are applied to the DPLL:
+<codeblock outputclass="language-terminal">$ oc get hardwareconfig -n openshift-ptp -o yaml | grep -A 5 holdover</codeblock><p>Confirm that the <codeph>holdoverParameters</codeph> values, such as <codeph>maxInSpecOffset</codeph>, <codeph>localMaxHoldoverOffset</codeph>, and <codeph>localHoldoverTimeout</codeph>, match the values you configured.</p></li>
+        <li>Verify that the GNSS source parameters are applied:
+<codeblock outputclass="language-terminal">$ oc get hardwareconfig -n openshift-ptp -o yaml | grep -A 8 gnssConfig</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">gnssConfig:
+  init:
+    antennaVoltage: true
+    constellations:
+      - GPS
+      - Galileo
+    survey:
+      observationTime: 86400
+      accuracy: 1</codeblock><p>Confirm that <codeph>antennaVoltage</codeph>, <codeph>constellations</codeph>, and the <codeph>survey</codeph> values match the values you configured.</p></li>
+        <li>Verify that the T-GM reports Clock Class 6 by querying the PTP metrics:
+<note type="note"><p>The <codeph>cloud-event-proxy</codeph> container exposes the PTP metrics endpoint only when the PTP fast event notifications publisher is enabled. For more information, see "Configuring the PTP fast event notifications publisher".</p></note><codeblock outputclass="language-terminal">$ oc exec -it &lt;linuxptp-daemon&gt; -n openshift-ptp -c cloud-event-proxy -- curl -s 127.0.0.1:9091/metrics | grep openshift_ptp_clock_class</codeblock><p>Replace <codeph>&lt;linuxptp-daemon&gt;</codeph> with the name of the <codeph>linuxptp-daemon</codeph> pod on your T-GM node.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">openshift_ptp_clock_class{node="compute-1.example.com",process="ptp4l"} 6</codeblock><p>A clock class value of <codeph>6</codeph> indicates that the T-GM is locked to the GNSS time source and traceable to a Primary Reference Time Clock (PRTC).</p></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

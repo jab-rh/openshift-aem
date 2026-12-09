@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="observability-monitoring-the-edge">
+  <title>Monitoring at the far edge network</title>
+  <shortdesc>OpenShift Container Platform clusters at the edge must keep the footprint of the platform components to a minimum.
+The following procedure is an example of how to configure a single-node OpenShift or a node at the far edge network with a small monitoring footprint.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>For environments that use Red Hat Advanced Cluster Management (RHACM), you have enabled the Observability service.</li>
+        <li>The hub cluster is running Red Hat OpenShift Data Foundation (ODF).</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>ConfigMap</codeph> CR, and save it as <codeph>monitoringConfigMap.yaml</codeph>, as in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+ name: cluster-monitoring-config
+ namespace: openshift-monitoring
+ data:
+ config.yaml: |
+   alertmanagerMain:
+     enabled: false
+   telemeterClient:
+     enabled: false
+   prometheusK8s:
+      retention: 24h</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>ConfigMap</codeph> CR by running the following command on the single-node OpenShift cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f monitoringConfigMap.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Namespace</codeph> CR, and save it as <codeph>monitoringNamespace.yaml</codeph>, as in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Namespace
+metadata:
+  name: open-cluster-management-observability</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>Namespace</codeph> CR by running the following command on the hub cluster :
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f monitoringNamespace.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an <codeph>ObjectBucketClaim</codeph> CR, and save it as <codeph>monitoringObjectBucketClaim.yaml</codeph>, as in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: objectbucket.io/v1alpha1
+kind: ObjectBucketClaim
+metadata:
+  name: multi-cloud-observability
+  namespace: open-cluster-management-observability
+spec:
+  storageClassName: openshift-storage.noobaa.io
+  generateBucketName: acm-multi</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>ObjectBucketClaim</codeph> CR by running the following command on the hub cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f monitoringObjectBucketClaim.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Secret</codeph> CR, and save it as <codeph>monitoringSecret.yaml</codeph>, as in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Secret
+metadata:
+  name: multiclusterhub-operator-pull-secret
+  namespace: open-cluster-management-observability
+stringData:
+  .dockerconfigjson: 'PULL_SECRET'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>Secret</codeph> CR by running the following command in the hub cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f monitoringSecret.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the keys for the NooBaa service and the back-end bucket name from the hub cluster by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ NOOBAA_ACCESS_KEY=$(oc get secret noobaa-admin -n openshift-storage -o json | jq -r '.data.AWS_ACCESS_KEY_ID|@base64d')</codeblock>
+          <codeblock outputclass="language-terminal">$ NOOBAA_SECRET_KEY=$(oc get secret noobaa-admin -n openshift-storage -o json | jq -r '.data.AWS_SECRET_ACCESS_KEY|@base64d')</codeblock>
+          <codeblock outputclass="language-terminal">$ OBJECT_BUCKET=$(oc get objectbucketclaim -n open-cluster-management-observability multi-cloud-observability -o json | jq -r .spec.bucketName)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Secret</codeph> CR for bucket storage and save it as <codeph>monitoringBucketSecret.yaml</codeph>, as in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Secret
+metadata:
+  name: thanos-object-storage
+  namespace: open-cluster-management-observability
+type: Opaque
+stringData:
+  thanos.yaml: |
+    type: s3
+    config:
+      bucket: ${OBJECT_BUCKET}
+      endpoint: s3.openshift-storage.svc
+      insecure: true
+      access_key: ${NOOBAA_ACCESS_KEY}
+      secret_key: ${NOOBAA_SECRET_KEY}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>Secret</codeph> CR by running the following command on the hub cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f monitoringBucketSecret.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>MultiClusterObservability</codeph> CR and save it as <codeph>monitoringMultiClusterObservability.yaml</codeph>, as in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: observability.open-cluster-management.io/v1beta2
+kind: MultiClusterObservability
+metadata:
+  name: observability
+spec:
+  advanced:
+    retentionConfig:
+      blockDuration: 2h
+      deleteDelay: 48h
+      retentionInLocal: 24h
+      retentionResolutionRaw: 3d
+  enableDownsampling: false
+  observabilityAddonSpec:
+    enableMetrics: true
+    interval: 300
+  storageConfig:
+    alertmanagerStorageSize: 10Gi
+    compactStorageSize: 100Gi
+    metricObjectStorage:
+      key: thanos.yaml
+      name: thanos-object-storage
+    receiveStorageSize: 25Gi
+    ruleStorageSize: 10Gi
+    storeStorageSize: 25Gi</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>MultiClusterObservability</codeph> CR by running the following command on the hub cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f monitoringMultiClusterObservability.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Check the routes and pods in the namespace to validate that the services have deployed on the hub cluster by running the following command:
+<codeblock outputclass="language-terminal">$ oc get routes,pods -n open-cluster-management-observability</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                         HOST/PORT                                                                                        PATH      SERVICES                          PORT          TERMINATION          WILDCARD
+route.route.openshift.io/alertmanager        alertmanager-open-cluster-management-observability.cloud.example.com        /api/v2   alertmanager                      oauth-proxy   reencrypt/Redirect   None
+route.route.openshift.io/grafana             grafana-open-cluster-management-observability.cloud.example.com                       grafana                           oauth-proxy   reencrypt/Redirect   None
+route.route.openshift.io/observatorium-api   observatorium-api-open-cluster-management-observability.cloud.example.com             observability-observatorium-api   public        passthrough/None     None
+route.route.openshift.io/rbac-query-proxy    rbac-query-proxy-open-cluster-management-observability.cloud.example.com              rbac-query-proxy                  https         reencrypt/Redirect   None
+
+NAME                                                           READY   STATUS    RESTARTS   AGE
+pod/observability-alertmanager-0                               3/3     Running   0          1d
+pod/observability-alertmanager-1                               3/3     Running   0          1d
+pod/observability-alertmanager-2                               3/3     Running   0          1d
+pod/observability-grafana-685b47bb47-dq4cw                     3/3     Running   0          1d
+&lt;...snip…&gt;
+pod/observability-thanos-store-shard-0-0                       1/1     Running   0          1d
+pod/observability-thanos-store-shard-1-0                       1/1     Running   0          1d
+pod/observability-thanos-store-shard-2-0                       1/1     Running   0          1d</codeblock><note type="note"><p>A dashboard is accessible at the grafana route listed. You can use this to view metrics across all managed clusters.</p></note></li>
+      </ol>
+      <p>For more information on observability in Red Hat Advanced Cluster Management, see <xref format="html" href="https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.12/html/observability/index" scope="external">Observability</xref>.</p>
+    </result>
+  </taskbody>
+</task>

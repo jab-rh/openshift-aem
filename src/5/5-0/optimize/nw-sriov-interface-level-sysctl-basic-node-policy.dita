@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-basic-example-setting-one-sysctl-flag-node-policy">
+  <title>Set one sysctl flag on nodes with SR-IOV network devices</title>
+  <shortdesc>The SR-IOV Network Operator adds the <codeph>SriovNetworkNodePolicy.sriovnetwork.openshift.io</codeph> custom resource definition (CRD) to OpenShift Container Platform. You can configure an SR-IOV network device by creating a <codeph>SriovNetworkNodePolicy</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <context>
+      <note type="note">
+        <p>When applying the configuration specified in a <codeph>SriovNetworkNodePolicy</codeph> object, the SR-IOV Operator might drain and reboot the nodes.</p>
+        <p>It can take several minutes for a configuration change to apply.</p>
+      </note>
+      <p>Follow this procedure to create a <codeph>SriovNetworkNodePolicy</codeph> custom resource (CR).</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create an <codeph>SriovNetworkNodePolicy</codeph> custom resource (CR). For example, save the following YAML as the file <codeph>policyoneflag-sriov-node-network.yaml</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetworkNodePolicy
+metadata:
+  name: policyoneflag
+  namespace: openshift-sriov-network-operator
+spec:
+  resourceName: policyoneflag
+  nodeSelector:
+    feature.node.kubernetes.io/network-sriov.capable="true"
+  priority: 10
+  numVfs: 5
+  nicSelector:
+    pfNames: ["ens5"]
+  deviceType: "netdevice"
+  isRdma: false</codeblock>
+          <div>
+            <ul>
+              <li><codeph>&lt;name&gt;</codeph> specifies the name for the custom resource object.</li>
+              <li><codeph>&lt;namespace&gt;</codeph> specifies the namespace where the SR-IOV Network Operator is installed.</li>
+              <li><codeph>&lt;resourceName&gt;</codeph> specifies the resource name of the SR-IOV network device plugin. You can create multiple SR-IOV network node policies for a resource name.</li>
+              <li><codeph>&lt;nodeSelector&gt;</codeph> specifies the node selector for the nodes to configure. Only SR-IOV network devices on the selected nodes are configured. The SR-IOV Container Network Interface (CNI) plugin and device plugin are deployed on selected nodes only.</li>
+              <li><codeph>&lt;priority&gt;</codeph> is optional. The priority is an integer value between <codeph>0</codeph> and <codeph>99</codeph>. A smaller value receives higher priority. For example, a priority of <codeph>10</codeph> is a higher priority than <codeph>99</codeph>. The default value is <codeph>99</codeph>.</li>
+              <li><codeph>&lt;numVfs&gt;</codeph> specifies the number of the virtual functions (VFs) to create for the SR-IOV physical network device. For an Intel network interface controller (NIC), the number of VFs cannot be larger than the total VFs supported by the device. For a Mellanox NIC, the number of VFs cannot be larger than <codeph>127</codeph>.</li>
+              <li><codeph>&lt;nicSelector&gt;</codeph> identifies the device for the Operator to configure. You do not have to specify values for all the parameters. It is recommended to identify the network device with enough precision to avoid selecting a device unintentionally. If you specify <codeph>rootDevices</codeph>, you must also specify a value for <codeph>vendor</codeph>, <codeph>deviceID</codeph>, or <codeph>pfNames</codeph>. If you specify both <codeph>pfNames</codeph> and <codeph>rootDevices</codeph> at the same time, ensure that they refer to the same device. If you specify a value for <codeph>netFilter</codeph>, then you do not need to specify any other parameter because a network ID is unique.</li>
+              <li><codeph>&lt;pfNames&gt;</codeph> is optional. An array of one or more physical function (PF) names for the device.</li>
+              <li><codeph>&lt;deviceType&gt;</codeph> is optional. The driver type for the virtual functions. The only allowed value is <codeph>netdevice</codeph>. For a Mellanox NIC to work in DPDK mode on bare-metal nodes, set <codeph>isRdma</codeph> to <codeph>true</codeph>.</li>
+              <li><codeph>&lt;isRdma&gt;</codeph> is optional. Configures whether to enable remote direct memory access (RDMA) mode. The default value is <codeph>false</codeph>. If the <codeph>isRdma</codeph> parameter is set to <codeph>true</codeph>, you can continue to use the RDMA-enabled VF as a normal network device. A device can be used in either mode. Set <codeph>isRdma</codeph> to <codeph>true</codeph> and additionally set <codeph>needVhostNet</codeph> to <codeph>true</codeph> to configure a Mellanox NIC for use with Fast Data Path DPDK applications.</li>
+            </ul>
+          </div>
+          <note type="note">
+            <p>The <codeph>vfio-pci</codeph> driver type is not supported.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetworkNodePolicy</codeph> object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f policyoneflag-sriov-node-network.yaml</codeblock>
+          <p>After applying the configuration update, all the pods in <codeph>sriov-network-operator</codeph> namespace change to the <codeph>Running</codeph> status.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>To verify that the SR-IOV network device is configured, enter the following command. Replace <codeph>&lt;node_name&gt;</codeph> with the name of a node with the SR-IOV network device that you just configured. Expected output shows <codeph>Succeeded</codeph>.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get sriovnetworknodestates -n openshift-sriov-network-operator &lt;node_name&gt; -o jsonpath='{.status.syncStatus}'</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

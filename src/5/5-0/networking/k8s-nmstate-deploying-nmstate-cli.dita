@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installing-the-kubernetes-nmstate-operator-CLI">
+  <title>Install the Kubernetes NMState Operator by using the CLI</title>
+  <shortdesc>You can install the Kubernetes NMState Operator by using the OpenShift CLI (<codeph>oc)</codeph>. After it is installed, the Operator deploys the NMState State Controller as a daemon set across all of the cluster nodes to manage the node network state and configuration.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You are logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>nmstate</codeph> Operator namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat &lt;&lt; EOF | oc apply -f -
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: openshift-nmstate
+spec:
+  finalizers:
+  - kubernetes
+EOF</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>OperatorGroup</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat &lt;&lt; EOF | oc apply -f -
+apiVersion: operators.coreos.com/v1
+kind: OperatorGroup
+metadata:
+  name: openshift-nmstate
+  namespace: openshift-nmstate
+spec:
+  targetNamespaces:
+  - openshift-nmstate
+EOF</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Subscribe to the <codeph>nmstate</codeph> Operator:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat &lt;&lt; EOF| oc apply -f -
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: kubernetes-nmstate-operator
+  namespace: openshift-nmstate
+spec:
+  channel: stable
+  installPlanApproval: Automatic
+  name: kubernetes-nmstate-operator
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace
+EOF</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm the <codeph>ClusterServiceVersion</codeph> (CSV) status for the <codeph>nmstate</codeph> Operator deployment equals <codeph>Succeeded</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get clusterserviceversion -n openshift-nmstate \
+ -o custom-columns=Name:.metadata.name,Phase:.status.phase</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an instance of the <codeph>nmstate</codeph> Operator:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat &lt;&lt; EOF | oc apply -f -
+apiVersion: nmstate.io/v1
+kind: NMState
+metadata:
+  name: nmstate
+EOF</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>If your cluster has problems with the DNS health check probe because of DNS connectivity issues, you can add the following DNS host name configuration to the <codeph>NMState</codeph> CRD to build in health checks that can resolve these issues:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">apiVersion: nmstate.io/v1
+kind: NMState
+metadata:
+  name: nmstate
+spec:
+  probeConfiguration:
+    dns:
+      host: redhat.com
+# ...</codeblock>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Apply the DNS host name configuration to your cluster network by running the following command. Ensure that you replace <codeph>&lt;filename&gt;</codeph> with the name of your CRD file.
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">$ oc apply -f &lt;filename&gt;.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Monitor the <codeph>nmstate</codeph> CRD until the resource reaches the <codeph>Available</codeph> condition by running the following command. Ensure that you set a value for the <codeph>--timeout</codeph> option so that if the <codeph>Available</codeph> condition is not met within this set maximum waiting time, the command times out and generates an error message.
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">$ oc wait --for=condition=Available nmstate/nmstate --timeout=600s</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that all pods for the NMState Operator have the <codeph>Running</codeph> status by entering the following command:
+<codeblock outputclass="language-terminal">$ oc get pod -n openshift-nmstate</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

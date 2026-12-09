@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-dpf-installing-hcp-provisioner">
+  <title>Install the DPF HCP Provisioner Operator</title>
+  <shortdesc>You can install the DPF HCP Provisioner Operator by using a Helm chart.
+The operator manages the lifecycle of hosted clusters for DPU environments.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The Multicluster Engine (MCE) Operator is installed and hosted control plane is enabled.</li>
+        <li>The MetalLB Operator is installed and a <codeph>MetalLB</codeph> instance is created.</li>
+        <li>A storage class is available for etcd persistent volumes, such as LVM Storage or an equivalent.</li>
+        <li>The DPF Operator is installed and DPF CRDs are available.</li>
+        <li>The Helm CLI (<codeph>helm</codeph>) is installed on your workstation.</li>
+        <li>You have a pull secret file that includes credentials for <codeph>registry.redhat.io</codeph>. Helm reads its registry credentials from this file, which is separate from the container runtime configuration.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Set the <codeph>OPENSHIFT_PULL_SECRET</codeph> environment variable to the path of your pull secret file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export OPENSHIFT_PULL_SECRET="/root/pull-secret.txt"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Install the operator by using Helm:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ helm upgrade --install dpf-hcp-provisioner-operator \
+    oci://registry.redhat.io/dpu-kit-for-nvidia/dpf-hcp-provisioner-chart \
+    --registry-config "${OPENSHIFT_PULL_SECRET}" \
+    --version 4.22.0 \
+    --namespace dpf-hcp-provisioner-system \
+    --create-namespace \
+    --set provisionerConfig.manageDPUServiceTemplates=true</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME: dpf-hcp-provisioner-operator
+LAST DEPLOYED: ...
+NAMESPACE: dpf-hcp-provisioner-system
+STATUS: deployed</codeblock>
+          <note type="note">
+            <p>The Helm chart creates a <codeph>DPFHCPProvisionerConfig</codeph> singleton custom resource named <codeph>default</codeph> that defines the Operator-wide configuration.
+This resource controls settings such as the BlueField OpenShift Container Platform layer image repository, MetalLB integration, and <codeph>DPUServiceTemplate</codeph> management.
+To customize these settings, modify the <codeph>provisionerConfig</codeph> section in your Helm <codeph>values.yaml</codeph> file before running the <codeph>helm upgrade --install</codeph> command.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the Operator pod is running:
+<codeblock outputclass="language-terminal">$ oc get pods -n dpf-hcp-provisioner-system</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                            READY   STATUS    RESTARTS   AGE
+dpf-hcp-provisioner-operator-xxx-yyy            1/1     Running   0          1m</codeblock></li>
+        <li>Verify that the <codeph>DPFHCPProvisionerConfig</codeph> singleton resource was created and that <codeph>manageDPUServiceTemplates</codeph> is set to <codeph>true</codeph>:
+<codeblock outputclass="language-terminal">$ oc get dpfhcpprovisionerconfigs.provisioning.dpu.hcp.io default -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">apiVersion: provisioning.dpu.hcp.io/v1alpha1
+kind: DPFHCPProvisionerConfig
+metadata:
+  name: default
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: dpf-hcp-provisioner-chart-4.22.0
+spec:
+  blueFieldOCPLayerRepo: registry.redhat.io/dpu-kit-for-nvidia/bluefield-ocp-layer-rhel10 <b outputclass="callout">①</b>
+  disableMetalLB: false <b outputclass="callout">②</b>
+  manageDPUServiceTemplates: true <b outputclass="callout">③</b></codeblock><p>where:</p><dl><dlentry><dt><codeph>blueFieldOCPLayerRepo</codeph></dt><dd>The container registry repository for BlueField OpenShift Container Platform layer images. The operator queries this repository for an image tag that matches the OpenShift Container Platform version.</dd></dlentry><dlentry><dt><codeph>disableMetalLB</codeph></dt><dd>Disables MetalLB configuration even when a virtual IP is specified.</dd></dlentry><dlentry><dt><codeph>manageDPUServiceTemplates</codeph></dt><dd>Controls whether the operator creates and manages the <codeph>DPUServiceTemplate</codeph> resources for OVN-Kubernetes, DTS, and HBN in the <codeph>DPUCluster</codeph> namespace. This value must be <codeph>true</codeph> otherwise DPU provisioning fails because the required <codeph>DPUServiceTemplate</codeph> resources are missing. This field is deprecated and will be removed in a future release, at which point <codeph>DPUServiceTemplate</codeph> management is always enabled.</dd></dlentry></dl></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

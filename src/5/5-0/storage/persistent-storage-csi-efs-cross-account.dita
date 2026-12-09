@@ -1,0 +1,512 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="persistent-storage-csi-efs-cross-account">
+  <title>AWS EFS CSI cross account support</title>
+  <shortdesc>To mount AWS Elastic File System (EFS) volumes across AWS accounts, configure cross-account support that allows your
+OpenShift Container Platform cluster in one account to access file systems in another account.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to <ph product="openshift-rosa openshift-rosa-hcp">a OpenShift Container Platform cluster</ph><ph product="openshift-enterprise openshift-origin openshift-dedicated microshift">an OpenShift Container Platform cluster</ph> with administrator rights</li>
+        <li>Two valid AWS accounts</li>
+        <li>The EFS CSI Operator has been installed. For information about installing the EFS CSI Operator, see the <i>Installing the AWS EFS CSI Driver Operator</i> section.</li>
+        <li>Both the OpenShift Container Platform cluster and EFS file system must be located in the same AWS region.</li>
+        <li>Ensure that the two virtual private clouds (VPCs) used in the following procedure use different network Classless Inter-Domain Routing (CIDR) ranges.</li>
+        <li>Access to OpenShift Container Platform CLI (<codeph>oc</codeph>).</li>
+        <li>Access to AWS CLI.</li>
+        <li>Access to <codeph>jq</codeph> command-line JSON processor.</li>
+      </ul>
+      <p>The following procedure explains how to set up:</p>
+      <ul>
+        <li>OpenShift Container Platform AWS Account A: Contains a Red Hat OpenShift Container Platform cluster v4.16, or later, deployed within a VPC</li>
+        <li>AWS Account B: Contains a VPC (including subnets, route tables, and network connectivity). The EFS filesystem will be created in this VPC.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Set up the environment:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Configure environment variables by running the following commands:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">export CLUSTER_NAME="&lt;CLUSTER_NAME&gt;"
+export AWS_REGION="&lt;AWS_REGION&gt;"
+export AWS_ACCOUNT_A_ID="&lt;ACCOUNT_A_ID&gt;"
+export AWS_ACCOUNT_B_ID="&lt;ACCOUNT_B_ID&gt;"
+export AWS_ACCOUNT_A_VPC_CIDR="&lt;VPC_A_CIDR&gt;"
+export AWS_ACCOUNT_B_VPC_CIDR="&lt;VPC_B_CIDR&gt;"
+export AWS_ACCOUNT_A_VPC_ID="&lt;VPC_A_ID&gt;"
+export AWS_ACCOUNT_B_VPC_ID="&lt;VPC_B_ID&gt;"
+export SCRATCH_DIR="&lt;WORKING_DIRECTORY&gt;"
+export CSI_DRIVER_NAMESPACE="openshift-cluster-csi-drivers"
+export AWS_PAGER=""</codeblock>
+              <ul>
+                <li><codeph>&lt;CLUSTER_NAME&gt;</codeph>: Cluster name of choice.</li>
+                <li><codeph>&lt;AWS_REGION&gt;</codeph>: AWS region of choice.</li>
+                <li><codeph>&lt;ACCOUNT_A_ID&gt;</codeph>: AWS Account A ID.</li>
+                <li><codeph>&lt;ACCOUNT_B_ID&gt;</codeph>: AWS Account B ID.</li>
+                <li><codeph>&lt;VPC_A_CIDR&gt;</codeph>: CIDR range of VPC in Account A.</li>
+                <li><codeph>&lt;VPC_B_CIDR&gt;</codeph>: CIDR range of VPC in Account B.</li>
+                <li><codeph>&lt;VPC_A_ID&gt;</codeph>: VPC ID in Account A (cluster)</li>
+                <li><codeph>&lt;VPC_B_ID&gt;</codeph>: VPC ID in Account B (EFS cross account)</li>
+                <li><codeph>&lt;WORKING_DIRECTORY&gt;</codeph>: Any writeable directory of choice to use to store temporary files.</li>
+                <li><codeph>CSI_DRIVER_NAMESPACE</codeph>: If your driver is installed in a non-default namespace, change this value.</li>
+                <li><codeph>AWS_PAGER</codeph>: Makes AWS CLI output everything directly to stdout.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the working directory by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">mkdir -p $SCRATCH_DIR</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify cluster connectivity by running the following command in the OpenShift Container Platform CLI:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc whoami</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Determine the OpenShift Container Platform cluster type and set node selector:
+</cmd>
+            <info>
+              <p>The EFS cross account feature requires assigning AWS IAM policies to nodes running EFS CSI controller pods. However, this is
+not consistent for every OpenShift Container Platform type.</p>
+              <ul>
+                <li>If your cluster uses hosted control planes, set the <codeph>NODE_SELECTOR</codeph> environment variable to hold the worker node label by running the following command:
+<codeblock outputclass="language-terminal">export NODE_SELECTOR=node-role.kubernetes.io/worker</codeblock></li>
+                <li>For all other OpenShift Container Platform types, set the <codeph>NODE_SELECTOR</codeph> environment variable to hold the master node label by running the following command:
+<codeblock outputclass="language-terminal">export NODE_SELECTOR=node-role.kubernetes.io/master</codeblock></li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Configure AWS CLI profiles as environment variables for account switching by running the following commands:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">export AWS_ACCOUNT_A="&lt;ACCOUNT_A_NAME&gt;"
+export AWS_ACCOUNT_B="&lt;ACCOUNT_B_NAME&gt;"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Ensure that your AWS CLI is configured with JSON output format as the default for both accounts by running the following commands:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">export AWS_DEFAULT_PROFILE=${AWS_ACCOUNT_A}
+aws configure get output
+export AWS_DEFAULT_PROFILE=${AWS_ACCOUNT_B}
+aws configure get output</codeblock>
+              <p>If the preceding commands return:</p>
+              <ul>
+                <li><b>No value</b>: The default output format is already set to JSON and no changes are required.</li>
+                <li><b>Any value</b>: Reconfigure your AWS CLI to use JSON format. For information about changing output formats, see <i>Setting the output format in the AWS CLI</i> in the AWS documentation.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Unset <codeph>AWS_PROFILE</codeph> in your shell to prevent conflicts with <codeph>AWS_DEFAULT_PROFILE</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">unset AWS_PROFILE</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Configure the AWS Account B IAM roles and policies:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Switch to your Account B profile by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">export AWS_DEFAULT_PROFILE=${AWS_ACCOUNT_B}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Define the IAM role name for the EFS CSI Driver Operator by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">export ACCOUNT_B_ROLE_NAME=${CLUSTER_NAME}-cross-account-aws-efs-csi-operator</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the IAM trust policy file by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">cat &lt;&lt;EOF &gt; $SCRATCH_DIR/AssumeRolePolicyInAccountB.json
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Principal": {
+                "AWS": "arn:aws:iam::${AWS_ACCOUNT_A_ID}:root"
+            },
+            "Action": "sts:AssumeRole",
+            "Condition": {}
+        }
+    ]
+}
+EOF</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the IAM role for the EFS CSI Driver Operator by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">ACCOUNT_B_ROLE_ARN=$(aws iam create-role \
+  --role-name "${ACCOUNT_B_ROLE_NAME}" \
+  --assume-role-policy-document file://$SCRATCH_DIR/AssumeRolePolicyInAccountB.json \
+  --query "Role.Arn" --output text) \
+&amp;&amp; echo $ACCOUNT_B_ROLE_ARN</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the IAM policy file by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">cat &lt;&lt; EOF &gt; $SCRATCH_DIR/EfsPolicyInAccountB.json
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Sid": "VisualEditor0",
+            "Effect": "Allow",
+            "Action": [
+                "ec2:DescribeNetworkInterfaces",
+                "ec2:DescribeSubnets"
+            ],
+            "Resource": "*"
+        },
+        {
+            "Sid": "VisualEditor1",
+            "Effect": "Allow",
+            "Action": [
+                "elasticfilesystem:DescribeMountTargets",
+                "elasticfilesystem:DeleteAccessPoint",
+                "elasticfilesystem:ClientMount",
+                "elasticfilesystem:DescribeAccessPoints",
+                "elasticfilesystem:ClientWrite",
+                "elasticfilesystem:ClientRootAccess",
+                "elasticfilesystem:DescribeFileSystems",
+                "elasticfilesystem:CreateAccessPoint",
+                "elasticfilesystem:TagResource"
+            ],
+            "Resource": "*"
+        }
+    ]
+}
+EOF</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the IAM policy by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">ACCOUNT_B_POLICY_ARN=$(aws iam create-policy --policy-name "${CLUSTER_NAME}-efs-csi-policy" \
+   --policy-document file://$SCRATCH_DIR/EfsPolicyInAccountB.json \
+   --query 'Policy.Arn' --output text) \
+&amp;&amp; echo ${ACCOUNT_B_POLICY_ARN}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Attach the policy to the role by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">aws iam attach-role-policy \
+   --role-name "${ACCOUNT_B_ROLE_NAME}" \
+   --policy-arn "${ACCOUNT_B_POLICY_ARN}"</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Configure the AWS Account A IAM roles and policies:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Switch to your Account A profile by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">export AWS_DEFAULT_PROFILE=${AWS_ACCOUNT_A}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the IAM policy document by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">cat &lt;&lt; EOF &gt; $SCRATCH_DIR/AssumeRoleInlinePolicyPolicyInAccountA.json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "sts:AssumeRole",
+      "Resource": "${ACCOUNT_B_ROLE_ARN}"
+    }
+  ]
+}
+EOF</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>In AWS Account A, attach the AWS-managed policy "AmazonElasticFileSystemClientFullAccess" to the OpenShift Container Platform cluster master role by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">EFS_CLIENT_FULL_ACCESS_BUILTIN_POLICY_ARN=arn:aws:iam::aws:policy/AmazonElasticFileSystemClientFullAccess
+declare -A ROLE_SEEN
+for NODE in $(oc get nodes --selector="${NODE_SELECTOR}" -o jsonpath='{.items[*].metadata.name}'); do
+    INSTANCE_PROFILE=$(aws ec2 describe-instances \
+        --filters "Name=private-dns-name,Values=${NODE}" \
+        --query 'Reservations[].Instances[].IamInstanceProfile.Arn' \
+        --output text | awk -F'/' '{print $NF}' | xargs)
+    MASTER_ROLE_ARN=$(aws iam get-instance-profile \
+        --instance-profile-name "${INSTANCE_PROFILE}" \
+        --query 'InstanceProfile.Roles[0].Arn' \
+        --output text | xargs)
+    MASTER_ROLE_NAME=$(echo "${MASTER_ROLE_ARN}" | awk -F'/' '{print $NF}' | xargs)
+    echo "Checking role: '${MASTER_ROLE_NAME}'"
+    if [[ -n "${ROLE_SEEN[$MASTER_ROLE_NAME]:-}" ]]; then
+        echo "Already processed role: '${MASTER_ROLE_NAME}', skipping."
+        continue
+    fi
+    ROLE_SEEN["$MASTER_ROLE_NAME"]=1
+    echo "Assigning policy ${EFS_CLIENT_FULL_ACCESS_BUILTIN_POLICY_ARN} to role ${MASTER_ROLE_NAME}"
+    aws iam attach-role-policy --role-name "${MASTER_ROLE_NAME}" --policy-arn "${EEFS_CLIENT_FULL_ACCESS_BUILTIN_POLICY_ARN}"
+done</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Attach the policy to the IAM entity to allow role assumption:
+</cmd>
+        <info>
+          <p>This step depends on your cluster configuration. In both of the following scenarios, the EFS CSI Driver Operator uses an entity to authenticate to AWS, and this entity must be granted permission to assume roles in Account B.</p>
+          <p>If your cluster:</p>
+          <ul>
+            <li><b>Does not have STS enabled</b>: The EFS CSI Driver Operator uses an IAM User entity for AWS authentication. Continue with the step "Attach policy to IAM User to allow role assumption".</li>
+            <li><b>Has STS enabled</b>: The EFS CSI Driver Operator uses an IAM role entity for AWS authentication. Continue with the step "Attach policy to IAM Role to allow role assumption".</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Attach policy to IAM User to allow role assumption
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Identify the IAM User used by the EFS CSI Driver Operator by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">EFS_CSI_DRIVER_OPERATOR_USER=$(oc -n openshift-cloud-credential-operator get credentialsrequest/openshift-aws-efs-csi-driver -o json | jq -r '.status.providerStatus.user')</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Attach the policy to the IAM user by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">aws iam put-user-policy \
+    --user-name "${EFS_CSI_DRIVER_OPERATOR_USER}"  \
+    --policy-name efs-cross-account-inline-policy \
+    --policy-document file://$SCRATCH_DIR/AssumeRoleInlinePolicyPolicyInAccountA.json</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Attach the policy to the IAM role to allow role assumption:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Identify the IAM role name currently used by the EFS CSI Driver Operator by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">EFS_CSI_DRIVER_OPERATOR_ROLE=$(oc -n ${CSI_DRIVER_NAMESPACE} get secret/aws-efs-cloud-credentials -o jsonpath='{.data.credentials}' | base64 -d | grep role_arn | cut -d'/' -f2) &amp;&amp; echo ${EFS_CSI_DRIVER_OPERATOR_ROLE}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Attach the policy to the IAM role used by the EFS CSI Driver Operator by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal"> aws iam put-role-policy \
+    --role-name "${EFS_CSI_DRIVER_OPERATOR_ROLE}"  \
+    --policy-name efs-cross-account-inline-policy \
+    --policy-document file://$SCRATCH_DIR/AssumeRoleInlinePolicyPolicyInAccountA.json</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Configure VPC peering:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Initiate a peering request from Account A to Account B by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">export AWS_DEFAULT_PROFILE=${AWS_ACCOUNT_A}
+PEER_REQUEST_ID=$(aws ec2 create-vpc-peering-connection --vpc-id "${AWS_ACCOUNT_A_VPC_ID}" --peer-vpc-id "${AWS_ACCOUNT_B_VPC_ID}" --peer-owner-id "${AWS_ACCOUNT_B_ID}" --query VpcPeeringConnection.VpcPeeringConnectionId --output text)</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Accept the peering request from Account B by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">export AWS_DEFAULT_PROFILE=${AWS_ACCOUNT_B}
+aws ec2 accept-vpc-peering-connection --vpc-peering-connection-id "${PEER_REQUEST_ID}"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Retrieve the route table IDs for Account A and add routes to the Account B VPC by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">export AWS_DEFAULT_PROFILE=${AWS_ACCOUNT_A}
+for NODE in $(oc get nodes --selector=node-role.kubernetes.io/worker | tail -n +2 | awk '{print $1}')
+do
+    SUBNET=$(aws ec2 describe-instances --filters "Name=private-dns-name,Values=$NODE" --query 'Reservations[*].Instances[*].NetworkInterfaces[*].SubnetId' | jq -r '.[0][0][0]')
+    echo SUBNET is ${SUBNET}
+    ROUTE_TABLE_ID=$(aws ec2 describe-route-tables --filters "Name=association.subnet-id,Values=${SUBNET}" --query 'RouteTables[*].RouteTableId' | jq -r '.[0]')
+    echo Route table ID is $ROUTE_TABLE_ID
+    aws ec2 create-route --route-table-id ${ROUTE_TABLE_ID} --destination-cidr-block ${AWS_ACCOUNT_B_VPC_CIDR} --vpc-peering-connection-id ${PEER_REQUEST_ID}
+done</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Retrieve the route table IDs for Account B and add routes to the Account A VPC by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">export AWS_DEFAULT_PROFILE=${AWS_ACCOUNT_B}
+for ROUTE_TABLE_ID in $(aws ec2 describe-route-tables   --filters "Name=vpc-id,Values=${AWS_ACCOUNT_B_VPC_ID}"   --query "RouteTables[].RouteTableId" | jq -r '.[]')
+do
+    echo Route table ID is $ROUTE_TABLE_ID
+    aws ec2 create-route --route-table-id ${ROUTE_TABLE_ID} --destination-cidr-block ${AWS_ACCOUNT_A_VPC_CIDR} --vpc-peering-connection-id ${PEER_REQUEST_ID}
+done</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Configure security groups in Account B to allow NFS traffic from Account A to EFS:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Switch to your Account B profile by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">export AWS_DEFAULT_PROFILE=${AWS_ACCOUNT_B}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Configure the VPC security groups for EFS access by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">SECURITY_GROUP_ID=$(aws ec2 describe-security-groups --filters Name=vpc-id,Values="${AWS_ACCOUNT_B_VPC_ID}" | jq -r '.SecurityGroups[].GroupId')
+aws ec2 authorize-security-group-ingress \
+ --group-id "${SECURITY_GROUP_ID}" \
+ --protocol tcp \
+ --port 2049 \
+ --cidr "${AWS_ACCOUNT_A_VPC_CIDR}" | jq .</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a region-wide EFS filesystem in Account B:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Switch to your Account B profile by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">export AWS_DEFAULT_PROFILE=${AWS_ACCOUNT_B}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a region-wide EFS file system by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">CROSS_ACCOUNT_FS_ID=$(aws efs create-file-system --creation-token efs-token-1 \
+--region ${AWS_REGION} \
+--encrypted | jq -r '.FileSystemId') \
+&amp;&amp; echo $CROSS_ACCOUNT_FS_ID</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Configure region-wide mount targets for EFS by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">for SUBNET in $(aws ec2 describe-subnets \
+  --filters "Name=vpc-id,Values=${AWS_ACCOUNT_B_VPC_ID}" \
+  --region ${AWS_REGION} \
+  | jq -r '.Subnets.[].SubnetId'); do \
+    MOUNT_TARGET=$(aws efs create-mount-target --file-system-id ${CROSS_ACCOUNT_FS_ID} \
+    --subnet-id ${SUBNET} \
+    --region ${AWS_REGION} \
+    | jq -r '.MountTargetId'); \
+    echo ${MOUNT_TARGET}; \
+done</codeblock>
+              <p>This creates a mount point in each subnet of your VPC.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Configure the EFS Operator for cross-account access:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Define custom names for the secret and storage class that you will create in subsequent steps by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">export SECRET_NAME=my-efs-cross-account
+export STORAGE_CLASS_NAME=efs-sc-cross</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a secret that references the role ARN in Account B by running the following command in the OpenShift Container Platform CLI:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">oc create secret generic ${SECRET_NAME} -n ${CSI_DRIVER_NAMESPACE} --from-literal=awsRoleArn="${ACCOUNT_B_ROLE_ARN}"</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Grant the CSI driver controller access to the newly created secret by running the following commands in the OpenShift Container Platform CLI:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">oc -n ${CSI_DRIVER_NAMESPACE} create role access-secrets --verb=get,list,watch --resource=secrets
+oc -n ${CSI_DRIVER_NAMESPACE} create rolebinding --role=access-secrets default-to-secrets --serviceaccount=${CSI_DRIVER_NAMESPACE}:aws-efs-csi-driver-controller-sa</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a new storage class that references the EFS ID from Account B and the secret created previously by running the following command in the OpenShift Container Platform CLI:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">cat &lt;&lt; EOF | oc apply -f -
+kind: StorageClass
+apiVersion: storage.k8s.io/v1
+metadata:
+  name: ${STORAGE_CLASS_NAME}
+provisioner: efs.csi.aws.com
+parameters:
+  provisioningMode: efs-ap
+  fileSystemId: ${CROSS_ACCOUNT_FS_ID}
+  directoryPerms: "700"
+  gidRangeStart: "1000"
+  gidRangeEnd: "2000"
+  basePath: "/dynamic_provisioning"
+  csi.storage.k8s.io/provisioner-secret-name: ${SECRET_NAME}
+  csi.storage.k8s.io/provisioner-secret-namespace: ${CSI_DRIVER_NAMESPACE}
+EOF</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

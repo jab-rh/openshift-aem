@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cert-manager-configure-trust-manager">
+  <title>Configure trust bundle</title>
+  <shortdesc>After installing the trust-manager operand, you must use the Bundle custom resource (CR) to distribute certificate authority (CA) certificates across your cluster. A trust bundle combines certificate sources and maintains target <codeph>ConfigMap</codeph> and <codeph>Secret</codeph> objects across selected namespaces.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have installed <codeph>trust-manager</codeph> operand.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>If you configure your trust bundle to use the default CAs, you do not need to manually provision the source certificates. The controller reads them from the <codeph>cert-manager-operator-trusted-ca-bundle</codeph> ConfigMap, which is injected by the Cluster Network Operator (CNO) during the Operator installation.</p>
+      <p>Distributing certificates by using trust manager is a Technology Preview feature only.</p>
+      <note type="important">
+        <p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p>
+        <p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>To inject the trust bundle into a specific namespace, apply the required label by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch namespace &lt;namespace&gt; --type=merge '{"metadata":{"labels":{"trust.cert-manager.io/inject":"true"}}}'</codeblock>
+          <p>The trust-manager operand creates the target bundle in all namespaces that match the label selector defined in your <codeph>Bundle</codeph> CR.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file, for example, <codeph>bundle.yaml</codeph>, that defines the <codeph>Bundle</codeph> object as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: trust.cert-manager.io/v1alpha1
+kind: Bundle
+metadata:
+  name: example-bundle
+spec:
+  sources:
+    - useDefaultCAs: true
+  target:
+    configMap:
+      key: ca-certificates.crt
+    secret:
+      key: ca-certificates.crt
+    namespaceSelector:
+      matchLabels:
+        trust.cert-manager.io/inject: "true"</codeblock>
+          <p>For more information on bundle configurations, see <xref format="html" href="https://cert-manager.io/docs/trust/trust-manager/#usage" scope="external">trust-manager usage</xref>.</p>
+          <note type="note">
+            <p>If your Bundle CR targets a <codeph>Secret</codeph> object, you must set the <codeph>spec.trustManagerConfig.secretTargets.policy</codeph> field in your TrustManager CR to <codeph>Custom</codeph> and add the name of target secret to the <codeph>spec.trustManagerConfig.secretTargets.authorizedSecrets</codeph> list. If the <codeph>spec.trustManagerConfig.secretTargets.policy</codeph> field is set to <codeph>Disabled</codeph>, the Bundle CR fails to create the target secret.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Bundle</codeph> custom resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f bundle.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify the status of Bundle CR by running the following command:
+<codeblock outputclass="language-terminal">$ oc get Bundle example-bundle -o jsonpath='{.status.conditions}' | jq</codeblock><p>In the output, the <codeph>reason</codeph> must be set to <codeph>Synced</codeph> and <codeph>status</codeph> must be set to <codeph>True</codeph>, as shown in the following example:</p><codeblock outputclass="language-terminal">[
+  {
+    "lastTransitionTime": "2026-03-27T12:03:42Z",
+    "message": "Successfully synced Bundle to namespaces that match this label selector: trust.cert-manager.io/inject=true",
+    "observedGeneration": 1,
+    "reason": "Synced",
+    "status": "True",
+    "type": "Synced"
+  }
+]</codeblock></li>
+        <li>Verify the target secret by running the following command:
+<codeblock outputclass="language-terminal">$ oc describe secret example-bundle -n trust-bundle-target</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Name:         example-bundle
+Namespace:    trust-bundle-target
+Labels:       trust.cert-manager.io/bundle=example-bundle
+Annotations:  trust.cert-manager.io/hash: 55c00f8109c4c6b1ee4710aa53ad280355973f25444d6bb13a93851af0d8f5d8
+
+Type:  Opaque
+
+Data
+====
+ca-certificates.crt:  219257 bytes</codeblock></li>
+        <li>Verify the target ConfigMap by running the following command:
+<codeblock outputclass="language-terminal">$ oc get cm example-bundle -n trust-bundle-target</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME             DATA   AGE
+example-bundle   1      4m25s</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

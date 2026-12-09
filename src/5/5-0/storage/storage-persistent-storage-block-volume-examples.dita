@@ -1,0 +1,226 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="block-volume-examples">
+  <title>Block volume examples</title>
+  <shortdesc>Raw block volume examples demonstrate configurations for applications requiring direct access to block storage devices without a filesystem. This approach is commonly used by databases and other applications that need low-level storage control, bypassing traditional filesystem layers.</shortdesc>
+  <refbody>
+    <section>
+      <p>The examples show how to configure three essential components for block volume storage:</p>
+      <ul>
+        <li><codeph>PersistentVolume</codeph> (PV) with <codeph>volumeMode</codeph>: <codeph>Block</codeph> to define the raw block storage resource.</li>
+        <li><codeph>PersistentVolumeClaim</codeph> (PVC) that requests block storage by setting <codeph>volumeMode</codeph>: <codeph>Block</codeph>.</li>
+        <li>Pod specification that mounts the block device by using <codeph>volumeDevices</codeph> and <codeph>devicePath</codeph> instead of the typical <codeph>volumeMounts</codeph> and <codeph>mountPath</codeph> used for filesystem volumes.</li>
+      </ul>
+      <p>The following reference tables show the accepted values for <codeph>volumeMode</codeph> (Filesystem is the default, Block must be explicitly set) and the binding scenarios between PVs and PVCs. Understanding these binding rules is critical. PVs and PVCs must both specify <codeph>volumeMode</codeph>: <codeph>Block</codeph> to bind successfully. Mismatched volume modes, such as a Block PV with a Filesystem PVC, prevent binding, which can cause pod scheduling failures.</p>
+      <p>
+        <b>PV example</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: block-pv
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteOnce
+  volumeMode: Block
+  persistentVolumeReclaimPolicy: Retain
+  fc:
+    targetWWNs: ["50060e801049cfd1"]
+    lun: 0
+    readOnly: false</codeblock>
+      <p><codeph>spec.volumeMode</codeph> must be set to <codeph>Block</codeph> to indicate that this PV is a raw block volume.</p>
+      <p>
+        <b>PVC example</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: block-pvc
+spec:
+  accessModes:
+    - ReadWriteOnce
+  volumeMode: Block
+  resources:
+    requests:
+      storage: 10Gi</codeblock>
+      <p><codeph>spec.volumeMode</codeph> must be set to <codeph>Block</codeph> to indicate that a raw block PVC is requested.</p>
+      <p>
+        <b>Pod specification example</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: pod-with-block-volume
+spec:
+  containers:
+    - name: fc-container
+      image: fedora:26
+      command: ["/bin/sh", "-c"]
+      args: [ "tail -f /dev/null" ]
+      volumeDevices:
+        - name: data
+          devicePath: /dev/xvda
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: block-pvc</codeblock>
+      <ul>
+        <li><codeph>spec.container.volumeDevices</codeph>: Instead of <codeph>volumeMounts</codeph>, this parameter is used for block devices. Only <codeph>PersistentVolumeClaim</codeph> sources can be used with raw block volumes.</li>
+        <li><codeph>spec.container.volumeDevices.devicePath</codeph>: Instead of <codeph>mountPath</codeph>, this parameter represents the path to the physical device where the raw block is mapped to the system.</li>
+        <li><codeph>spec.volumes.persistentVolumeClaim.claimName</codeph>: The volume source must be of type <codeph>persistentVolumeClaim</codeph> and must match the name of the PVC as expected.</li>
+      </ul>
+      <table>
+        <title>Accepted values for <codeph>volumeMode</codeph></title>
+        <tgroup cols="2">
+          <colspec colname="col_1" colwidth="33.3333*"/>
+          <colspec colname="col_2" colwidth="66.6667*"/>
+          <thead>
+            <row>
+              <entry>Value</entry>
+              <entry>Default</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>Filesystem</p>
+              </entry>
+              <entry>
+                <p>Yes</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Block</p>
+              </entry>
+              <entry>
+                <p>No</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <table>
+        <title>Binding scenarios for block volumes</title>
+        <tgroup cols="3">
+          <colspec colname="col_1" colwidth="16.6666*"/>
+          <colspec colname="col_2" colwidth="33.3333*"/>
+          <colspec colname="col_3" colwidth="50.0001*"/>
+          <thead>
+            <row>
+              <entry>PV <codeph>volumeMode</codeph></entry>
+              <entry>PVC <codeph>volumeMode</codeph></entry>
+              <entry>Binding result</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>Filesystem</p>
+              </entry>
+              <entry>
+                <p>Filesystem</p>
+              </entry>
+              <entry>
+                <p>Bind</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Unspecified</p>
+              </entry>
+              <entry>
+                <p>Unspecified</p>
+              </entry>
+              <entry>
+                <p>Bind</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Filesystem</p>
+              </entry>
+              <entry>
+                <p>Unspecified</p>
+              </entry>
+              <entry>
+                <p>Bind</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Unspecified</p>
+              </entry>
+              <entry>
+                <p>Filesystem</p>
+              </entry>
+              <entry>
+                <p>Bind</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Block</p>
+              </entry>
+              <entry>
+                <p>Block</p>
+              </entry>
+              <entry>
+                <p>Bind</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Unspecified</p>
+              </entry>
+              <entry>
+                <p>Block</p>
+              </entry>
+              <entry>
+                <p>No Bind</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Block</p>
+              </entry>
+              <entry>
+                <p>Unspecified</p>
+              </entry>
+              <entry>
+                <p>No Bind</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Filesystem</p>
+              </entry>
+              <entry>
+                <p>Block</p>
+              </entry>
+              <entry>
+                <p>No Bind</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Block</p>
+              </entry>
+              <entry>
+                <p>Filesystem</p>
+              </entry>
+              <entry>
+                <p>No Bind</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <note type="important">
+        <p>Unspecified values result in the default value of <codeph>Filesystem</codeph>.</p>
+      </note>
+    </section>
+  </refbody>
+</reference>

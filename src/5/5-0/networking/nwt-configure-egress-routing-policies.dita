@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nwt-configure-egress-routing-policies">
+  <title>Configuring egress routing policies</title>
+  <shortdesc>As a cluster administrator you can configure egress routing policies by using the <codeph>gatewayConfig</codeph> specification in the Cluster Network Operator (CNO). You can use the following procedure to set the <codeph>routingViaHost</codeph> field to <codeph>true</codeph> or  <codeph>false</codeph>.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are logged in as a user with administrator privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can follow the optional step in the procedure to enable IP forwarding alongside the <codeph>routingViaHost=true</codeph> configuration if you need the host network of the node to act as a router for traffic not related to OVN-Kubernetes. For example, possible use cases for combining local gateway with IP forwarding include:</p>
+      <ul>
+        <li>Configuring all pod egress traffic to be forwarded via the node’s IP</li>
+        <li>Integrating OVN-Kubernetes CNI with external network address translation (NAT) devices</li>
+        <li>Configuring OVN-Kubernetes CNI to use a kernel routing table</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Back up the existing network configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get network.operator cluster -o yaml &gt; network-config-backup.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the <codeph>routingViaHost</codeph> parameter to <codeph>true</codeph> by entering the following command. Egress traffic then gets routed through a specific gateway according to the routes that you configured on the node.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch networks.operator.openshift.io cluster --type=merge -p '{"spec":{"defaultNetwork":{"ovnKubernetesConfig":{"gatewayConfig":{"routingViaHost": true}}}}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the correct application of the <codeph>routingViaHost=true</codeph> configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get networks.operator.openshift.io cluster -o yaml | grep -A 5 "gatewayConfig"</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">apiVersion: operator.openshift.io/v1
+kind: Network
+metadata:
+  name: cluster
+# ...
+gatewayConfig:
+        ipv4: {}
+        ipv6: {}
+        routingViaHost: true
+      genevePort: 6081
+      ipsecConfig:
+# ...</codeblock>
+          <ul>
+            <li><codeph>routingViaHost</codeph>:: Specifies a value of <codeph>true</codeph> means that egress traffic gets routed through a specific local gateway on the node that hosts the pod. A value of <codeph>false</codeph> for the parameter means that a group of nodes share a single gateway so traffic does not get routed through a single host.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Enable IP forwarding globally by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch network.operator cluster --type=merge -p '{"spec":{"defaultNetwork":{"ovnKubernetesConfig":{"gatewayConfig":{"ipForwarding": "Global"}}}}}'</codeblock>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Verify that the <codeph>ipForwarding</codeph> spec has been set to <codeph>Global</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get networks.operator.openshift.io cluster -o yaml | grep -A 5 "gatewayConfig"</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">apiVersion: operator.openshift.io/v1
+kind: Network
+metadata:
+  name: cluster
+# ...
+gatewayConfig:
+        ipForwarding: Global
+        ipv4: {}
+        ipv6: {}
+        routingViaHost: true
+      genevePort: 6081
+# ...</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="ai-app-mcp-server-ai-safety">
+  <title>AI safety</title>
+  <shortdesc>Because MCP server for Red Hat OpenShift grants AI agents access to cluster resources, you must follow safety practices to protect your cluster from unauthorized actions, data exposure, and prompt injection risks.</shortdesc>
+  <conbody>
+    <note type="important">
+      <p>This feature uses AI technology. Do not include any personal information or other sensitive information in your input. Interactions may be used to improve Red Hat’s products or services. Always review AI-generated content before using it.</p>
+    </note>
+    <section id="ai-app-mcp-server-ai-safety-data-ownership">
+      <title>Data ownership</title>
+      <p>The MCP server for Red Hat OpenShift does not store any information or state of the cluster. If you opt in, there are several telemetry metrics that are collected to understand the overall usage levels of the MCP server for Red Hat OpenShift:</p>
+      <ul>
+        <li>Cluster:k8s_mcp_tool_calls:sum:</li>
+        <li>Total count of all Model Context Protocol (MCP) tool invocations across the cluster</li>
+        <li>Cluster:k8s_mcp_tool_errors:sum:</li>
+        <li>Total count of all failed MCP tool invocations across the cluster</li>
+        <li>Cluster:k8s_mcp_http_requests:sum:</li>
+        <li>Total count of all HTTP requests received by the MCP server</li>
+      </ul>
+      <p>These metrics do not collect specific details of the calls, requests, or errors themselves; they only provide aggregate overall sums of the usage.</p>
+      <p>To opt in, edit TOML config:</p>
+      <codeblock outputclass="language-toml">[telemetry]
+enabled = true</codeblock>
+      <p>To opt out, edit TOML config:</p>
+      <codeblock outputclass="language-toml">[telemetry]
+enabled = false</codeblock>
+    </section>
+    <section id="ai-app-mcp-server-ai-safety-hitl">
+      <title>Required verification workflow: Human in the loop (HITL) enforcement</title>
+      <ul>
+        <li>It is recommended that you assess the AI agent’s proposed action in the MCP client.</li>
+        <li>You should manually check suggested resource versions (for example, ensure the model is not suggesting deprecated APIs).</li>
+        <li>It is recommended that you use a human approval mechanism in the AI client interface for "write" actions.</li>
+      </ul>
+    </section>
+    <section id="ai-app-mcp-server-ai-safety-privacy-redaction">
+      <title>Data privacy and redaction</title>
+      <p>The MCP server for Red Hat OpenShift has no internal mechanisms for PII and data redaction. To ensure that cluster information within allowed Custom Resources (CRs) complies with data privacy standards, deploy TrustyAI to monitor and sanitize outgoing payloads. For how to scope and limit MCP access to specific CRs, see "Revoke access to Custom Resources".</p>
+    </section>
+    <section id="ai-app-mcp-server-ai-safety-audit-trail">
+      <title>Audit trail recommendation</title>
+      <p>The MCP server for Red Hat OpenShift is configured to append a user-agent string in audit logs to identify that requests were made by an AI agent through the MCP server. Ensure that authorization is enabled via OAuth or MCP gateway. For more information, see "Install MCP server for Red Hat OpenShift".</p>
+    </section>
+    <section id="ai-app-mcp-server-ai-safety-mcp-servers-hitl">
+      <title>Recommendations regarding 3rd-party MCP servers</title>
+      <p>For better security and control, it is recommended that third-party MCP hosts implement a HITL requirement to approve any "write" operations performed via the MCP server for Red Hat OpenShift.</p>
+    </section>
+    <section id="ai-app-mcp-server-ai-safety-governance-guardrails">
+      <title>AI governance and guardrails</title>
+      <p>MCP gateway acts as a centralized control point and enforces strict governance over agent-tool interactions through centralized authentication and identity management, using correctly scoped tokens and OAuth 2.0 to ensure agents only possess the specific permissions required for any given task. The MCP gateway further secures the environment using identity-based tool filtering, which removes unauthorized tools from the tools/list discovery process entirely, thus preventing agents from attempting to access forbidden capabilities.</p>
+      <p>To mitigate AI-specific risks, the gateway should be deployed with safety guardrails. Guardrails would include inspecting traffic payloads for prompt injections and safety violations by integrating with external engines like Trusty AI or NVIDIA Nemo. Additionally, the MCP gateway ensures operational stability and accountability by implementing rate limiting to prevent agent-driven denial-of-service attacks and providing comprehensive audit logging to track and analyze all tool usage.</p>
+    </section>
+    <section id="ai-app-mcp-server-ai-safety-gateway-for-control-aggregation">
+      <title>Use MCP gateway for aggregation and controlling access</title>
+      <p>It is highly recommended to use the MCP gateway to aggregate and control access to the MCP servers, including managing authentication and authorization to the MCP servers. This also provides observability and governance of MCP tool usage. Additionally, the MCP gateway also includes integration with Trusty AI and NeMo guardrails, which screens requests and response traffic for PII, prompt injection, and unsafe content before it reaches MCP servers.</p>
+    </section>
+    <section id="ai-app-mcp-server-ai-safety-governance-removal">
+      <title>Emergency removal of AI agent access</title>
+      <p>In an emergency, you can use any of the following possible actions to revoke access for the AI agent (via the MCP server):</p>
+      <p>For information about how to apply configuration changes, see "Applying configuration changes to the MCP server for Red Hat OpenShift".</p>
+      <ul>
+        <li><b>Remove access to the offending tool</b> in <codeph>config.toml</codeph>.
+<p>Only enable specific tools:</p><codeblock outputclass="language-toml">enabled_tools = ["pods_list", "pods_get", "pods_log"]</codeblock></li>
+        <li><b>Disable specific tools</b> from enabled toolsets.
+<p>Disable destructive tool calls in <codeph>config.toml</codeph>.</p><codeblock outputclass="language-toml">disabled_tools = ["resources_delete", "pods_delete"].</codeblock></li>
+        <li><b>Create a production-safe configuration</b>.
+<codeblock outputclass="language-toml">read_only = true</codeblock></li>
+        <li><b>Allow writes, but prevent deletions</b>.
+<codeblock outputclass="language-toml">disable_destructive = true</codeblock></li>
+        <li><b>Uninstall the MCP server completely</b> by running the following command:
+<codeblock outputclass="language-terminal">$ oc delete mcpserver --all --all-namespaces</codeblock></li>
+        <li><b>RBAC revocation</b>:
+<p>Remove the user’s rolebinding or clusterrolebinding. For more information, see "Install MCP server for Red Hat OpenShift".</p></li>
+        <li>
+          <b>Remove access through the MCP gateway</b>
+          <p>To remove access through the gateway, you can delete the MCPServerRegistration CR by running the following command:</p>
+          <codeblock outputclass="language-terminal">$ oc delete mcpsr &lt;name of registration&gt;</codeblock>
+        </li>
+      </ul>
+    </section>
+  </conbody>
+</concept>

@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="creating-infra-machines">
+  <title>Create a machine config pool for infrastructure machines</title>
+  <shortdesc>You can create a machine configuration pool for infrastructure machines to apply dedicated configuration to infra machines. You might want to apply dedicated configuration to infra machines because they run distinct workloads from other nodes in the cluster.</shortdesc>
+  <taskbody>
+    <context>
+      <note type="important">
+        <p>Creating a custom machine configuration pool overrides default worker pool configurations if they refer to the same file or unit.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Add a label to the node you want to assign as the infra node by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label node &lt;node_name&gt; node-role.kubernetes.io/infra=</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;node_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the node you want to assign as an infra node.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file that defines the machine config pool, as in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfigPool
+metadata:
+  name: infra
+spec:
+  machineConfigSelector:
+    matchExpressions:
+      - {key: machineconfiguration.openshift.io/role, operator: In, values: [worker,infra]}
+  nodeSelector:
+    matchLabels:
+      node-role.kubernetes.io/infra: ""</codeblock>
+          <ul>
+            <li>Add the worker role and your custom role in the <codeph>spec.machineConfigSelector.matchExpressions[]</codeph> field.</li>
+            <li>Add the label you added to the node in the <codeph>spec.nodeSelector.matchLabels</codeph> field.
+<note type="note"><p>Custom machine config pools inherit machine configs from the worker pool. Custom pools use any machine config targeted for the worker pool, but add the ability to also deploy changes that are targeted at only the custom pool. Because a custom pool inherits resources from the worker pool, any change to the worker pool also affects the custom pool.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>After you have the YAML file, you can create the machine config pool by specifying the file you created in the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;filename&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the machine configs to ensure that the infrastructure configuration rendered successfully by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machineconfig</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                                        GENERATEDBYCONTROLLER                      IGNITIONVERSION   CREATED
+00-master                                                   365c1cfd14de5b0e3b85e0fc815b0060f36ab955   3.5.0             31d
+00-worker                                                   365c1cfd14de5b0e3b85e0fc815b0060f36ab955   3.5.0             31d
+# ...
+rendered-infra-4e48906dca84ee702959c71a53ee80e7             365c1cfd14de5b0e3b85e0fc815b0060f36ab955   3.5.0             23m</codeblock>
+          <p>You should see a new machine config, with the <codeph>rendered-infra-*</codeph> prefix.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: To deploy changes to a custom pool, create a machine config that uses the custom pool name as the label, such as <codeph>infra</codeph>. Note that this is not required and only shown for instructional purposes. In this manner, you can apply any custom configurations specific to only your infra nodes.
+</cmd>
+        <info>
+          <note type="note">
+            <p>After you create the new machine config pool, the MCO generates a new rendered config for that pool, and associated nodes of that pool reboot to apply the new configuration.</p>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the machine config pool, as in the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ cat infra.mc.yaml</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  name: 51-infra
+  labels:
+    machineconfiguration.openshift.io/role: &lt;role&gt;
+spec:
+  config:
+    ignition:
+      version: 3.5.0
+    storage:
+      files:
+      - path: /etc/infratest
+        mode: 0644
+        contents:
+          source: data:,infra</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>role</codeph>
+                  </dt>
+                  <dd>Specifies the label you added to the node as a <codeph>nodeSelector</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the machine config to the infra-labeled nodes by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f infra.mc.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Confirm that your new machine config pool is available by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get mcp</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME     CONFIG                                             UPDATED   UPDATING   DEGRADED   MACHINECOUNT   READYMACHINECOUNT   UPDATEDMACHINECOUNT   DEGRADEDMACHINECOUNT   AGE
+infra    rendered-infra-60e35c2e99f42d976e084fa94da4d0fc    True      False      False      1              1                   1                     0                      4m20s
+master   rendered-master-9360fdb895d4c131c7c4bebbae099c90   True      False      False      3              3                   3                     0                      91m
+worker   rendered-worker-60e35c2e99f42d976e084fa94da4d0fc   True      False      False      2              2                   2                     0                      91m</codeblock>
+          <p>In this example, the role of the node was changes from <codeph>worker</codeph> to <codeph>infra</codeph>.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

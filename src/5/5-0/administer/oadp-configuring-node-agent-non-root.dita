@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-configuring-node-agent-non-root">
+  <title>Configure the node agent as a non-root and non-privileged user</title>
+  <shortdesc>To enhance the node agent security, you can configure the OADP Operator node agent daemonset to run as a non-root and non-privileged user by using the <codeph>spec.configuration.velero.disableFsBackup</codeph> setting in the <codeph>DataProtectionApplication</codeph> (DPA) custom resource (CR).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OADP Operator.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>By setting the <codeph>spec.configuration.velero.disableFsBackup</codeph> setting to <codeph>true</codeph>, the node agent security context sets the root file system to read-only and sets the <codeph>privileged</codeph> flag to <codeph>false</codeph>.</p>
+      <note type="note">
+        <p>Setting <codeph>spec.configuration.velero.disableFsBackup</codeph> to <codeph>true</codeph> enhances the node agent security by removing the need for privileged containers and enforcing a read-only root file system.</p>
+        <p>However, it also disables File System Backup (FSB) with Kopia. If your workloads rely on FSB for backing up volumes that do not support native snapshots, then you should evaluate whether the <codeph>disableFsBackup</codeph> configuration fits your use case.</p>
+      </note>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>Configure the <codeph>disableFsBackup</codeph> field in the DPA as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+metadata:
+  name: ts-dpa
+  namespace: openshift-adp
+spec:
+  backupLocations:
+  - velero:
+      credential:
+        key: cloud
+        name: cloud-credentials
+      default: true
+      objectStorage:
+        bucket: &lt;bucket_name&gt;
+        prefix: velero
+      provider: gcp
+  configuration:
+    nodeAgent:
+      enable: true
+      uploaderType: kopia
+    velero:
+      defaultPlugins:
+      - csi
+      - gcp
+      - openshift
+      disableFsBackup: true</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>nodeAgent</codeph>
+              </dt>
+              <dd>Specifies to enable the node agent in the DPA.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>disableFsBackup</codeph>
+              </dt>
+              <dd>Specifies to set the <codeph>disableFsBackup</codeph> field to <codeph>true</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps-unordered>
+    <result>
+      <ol>
+        <li>Verify that the node agent security context is set to run as non-root and the root file system is <codeph>readOnly</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ oc get daemonset node-agent -o yaml</codeblock><p>The example output is as following:</p><codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  ...
+  name: node-agent
+  namespace: openshift-adp
+  ...
+spec:
+  ...
+  template:
+    metadata:
+      ...
+    spec:
+      containers:
+      ...
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          privileged: false
+          readOnlyRootFilesystem: true
+        ...
+      nodeSelector:
+        kubernetes.io/os: linux
+      os:
+        name: linux
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccount: velero
+      serviceAccountName: velero
+      ....</codeblock><p>where:</p><dl><dlentry><dt><codeph>allowPrivilegeEscalation</codeph></dt><dd>Specifies that the <codeph>allowPrivilegeEscalation</codeph> field is false.</dd></dlentry><dlentry><dt><codeph>privileged</codeph></dt><dd>Specifies that the <codeph>privileged</codeph> field is false.</dd></dlentry><dlentry><dt><codeph>readOnlyRootFilesystem</codeph></dt><dd>Specifies that the root file system is read-only.</dd></dlentry><dlentry><dt><codeph>runAsNonRoot</codeph></dt><dd>Specifies that the node agent is run as a non-root user.</dd></dlentry></dl></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

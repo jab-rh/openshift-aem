@@ -1,0 +1,320 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="talo-operator-update">
+  <title>Performing an Operator update with PolicyGenerator CRs</title>
+  <shortdesc>To update Day 2 Operators on managed OpenShift Container Platform clusters using TALM, you can create <codeph>PolicyGenerator</codeph> CRs that specify the required catalog source and subscription versions. The TALM progressively rolls out the update across target clusters.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the Topology Aware Lifecycle Manager (TALM).</li>
+        <li>Update GitOps Zero Touch Provisioning (ZTP) to the latest version.</li>
+        <li>Provision one or more managed clusters with GitOps ZTP.</li>
+        <li>Mirror the required index image, bundle images, and all Operator images referenced in the bundle images.</li>
+        <li>Log in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>Create RHACM policies in the hub cluster.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Update the <codeph>PolicyGenerator</codeph> CR for the Operator update.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Update the <codeph>du-upgrade</codeph><codeph>PolicyGenerator</codeph> CR with the following additional contents in the <codeph>du-upgrade.yaml</codeph> file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+    name: du-upgrade
+placementBindingDefaults:
+    name: du-upgrade-placement-binding
+policyDefaults:
+    namespace: ztp-group-du-sno
+    placement:
+        labelSelector:
+            matchExpressions:
+                - key: group-du-sno
+                  operator: Exists
+    remediationAction: inform
+    severity: low
+    namespaceSelector:
+        exclude:
+            - kube-*
+        include:
+            - '*'
+    evaluationInterval:
+        compliant: 10m
+        noncompliant: 10s
+policies:
+    - name: du-upgrade-operator-catsrc-policy
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "1"
+      manifests:
+        - path: source-crs/DefaultCatsrc.yaml
+          patches:
+            - metadata:
+                name: redhat-operators-disconnected
+              spec:
+                displayName: Red Hat Operators Catalog
+                image: registry.example.com:5000/olm/redhat-operators-disconnected:v5.0
+                updateStrategy:
+                    registryPoll:
+                        interval: 1h
+              status:
+                connectionState:
+                    lastObservedState: READY</codeblock>
+              <ul>
+                <li><codeph>image</codeph> - Contains the required Operator images. If the index images are always pushed to the same image name and tag, this change is not needed.</li>
+                <li><codeph>updateStrategy</codeph> - Sets how frequently the Operator Lifecycle Manager (OLM) polls the index image for new Operator versions with the <codeph>registryPoll.interval</codeph> field. This change is not needed if a new index image tag is always pushed for y-stream and z-stream Operator updates. The <codeph>registryPoll.interval</codeph> field can be set to a shorter interval to expedite the update, however shorter intervals increase computational load. To counteract this, you can restore <codeph>registryPoll.interval</codeph> to the default value once the update is complete.</li>
+                <li><codeph>lastObservedState</codeph> - Displays the observed state of the catalog connection. The <codeph>READY</codeph> value ensures that the <codeph>CatalogSource</codeph> policy is ready, indicating that the index pod is pulled and is running. This way, TALM upgrades the Operators based on up-to-date policy compliance states.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>This update generates one policy, <codeph>du-upgrade-operator-catsrc-policy</codeph>, to update the <codeph>redhat-operators-disconnected</codeph> catalog source with the new index images that contain the required Operators images.
+</cmd>
+            <info>
+              <note type="note">
+                <p>If you want to use the image precaching for Operators and there are Operators from a different catalog source other than <codeph>redhat-operators-disconnected</codeph>, you must perform the following tasks:</p>
+                <ul>
+                  <li>Prepare a separate catalog source policy with the new index image or registry poll interval update for the different catalog source.</li>
+                  <li>Prepare a separate subscription policy for the required Operators that are from the different catalog source.</li>
+                </ul>
+              </note>
+              <p>For example, the required SRIOV-FEC Operator is available in the <codeph>certified-operators</codeph> catalog source. To update the catalog source and the Operator subscription, add the following contents to generate two policies, <codeph>du-upgrade-fec-catsrc-policy</codeph> and <codeph>du-upgrade-subscriptions-fec-policy</codeph>:</p>
+              <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+    name: du-upgrade
+placementBindingDefaults:
+    name: du-upgrade-placement-binding
+policyDefaults:
+    namespace: ztp-group-du-sno
+    placement:
+        labelSelector:
+            matchExpressions:
+                - key: group-du-sno
+                  operator: Exists
+    remediationAction: inform
+    severity: low
+    namespaceSelector:
+        exclude:
+            - kube-*
+        include:
+            - '*'
+    evaluationInterval:
+        compliant: 10m
+        noncompliant: 10s
+policies:
+    - name: du-upgrade-fec-catsrc-policy
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "1"
+      manifests:
+        - path: source-crs/DefaultCatsrc.yaml
+          patches:
+            - metadata:
+                name: certified-operators
+              spec:
+                displayName: Intel SRIOV-FEC Operator
+                image: registry.example.com:5000/olm/far-edge-sriov-fec:v4.10
+                updateStrategy:
+                    registryPoll:
+                        interval: 10m
+    - name: du-upgrade-subscriptions-fec-policy
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "2"
+      manifests:
+        - path: source-crs/AcceleratorsSubscription.yaml
+          patches:
+            - spec:
+                channel: stable
+                source: certified-operators</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Remove the specified subscriptions channels in the common <codeph>PolicyGenerator</codeph> CR, if they exist. The default subscriptions channels from the GitOps ZTP image are used for the update.
+</cmd>
+            <info>
+              <note type="note">
+                <p>The default channel for the Operators applied through GitOps ZTP 5.0 is <codeph>stable</codeph>, except for the <codeph>performance-addon-operator</codeph>. As of OpenShift Container Platform 4.11, the <codeph>performance-addon-operator</codeph> functionality was moved to the <codeph>node-tuning-operator</codeph>. For the 4.10 release, the default channel for PAO is <codeph>v4.10</codeph>. You can also specify the default channels in the common <codeph>PolicyGenerator</codeph> CR.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Push the <codeph>PolicyGenerator</codeph> CRs updates to the GitOps ZTP Git repository.
+</cmd>
+            <info>
+              <p>ArgoCD pulls the changes from the Git repository and generates the policies on the hub cluster.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Check the created policies by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get policies -A | grep -E "catsrc-policy|subscription"</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Apply the required catalog source updates before starting the Operator update.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Save the content of the <codeph>ClusterGroupUpgrade</codeph> CR named <codeph>operator-upgrade-prep</codeph> with the catalog source policies and the target managed clusters to the <codeph>cgu-operator-upgrade-prep.yml</codeph> file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: cgu-operator-upgrade-prep
+  namespace: default
+spec:
+  clusters:
+  - spoke1
+  enable: true
+  managedPolicies:
+  - du-upgrade-operator-catsrc-policy
+  remediationStrategy:
+    maxConcurrency: 1</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the policy to the hub cluster by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f cgu-operator-upgrade-prep.yml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Monitor the update process. Upon completion, ensure that the policy is compliant by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get policies -A | grep -E "catsrc-policy"</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ClusterGroupUpgrade</codeph> CR for the Operator update with the <codeph>spec.enable</codeph> field set to <codeph>false</codeph>.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Save the content of the Operator update <codeph>ClusterGroupUpgrade</codeph> CR with the <codeph>du-upgrade-operator-catsrc-policy</codeph> policy and the subscription policies created from the common <codeph>PolicyGenerator</codeph> and the target clusters to the <codeph>cgu-operator-upgrade.yml</codeph> file, as shown in the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: cgu-operator-upgrade
+  namespace: default
+spec:
+  managedPolicies:
+  - du-upgrade-operator-catsrc-policy
+  - common-subscriptions-policy
+  preCaching: false
+  clusters:
+  - spoke1
+  remediationStrategy:
+    maxConcurrency: 1
+  enable: false</codeblock>
+              <div>
+                <ul>
+                  <li><codeph>du-upgrade-operator-catsrc-policy</codeph> is needed by the image precaching feature to retrieve the Operator images from the catalog source.</li>
+                  <li><codeph>common-subscriptions-policy</codeph> contains Operator subscriptions. If you have followed the structure and content of the reference <codeph>PolicyGenerator</codeph> CRs, all Operator subscriptions are grouped into the <codeph>common-subscriptions-policy</codeph> policy.</li>
+                </ul>
+              </div>
+              <note type="note">
+                <p>One <codeph>ClusterGroupUpgrade</codeph> CR can only precache the images of the required Operators defined in the subscription policy from one catalog source included in the <codeph>ClusterGroupUpgrade</codeph> CR. If the required Operators are from different catalog sources, such as in the example of the SRIOV-FEC Operator, another <codeph>ClusterGroupUpgrade</codeph> CR must be created with <codeph>du-upgrade-fec-catsrc-policy</codeph> and <codeph>du-upgrade-subscriptions-fec-policy</codeph> policies for the SRIOV-FEC Operator images precaching and update.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>ClusterGroupUpgrade</codeph> CR to the hub cluster by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f cgu-operator-upgrade.yml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Optional: Precache the images for the Operator update.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Before starting image precaching, verify the subscription policy is <codeph>NonCompliant</codeph> at this point by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get policy common-subscriptions-policy -n &lt;policy_namespace&gt;</codeblock>
+              <p>The following is example output:</p>
+              <codeblock outputclass="language-terminal">NAME                          REMEDIATION ACTION   COMPLIANCE STATE     AGE
+common-subscriptions-policy   inform               NonCompliant         27d</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Enable precaching in the <codeph>ClusterGroupUpgrade</codeph> CR by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc --namespace=default patch clustergroupupgrade.ran.openshift.io/cgu-operator-upgrade \
+--patch '{"spec":{"preCaching": true}}' --type=merge</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Monitor the process and wait for the precaching to complete. Check the status of precaching by running the following command on the managed cluster:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get cgu cgu-operator-upgrade -o jsonpath='{.status.precaching.status}'</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Check if the precaching is completed before starting the update by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get cgu -n default cgu-operator-upgrade -ojsonpath='{.status.conditions}' | jq</codeblock>
+              <p>The following is example output:</p>
+              <codeblock outputclass="language-json">[
+    {
+      "lastTransitionTime": "2022-03-08T20:49:08.000Z",
+      "message": "The ClusterGroupUpgrade CR is not enabled",
+      "reason": "UpgradeNotStarted",
+      "status": "False",
+      "type": "Ready"
+    },
+    {
+      "lastTransitionTime": "2022-03-08T20:55:30.000Z",
+      "message": "Precaching is completed",
+      "reason": "PrecachingCompleted",
+      "status": "True",
+      "type": "PrecachingDone"
+    }
+]</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Start the Operator update.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Enable the <codeph>cgu-operator-upgrade</codeph><codeph>ClusterGroupUpgrade</codeph> CR and disable precaching to start the Operator update by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc --namespace=default patch clustergroupupgrade.ran.openshift.io/cgu-operator-upgrade \
+--patch '{"spec":{"enable":true, "preCaching": false}}' --type=merge</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Monitor the process. Upon completion, ensure that the policy is compliant by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get policies --all-namespaces</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

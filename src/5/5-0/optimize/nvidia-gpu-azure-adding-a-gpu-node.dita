@@ -1,0 +1,418 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nvidia-gpu-aws-adding-a-gpu-node">
+  <title>Add a GPU node to an existing OpenShift Container Platform cluster</title>
+  <shortdesc>To provide specialized hardware for compute-intensive workloads that require NVIDIA GPU acceleration, you can copy and modify a default compute machine set configuration to create a GPU-enabled machine set and machines for the Microsoft Azure cloud provider.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The following table lists the validated instance types:</p>
+      <table>
+        <tgroup cols="4">
+          <colspec colname="col_1" colwidth="25*"/>
+          <colspec colname="col_2" colwidth="25*"/>
+          <colspec colname="col_3" colwidth="25*"/>
+          <colspec colname="col_4" colwidth="25*"/>
+          <thead>
+            <row>
+              <entry>vmSize</entry>
+              <entry>NVIDIA GPU accelerator</entry>
+              <entry>Maximum number of GPUs</entry>
+              <entry>Architecture</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>
+                  <codeph>Standard_NC24s_v3</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>V100</p>
+              </entry>
+              <entry>
+                <p>4</p>
+              </entry>
+              <entry>
+                <p>x86</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>Standard_NC4as_T4_v3</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>T4</p>
+              </entry>
+              <entry>
+                <p>1</p>
+              </entry>
+              <entry>
+                <p>x86</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>ND A100 v4</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>A100</p>
+              </entry>
+              <entry>
+                <p>8</p>
+              </entry>
+              <entry>
+                <p>x86</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <note type="note">
+        <p>By default, Microsoft Azure subscriptions do not have a quota for the Microsoft Azure instance types with GPU. Customers have to request a quota increase for the Microsoft Azure instance families in the preceding list.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>View the machines and machine sets that exist in the <codeph>openshift-machine-api</codeph> namespace by running the following command. Each compute machine set is associated with a different availability zone within the Microsoft Azure region. The installation program automatically load balances compute machines across availability zones.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machineset -n openshift-machine-api</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                              DESIRED   CURRENT   READY   AVAILABLE   AGE
+myclustername-worker-centralus1   1         1         1       1           6h9m
+myclustername-worker-centralus2   1         1         1       1           6h9m
+myclustername-worker-centralus3   1         1         1       1           6h9m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Make a copy of one of the existing compute <codeph>MachineSet</codeph> definitions and output the result to a YAML file by running the following command.
+This will be the basis for the GPU-enabled compute machine set definition.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machineset -n openshift-machine-api myclustername-worker-centralus1 -o yaml &gt; machineset-azure.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the content of the compute machine set:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat machineset-azure.yaml</codeblock>
+          <p>
+            <b>Example <codeph>machineset-azure.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+metadata:
+  annotations:
+    machine.openshift.io/GPU: "0"
+    machine.openshift.io/memoryMb: "16384"
+    machine.openshift.io/vCPU: "4"
+  creationTimestamp: "2023-02-06T14:08:19Z"
+  generation: 1
+  labels:
+    machine.openshift.io/cluster-api-cluster: myclustername
+    machine.openshift.io/cluster-api-machine-role: worker
+    machine.openshift.io/cluster-api-machine-type: worker
+  name: myclustername-worker-centralus1
+  namespace: openshift-machine-api
+  resourceVersion: "23601"
+  uid: acd56e0c-7612-473a-ae37-8704f34b80de
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      machine.openshift.io/cluster-api-cluster: myclustername
+      machine.openshift.io/cluster-api-machineset: myclustername-worker-centralus1
+  template:
+    metadata:
+      labels:
+        machine.openshift.io/cluster-api-cluster: myclustername
+        machine.openshift.io/cluster-api-machine-role: worker
+        machine.openshift.io/cluster-api-machine-type: worker
+        machine.openshift.io/cluster-api-machineset: myclustername-worker-centralus1
+    spec:
+      lifecycleHooks: {}
+      metadata: {}
+      providerSpec:
+        value:
+          acceleratedNetworking: true
+          apiVersion: machine.openshift.io/v1beta1
+          credentialsSecret:
+            name: azure-cloud-credentials
+            namespace: openshift-machine-api
+          diagnostics: {}
+          image:
+            offer: ""
+            publisher: ""
+            resourceID: /resourceGroups/myclustername-rg/providers/Microsoft.Compute/galleries/gallery_myclustername_n6n4r/images/myclustername-gen2/versions/latest
+            sku: ""
+            version: ""
+          kind: AzureMachineProviderSpec
+          location: centralus
+          managedIdentity: myclustername-identity
+          metadata:
+            creationTimestamp: null
+          networkResourceGroup: myclustername-rg
+          osDisk:
+            diskSettings: {}
+            diskSizeGB: 128
+            managedDisk:
+              storageAccountType: Premium_LRS
+            osType: Linux
+          publicIP: false
+          publicLoadBalancer: myclustername
+          resourceGroup: myclustername-rg
+          spotVMOptions: {}
+          subnet: myclustername-worker-subnet
+          userDataSecret:
+            name: worker-user-data
+          vmSize: Standard_D4s_v3
+          vnet: myclustername-vnet
+          zone: "1"
+status:
+  availableReplicas: 1
+  fullyLabeledReplicas: 1
+  observedGeneration: 1
+  readyReplicas: 1
+  replicas: 1</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Make a copy of the <codeph>machineset-azure.yaml</codeph> file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cp machineset-azure.yaml machineset-azure-gpu.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the following fields in <codeph>machineset-azure-gpu.yaml</codeph>:
+</cmd>
+        <info>
+          <ul>
+            <li>Change <codeph>.metadata.name</codeph> to a name containing <codeph>gpu</codeph>.</li>
+            <li>Change <codeph>.spec.selector.matchLabels["machine.openshift.io/cluster-api-machineset"]</codeph> to match the new .metadata.name.</li>
+            <li>Change <codeph>.spec.template.metadata.labels["machine.openshift.io/cluster-api-machineset"]</codeph> to match the new <codeph>.metadata.name</codeph>.</li>
+            <li>Change <codeph>.spec.template.spec.providerSpec.value.vmSize</codeph> to <codeph>Standard_NC4as_T4_v3</codeph>.
+<p><b>Example <codeph>machineset-azure-gpu.yaml</codeph> file</b></p><codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+metadata:
+  annotations:
+    machine.openshift.io/GPU: "1"
+    machine.openshift.io/memoryMb: "28672"
+    machine.openshift.io/vCPU: "4"
+  creationTimestamp: "2023-02-06T20:27:12Z"
+  generation: 1
+  labels:
+    machine.openshift.io/cluster-api-cluster: myclustername
+    machine.openshift.io/cluster-api-machine-role: worker
+    machine.openshift.io/cluster-api-machine-type: worker
+  name: myclustername-nc4ast4-gpu-worker-centralus1
+  namespace: openshift-machine-api
+  resourceVersion: "166285"
+  uid: 4eedce7f-6a57-4abe-b529-031140f02ffa
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      machine.openshift.io/cluster-api-cluster: myclustername
+      machine.openshift.io/cluster-api-machineset: myclustername-nc4ast4-gpu-worker-centralus1
+  template:
+    metadata:
+      labels:
+        machine.openshift.io/cluster-api-cluster: myclustername
+        machine.openshift.io/cluster-api-machine-role: worker
+        machine.openshift.io/cluster-api-machine-type: worker
+        machine.openshift.io/cluster-api-machineset: myclustername-nc4ast4-gpu-worker-centralus1
+    spec:
+      lifecycleHooks: {}
+      metadata: {}
+      providerSpec:
+        value:
+          acceleratedNetworking: true
+          apiVersion: machine.openshift.io/v1beta1
+          credentialsSecret:
+            name: azure-cloud-credentials
+            namespace: openshift-machine-api
+          diagnostics: {}
+          image:
+            offer: ""
+            publisher: ""
+            resourceID: /resourceGroups/myclustername-rg/providers/Microsoft.Compute/galleries/gallery_myclustername_n6n4r/images/myclustername-gen2/versions/latest
+            sku: ""
+            version: ""
+          kind: AzureMachineProviderSpec
+          location: centralus
+          managedIdentity: myclustername-identity
+          metadata:
+            creationTimestamp: null
+          networkResourceGroup: myclustername-rg
+          osDisk:
+            diskSettings: {}
+            diskSizeGB: 128
+            managedDisk:
+              storageAccountType: Premium_LRS
+            osType: Linux
+          publicIP: false
+          publicLoadBalancer: myclustername
+          resourceGroup: myclustername-rg
+          spotVMOptions: {}
+          subnet: myclustername-worker-subnet
+          userDataSecret:
+            name: worker-user-data
+          vmSize: Standard_NC4as_T4_v3
+          vnet: myclustername-vnet
+          zone: "1"
+status:
+  availableReplicas: 1
+  fullyLabeledReplicas: 1
+  observedGeneration: 1
+  readyReplicas: 1
+  replicas: 1</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>To verify your changes, perform a <codeph>diff</codeph> of the original compute definition and the new GPU-enabled node definition by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ diff machineset-azure.yaml machineset-azure-gpu.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">14c14
+&lt;   name: myclustername-worker-centralus1
+---
+&gt;   name: myclustername-nc4ast4-gpu-worker-centralus1
+23c23
+&lt;       machine.openshift.io/cluster-api-machineset: myclustername-worker-centralus1
+---
+&gt;       machine.openshift.io/cluster-api-machineset: myclustername-nc4ast4-gpu-worker-centralus1
+30c30
+&lt;         machine.openshift.io/cluster-api-machineset: myclustername-worker-centralus1
+---
+&gt;         machine.openshift.io/cluster-api-machineset: myclustername-nc4ast4-gpu-worker-centralus1
+67c67
+&lt;           vmSize: Standard_D4s_v3
+---
+&gt;           vmSize: Standard_NC4as_T4_v3</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the GPU-enabled compute machine set from the definition file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f machineset-azure-gpu.yaml</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">machineset.machine.openshift.io/myclustername-nc4ast4-gpu-worker-centralus1 created</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the machines and machine sets that exist in the <codeph>openshift-machine-api</codeph> namespace by running the following command. Each compute machine set is associated with a different availability zone within the Microsoft Azure region. The installation program automatically load balances compute machines across availability zones.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machineset -n openshift-machine-api</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                               DESIRED   CURRENT   READY   AVAILABLE   AGE
+clustername-n6n4r-nc4ast4-gpu-worker-centralus1    1         1         1       1           122m
+clustername-n6n4r-worker-centralus1                1         1         1       1           8h
+clustername-n6n4r-worker-centralus2                1         1         1       1           8h
+clustername-n6n4r-worker-centralus3                1         1         1       1           8h</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the machines that exist in the <codeph>openshift-machine-api</codeph> namespace by running the following command. You can only configure one compute machine per set, although you can scale a compute machine set to add a node in a particular region and zone.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machines -n openshift-machine-api</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                                PHASE     TYPE                   REGION      ZONE   AGE
+myclustername-master-0                              Running   Standard_D8s_v3        centralus   2      6h40m
+myclustername-master-1                              Running   Standard_D8s_v3        centralus   1      6h40m
+myclustername-master-2                              Running   Standard_D8s_v3        centralus   3      6h40m
+myclustername-nc4ast4-gpu-worker-centralus1-w9bqn   Running      centralus   1      21m
+myclustername-worker-centralus1-rbh6b               Running   Standard_D4s_v3        centralus   1      6h38m
+myclustername-worker-centralus2-dbz7w               Running   Standard_D4s_v3        centralus   2      6h38m
+myclustername-worker-centralus3-p9b8c               Running   Standard_D4s_v3        centralus   3      6h38m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the existing nodes, machines, and machine sets by running the following command. Note that each node is an instance of a machine definition with a specific Azure region and OpenShift Container Platform role.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                                STATUS   ROLES                  AGE     VERSION
+myclustername-master-0                              Ready    control-plane,master   6h39m   v1.36.3
+myclustername-master-1                              Ready    control-plane,master   6h41m   v1.36.3
+myclustername-master-2                              Ready    control-plane,master   6h39m   v1.36.3
+myclustername-nc4ast4-gpu-worker-centralus1-w9bqn   Ready    worker                 14m     v1.36.3
+myclustername-worker-centralus1-rbh6b               Ready    worker                 6h29m   v1.36.3
+myclustername-worker-centralus2-dbz7w               Ready    worker                 6h29m   v1.36.3
+myclustername-worker-centralus3-p9b8c               Ready    worker                 6h31m   v1.36.3</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the list of compute machine sets:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machineset -n openshift-machine-api</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                   DESIRED   CURRENT   READY   AVAILABLE   AGE
+myclustername-worker-centralus1        1         1         1       1           8h
+myclustername-worker-centralus2        1         1         1       1           8h
+myclustername-worker-centralus3        1         1         1       1           8h</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the GPU-enabled compute machine set from the definition file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f machineset-azure-gpu.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the list of compute machine sets:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">oc get machineset -n openshift-machine-api</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                          DESIRED   CURRENT   READY   AVAILABLE   AGE
+myclustername-nc4ast4-gpu-worker-centralus1   1         1         1       1           121m
+myclustername-worker-centralus1               1         1         1       1           8h
+myclustername-worker-centralus2               1         1         1       1           8h
+myclustername-worker-centralus3               1         1         1       1           8h</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>View the machine set you created by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machineset -n openshift-machine-api | grep gpu</codeblock><p>The MachineSet replica count is set to <codeph>1</codeph> so a new <codeph>Machine</codeph> object is created automatically.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">myclustername-nc4ast4-gpu-worker-centralus1   1         1         1       1           121m</codeblock></li>
+        <li>View the <codeph>Machine</codeph> object that the machine set created by running the following command:
+<codeblock outputclass="language-terminal">$ oc -n openshift-machine-api get machines | grep gpu</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">myclustername-nc4ast4-gpu-worker-centralus1-w9bqn   Running   Standard_NC4as_T4_v3   centralus   1      21m</codeblock></li>
+      </ol>
+      <note type="note">
+        <p>There is no need to specify a namespace for the node. The node definition is cluster scoped.</p>
+      </note>
+    </result>
+  </taskbody>
+</task>

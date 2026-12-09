@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="structured-auth-config-cel-claim-mapping">
+  <title>Configure CEL expressions for username and groups claim mapping</title>
+  <shortdesc>You can use Common Expression Language (CEL) expressions to construct usernames and groups from JWT token claims. This provides flexible claim mapping, including fallback logic when specific claims are not present.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have configured an external OIDC identity provider for direct authentication.</li>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have access to a long-lived authentication method, such as a certificate-based kubeconfig file.</li>
+        <li>You are familiar with CEL expression syntax.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a YAML file named <codeph>authentication-cel-mapping.yaml</codeph> with your CEL expression configuration:
+</cmd>
+        <info>
+          <note type="important">
+            <p>When using <codeph>expression</codeph>, do not set the <codeph>claim</codeph> field. You must use either <codeph>claim</codeph> or <codeph>expression</codeph>, but not both. Setting both will result in a validation error. Additionally, when using <codeph>expression</codeph>, do not set <codeph>prefixPolicy</codeph> to <codeph>Prefix</codeph>. Prefix policies are only compatible with <codeph>claim</codeph>-based mappings.</p>
+          </note>
+          <note type="note">
+            <p>When using the <codeph>email</codeph> claim in CEL expressions, you must also validate <codeph>email_verified</codeph> to ensure the email address has been verified by the identity provider.</p>
+          </note>
+          <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: Authentication
+metadata:
+  name: cluster
+spec:
+  type: OIDC
+  oidcProviders:
+  - name: my-oidc-provider
+    issuer:
+      issuerURL: https://idp.example.com
+      audiences:
+      - my-audience
+    claimMappings:
+      username:
+        expression: 'claims.?upn.orValue(claims.?oid.orValue(claims.sub))'
+      groups:
+        expression: 'claims.?groups.orValue([])'
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>username.expression</codeph>
+              </dt>
+              <dd>Specifies the fallback logic for username: <codeph>upn</codeph> if present, else <codeph>oid</codeph>, else <codeph>sub</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>groups.expression</codeph>
+              </dt>
+              <dd>
+                <p>Specifies that the <codeph>groups</codeph> claim is used if present, else an empty array.</p>
+                <note type="note">
+                  <p>Replace the placeholder values (<codeph>my-oidc-provider</codeph>, <codeph><xref format="html" href="https://idp.example.com" scope="external">https://idp.example.com</xref></codeph>, <codeph>my-audience</codeph>) with your actual OIDC provider configuration.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f authentication-cel-mapping.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the authentication configuration is applied successfully:
+<codeblock outputclass="language-terminal">$ oc get authentication.config.openshift.io/cluster -o yaml</codeblock></li>
+        <li>Authenticate with a user account and verify the username is constructed correctly:
+<codeblock outputclass="language-terminal">$ oc whoami</codeblock></li>
+        <li>Monitor the cluster authentication Operator status:
+<codeblock outputclass="language-terminal">$ oc get clusteroperator authentication</codeblock><p>The Operator should report <codeph>Available=True</codeph> and <codeph>Degraded=False</codeph>.</p></li>
+      </ul>
+      <note type="note">
+        <p>CEL expressions have access to standard CEL string functions (<codeph>lowerAscii()</codeph>, <codeph>upperAscii()</codeph>, <codeph>contains()</codeph>, <codeph>startsWith()</codeph>, <codeph>endsWith()</codeph>, <codeph>matches()</codeph>, <codeph>split()</codeph>), operators (<codeph>+</codeph>, <codeph>?</codeph>, <codeph>has()</codeph>, ternary <codeph>? :</codeph>), and the <codeph>orValue()</codeph> method for optional chaining. See the CEL specification link in Additional resources for the complete function reference.</p>
+      </note>
+      <p>You can use the following CEL expression patterns for claim mapping:</p>
+      <dl>
+        <dlentry>
+          <dt>Use the optional chaining Operator <codeph>?</codeph> to safely access claims that might not exist</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">username:
+  expression: 'claims.email_verified ? claims.email : claims.sub'</codeblock>
+            <p>Uses <codeph>email</codeph> if verified, otherwise <codeph>sub</codeph>. When using the <codeph>email</codeph> claim, you must also check <codeph>email_verified</codeph>.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Concatenate multiple claims</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">username:
+  expression: 'claims.givenname + "." + claims.surname'</codeblock>
+            <p>Combines given name and surname claims.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Transform claim values</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">username:
+  expression: 'claims.email.lowerAscii()'</codeblock>
+            <p>Converts email to lowercase.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Conditional logic for different user types</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">username:
+  expression: 'has(claims.upn) ? claims.upn : claims.oid'</codeblock>
+            <p>Uses <codeph>upn</codeph> for regular users, <codeph>oid</codeph> for service principals.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Extract domain from email</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">groups:
+  expression: 'claims.?email.orValue("").split("@").size() &gt; 1 ? [claims.email.split("@")[1]] : []'</codeblock>
+            <p>Safely extracts domain from email address for group assignment, returning an empty array if email is missing or malformed.</p>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Combine group sources</dt>
+          <dd>
+            <codeblock outputclass="language-yaml">groups:
+  expression: 'claims.?groups.orValue([]) + claims.?roles.orValue([])'</codeblock>
+            <p>Combines <codeph>groups</codeph> and <codeph>roles</codeph> claims.</p>
+          </dd>
+        </dlentry>
+      </dl>
+    </result>
+  </taskbody>
+</task>

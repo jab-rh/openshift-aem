@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="deployments-ab-one-service-multi-dc">
+  <title>Create multiple Deployment objects that use one service</title>
+  <shortdesc>To serve multiple application versions through a single service in OpenShift Container Platform, you can create multiple <codeph>Deployment</codeph> objects that share a common label selector.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Expose one service for those pods so you can scale or update each shard independently while users reach them through the same route.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a new application, adding a label <codeph>ab-example=true</codeph> that will be common to all shards:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-app openshift/deployment-example --name=ab-example-a --as-deployment-config=true --labels=ab-example=true --env=SUBTITLE\=shardA</codeblock>
+          <codeblock outputclass="language-terminal">$ oc delete svc/ab-example-a</codeblock>
+          <p>The application is deployed and a service is created. This is the first shard.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Make the application available via a route, or use the service IP directly:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc expose deployment ab-example-a --name=ab-example --selector=ab-example\=true</codeblock>
+          <codeblock outputclass="language-terminal">$ oc expose service ab-example</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Browse to the application at <codeph>ab-example-&lt;project_name&gt;.&lt;router_domain&gt;</codeph> to verify you see the <codeph>v1</codeph> image.</cmd>
+      </step>
+      <step>
+        <cmd>Create a second shard based on the same source image and label as the first shard, but with a different tagged version and unique environment variables:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-app openshift/deployment-example:v2 \
+    --name=ab-example-b --labels=ab-example=true \
+    SUBTITLE="shard B" COLOR="red" --as-deployment-config=true</codeblock>
+          <codeblock outputclass="language-terminal">$ oc delete svc/ab-example-b</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>At this point, both sets of pods are being served under the route. However, because both browsers (by leaving a connection open) and the router (by default, through a cookie) attempt to preserve your connection to a back-end server, you might not see both shards being returned to you.
+</cmd>
+        <info>
+          <p>To force your browser to one or the other shard:</p>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Use the <codeph>oc scale</codeph> command to reduce replicas of <codeph>ab-example-a</codeph> to <codeph>0</codeph>.
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc scale dc/ab-example-a --replicas=0</codeblock>
+              <p>Refresh your browser to show <codeph>v2</codeph> and <codeph>shard B</codeph> (in red).</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Scale <codeph>ab-example-a</codeph> to <codeph>1</codeph> replica and <codeph>ab-example-b</codeph> to <codeph>0</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc scale dc/ab-example-a --replicas=1; oc scale dc/ab-example-b --replicas=0</codeblock>
+              <p>Refresh your browser to show <codeph>v1</codeph> and <codeph>shard A</codeph> (in blue).</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If you trigger a deployment on either shard, only the pods in that shard are affected. You can trigger a deployment by changing the <codeph>SUBTITLE</codeph> environment variable in either <codeph>Deployment</codeph> object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit dc/ab-example-a</codeblock>
+          <p>or</p>
+          <codeblock outputclass="language-terminal">$ oc edit dc/ab-example-b</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

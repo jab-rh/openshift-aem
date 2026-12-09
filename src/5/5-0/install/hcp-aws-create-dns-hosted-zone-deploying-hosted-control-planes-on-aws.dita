@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-aws-create-dns-hosted-zone_deploying-hosted-control-planes-on-aws">
+  <title>Creating the public DNS hosted zone</title>
+  <shortdesc>You can create the public DNS hosted zone to use as the external DNS domain filter. The External DNS Operator uses the public DNS hosted zone to create your public hosted cluster.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>In the AWS Route 53 management console, click <b>Create hosted zone</b>.</cmd>
+      </step>
+      <step>
+        <cmd>On the <b>Hosted zone configuration</b> page, type a domain name, verify that <b>Public hosted zone</b> is selected as the type, and click <b>Create hosted zone</b>.</cmd>
+      </step>
+      <step>
+        <cmd>After the zone is created, on the <b>Records</b> tab, note the values in the <b>Value/Route traffic to</b> column.</cmd>
+      </step>
+      <step>
+        <cmd>In the main domain, create an NS record to redirect the DNS requests to the delegated zone. In the <b>Value</b> field, enter the values that you noted in the previous step.</cmd>
+      </step>
+      <step>
+        <cmd>Click <b>Create records</b>.</cmd>
+      </step>
+      <step>
+        <cmd>Verify that the DNS hosted zone is working by creating a test entry in the new subzone and testing it with a <codeph>dig</codeph> command, such as in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ dig +short test.user-dest-public.aws.kerberos.com</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">192.168.1.1</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To create a hosted cluster that sets the hostname for the <codeph>LoadBalancer</codeph> and <codeph>Route</codeph> services, enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ hcp create cluster aws --name=&lt;hosted_cluster_name&gt; \
+  --endpoint-access=PublicAndPrivate \
+  --external-dns-domain=&lt;public_hosted_zone&gt; ...</codeblock>
+          <p>Replace <codeph>&lt;public_hosted_zone&gt;</codeph> with the public hosted zone that you created.</p>
+          <p>
+            <b>Example <codeph>services</codeph> block for the hosted cluster</b>
+          </p>
+          <codeblock outputclass="language-yaml">  platform:
+    aws:
+      endpointAccess: PublicAndPrivate
+...
+  services:
+  - service: APIServer
+    servicePublishingStrategy:
+      route:
+        hostname: api-example.service-provider-domain.com
+      type: Route
+  - service: OAuthServer
+    servicePublishingStrategy:
+      route:
+        hostname: oauth-example.service-provider-domain.com
+      type: Route
+  - service: Konnectivity
+    servicePublishingStrategy:
+      type: Route
+  - service: Ignition
+    servicePublishingStrategy:
+      type: Route</codeblock>
+          <p>The Control Plane Operator creates the <codeph>Services</codeph> and <codeph>Routes</codeph> resources and annotates them with the <codeph>external-dns.alpha.kubernetes.io/hostname</codeph> annotation. For <codeph>Services</codeph> and <codeph>Routes</codeph>, the Control Plane Operator uses a value of the <codeph>hostname</codeph> parameter in the <codeph>servicePublishingStrategy</codeph> field for the service endpoints. To create the DNS records, you can use a mechanism, such as the <codeph>external-dns</codeph> deployment.</p>
+          <p>You can configure service-level DNS indirection for public services only. You cannot set <codeph>hostname</codeph> for private services because they use the <codeph>hypershift.local</codeph> private zone.</p>
+          <p>The following table shows when it is valid to set <codeph>hostname</codeph> for a service and endpoint combinations:</p>
+          <table>
+            <title>Service and endpoint combinations to set <codeph>hostname</codeph></title>
+            <tgroup cols="4">
+              <colspec colname="col_1" colwidth="57.1428*"/>
+              <colspec colname="col_2" colwidth="14.2857*"/>
+              <colspec colname="col_3" colwidth="14.2857*"/>
+              <colspec colname="col_4" colwidth="14.2858*"/>
+              <thead>
+                <row>
+                  <entry>Service</entry>
+                  <entry>Public</entry>
+                  <entry>PublicAndPrivate</entry>
+                  <entry>Private</entry>
+                </row>
+              </thead>
+              <tbody>
+                <row>
+                  <entry>
+                    <p>
+                      <codeph>APIServer</codeph>
+                    </p>
+                  </entry>
+                  <entry>
+                    <p>Y</p>
+                  </entry>
+                  <entry>
+                    <p>Y</p>
+                  </entry>
+                  <entry>
+                    <p>N</p>
+                  </entry>
+                </row>
+                <row>
+                  <entry>
+                    <p>
+                      <codeph>OAuthServer</codeph>
+                    </p>
+                  </entry>
+                  <entry>
+                    <p>Y</p>
+                  </entry>
+                  <entry>
+                    <p>Y</p>
+                  </entry>
+                  <entry>
+                    <p>N</p>
+                  </entry>
+                </row>
+                <row>
+                  <entry>
+                    <p>
+                      <codeph>Konnectivity</codeph>
+                    </p>
+                  </entry>
+                  <entry>
+                    <p>Y</p>
+                  </entry>
+                  <entry>
+                    <p>N</p>
+                  </entry>
+                  <entry>
+                    <p>N</p>
+                  </entry>
+                </row>
+                <row>
+                  <entry>
+                    <p>
+                      <codeph>Ignition</codeph>
+                    </p>
+                  </entry>
+                  <entry>
+                    <p>Y</p>
+                  </entry>
+                  <entry>
+                    <p>N</p>
+                  </entry>
+                  <entry>
+                    <p>N</p>
+                  </entry>
+                </row>
+              </tbody>
+            </tgroup>
+          </table>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

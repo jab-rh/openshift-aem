@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hosted-clusters-openstack-prepare-etcd">
+  <title>Preparing the management cluster for etcd local storage</title>
+  <shortdesc>In a hosted control planes deployment on Red Hat OpenStack Platform (RHOSP), you can improve etcd performance by using local ephemeral storage that is provisioned with the TopoLVM CSI driver instead of relying on the default Cinder-based Persistent Volume Claims (PVCs).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to a management cluster with HyperShift installed.</li>
+        <li>You can create and manage RHOSP flavors and machine sets.</li>
+        <li>You have the <codeph>oc</codeph> and <codeph>openstack</codeph> CLI tools installed and configured.</li>
+        <li>You are familiar with TopoLVM and Logical Volume Manager (LVM) storage concepts.</li>
+        <li>You installed the LVM Storage Operator on the management cluster. For more information, see "Installing LVM Storage
+by using the CLI" in the Storage section of the OpenShift Container Platform documentation.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a Nova flavor with an additional ephemeral disk by using the <codeph>openstack</codeph> CLI. For example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openstack flavor create \
+  --id auto \
+  --ram 8192 \
+  --disk 0 \
+  --ephemeral 100 \
+  --vcpus 4 \
+  --public \
+  hcp-etcd-ephemeral</codeblock>
+          <note type="note">
+            <p>Nova automatically attaches the ephemeral disk to the instance and formats it as <codeph>vfat</codeph> when a server is created with
+ that flavor.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a compute machine set that uses the new flavor. For more information, see "Creating a compute machine set
+on OpenStack" in the OpenShift Container Platform documentation.</cmd>
+      </step>
+      <step>
+        <cmd>Scale the machine set to meet your requirements. If clusters are deployed for high availability, a minimum of 3 workers must be deployed so the pods can be distributed accordingly.</cmd>
+      </step>
+      <step>
+        <cmd>Label the new worker nodes to identify them for etcd use. For example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label node &lt;node_name&gt; hypershift-capable=true</codeblock>
+          <p>This label is arbitrary; you can update it later.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>In a file called <codeph>lvmcluster.yaml</codeph>, create the following <codeph>LVMCluster</codeph> custom resource to the local storage
+configuration for etcd:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: lvm.topolvm.io/v1alpha1
+kind: LVMCluster
+metadata:
+  name: etcd-hcp
+  namespace: openshift-storage
+spec:
+  storage:
+    deviceClasses:
+    - name: etcd-class
+      default: true
+      nodeSelector:
+         nodeSelectorTerms:
+         - matchExpressions:
+           - key: hypershift-capable
+            operator: In
+            values:
+            - "true"
+      deviceSelector:
+        forceWipeDevicesAndDestroyAllData: true
+        paths:
+        - /dev/vdb</codeblock>
+          <p>In this example resource:</p>
+          <ul>
+            <li>The ephemeral disk location is <codeph>/dev/vdb</codeph>, which is the case in most situations. Verify that this location is true in your case, and note that symlinks are not supported.</li>
+            <li>The parameter <codeph>forceWipeDevicesAndDestroyAllData</codeph> is set to a <codeph>True</codeph> value because the default Nova ephemeral disk
+comes formatted in VFAT.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>LVMCluster</codeph> resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">oc apply -f lvmcluster.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the <codeph>LVMCluster</codeph> resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get lvmcluster -A</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAMESPACE           NAME    STATUS
+openshift-storage   etcd-hcp   Ready</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the <codeph>StorageClass</codeph> resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get storageclass</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                    PROVISIONER               RECLAIMPOLICY   VOLUMEBINDINGMODE     ALLOWVOLUMEEXPANSION   AGE
+lvms-etcd-class         topolvm.io                Delete          WaitForFirstConsumer  true                   23m
+standard-csi (default)  cinder.csi.openstack.org  Delete          WaitForFirstConsumer  true                   56m</codeblock>
+          <p>You can now deploy a hosted cluster with a performant etcd configuration. The deployment process is described in "Creating a hosted cluster on OpenStack".</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

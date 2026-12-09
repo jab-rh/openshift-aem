@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nw-multi-network-policy-ipv6-support">
+  <title>Support multi-network policies in IPv6 networks</title>
+  <shortdesc>The ICMPv6 Neighbor Discovery Protocol (NDP) is a set of messages and processes that enable devices to discover and maintain information about neighboring nodes. NDP is essential in IPv6 networks, facilitating the interaction between devices on the same link.</shortdesc>
+  <conbody>
+    <p>The Cluster Network Operator (CNO) deploys the <codeph>nftables</codeph> implementation of multi-network policy when the <codeph>useMultiNetworkPolicy</codeph> parameter is set to <codeph>true</codeph>.</p>
+    <p>To support multi-network policies in IPv6 networks, the Cluster Network Operator deploys the following predefined <codeph>nftables</codeph> rules in every pod affected by a multi-network policy. The CNO automatically creates and manages the following <codeph>ConfigMap</codeph>. You do not need to create this resource.</p>
+    <codeblock outputclass="language-yaml">kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: multi-networkpolicy-custom-rules
+  namespace: openshift-multus
+data:
+  custom-v6-rules.txt: |
+    # accept NDP
+    icmpv6 type nd-neighbor-solicit accept
+    icmpv6 type nd-neighbor-advert accept
+    # accept RA/RS
+    icmpv6 type nd-router-advert accept
+    icmpv6 type nd-router-solicit accept</codeblock>
+    <p>where:</p>
+    <dl>
+      <dlentry>
+        <dt>
+          <codeph>icmpv6 type nd-neighbor-solicit</codeph>
+        </dt>
+        <dd>This rule allows incoming ICMPv6 neighbor solicitation messages, which are part of the Neighbor Discovery Protocol (NDP). These messages help determine the link-layer addresses of neighboring nodes. In a multi-network setup, this allows other pods or the secondary interface gateway to resolve the pod’s MAC address. Without this, the pod becomes 'invisible' to its neighbors on the secondary network.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>icmpv6 type nd-neighbor-advert</codeph>
+        </dt>
+        <dd>This rule allows incoming ICMPv6 neighbor advertisement messages, which are part of NDP and provide information about the link-layer address of the sender. This ensures the pod can receive MAC address updates from other nodes.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>icmpv6 type nd-router-advert</codeph>
+        </dt>
+        <dd>This rule allows incoming ICMPv6 router advertisement messages, which provide configuration information to hosts. This allows the pod to receive its default gateway and routing prefix dynamically from the network infrastructure.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>icmpv6 type nd-router-solicit</codeph>
+        </dt>
+        <dd>This rule allows incoming ICMPv6 router solicitation messages. Hosts use these messages to request router configuration information. This ensures that when a pod’s interface comes online, it can immediately request network parameters rather than waiting for the next scheduled broadcast, reducing container startup latency.</dd>
+      </dlentry>
+    </dl>
+    <note type="note">
+      <p>You cannot edit the predefined rules.</p>
+    </note>
+    <p>The rules collectively enable essential ICMPv6 traffic for correct network functioning, including address resolution and router communication in an IPv6 environment. With these rules in place and a multi-network policy denying traffic, applications are not expected to experience connectivity issues.</p>
+  </conbody>
+</concept>

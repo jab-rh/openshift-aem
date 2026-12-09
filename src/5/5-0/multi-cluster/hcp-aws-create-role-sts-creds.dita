@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-aws-create-role-sts-creds">
+  <title>Creating an AWS IAM role and STS credentials</title>
+  <shortdesc>Before you create a hosted cluster on Amazon Web Services (AWS), you must create an AWS IAM role and STS credentials.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Get the Amazon Resource Name (ARN) of your user by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws sts get-caller-identity --query "Arn" --output text</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">arn:aws:iam::1234567890:user/&lt;aws_username&gt;</codeblock>
+          <p>Use this output as the value for the <codeph>&lt;arn&gt;</codeph> value in the next step.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a JSON file that contains the trust relationship configuration for your role. See the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-json">{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Principal": {
+                "AWS": "&lt;arn&gt;"
+            },
+            "Action": "sts:AssumeRole"
+        }
+    ]
+}</codeblock>
+          <p>Replace <codeph>&lt;arn&gt;</codeph> with the ARN of your user that you noted in the previous step.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the Identity and Access Management (IAM) role by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws iam create-role \
+  --role-name &lt;name&gt; \
+  --assume-role-policy-document file://&lt;file_name&gt;.json \
+  --query "Role.Arn"</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;name&gt;</codeph>
+                </dt>
+                <dd>Specifies the role name, for example, <codeph>hcp-cli-role</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;file_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name of the JSON file you created in the previous step.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">arn:aws:iam::820196288204:role/myrole</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a JSON file named <codeph>policy.json</codeph> that contains the following permission policies for your role:
+</cmd>
+        <info>
+          <codeblock outputclass="language-json">{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Sid": "EC2",
+            "Effect": "Allow",
+            "Action": [
+                "ec2:CreateDhcpOptions",
+                "ec2:DeleteSubnet",
+                "ec2:ReplaceRouteTableAssociation",
+                "ec2:DescribeAddresses",
+                "ec2:DescribeInstances",
+                "ec2:DeleteVpcEndpoints",
+                "ec2:CreateNatGateway",
+                "ec2:CreateVpc",
+                "ec2:DescribeDhcpOptions",
+                "ec2:AttachInternetGateway",
+                "ec2:DeleteVpcEndpointServiceConfigurations",
+                "ec2:DeleteRouteTable",
+                "ec2:AssociateRouteTable",
+                "ec2:DescribeInternetGateways",
+                "ec2:DescribeAvailabilityZones",
+                "ec2:CreateRoute",
+                "ec2:CreateInternetGateway",
+                "ec2:RevokeSecurityGroupEgress",
+                "ec2:ModifyVpcAttribute",
+                "ec2:DeleteInternetGateway",
+                "ec2:DescribeVpcEndpointConnections",
+                "ec2:RejectVpcEndpointConnections",
+                "ec2:DescribeRouteTables",
+                "ec2:ReleaseAddress",
+                "ec2:AssociateDhcpOptions",
+                "ec2:TerminateInstances",
+                "ec2:CreateTags",
+                "ec2:DeleteRoute",
+                "ec2:CreateRouteTable",
+                "ec2:DetachInternetGateway",
+                "ec2:DescribeVpcEndpointServiceConfigurations",
+                "ec2:DescribeNatGateways",
+                "ec2:DisassociateRouteTable",
+                "ec2:AllocateAddress",
+                "ec2:DescribeSecurityGroups",
+                "ec2:RevokeSecurityGroupIngress",
+                "ec2:CreateVpcEndpoint",
+                "ec2:DescribeVpcs",
+                "ec2:DeleteSecurityGroup",
+                "ec2:DeleteDhcpOptions",
+                "ec2:DeleteNatGateway",
+                "ec2:DescribeVpcEndpoints",
+                "ec2:DeleteVpc",
+                "ec2:CreateSubnet",
+                "ec2:DescribeSubnets"
+            ],
+            "Resource": "*"
+        },
+        {
+            "Sid": "ELB",
+            "Effect": "Allow",
+            "Action": [
+                "elasticloadbalancing:DeleteLoadBalancer",
+                "elasticloadbalancing:DescribeLoadBalancers",
+                "elasticloadbalancing:DescribeTargetGroups",
+                "elasticloadbalancing:DeleteTargetGroup"
+            ],
+            "Resource": "*"
+        },
+        {
+            "Sid": "IAMPassRole",
+            "Effect": "Allow",
+            "Action": "iam:PassRole",
+            "Resource": "arn:*:iam::*:role/*-worker-role",
+            "Condition": {
+                "ForAnyValue:StringEqualsIfExists": {
+                    "iam:PassedToService": "ec2.amazonaws.com"
+                }
+            }
+        },
+        {
+            "Sid": "IAM",
+            "Effect": "Allow",
+            "Action": [
+                "iam:CreateInstanceProfile",
+                "iam:DeleteInstanceProfile",
+                "iam:TagInstanceProfile",
+                "iam:GetRole",
+                "iam:UpdateAssumeRolePolicy",
+                "iam:GetInstanceProfile",
+                "iam:TagRole",
+                "iam:RemoveRoleFromInstanceProfile",
+                "iam:CreateRole",
+                "iam:DeleteRole",
+                "iam:PutRolePolicy",
+                "iam:AddRoleToInstanceProfile",
+                "iam:CreateOpenIDConnectProvider",
+                "iam:TagOpenIDConnectProvider",
+                "iam:ListOpenIDConnectProviders",
+                "iam:DeleteRolePolicy",
+                "iam:UpdateRole",
+                "iam:DeleteOpenIDConnectProvider",
+                "iam:GetRolePolicy",
+                "iam:ListAttachedRolePolicies",
+                "iam:ListRolePolicies",
+                "iam:DetachRolePolicy"
+            ],
+            "Resource": "*"
+        },
+        {
+            "Sid": "Route53",
+            "Effect": "Allow",
+            "Action": [
+                "route53:ListHostedZonesByVPC",
+                "route53:CreateHostedZone",
+                "route53:ListHostedZones",
+                "route53:ChangeResourceRecordSets",
+                "route53:ListResourceRecordSets",
+                "route53:DeleteHostedZone",
+                "route53:AssociateVPCWithHostedZone",
+                "route53:ListHostedZonesByName"
+            ],
+            "Resource": "*"
+        },
+        {
+            "Sid": "S3",
+            "Effect": "Allow",
+            "Action": [
+                "s3:ListAllMyBuckets",
+                "s3:ListBucket",
+                "s3:DeleteObject",
+                "s3:DeleteBucket"
+            ],
+            "Resource": "*"
+        }
+    ]
+}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Attach the <codeph>policy.json</codeph> file that contains the permissions policies for your role by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws iam put-role-policy \
+  --role-name &lt;role_name&gt; \
+  --policy-name &lt;policy_name&gt; \
+  --policy-document file://policy.json</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;role_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name of your role.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;policy_name&gt;</codeph>
+                </dt>
+                <dd>Specifies your policy name.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Retrieve STS credentials in a JSON file named <codeph>sts-creds.json</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws sts get-session-token --output json &gt; sts-creds.json</codeblock>
+          <p>
+            <b>Example <codeph>sts-creds.json</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-json">{
+    "Credentials": {
+        "AccessKeyId": "&lt;access_key_id",
+        "SecretAccessKey": "&lt;secret_access_key&gt;”,
+        "SessionToken": "&lt;session_token&gt;",
+        "Expiration": "&lt;time_stamp&gt;"
+    }
+}</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

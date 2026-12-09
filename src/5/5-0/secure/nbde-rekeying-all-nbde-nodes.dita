@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nbde-rekeying-all-nbde-nodes">
+  <title>Rekey all NBDE nodes</title>
+  <shortdesc>You can rekey all of the nodes on a remote cluster by using a <codeph>DaemonSet</codeph> object without incurring any downtime to the remote cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li><codeph>cluster-admin</codeph> access to all clusters with Network-Bound Disk Encryption (NBDE) nodes.</li>
+        <li>All Tang servers must be accessible to every NBDE node undergoing rekeying, even if the keys of a Tang server have not changed.</li>
+        <li>Obtain the Tang server URL and key thumbprint for every Tang server.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>If a node loses power during the rekeying, it is possible that it might become unbootable, and must be redeployed via Red Hat Advanced Cluster Management (RHACM) or a GitOps pipeline.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>DaemonSet</codeph> object based on the following template. This template sets up three redundant Tang servers, but can be easily adapted to other situations. Change the Tang server URLs and thumbprints in the <codeph>NEW_TANG_PIN</codeph> environment to suit your environment:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: tang-rekey
+  namespace: openshift-machine-config-operator
+spec:
+  selector:
+    matchLabels:
+      name: tang-rekey
+  template:
+    metadata:
+      labels:
+        name: tang-rekey
+    spec:
+      containers:
+      - name: tang-rekey
+        image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+        imagePullPolicy: IfNotPresent
+        command:
+        - "/sbin/chroot"
+        - "/host"
+        - "/bin/bash"
+        - "-ec"
+        args:
+        - |
+          rm -f /tmp/rekey-complete || true
+          echo "Current tang pin:"
+          clevis-luks-list -d $ROOT_DEV -s 1
+          echo "Applying new tang pin: $NEW_TANG_PIN"
+          clevis-luks-edit -f -d $ROOT_DEV -s 1 -c "$NEW_TANG_PIN"
+          echo "Pin applied successfully"
+          touch /tmp/rekey-complete
+          sleep infinity
+        readinessProbe:
+          exec:
+            command:
+            - cat
+            - /host/tmp/rekey-complete
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        env:
+        - name: ROOT_DEV
+          value: /dev/disk/by-partlabel/root
+        - name: NEW_TANG_PIN
+          value: &gt;-
+            {"t":1,"pins":{"tang":[
+              {"url":"http://tangserver01:7500","thp":"WOjQYkyK7DxY_T5pMncMO5w0f6E"},
+              {"url":"http://tangserver02:7500","thp":"I5Ynh2JefoAO3tNH9TgI4obIaXI"},
+              {"url":"http://tangserver03:7500","thp":"38qWZVeDKzCPG9pHLqKzs6k1ons"}
+            ]}}
+        volumeMounts:
+        - name: hostroot
+          mountPath: /host
+        securityContext:
+          privileged: true
+      volumes:
+      - name: hostroot
+        hostPath:
+          path: /
+      nodeSelector:
+        kubernetes.io/os: linux
+      priorityClassName: system-node-critical
+      restartPolicy: Always
+      serviceAccount: machine-config-daemon
+      serviceAccountName: machine-config-daemon</codeblock>
+          <p>In this case, even though you are rekeying <codeph>tangserver01</codeph>, you must specify not only the new thumbprint for <codeph>tangserver01</codeph>, but also the current thumbprints for all other Tang servers.  Failure to specify all thumbprints for a rekeying operation opens up the opportunity for a man-in-the-middle attack.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>To distribute the daemon set to every cluster that must be rekeyed, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f tang-rekey.yaml</codeblock>
+          <p>However, to run at scale, wrap the daemon set in an ACM policy. This ACM configuration must contain one policy to deploy the daemon set,
+a second policy to check that all the daemon set pods are READY, and a placement rule to apply it to the appropriate set of clusters.</p>
+          <note type="note">
+            <p>After validating that the daemon set has successfully rekeyed all servers, delete the daemon set. If you do not delete the daemon set, it must be deleted before the next rekeying operation.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>After you distribute the daemon set, monitor the daemon sets to ensure that the rekeying has completed successfully. The script in the example daemon set terminates with an error if the rekeying failed, and remains in the <codeph>CURRENT</codeph> state if successful. There is also a readiness probe that marks the pod as <codeph>READY</codeph> when the rekeying has completed successfully.</p>
+      <ul>
+        <li>This is an example of the output listing for the daemon set before the rekeying has completed:
+<codeblock outputclass="language-terminal">$ oc get -n openshift-machine-config-operator ds tang-rekey</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME         DESIRED   CURRENT   READY   UP-TO-DATE   AVAILABLE   NODE SELECTOR            AGE
+tang-rekey   1         1         0       1            0           kubernetes.io/os=linux   11s</codeblock></li>
+        <li>This is an example of the output listing for the daemon set after the rekeying has completed successfully:
+<codeblock outputclass="language-terminal">$ oc get -n openshift-machine-config-operator ds tang-rekey</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME         DESIRED   CURRENT   READY   UP-TO-DATE   AVAILABLE   NODE SELECTOR            AGE
+tang-rekey   1         1         1       1            1           kubernetes.io/os=linux   13h</codeblock></li>
+      </ul>
+      <p>Rekeying usually takes a few minutes to complete.</p>
+      <note type="note">
+        <p>If you use ACM policies to distribute the daemon sets to multiple clusters, you must include a compliance policy that checks every daemon set’s READY count is equal to the DESIRED count. In this way, compliance to such a policy demonstrates that all daemon set pods are READY and the rekeying has completed successfully. You could also use an ACM search to query all of the daemon sets' states.</p>
+      </note>
+    </result>
+  </taskbody>
+</task>

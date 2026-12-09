@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="restore-hosted-cluster-virt">
+  <title>Restoring a hosted cluster on OpenShift Virtualization</title>
+  <shortdesc>After you back up a hosted cluster on OpenShift Virtualization, you can restore the backup.</shortdesc>
+  <taskbody>
+    <context>
+      <note type="note">
+        <p>The restore process can be completed only on the same management cluster where you created the backup.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Ensure that no pods or persistent volume claims (PVCs) are running in the <codeph>HostedControlPlane</codeph> namespace.</cmd>
+      </step>
+      <step>
+        <cmd>Delete the following objects from the management cluster:
+</cmd>
+        <info>
+          <ul>
+            <li>
+              <codeph>HostedCluster</codeph>
+            </li>
+            <li>
+              <codeph>NodePool</codeph>
+            </li>
+            <li>PVCs</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a restoration manifest YAML file that is similar to the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Restore
+metadata:
+  name: hc-clusters-hosted-restore
+  namespace: openshift-adp
+spec:
+  backupName: hc-clusters-hosted-backup
+  restorePVs: true
+  existingResourcePolicy: update
+  excludedResources:
+  - nodes
+  - events
+  - events.events.k8s.io
+  - backups.velero.io
+  - restores.velero.io
+  - resticrepositories.velero.io</codeblock>
+          <ul>
+            <li><codeph>spec.restorePVs</codeph> starts the recovery of pods with the included persistent volumes.</li>
+            <li><codeph>spec.existingResourcePolicy: update</codeph> ensures that any existing objects are overwritten with backup content. This action can cause issues with objects that contain immutable fields, which is why you deleted the <codeph>HostedCluster</codeph>, node pools, and PVCs. If you do not set this policy, the Velero engine skips the restoration of objects that already exist.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the changes to the YAML file by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;restore_resource_file_name&gt;.yaml</codeblock>
+          <p>Replace <codeph>&lt;restore_resource_file_name&gt;</codeph> with the name of your file.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the restore process by checking the restore status field and the Velero logs.
+</cmd>
+        <info>
+          <ul>
+            <li>To check the restore status field, enter the following command:
+<codeblock outputclass="language-terminal">$ watch "oc get restores.velero.io -n openshift-adp &lt;backup_file_name&gt; -o jsonpath='{.status}' | jq"</codeblock></li>
+            <li>To check the Velero logs, enter the following command:
+<codeblock outputclass="language-terminal">$ oc logs -n openshift-adp -ldeploy=velero -f</codeblock></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>When the <codeph>status.phase</codeph> field is <codeph>Completed</codeph>, the restore process is considered complete.</li>
+      </ul>
+    </result>
+    <postreq>
+      <ul>
+        <li>After some time, the KubeVirt VMs are created and join the hosted cluster as compute nodes. Make sure that the hosted cluster workloads are running again as expected.</li>
+      </ul>
+    </postreq>
+  </taskbody>
+</task>

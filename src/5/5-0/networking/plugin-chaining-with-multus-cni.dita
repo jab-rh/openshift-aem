@@ -1,0 +1,236 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-plugin-chaining-with-multus-cni">
+  <title>Configure plugin chaining with the route-override CNI plugin</title>
+  <shortdesc>Plugin chaining allows you to configure multiple CNI plugins to be applied sequentially to the same network interface, where each plugin in the chain processes the interface in order.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>An account with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>When you define a <codeph>NetworkAttachmentDefinition</codeph> (NAD) with a <codeph>plugins</codeph> array, the first plugin can create the interface, and a second plugin can modify its routing configuration.</p>
+      <p>The <codeph>route-override</codeph> CNI plugin is commonly used as the second plugin in a chain to modify the routing configuration of an interface created by the first plugin. It supports the following operations:</p>
+      <ul>
+        <li><codeph>addroutes:</codeph> Add static routes to direct traffic for specific destination networks through the interface.</li>
+        <li><codeph>delroutes:</codeph> Remove specific routes from the interface.</li>
+        <li><codeph>flushroutes:</codeph> Remove all routes from the interface.</li>
+        <li><codeph>flushgateway:</codeph> Remove the default gateway route from the interface.</li>
+      </ul>
+      <p>The following example demonstrates plugin chaining by configuring a pod with two additional network interfaces, each on a separate VLAN with custom routing:</p>
+      <ul>
+        <li><codeph>eth1</codeph> on the <codeph>192.168.100.0/24</codeph> network (VLAN 100), with a static route directing <codeph>10.0.0.0/8</codeph> traffic through this interface.</li>
+        <li><codeph>eth2</codeph> on the <codeph>192.168.200.0/24</codeph> network (VLAN 200), with a static route directing <codeph>172.16.0.0/12</codeph> traffic through this interface.</li>
+      </ul>
+      <p>Each interface uses a chain of two plugins: <codeph>macvlan</codeph> to create the interface on a VLAN, and <codeph>route-override</codeph> to add static routes that direct specific traffic through that interface.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a namespace for the example by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create namespace chain-example</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the first NetworkAttachmentDefinition (NAD) with a chained plugin configuration.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file, such as <codeph>management.yaml</codeph>, to define a NAD that configures a new interface, <codeph>eth1</codeph>, on VLAN 100 with the following configuration:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: management-net
+  namespace: chain-example
+spec:
+  config: '{
+    "cniVersion": "1.0.0",
+    "name": "management-net",
+    "plugins": [
+      {
+        "type": "macvlan",
+        "master": "br-ex",
+        "vlan": 100,
+        "mode": "bridge",
+        "ipam": {
+          "type": "static",
+          "addresses": [
+            {
+              "address": "192.168.100.10/24",
+              "gateway": "192.168.100.1"
+            }
+          ]
+        }
+      },
+      {
+        "type": "route-override",
+        "addroutes": [
+          {
+            "dst": "10.0.0.0/8",
+            "gw": "192.168.100.1"
+          }
+        ]
+      }
+    ]
+  }'</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the NAD by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f management.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the second NAD with a chained plugin configuration.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file, such as <codeph>sip.yaml</codeph>, to define a NAD that configures a new interface, <codeph>eth2</codeph>, on VLAN 200 with the following configuration:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: sip-net
+  namespace: chain-example
+spec:
+  config: '{
+    "cniVersion": "1.0.0",
+    "name": "sip-net",
+    "plugins": [
+      {
+        "type": "macvlan",
+        "master": "br-ex",
+        "vlan": 200,
+        "mode": "bridge",
+        "ipam": {
+          "type": "static",
+          "addresses": [
+            {
+              "address": "192.168.200.10/24",
+              "gateway": "192.168.200.1"
+            }
+          ]
+        }
+      },
+      {
+        "type": "route-override",
+        "addroutes": [
+          {
+            "dst": "172.16.0.0/12",
+            "gw": "192.168.200.1"
+          }
+        ]
+      }
+    ]
+  }'</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the NAD by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f sip.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Attach the <codeph>NetworkAttachmentDefinition</codeph> resources to a pod by creating a pod definition file, such as <codeph>pod.yaml</codeph>, with the following configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: chain-test-pod
+  namespace: chain-example
+  labels:
+    app: chain-test
+  annotations:
+    k8s.v1.cni.cncf.io/networks: '[
+      { "name": "management-net", "interface": "eth1" },
+      { "name": "sip-net", "interface": "eth2" }
+    ]'
+spec:
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: test-container
+    image: registry.access.redhat.com/ubi9/ubi:latest
+    command: ["sleep", "infinity"]
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the pod by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f pod.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the pod is running with the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc wait --for=condition=Ready pod/chain-test-pod -n chain-example --timeout=120s</codeblock>
+          <p>Example output:</p>
+          <codeblock outputclass="language-terminal">pod/chain-test-pod condition met</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Run the following command to list all network interfaces and their assigned IP addresses inside the pod. This verifies that the pod has the additional interfaces configured by plugin chaining:
+<codeblock outputclass="language-terminal">$ oc exec chain-test-pod -n chain-example -- ip a</codeblock><p>Example output:</p><codeblock outputclass="language-terminal">1: lo: &lt;LOOPBACK,UP,LOWER_UP&gt; mtu 65536 qdisc noqueue state UNKNOWN qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+    inet6 ::1/128 scope host
+       valid_lft forever preferred_lft forever
+2: eth0@if31: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 8901 qdisc noqueue state UP
+    link/ether 0a:58:0a:83:02:19 brd ff:ff:ff:ff:ff:ff link-netnsid 0
+    inet 10.131.2.25/23 brd 10.131.3.255 scope global eth0
+       valid_lft forever preferred_lft forever
+    inet6 fe80::858:aff:fe83:219/64 scope link
+       valid_lft forever preferred_lft forever
+3: eth1@if5: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 9001 qdisc noqueue state UP qlen 1000
+    link/ether aa:25:73:ff:a7:00 brd ff:ff:ff:ff:ff:ff link-netnsid 0
+    inet 192.168.100.10/24 brd 192.168.100.255 scope global eth1
+       valid_lft forever preferred_lft forever
+    inet6 fe80::a825:73ff:feff:a700/64 scope link
+       valid_lft forever preferred_lft forever
+4: eth2@if5: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 9001 qdisc noqueue state UP qlen 1000
+    link/ether aa:a4:6c:4e:e8:97 brd ff:ff:ff:ff:ff:ff link-netnsid 0
+    inet 192.168.200.10/24 brd 192.168.200.255 scope global eth2
+       valid_lft forever preferred_lft forever
+    inet6 fe80::a8a4:6cff:fe4e:e897/64 scope link
+       valid_lft forever preferred_lft forever</codeblock><p>This output shows the pod has three network interfaces:</p><ul><li><codeph>eth0:</codeph> The default interface, connected to the cluster network.</li><li><codeph>eth1:</codeph> The first additional interface from <codeph>management-net</codeph>, with IP <codeph>192.168.100.10</codeph>.</li><li><codeph>eth2:</codeph> The second additional interface from <codeph>sip-net</codeph>, with IP <codeph>192.168.200.10</codeph>.</li></ul></li>
+        <li>Run the following command to verify that the <codeph>route-override</codeph> plugin added the expected static routes:
+<codeblock outputclass="language-terminal">$ oc exec chain-test-pod -n chain-example -- ip route</codeblock><p>Example output:</p><codeblock outputclass="language-terminal">default via 10.132.0.1 dev eth0
+10.0.0.0/8 via 192.168.100.1 dev eth1
+10.132.0.0/23 dev eth0 proto kernel scope link src 10.132.1.97
+10.132.0.0/14 via 10.132.0.1 dev eth0
+100.64.0.0/16 via 10.132.0.1 dev eth0
+169.254.0.5 via 10.132.0.1 dev eth0
+172.16.0.0/12 via 192.168.200.1 dev eth2
+172.30.0.0/16 via 10.132.0.1 dev eth0
+192.168.100.0/24 dev eth1 proto kernel scope link src 192.168.100.10
+192.168.200.0/24 dev eth2 proto kernel scope link src 192.168.200.10</codeblock><p>This output confirms that the <codeph>route-override</codeph> plugin in each chain added the expected static routes:</p><ul><li>For <codeph>10.0.0.0/8 via 192.168.100.1 dev eth1</codeph>, traffic destined for <codeph>10.0.0.0/8</codeph> is routed through <codeph>eth1</codeph> via the <codeph>management-net</codeph> gateway. This route was added by the <codeph>route-override</codeph> plugin in the <codeph>management-net</codeph> chain.</li><li>For <codeph>172.16.0.0/12 via 192.168.200.1 dev eth2</codeph>, traffic destined for <codeph>172.16.0.0/12</codeph> is routed through <codeph>eth2</codeph> via the <codeph>sip-net</codeph> gateway. This route was added by the <codeph>route-override</codeph> plugin in the <codeph>sip-net</codeph> chain.</li><li>The connected subnet routes (<codeph>192.168.100.0/24</codeph> and <codeph>192.168.200.0/24</codeph>) were created by the <codeph>macvlan</codeph> plugin, while the default route uses <codeph>eth0</codeph>, the cluster network interface.</li></ul></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-ingress-setting-update-subnet-Loadbalancerservice">
+  <title>Updating the subnets on an existing Ingress Controller</title>
+  <shortdesc>You can update an <codeph>IngressController</codeph> with manually specified load balancer subnets in OpenShift Container Platform to avoid any disruptions, to maintain the stability of your services, and to ensure that your network configuration aligns with your specific requirements.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The example in the procedure shows you how to select and apply new subnets, verify the configuration changes, and confirm successful load balancer provisioning.</p>
+      <note type="warning">
+        <p>This procedure may cause an outage that can last several minutes due to new DNS records propagation, new load balancers provisioning, and other factors. IP addresses and canonical names of the Ingress Controller load balancer might change after applying this procedure.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Modify the existing IngressController by specifying the new subnets:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: IngressController
+metadata:
+  name:  &lt;name&gt;
+  namespace: openshift-ingress-operator
+spec:
+  domain: &lt;domain&gt;
+  endpointPublishingStrategy:
+    type: LoadBalancerService
+    loadBalancer:
+      scope: External
+      providerParameters:
+        type: AWS
+        aws:
+          type: Classic
+          classicLoadBalancer:
+            subnets:
+              ids:
+              - &lt;updated_subnet&gt;
+              - &lt;updated_subnet&gt;
+              - &lt;updated_subnet&gt;
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;name&gt;</codeph>
+              </dt>
+              <dd>Specifies a name for the <codeph>IngressController</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;domain&gt;</codeph>
+              </dt>
+              <dd>Specifies the DNS name serviced by the <codeph>IngressController</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>type</codeph>
+              </dt>
+              <dd>Specifies the updated subnet IDs (or names if you using <codeph>names</codeph>).</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>classicLoadBalancer</codeph>
+              </dt>
+              <dd>You can also use the <codeph>networkLoadBalancer</codeph> field if using an NLB.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>ids</codeph>
+              </dt>
+              <dd>Specifies the subnet by name using the <codeph>names</codeph> field instead of specifying the subnet by ID. This parameter is optional.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;updated_subnet&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the updated subnet IDs (or names if you are using <codeph>names</codeph>).</p>
+                <note type="important">
+                  <p>You can specify a maximum of one subnet per availability zone. Only provide public subnets for external Ingress Controllers and private subnets for internal Ingress Controllers.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Examine the <codeph>Progressing</codeph> condition on the <codeph>IngressController</codeph> for instructions on how to apply the subnet updates by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get ingresscontroller -n openshift-ingress-operator subnets -o jsonpath="{.status.conditions[?(@.type==\"Progressing\")]}" | yq -PC</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">lastTransitionTime: "2024-11-25T20:19:31Z"
+message: 'One or more status conditions indicate progressing: LoadBalancerProgressing=True (OperandsProgressing: One or more managed resources are progressing: The IngressController subnets were changed from [...] to [...].  To effectuate this change, you must delete the service: `oc -n openshift-ingress delete svc/router-&lt;name&gt;`; the service load-balancer will then be deprovisioned and a new one created. This will most likely cause the new load-balancer to have a different host name and IP address and cause disruption. To return to the previous state, you can revert the change to the IngressController: [...]'
+reason: IngressControllerProgressing
+status: "True"
+type: Progressing</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To apply the update, delete the service associated with the Ingress controller by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-ingress delete svc/router-&lt;name&gt;</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>To confirm that the load balancer was provisioned successfully, check the <codeph>IngressController</codeph> conditions by running the following command:
+<codeblock outputclass="language-terminal">$ oc get ingresscontroller -n openshift-ingress-operator &lt;name&gt; -o jsonpath="{.status.conditions}" | yq -PC</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

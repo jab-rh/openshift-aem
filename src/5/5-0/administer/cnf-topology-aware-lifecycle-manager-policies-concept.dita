@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="talo-policies-concept">
+  <title>Update policies on managed clusters</title>
+  <shortdesc>The Topology Aware Lifecycle Manager (TALM) remediates a set of <codeph>inform</codeph> policies for the clusters specified in the <codeph>ClusterGroupUpgrade</codeph> custom resource (CR).</shortdesc>
+  <conbody>
+    <p>TALM remediates <codeph>inform</codeph> policies by controlling the <codeph>remediationAction</codeph> specification in a <codeph>Policy</codeph> CR through the <codeph>bindingOverrides.remediationAction</codeph> and <codeph>subFilter</codeph> specifications in the <codeph>PlacementBinding</codeph> CR. Each policy has its own corresponding Red Hat Advanced Cluster Management (RHACM) placement and RHACM placement binding.</p>
+    <note type="note">
+      <p>TALM uses the RHACM <codeph>Placement</codeph> CR for cluster selection during policy remediation. The <codeph>Placement</codeph> CR requires a <codeph>ManagedClusterSetBinding</codeph> CR in each policy namespace. If you are using a deprecated <codeph>PolicyGenTemplate</codeph> CR, you must create a <codeph>ManagedClusterSetBinding</codeph> in each policy namespace. For more information, see the Knowledgebase solution "TALM Placement API Migration - Mitigation Plan".</p>
+    </note>
+    <p>In sequence, TALM adds each cluster from the current batch to the placement that corresponds with the applicable managed policy. If a cluster is already compliant with a policy, TALM does not apply that policy to the cluster. TALM then applies the next policy to the next non-compliant cluster. After TALM completes the updates for a batch, it removes all clusters from the placements associated with the policies. The update of the next batch then starts.</p>
+    <p>If a spoke cluster does not report any compliant state to RHACM, the managed policies on the hub cluster can be missing status information that TALM needs. TALM handles these cases in the following ways:</p>
+    <ul>
+      <li>If a policy’s <codeph>status.compliant</codeph> field is missing, TALM ignores the policy and adds a log entry. Then, TALM continues looking at the policy’s <codeph>status.status</codeph> field.</li>
+      <li>If a policy’s <codeph>status.status</codeph> is missing, TALM produces an error.</li>
+      <li>If a cluster’s compliance status is missing in the policy’s <codeph>status.status</codeph> field, TALM considers that cluster to be non-compliant with that policy.</li>
+    </ul>
+    <p>The <codeph>ClusterGroupUpgrade</codeph> CR’s <codeph>batchTimeoutAction</codeph> determines what happens if an upgrade fails for a cluster. You can specify <codeph>continue</codeph> to skip the failing cluster and continue to upgrade other clusters, or specify <codeph>abort</codeph> to stop the policy remediation for all clusters. Once the timeout elapses, TALM removes all the resources it created to ensure that no further updates are made to clusters.</p>
+    <p>
+      <b>Example upgrade policy</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: ocp-4.5.0.4
+  namespace: platform-upgrade
+spec:
+  disabled: false
+  policy-templates:
+  - objectDefinition:
+      apiVersion: policy.open-cluster-management.io/v1
+      kind: ConfigurationPolicy
+      metadata:
+        name: upgrade
+      spec:
+        namespaceselector:
+          exclude:
+          - kube-*
+          include:
+          - '*'
+        object-templates:
+        - complianceType: musthave
+          objectDefinition:
+            apiVersion: config.openshift.io/v1
+            kind: ClusterVersion
+            metadata:
+              name: version
+            spec:
+              channel: stable-5.0
+              desiredUpdate:
+                version: 4.5.0.4
+              upstream: https://api.openshift.com/api/upgrades_info/v1/graph
+            status:
+              history:
+                - state: Completed
+                  version: 4.5.0.4
+        remediationAction: inform
+        severity: low
+  remediationAction: inform</codeblock>
+    <p>For more information about RHACM policies, see "Policy overview" in the RHACM documentation.</p>
+  </conbody>
+  <related-links>
+    <link format="html" href="https://access.redhat.com/documentation/en-us/red_hat_advanced_cluster_management_for_kubernetes/5.0/html-single/governance/index#policy-overview" scope="external">
+      <linktext>Policy overview</linktext>
+    </link>
+    <link format="html" href="https://access.redhat.com/articles/7147283" scope="external">
+      <linktext>TALM Placement API Migration - Mitigation Plan</linktext>
+    </link>
+  </related-links>
+</concept>

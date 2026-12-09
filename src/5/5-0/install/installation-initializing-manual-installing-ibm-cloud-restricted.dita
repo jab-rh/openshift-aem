@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-initializing-manual_installing-ibm-cloud-restricted">
+  <title>Manually creating the installation configuration file</title>
+  <shortdesc>Installing the cluster requires that you manually create the installation configuration file.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have obtained the OpenShift Container Platform installation program and the pull secret for your
+cluster.</li>
+        <li>You have the <codeph>imageContentSourcePolicy.yaml</codeph> file that was created when you mirrored your registry.</li>
+        <li>You have obtained the contents of the certificate for your mirror registry.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create an installation directory to store your required installation assets in:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ mkdir &lt;installation_directory&gt;</codeblock>
+          <note type="important">
+            <p>You must create a directory. Some installation assets, such as bootstrap X.509 certificates have short expiration intervals, so you must not reuse an installation directory. If you want to reuse individual files from another cluster installation, you can copy them into your directory. However, the file names for the installation assets might change between releases. Use caution when copying installation files from an earlier OpenShift Container Platform version.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Customize the provided sample <codeph>install-config.yaml</codeph> file template and save the file in the <codeph>&lt;installation_directory&gt;</codeph>.
+</cmd>
+        <info>
+          <note type="note">
+            <p>You must name this configuration file <codeph>install-config.yaml</codeph>.</p>
+          </note>
+          <p>When customizing the sample template, be sure to provide the information that is required for an installation in a restricted network:</p>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Update the <codeph>pullSecret</codeph> value to contain the authentication information for your registry:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">pullSecret: '{"auths":{"&lt;mirror_host_name&gt;:5000": {"auth": "&lt;credentials&gt;","email": "you@example.com"}}}'</codeblock>
+              <p>For <codeph>&lt;mirror_host_name&gt;</codeph>, specify the registry domain name that you specified in the certificate for your mirror registry, and for <codeph>&lt;credentials&gt;</codeph>, specify the base64-encoded user name and password for your mirror registry.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add the <codeph>additionalTrustBundle</codeph> parameter and value.
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">additionalTrustBundle: |
+  -----BEGIN CERTIFICATE-----
+  ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ
+  -----END CERTIFICATE-----</codeblock>
+              <p>The value must be the contents of the certificate file that you used for your mirror registry. The certificate file can be an existing, trusted certificate authority, or the self-signed certificate that you generated for the mirror registry.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Define the network and subnets for the VPC to install the cluster in under the parent <codeph>platform.ibmcloud</codeph> field:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">vpcName: &lt;existing_vpc&gt;
+controlPlaneSubnets: &lt;control_plane_subnet&gt;
+computeSubnets: &lt;compute_subnet&gt;</codeblock>
+              <p>For <codeph>platform.ibmcloud.vpcName</codeph>, specify the name for the existing IBM Cloud Virtual Private Cloud (VPC) network. For <codeph>platform.ibmcloud.controlPlaneSubnets</codeph> and <codeph>platform.ibmcloud.computeSubnets</codeph>, specify the existing subnets to deploy the control plane machines and compute machines, respectively.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add the image content resources, which resemble the following YAML excerpt:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">imageContentSources:
+- mirrors:
+  - &lt;mirror_host_name&gt;:5000/&lt;repo_name&gt;/release
+  source: quay.io/openshift-release-dev/ocp-release
+- mirrors:
+  - &lt;mirror_host_name&gt;:5000/&lt;repo_name&gt;/release
+  source: registry.redhat.io/ocp/release</codeblock>
+              <p>For these values, use the <codeph>imageContentSourcePolicy.yaml</codeph> file that was created when you mirrored the registry.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If network restrictions limit the use of public endpoints to access the required IBM Cloud® services, add the <codeph>serviceEndpoints</codeph> stanza to <codeph>platform.ibmcloud</codeph> to specify an alternate service endpoint.
+</cmd>
+            <info>
+              <note type="note">
+                <p>You can specify only one alternate service endpoint for each service.</p>
+              </note>
+              <p>
+                <b>Example of using alternate services endpoints</b>
+              </p>
+              <codeblock outputclass="language-yaml"># ...
+serviceEndpoints:
+  - name: IAM
+    url: &lt;iam_alternate_endpoint_url&gt;
+  - name: VPC
+    url: &lt;vpc_alternate_endpoint_url&gt;
+  - name: ResourceController
+    url: &lt;resource_controller_alternate_endpoint_url&gt;
+  - name: ResourceManager
+    url: &lt;resource_manager_alternate_endpoint_url&gt;
+  - name: DNSServices
+    url: &lt;dns_services_alternate_endpoint_url&gt;
+  - name: COS
+    url: &lt;cos_alternate_endpoint_url&gt;
+  - name: GlobalSearch
+    url: &lt;global_search_alternate_endpoint_url&gt;
+  - name: GlobalTagging
+    url: &lt;global_tagging_alternate_endpoint_url&gt;
+# ...</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Optional: Set the publishing strategy to <codeph>Internal</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">publish: Internal</codeblock>
+              <p>By setting this option, you create an internal Ingress Controller and a private load balancer.</p>
+              <note type="note">
+                <p>If you use the default value of <codeph>External</codeph>, your network must be able to access the public endpoint for IBM Cloud® Internet Services (CIS). CIS is not enabled for Virtual Private Endpoints.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Back up the <codeph>install-config.yaml</codeph> file so that you can use it to install many clusters.
+</cmd>
+        <info>
+          <note type="important">
+            <p>Back up the <codeph>install-config.yaml</codeph> file now, because the installation process consumes the file in the next step.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

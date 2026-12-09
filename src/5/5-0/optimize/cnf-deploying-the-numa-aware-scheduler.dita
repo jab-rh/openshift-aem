@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-deploying-the-numa-aware-scheduler">
+  <title>Deploy the NUMA-aware secondary pod scheduler</title>
+  <shortdesc>To optimize the placement of high-performance workloads, deploy the NUMA-aware secondary pod scheduler. This component aligns pods with specific NUMA zones to ensure efficient resource utilization in your cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+      <note type="important">
+        <p>Only cluster administrators should create or modify <codeph>NUMAResourcesScheduler</codeph> custom resources.
+The NUMA Resources scheduler runs with elevated privileges that allow it to bind pods to nodes, observe all pods and nodes across the cluster, and make scheduling decisions that affect workload placement.</p>
+        <p>The <codeph>spec.imageSpec</codeph> field in the <codeph>NUMAResourcesScheduler</codeph> custom resource controls which container image runs with these scheduler privileges.
+Granting non-admin users write access to the <codeph>NUMAResourcesScheduler</codeph> resource creates a privilege escalation risk.
+An attacker with write access could substitute a malicious container image and run arbitrary code with scheduler privileges.</p>
+      </note>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>NUMAResourcesScheduler</codeph> custom resource that deploys the NUMA-aware custom pod scheduler:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Save the following minimal required YAML in the <codeph>nro-scheduler.yaml</codeph> file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: nodetopology.openshift.io/v1
+kind: NUMAResourcesScheduler
+metadata:
+  name: numaresourcesscheduler
+spec:
+  imageSpec: "registry.redhat.io/openshift4/noderesourcetopology-scheduler-rhel9:v5.0"
+# ...</codeblock>
+              <ul>
+                <li><codeph>spec.imageSpec</codeph>: In a disconnected environment, make sure to configure the resolution of this image by either:
+<ol><li>Create an <codeph>ImageTagMirrorSet</codeph> custom resource (CR). For more information, see "Configuring image registry repository mirroring" in the "Additional resources" section.</li><li>Set the URL to the disconnected registry.</li><li>Create the <codeph>NUMAResourcesScheduler</codeph> CR by running the following command:
+<codeblock outputclass="language-terminal">$ oc create -f nro-scheduler.yaml</codeblock><note type="note"><p>In a hosted control plane cluster, run this command on the hosted control plane node.</p></note></li></ol></li>
+              </ul>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>After a few seconds, run the following command to confirm the successful deployment of the required resources:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get all -n openshift-numaresources</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                                    READY   STATUS    RESTARTS   AGE
+pod/numaresources-controller-manager-7d9d84c58d-qk2mr   1/1     Running   0          12m
+pod/numaresourcesoperator-worker-7d96r                  2/2     Running   0          97s
+pod/numaresourcesoperator-worker-crsht                  2/2     Running   0          97s
+pod/numaresourcesoperator-worker-jp9mw                  2/2     Running   0          97s
+pod/secondary-scheduler-847cb74f84-9whlm                1/1     Running   0          10m
+
+NAME                                          DESIRED   CURRENT   READY   UP-TO-DATE   AVAILABLE   NODE SELECTOR                     AGE
+daemonset.apps/numaresourcesoperator-worker   3         3         3       3            3           node-role.kubernetes.io/worker=   98s
+
+NAME                                               READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/numaresources-controller-manager   1/1     1            1           12m
+deployment.apps/secondary-scheduler                1/1     1            1           10m
+
+NAME                                                          DESIRED   CURRENT   READY   AGE
+replicaset.apps/numaresources-controller-manager-7d9d84c58d   1         1         1       12m
+replicaset.apps/secondary-scheduler-847cb74f84                1         1         1       10m</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

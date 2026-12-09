@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="virt-creating-interface-on-nodes">
+  <title>Create an interface on nodes</title>
+  <shortdesc>You can create an interface on nodes in the cluster by applying a <codeph>NodeNetworkConfigurationPolicy</codeph> (NNCP) manifest to the cluster. The manifest details the requested configuration for the interface.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>By default, the manifest applies to all nodes in the cluster. To add the interface to specific nodes, add the <codeph>spec: nodeSelector</codeph> parameter and the appropriate <codeph>&lt;key&gt;:&lt;value&gt;</codeph> for your node selector.</p>
+      <p>You can configure multiple nmstate-enabled nodes concurrently. The configuration applies to 50% of the nodes in parallel. This strategy prevents the entire cluster from being unavailable if the network connection fails. To apply the policy configuration in parallel to a specific portion of the cluster, use the <codeph>maxUnavailable</codeph> parameter in the <codeph>NodeNetworkConfigurationPolicy</codeph> manifest configuration file.</p>
+      <note type="note">
+        <p>If you have two nodes and you apply an NNCP manifest with the <codeph>maxUnavailable</codeph> parameter set to <codeph>50%</codeph> to these nodes, one node at a time receives the NNCP configuration. If you then introduce an additional NNCP manifest file with the <codeph>maxUnavailable</codeph> parameter set to <codeph>50%</codeph>, this NCCP is independent of the initial NNCP; this means that if both NNCP manifests apply a bad configuration to nodes, you can no longer guarantee that half of your cluster is functional.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>NodeNetworkConfigurationPolicy</codeph> manifest. The following example configures a Linux bridge on all worker nodes and configures the DNS resolver:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: br1-eth1-policy
+spec:
+  nodeSelector:
+    node-role.kubernetes.io/worker: ""
+  maxUnavailable: 3
+  desiredState:
+    interfaces:
+      - name: br1
+        description: Linux bridge with eth1 as a port
+        type: linux-bridge
+        state: up
+        ipv4:
+          dhcp: true
+          enabled: true
+          auto-dns: false
+        bridge:
+          options:
+            stp:
+              enabled: false
+          port:
+            - name: eth1
+    dns-resolver:
+      config:
+        search:
+        - example.com
+        - example.org
+        server:
+        - 8.8.8.8</codeblock>
+          <ul>
+            <li><codeph>metadata.name</codeph> defines the name of the policy.</li>
+            <li><codeph>spec.nodeSelector</codeph> defines  the nodes in the cluster the networking policy is applied to. If not defined, the default is all nodes.</li>
+            <li><codeph>spec.nodeSelector.node-role.kubernetes.io/worker</codeph> uses the <codeph>node-role.kubernetes.io/worker: ""</codeph> node selector to select all worker nodes in the cluster.</li>
+            <li><codeph>spec.maxUnavailable</codeph> is optional and defines the maximum number of nmstate-enabled nodes that the policy configuration can be applied to concurrently. This parameter can be set to either a percentage value (string), for example, <codeph>"10%"</codeph>, or an absolute value (number), such as <codeph>3</codeph>.</li>
+            <li><codeph>spec.desiredState.interfaces.description</codeph> is optional and defines a human-readable description for the interface.</li>
+            <li><codeph>spec.desiredState.dns-resolver</codeph> is optional and defines the search and server settings for the DNS server.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the node network policy:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f br1-eth1-policy.yaml</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>br1-eth1-policy.yaml</codeph>
+              </dt>
+              <dd>Specifies the file name of the node network configuration policy manifest.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

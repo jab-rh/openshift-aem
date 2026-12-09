@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-creating-argocd-clusterinstance">
+  <title>Preparing a parallel Argo CD pipeline for ClusterInstance CRs</title>
+  <shortdesc>Create a parallel Argo CD project and application to manage the new <codeph>ClusterInstance</codeph> CRs and associated cluster resources.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have logged in to the hub cluster as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have configured your GitOps ZTP environment successfully.</li>
+        <li>You have installed and configured the Assisted Installer service successfully.</li>
+        <li>You have access to the Git repository that contains your single-node OpenShift cluster configurations.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create YAML files for the parallel Argo project and application:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>AppProject</codeph> resource:
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>ztp-app-project-v2.yaml</codeph> file</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: ztp-app-project
+  namespace: openshift-gitops
+  annotations:
+    argocd.argoproj.io/sync-wave: "100"
+spec:
+  clusterResourceWhitelist:
+  - group: 'hive.openshift.io'
+    kind: ClusterImageSet
+  - group: 'cluster.open-cluster-management.io'
+    kind: ManagedCluster
+  - group: ''
+    kind: Namespace
+  destinations:
+  - namespace: '*'
+    server: '*'
+  namespaceResourceWhitelist:
+  - group: ''
+    kind: ConfigMap
+  - group: ''
+    kind: Namespace
+  - group: ''
+    kind: Secret
+  - group: 'extensions.hive.openshift.io'
+    kind: ImageClusterInstall
+  - group: 'metal3.io'
+    kind: DataImage
+  - group: 'siteconfig.open-cluster-management.io'
+    kind: ClusterInstance
+  sourceRepos:
+  - '*'</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.namespaceResourceWhitelist[].kind</codeph>
+                  </dt>
+                  <dd>The <codeph>ClusterInstance</codeph> CR manages the <codeph>siteconfig.open-cluster-management.io</codeph> object instead of the <codeph>SiteConfig</codeph> CR.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>Application</codeph> resource:
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>clusters-v2.yaml</codeph> file</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: clusters-v2
+  namespace: openshift-gitops
+spec:
+  destination:
+    namespace: clusters-sub
+    server: https://kubernetes.default.svc
+  ignoreDifferences:
+  - group: cluster.open-cluster-management.io
+    kind: ManagedCluster
+    managedFieldsManagers:
+    - controller
+  project: ztp-app-project-v2
+  source:
+    path: site-configs-v2
+    repoURL: http://infra.5g-deployment.lab:3000/student/ztp-repository.git
+    targetRevision: main
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true
+    - PrunePropagationPolicy=background
+    - RespectIgnoreDifferences=true</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.project</codeph>
+                  </dt>
+                  <dd>Specifies the Argo CD project. The value must match the name of the <codeph>AppProject</codeph> resource created in the previous step.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.source.path</codeph>
+                  </dt>
+                  <dd>
+                    <p>Specifies the root folder in your Git repository that will contain the <codeph>ClusterInstance</codeph> CRs and associated resources.</p>
+                    <note type="note">
+                      <p>By default, <codeph>auto-sync</codeph> is enabled. However, synchronization only occurs when you push configuration data for the cluster to the new configuration folder, or in this example, the <codeph>site-configs-v2/</codeph> folder.</p>
+                    </note>
+                  </dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create and commit a root folder in your Git repository that will contain the <codeph>ClusterInstance</codeph> CRs and associated resources, for example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-bash">$ mkdir site-configs-v2
+$ touch site-configs-v2/.gitkeep
+$ git commit -s -m “Creates cluster-instance folder”
+$ git push origin main</codeblock>
+          <ul>
+            <li>The <codeph>.gitkeep</codeph> file is a placeholder to ensure that the empty folder is tracked by Git.
+<note type="note"><p>You only need to create and commit the root <codeph>site-configs-v2/</codeph> folder during pipeline setup.
+You will mirror the complete <codeph>site-configs/</codeph> folder structure into <codeph>site-configs-v2/</codeph> during the cluster migration procedure.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>AppProject</codeph> and <codeph>Application</codeph> resources to the hub cluster by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-bash">$ oc apply -f ztp-app-project-v2.yaml
+$ oc apply -f clusters-v2.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the original Argo CD project, <codeph>ztp-app-project</codeph>, and the new Argo CD project, <codeph>ztp-app-project-v2</codeph> are present on the hub cluster by running the following command:
+<codeblock outputclass="language-bash">$ oc get appprojects -n openshift-gitops</codeblock><p><b>Example output</b></p><codeblock outputclass="language-bash">NAME                 AGE
+default              46h
+policy-app-project   42h
+ztp-app-project      18h
+ztp-app-project-v2    14s</codeblock></li>
+        <li>Verify that the original Argo CD application, <codeph>clusters</codeph>, and the new Argo CD application, <codeph>clusters-v2</codeph> are present on the hub cluster by running the following command:
+<codeblock outputclass="language-bash">$ oc get application.argo -n openshift-gitops</codeblock><p><b>Example output</b></p><codeblock outputclass="language-bash">NAME                       SYNC STATUS   HEALTH STATUS
+clusters                   Synced        Healthy
+clusters-v2                Synced        Healthy
+policies                   Synced        Healthy</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

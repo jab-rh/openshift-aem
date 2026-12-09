@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="persistent-storage-csi-azure-file-cross-sub-dynamic-pre-provisioning-pv-pvc-procedure">
+  <title>Static provisioning across subscriptions for Azure File by creating a PV and PVC:</title>
+  <shortdesc>Provision Azure File storage across subscriptions using static provisioning by creating a secret with storage credentials, then creating a persistent volume (PV) and persistent volume claim (PVC) referencing an Azure File share in a different subscription.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Installed OpenShift Container Platform cluster on Azure with the service principal or managed identity as an Azure identity in one subscription (call it Subscription A)</li>
+        <li>Access to another subscription (call it Subscription B) with the storage that is in the same tenant as the cluster</li>
+        <li>Logged in to the Azure CLI</li>
+      </ul>
+    </prereq>
+    <context>
+      <dl>
+        <dlentry>
+          <dt>Recommendation to use a storage class</dt>
+          <dd>In the following example of static provisioning across subscriptions, the storage class referenced in the PV and PVC is not strictly necessary, as storage classes are not required to accomplish static provisioning. However, it is advisable to use a storage class to avoid cases where a manually created PVC accidentally does not match a manually created PV, and thus potentially triggers dynamic provisioning of a new PV. Other ways to avoid this issue would be to create a storage class with <codeph>provisioner: kubernetes.io/no-provisioner</codeph> or reference a non-existing storage class, which in both cases ensures that dynamic provisioning does not occur. When using either of these strategies, if a mis-matched PV and PVC occurs, the PVC stays in a pending state, and you can correct the error.</dd>
+        </dlentry>
+      </dl>
+    </context>
+    <steps>
+      <step>
+        <cmd>For your Azure File share, record the resource group, storage account, storage account key, and Azure File name. These values are used for the next steps.</cmd>
+      </step>
+      <step>
+        <cmd>Create a secret for the persistent volume parameter <codeph>spec.csi.nodeStageSecretRef.name</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create secret generic azure-storage-account-&lt;storageaccount-name&gt;-secret --from-literal=azurestorageaccountname="&lt;azure-storage-account-name&gt;" --from-literal azurestorageaccountkey="&lt;azure-storage-account-key&gt;" --type=Opaque</codeblock>
+          <p><codeph>&lt;azure-storage-account-name&gt;</codeph> and <codeph>&lt;azure-storage-account-key&gt;</codeph> are the Azure storage account name and key respectively that you recorded in Step 1.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a persistent volume (PV) by using a similar configuration to the following example file:
+</cmd>
+        <info>
+          <p>
+            <b>Example PV YAML file</b>
+          </p>
+          <codeblock outputclass="language-terminal">apiVersion: v1
+kind: PersistentVolume
+metadata:
+  annotations:
+    pv.kubernetes.io/provisioned-by: file.csi.azure.com
+  name: &lt;pv-name&gt;
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: &lt;sc-name&gt;
+  mountOptions:
+    - cache=strict
+    - nosharesock
+    - actimeo=30
+    - nobrl
+  csi:
+    driver: file.csi.azure.com
+    volumeHandle: "{resource-group-name}#{storage-account-name}#{file-share-name}"
+    volumeAttributes:
+      shareName: &lt;existing-file-share-name&gt;
+    nodeStageSecretRef:
+      name: &lt;secret-name&gt;
+      namespace: &lt;secret-namespace&gt;</codeblock>
+          <ul>
+            <li><codeph>metadata.name</codeph>: Specifies the name of the PV.</li>
+            <li><codeph>spec.capacity.storage</codeph>: Specifies the size of the PV.</li>
+            <li><codeph>spec.storageClassName</codeph>: Specifies the storage class name.</li>
+            <li><codeph>spec.csi.volumeHandle</codeph>: Specifies the <codeph>volumeHandle</codeph> parameter. Ensure that <codeph>volumeHandle</codeph> is unique for every identical share in the cluster.</li>
+            <li><codeph>spec.csi.volumeAttributes.shareName</codeph>: For <codeph>&lt;existing-file-share-name&gt;`</codeph>, use only the file share name and not the full path.</li>
+            <li><codeph>spec.csi.nodeStageSecretRef.name</codeph>: Specifies the secret name created in the previous step.</li>
+            <li><codeph>spec.csi.nodeStageSecretRef.namespace</codeph>: Specifies the namespace where the secret resides.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a persistent value claim (PVC) specifying the existing Azure File share referenced in Step 1 using a similar configuration to the following:
+</cmd>
+        <info>
+          <p>
+            <b>Example PVC YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: &lt;pvc-name&gt;
+spec:
+  storageClassName: &lt;sc-name&gt;
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 5Gi</codeblock>
+          <ul>
+            <li><codeph>metadata.name</codeph>: Specifies the name of the PVC.</li>
+            <li><codeph>spec.storageClassName</codeph>: Specifies the name of the storage class that you specified for the PV in the previous step.</li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

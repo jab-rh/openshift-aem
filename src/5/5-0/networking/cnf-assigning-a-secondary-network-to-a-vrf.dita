@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-creating-an-additional-network-attachment-with-the-cni-vrf-plug-in">
+  <title>Create a secondary network attachment with the CNI VRF plugin</title>
+  <shortdesc>The Cluster Network Operator (CNO) manages secondary network definitions. When you specify a secondary network in the cluster-scoped <codeph>Network</codeph> custom resource (CR), the CNO automatically creates the <codeph>NetworkAttachmentDefinition</codeph> CR.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Log in to the cluster as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>Do not edit the <codeph>NetworkAttachmentDefinition</codeph> CRs that the Cluster Network Operator manages. Doing so might disrupt network traffic on your secondary network.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>Network</codeph> CR for the additional network attachment and insert the <codeph>rawCNIConfig</codeph> configuration for the secondary network. Save as the <codeph>additional-network-attachment.yaml</codeph> file.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: Network
+metadata:
+  name: cluster
+spec:
+  additionalNetworks:
+    - name: test-network-1
+      namespace: additional-network-1
+      type: Raw
+      rawCNIConfig: '{
+        "cniVersion": "0.3.1",
+        "name": "macvlan-vrf",
+        "plugins": [
+        {
+          "type": "macvlan",
+          "master": "eth1",
+          "ipam": {
+              "type": "static",
+              "addresses": [
+              {
+                  "address": "191.168.1.23/24"
+              }
+              ]
+          }
+        },
+        {
+          "type": "vrf",
+          "vrfname": "vrf-1",
+          "table": 1001
+        }]
+      }'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>plugins</codeph>
+              </dt>
+              <dd>You must specify a list. The first item in the list must be the secondary network underpinning the VRF network. The second item in the list is the VRF plugin configuration.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>type</codeph>
+              </dt>
+              <dd>You must set this parameter to <codeph>vrf</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>vrfname</codeph>
+              </dt>
+              <dd>The name of the VRF that the interface is assigned to. If the VRF does not exist in the pod, the CNI creates the VRF.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>table</codeph>
+              </dt>
+              <dd>
+                <p>Optional parameter. Specify the routing table ID. By default, the <codeph>tableid</codeph> parameter is used. If you do not specify a table ID, the CNI assigns a free routing table ID to the VRF.</p>
+                <note type="note">
+                  <p>VRF functions correctly only when the resource is of type <codeph>netdevice</codeph>.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Network</codeph> resource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f additional-network-attachment.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm that the CNO created the <codeph>NetworkAttachmentDefinition</codeph> CR by running the following command. Replace <codeph>&lt;namespace&gt;</codeph> with the namespace that you specified when configuring the network attachment, for example, <codeph>additional-network-1</codeph>. The expected output shows the name of the NAD CR and the creation age in minutes.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get network-attachment-definitions -n &lt;namespace&gt;</codeblock>
+          <note type="note">
+            <p>A delay might exist before the CNO creates the CR.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Create a pod and assign the pod to the secondary network that includes the VRF plugin configuration.
+<ol><li>Create a YAML file that defines the <codeph>Pod</codeph> resource, as demonstrated in the following <codeph>pod-additional-net.yaml</codeph> file:
+<codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+ name: pod-additional-net
+ annotations:
+   k8s.v1.cni.cncf.io/networks: '[
+       {
+               "name": "test-network-1" <b outputclass="callout">①</b>
+       }
+ ]'
+spec:
+ containers:
+ - name: example-pod-1
+   command: ["/bin/bash", "-c", "sleep 9000000"]
+   image: centos:8</codeblock><p>where:</p><dl><dlentry><dt><codeph>name</codeph></dt><dd>Specify the name of the secondary network that includes the VRF plugin configuration.</dd></dlentry></dl></li><li>Create the <codeph>Pod</codeph> resource by running the following command. The expected output shows the name of the <codeph>Pod</codeph> resource and the creation age in minutes.
+<codeblock outputclass="language-terminal">$ oc create -f pod-additional-net.yaml</codeblock></li></ol></li>
+        <li>Verify that the pod network attachment connects to the VRF secondary network. Start a remote session with the pod and run the following command. The expected output shows the name of the VRF interface and its unique ID in the routing table.
+<codeblock outputclass="language-terminal">$ ip vrf show</codeblock></li>
+        <li>Confirm that the VRF interface is the controller for the secondary interface by entering the following command:
+<codeblock outputclass="language-terminal">$ ip link</codeblock><codeblock outputclass="language-terminal">5: net1: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 1500 qdisc noqueue master red state UP mode</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

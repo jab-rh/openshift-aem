@@ -1,0 +1,275 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="how-to-plan-according-to-application-requirements">
+  <title>How to plan your environment according to application requirements</title>
+  <shortdesc>To ensure your infrastructure handles workload demands efficiently, plan your environment according to application requirements. By planning in this way, you can determine the necessary compute, storage, and networking resources to maintain performance and stability.</shortdesc>
+  <conbody>
+    <p>Consider an example application environment:</p>
+    <table>
+      <tgroup cols="5">
+        <colspec colname="col_1" colwidth="20*"/>
+        <colspec colname="col_2" colwidth="20*"/>
+        <colspec colname="col_3" colwidth="20*"/>
+        <colspec colname="col_4" colwidth="20*"/>
+        <colspec colname="col_5" colwidth="20*"/>
+        <thead>
+          <row>
+            <entry>Pod type</entry>
+            <entry>Pod quantity</entry>
+            <entry>Max memory</entry>
+            <entry>CPU cores</entry>
+            <entry>Persistent storage</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>
+              <p>apache</p>
+            </entry>
+            <entry>
+              <p>100</p>
+            </entry>
+            <entry>
+              <p>500 MB</p>
+            </entry>
+            <entry>
+              <p>0.5</p>
+            </entry>
+            <entry>
+              <p>1 GB</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>node.js</p>
+            </entry>
+            <entry>
+              <p>200</p>
+            </entry>
+            <entry>
+              <p>1 GB</p>
+            </entry>
+            <entry>
+              <p>1</p>
+            </entry>
+            <entry>
+              <p>1 GB</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>postgresql</p>
+            </entry>
+            <entry>
+              <p>100</p>
+            </entry>
+            <entry>
+              <p>1 GB</p>
+            </entry>
+            <entry>
+              <p>2</p>
+            </entry>
+            <entry>
+              <p>10 GB</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>JBoss EAP</p>
+            </entry>
+            <entry>
+              <p>100</p>
+            </entry>
+            <entry>
+              <p>1 GB</p>
+            </entry>
+            <entry>
+              <p>1</p>
+            </entry>
+            <entry>
+              <p>1 GB</p>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+    <p>Extrapolated requirements: 550 CPU cores, 450GB RAM, and 1.4TB storage.</p>
+    <p>Instance size for nodes can be modulated up or down, depending on your preference. Nodes are often resource overcommitted. In this deployment scenario, you can choose to run additional smaller nodes or fewer larger nodes to provide the same amount of resources. Factors such as operational agility and cost-per-instance should be considered.</p>
+    <table>
+      <tgroup cols="4">
+        <colspec colname="col_1" colwidth="25*"/>
+        <colspec colname="col_2" colwidth="25*"/>
+        <colspec colname="col_3" colwidth="25*"/>
+        <colspec colname="col_4" colwidth="25*"/>
+        <thead>
+          <row>
+            <entry>Node type</entry>
+            <entry>Quantity</entry>
+            <entry>CPUs</entry>
+            <entry>RAM (GB)</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>
+              <p>Nodes (option 1)</p>
+            </entry>
+            <entry>
+              <p>100</p>
+            </entry>
+            <entry>
+              <p>4</p>
+            </entry>
+            <entry>
+              <p>16</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>Nodes (option 2)</p>
+            </entry>
+            <entry>
+              <p>50</p>
+            </entry>
+            <entry>
+              <p>8</p>
+            </entry>
+            <entry>
+              <p>32</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>Nodes (option 3)</p>
+            </entry>
+            <entry>
+              <p>25</p>
+            </entry>
+            <entry>
+              <p>16</p>
+            </entry>
+            <entry>
+              <p>64</p>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+    <p>Some applications lend themselves well to overcommitted environments, and some
+do not. Most Java applications and applications that use huge pages are examples
+of applications that would not allow for overcommitment. That memory can not be
+used for other applications. In the example above, the environment would be
+roughly 30 percent overcommitted, a common ratio.</p>
+    <p>The application pods can access a service either by using environment variables or DNS. If using environment variables, for each active service the variables are injected by the kubelet when a pod is run on a node. A cluster-aware DNS server watches the Kubernetes API for new services and creates a set of DNS records for each one.</p>
+    <p>If DNS is enabled throughout your cluster, then all pods should automatically be able to resolve services by their DNS name. Service discovery using DNS can be used in case you must go beyond 5000 services. When using environment variables for service discovery, the argument list exceeds the allowed length after
+5000 services in a namespace, then the pods and deployments will start failing. Disable the service links in the deployment’s service specification file to overcome this:</p>
+    <codeblock outputclass="language-yaml">apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: deployment-config-template
+  creationTimestamp:
+  annotations:
+    description: This template will create a deploymentConfig with 1 replica, 4 env vars and a service.
+    tags: ''
+objects:
+- apiVersion: apps.openshift.io/v1
+  kind: DeploymentConfig
+  metadata:
+    name: deploymentconfig${IDENTIFIER}
+  spec:
+    template:
+      metadata:
+        labels:
+          name: replicationcontroller${IDENTIFIER}
+      spec:
+        enableServiceLinks: false
+        containers:
+        - name: pause${IDENTIFIER}
+          image: "${IMAGE}"
+          ports:
+          - containerPort: 8080
+            protocol: TCP
+          env:
+          - name: ENVVAR1_${IDENTIFIER}
+            value: "${ENV_VALUE}"
+          - name: ENVVAR2_${IDENTIFIER}
+            value: "${ENV_VALUE}"
+          - name: ENVVAR3_${IDENTIFIER}
+            value: "${ENV_VALUE}"
+          - name: ENVVAR4_${IDENTIFIER}
+            value: "${ENV_VALUE}"
+          resources: {}
+          imagePullPolicy: IfNotPresent
+          capabilities: {}
+          securityContext:
+            capabilities: {}
+            privileged: false
+        restartPolicy: Always
+        serviceAccount: ''
+    replicas: 1
+    selector:
+      name: replicationcontroller${IDENTIFIER}
+    triggers:
+    - type: ConfigChange
+    strategy:
+      type: Rolling
+- apiVersion: v1
+  kind: Service
+  metadata:
+    name: service${IDENTIFIER}
+  spec:
+    selector:
+      name: replicationcontroller${IDENTIFIER}
+    ports:
+    - name: serviceport${IDENTIFIER}
+      protocol: TCP
+      port: 80
+      targetPort: 8080
+    clusterIP: ''
+    type: ClusterIP
+    sessionAffinity: None
+  status:
+    loadBalancer: {}
+parameters:
+- name: IDENTIFIER
+  description: Number to append to the name of resources
+  value: '1'
+  required: true
+- name: IMAGE
+  description: Image to use for deploymentConfig
+  value: gcr.io/google-containers/pause-amd64:3.0
+  required: false
+- name: ENV_VALUE
+  description: Value to use for environment variables
+  generate: expression
+  from: "[A-Za-z0-9]{255}"
+  required: false
+labels:
+  template: deployment-config-template</codeblock>
+    <p>The number of application pods that can run in a namespace is dependent on the number of services and the length of the service name when the environment variables are used for service discovery. <codeph>ARG_MAX</codeph> on the system defines the maximum argument length for a new process and the variable is set to 2097152 bytes (2 MiB) by default. The Kubelet injects environment variables in to each pod scheduled to run in the namespace including the following variables:</p>
+    <ul>
+      <li>
+        <codeph>&lt;SERVICE_NAME&gt;_SERVICE_HOST=&lt;IP&gt;</codeph>
+      </li>
+      <li>
+        <codeph>&lt;SERVICE_NAME&gt;_SERVICE_PORT=&lt;PORT&gt;</codeph>
+      </li>
+      <li>
+        <codeph>&lt;SERVICE_NAME&gt;_PORT=tcp://&lt;IP&gt;:&lt;PORT&gt;</codeph>
+      </li>
+      <li>
+        <codeph>&lt;SERVICE_NAME&gt;_PORT_&lt;PORT&gt;_TCP=tcp://&lt;IP&gt;:&lt;PORT&gt;</codeph>
+      </li>
+      <li>
+        <codeph>&lt;SERVICE_NAME&gt;_PORT_&lt;PORT&gt;_TCP_PROTO=tcp</codeph>
+      </li>
+      <li>
+        <codeph>&lt;SERVICE_NAME&gt;_PORT_&lt;PORT&gt;_TCP_PORT=&lt;PORT&gt;</codeph>
+      </li>
+      <li>
+        <codeph>&lt;SERVICE_NAME&gt;_PORT_&lt;PORT&gt;_TCP_ADDR=&lt;ADDR&gt;</codeph>
+      </li>
+    </ul>
+    <p>The pods in the namespace will start to fail if the argument length exceeds the allowed value and the number of characters in a service name impacts it. For example, in a namespace with 5000 services, the limit on the service name is 33 characters, which enables you to run 5000 pods in the namespace.</p>
+  </conbody>
+</concept>

@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-ibm-z-scale-np">
+  <title>Scaling the NodePool object for a hosted cluster on IBM Z</title>
+  <shortdesc>The <codeph>NodePool</codeph> object is created when you create a hosted cluster. By scaling the <codeph>NodePool</codeph> object, you can add more compute nodes to the hosted control plane.</shortdesc>
+  <taskbody>
+    <context>
+      <p>When you scale up a node pool, a machine is created. The Cluster API provider finds an Agent that is approved, is passing validations, is not currently in use, and meets the requirements that are specified in the node pool specification. You can monitor the installation of an Agent by checking its status and conditions.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Run the following command to scale the <codeph>NodePool</codeph> object to two nodes:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n &lt;clusters_namespace&gt; scale nodepool &lt;nodepool_name&gt; --replicas 2</codeblock>
+          <p>The Cluster API agent provider randomly picks two agents that are then assigned to the hosted cluster. Those agents go through different states and finally join the hosted cluster as OpenShift Container Platform nodes. The agents pass through the transition phases in the following order:</p>
+          <ul>
+            <li>
+              <codeph>binding</codeph>
+            </li>
+            <li>
+              <codeph>discovering</codeph>
+            </li>
+            <li>
+              <codeph>insufficient</codeph>
+            </li>
+            <li>
+              <codeph>installing</codeph>
+            </li>
+            <li>
+              <codeph>installing-in-progress</codeph>
+            </li>
+            <li>
+              <codeph>added-to-existing-cluster</codeph>
+            </li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to see the status of a specific scaled agent:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n &lt;hosted_control_plane_namespace&gt; get agent -o \
+  jsonpath='{range .items[*]}BMH: {@.metadata.labels.agent-install\.openshift\.io/bmh} \
+  Agent: {@.metadata.name} State: {@.status.debugInfo.state}{"\n"}{end}'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">BMH: Agent: 50c23cda-cedc-9bbd-bcf1-9b3a5c75804d State: known-unbound
+BMH: Agent: 5e498cd3-542c-e54f-0c58-ed43e28b568a State: insufficient</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to see the transition phases:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n &lt;hosted_control_plane_namespace&gt; get agent</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                   CLUSTER           APPROVED       ROLE        STAGE
+50c23cda-cedc-9bbd-bcf1-9b3a5c75804d   hosted-forwarder   true          auto-assign
+5e498cd3-542c-e54f-0c58-ed43e28b568a                      true          auto-assign
+da503cf1-a347-44f2-875c-4960ddb04091   hosted-forwarder   true          auto-assign</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to generate the <codeph>kubeconfig</codeph> file to access the hosted cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ hcp create kubeconfig \
+  --namespace &lt;clusters_namespace&gt; \
+  --name &lt;hosted_cluster_namespace&gt; &gt; &lt;hosted_cluster_name&gt;.kubeconfig</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>After the agents reach the <codeph>added-to-existing-cluster</codeph> state, verify that you can see the OpenShift Container Platform nodes by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;hosted_cluster_name&gt;.kubeconfig get nodes</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                             STATUS   ROLES    AGE      VERSION
+worker-zvm-0.hostedn.example.com Ready    worker   5m41s    v1.24.0+3882f8f
+worker-zvm-1.hostedn.example.com Ready    worker   6m3s     v1.24.0+3882f8f</codeblock>
+          <p>Cluster Operators start to reconcile by adding workloads to the nodes.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Enter the following command to verify that two machines were created when you scaled up the <codeph>NodePool</codeph> object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n &lt;hosted_control_plane_namespace&gt; get machine.cluster.x-k8s.io</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                CLUSTER  NODENAME PROVIDERID     PHASE     AGE   VERSION
+hosted-forwarder-79558597ff-5tbqp   hosted-forwarder-crqq5   worker-zvm-0.hostedn.example.com   agent://50c23cda-cedc-9bbd-bcf1-9b3a5c75804d   Running   41h   4.15.0
+hosted-forwarder-79558597ff-lfjfk   hosted-forwarder-crqq5   worker-zvm-1.hostedn.example.com   agent://5e498cd3-542c-e54f-0c58-ed43e28b568a   Running   41h   4.15.0</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to check the cluster version:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;hosted_cluster_name&gt;.kubeconfig get clusterversion,co</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                         VERSION       AVAILABLE   PROGRESSING   SINCE   STATUS
+clusterversion.config.openshift.io/version   4.15.0-ec.2   True        False         40h     Cluster version is 4.15.0-ec.2</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to check the cluster operator status:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig &lt;hosted_cluster_name&gt;.kubeconfig get clusteroperators</codeblock>
+          <p>For each component of your cluster, the output shows the following cluster operator statuses: <codeph>NAME</codeph>, <codeph>VERSION</codeph>, <codeph>AVAILABLE</codeph>, <codeph>PROGRESSING</codeph>, <codeph>DEGRADED</codeph>, <codeph>SINCE</codeph>, and <codeph>MESSAGE</codeph>.</p>
+          <p>For an output example, see "Initial Operator configuration".</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

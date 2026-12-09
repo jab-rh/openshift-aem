@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="update-manifest-application">
+  <title>Understanding how manifests are applied during an update</title>
+  <shortdesc>Some manifests supplied in a release image must be applied in a certain order because of the dependencies between them.</shortdesc>
+  <conbody>
+    <p>For example, the <codeph>CustomResourceDefinition</codeph> resource must be created before the matching custom resources.
+Additionally, there is a logical order in which the individual cluster Operators must be updated to minimize disruption in the cluster.
+The Cluster Version Operator (CVO) implements this logical order through the concept of Runlevels.</p>
+    <p>These dependencies are encoded in the filenames of the manifests in the release image:</p>
+    <codeblock outputclass="language-terminal">0000_&lt;runlevel&gt;_&lt;component&gt;_&lt;manifest-name&gt;.yaml</codeblock>
+    <p>For example:</p>
+    <codeblock outputclass="language-terminal">0000_03_config-operator_01_proxy.crd.yaml</codeblock>
+    <p>The CVO internally builds a dependency graph for the manifests, where the CVO obeys the following rules:</p>
+    <ul>
+      <li>During an update, manifests at a lower Runlevel are applied before those at a higher Runlevel.</li>
+      <li>Within one Runlevel, manifests for different components can be applied in parallel.</li>
+      <li>Within one Runlevel, manifests for a single component are applied in lexicographic order.</li>
+    </ul>
+    <p>The CVO then applies manifests following the generated dependency graph.</p>
+    <note type="note">
+      <p>For some resource types, the CVO monitors the resource after its manifest is applied, and considers it to be successfully updated only after the resource reaches a stable state.
+Achieving this state can take some time.
+This is especially true for <codeph>ClusterOperator</codeph> resources, while the CVO waits for a cluster Operator to update itself and then update its <codeph>ClusterOperator</codeph> status.</p>
+    </note>
+    <p>The CVO waits until all cluster Operators in the Runlevel meet the following conditions before it proceeds to the next Runlevel:</p>
+    <ul>
+      <li>The cluster Operators have an <codeph>Available=True</codeph> condition.</li>
+      <li>The cluster Operators have a <codeph>Degraded=False</codeph> condition.</li>
+      <li>The cluster Operators declare they have achieved the desired version in their ClusterOperator resource.</li>
+    </ul>
+    <p>Some actions can take significant time to finish. The CVO waits for the actions to complete in order to ensure the subsequent Runlevels can proceed safely.
+Initially reconciling the new release’s manifests is expected to take 60 to 120 minutes in total; see <b>Understanding OpenShift Container Platform update duration</b> for more information about factors that influence update duration.</p>
+    <image href="../images/341_OpenShift_CVO_manifests_0526.png" placement="break">
+      <alt>A diagram displaying the sequence of Runlevels and the manifests of components within each level</alt>
+    </image>
+    <p>In the previous example diagram, the CVO is waiting until all work is completed at Runlevel 20.
+The CVO has applied all manifests to the Operators in the Runlevel, but the <codeph>kube-apiserver-operator ClusterOperator</codeph> performs some actions after its new version was deployed. The <codeph>kube-apiserver-operator ClusterOperator</codeph> declares this progress through the <codeph>Progressing=True</codeph> condition and by not declaring the new version as reconciled in its <codeph>status.versions</codeph>.
+The CVO waits until the ClusterOperator reports an acceptable status, and then it will start reconciling manifests at Runlevel 25.</p>
+  </conbody>
+</concept>

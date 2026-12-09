@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="backup-etcd-hosted-cluster">
+  <title>Taking a snapshot of etcd for a hosted cluster</title>
+  <shortdesc>To back up etcd for a hosted cluster, you must take a snapshot of etcd. Later, you can restore etcd by using the snapshot.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Stop all etcd-writer deployments by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc scale deployment -n &lt;hosted_cluster_namespace&gt; --replicas=0 \
+  kube-apiserver openshift-apiserver openshift-oauth-apiserver</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To take an etcd snapshot, use the <codeph>exec</codeph> command in the etcd container by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc exec -it &lt;etcd_pod_name&gt; -n &lt;hosted_cluster_namespace&gt; -- \
+  env ETCDCTL_API=3 /usr/bin/etcdctl \
+  --cacert /etc/etcd/tls/etcd-ca/ca.crt \
+  --cert /etc/etcd/tls/client/etcd-client.crt \
+  --key /etc/etcd/tls/client/etcd-client.key \
+  --endpoints=localhost:2379 \
+  snapshot save /var/lib/data/snapshot.db</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To check the snapshot status, use the <codeph>exec</codeph> command in the etcd container by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc exec -it &lt;etcd_pod_name&gt; -n &lt;hosted_cluster_namespace&gt; -- \
+  env ETCDCTL_API=3 /usr/bin/etcdctl -w table snapshot status \
+  /var/lib/data/snapshot.db</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Copy the snapshot data to a location where you can retrieve it later, such as an S3 bucket. See the following example.
+</cmd>
+        <info>
+          <note type="note">
+            <p>The following example uses signature version 2. If you are in a region that supports signature version 4, such as the <codeph>us-east-2</codeph> region, use signature version 4. Otherwise, when copying the snapshot to an S3 bucket, the upload fails.</p>
+          </note>
+          <p>
+            <b>Example</b>
+          </p>
+          <codeblock outputclass="language-terminal">BUCKET_NAME=somebucket
+CLUSTER_NAME=cluster_name
+FILEPATH="/${BUCKET_NAME}/${CLUSTER_NAME}-snapshot.db"
+CONTENT_TYPE="application/x-compressed-tar"
+DATE_VALUE=`date -R`
+SIGNATURE_STRING="PUT\n\n${CONTENT_TYPE}\n${DATE_VALUE}\n${FILEPATH}"
+ACCESS_KEY=&lt;access_key&gt;
+SECRET_KEY=&lt;secret&gt;
+SIGNATURE_HASH=`echo -en ${SIGNATURE_STRING} | openssl sha1 -hmac ${SECRET_KEY} -binary | base64`
+HOSTED_CLUSTER_NAMESPACE=hosted_cluster_namespace
+
+$ oc exec -it etcd-0 -n ${HOSTED_CLUSTER_NAMESPACE} -- curl -X PUT -T "/var/lib/data/snapshot.db" \
+  -H "Host: ${BUCKET_NAME}.s3.amazonaws.com" \
+  -H "Date: ${DATE_VALUE}" \
+  -H "Content-Type: ${CONTENT_TYPE}" \
+  -H "Authorization: AWS ${ACCESS_KEY}:${SIGNATURE_HASH}" \
+  https://${BUCKET_NAME}.s3.amazonaws.com/${CLUSTER_NAME}-snapshot.db</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To restore the snapshot on a new cluster later, save the encryption secret that the hosted cluster references.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Get the secret encryption key by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get -n &lt;hosted_cluster_namespace&gt; hostedcluster &lt;hosted_cluster_name&gt; \
+  -o=jsonpath='{.spec.secretEncryption.aescbc}'</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">{"activeKey":{"name":"&lt;hosted_cluster_name&gt;-etcd-encryption-key"}}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Save the secret encryption key by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get -n &lt;hosted_cluster_namespace&gt; secret &lt;hosted_cluster_name&gt;-etcd-encryption-key \
+  -o=jsonpath='{.data.key}'</codeblock>
+              <p>You can decrypt this key when restoring a snapshot on a new cluster.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Restart all etcd-writer deployments by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc scale deployment -n &lt;control_plane_namespace&gt; --replicas=3 \
+  kube-apiserver openshift-apiserver openshift-oauth-apiserver</codeblock>
+        </info>
+      </step>
+    </steps>
+    <postreq>
+      <p>Restore the etcd snapshot.</p>
+    </postreq>
+  </taskbody>
+</task>

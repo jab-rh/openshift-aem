@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="network-observability-recording-rules-performance-optimization">
+  <title>Performance optimization with recording rules</title>
+  <shortdesc>In large-scale clusters, recording rules optimize how Prometheus handles network data. Recording rules improve dashboard responsiveness and reduce the processing time for complex queries.</shortdesc>
+  <conbody>
+    <section id="network-observability-recording-rules-benefits">
+      <title>Optimization benefits</title>
+      <p>Recording rules pre-compute complex Prometheus Query Language (PromQL) expressions and save the results as new time series. Unlike alerting rules, recording rules do not monitor thresholds.</p>
+      <p>Using recording rules provides the following advantages:</p>
+      <dl>
+        <dlentry>
+          <dt>Improved performance</dt>
+          <dd>Pre-computing Prometheus queries allows dashboards to load faster by avoiding on-demand calculations for long-term trends.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resource efficiency</dt>
+          <dd>Calculating data at fixed intervals reduces CPU load on the Prometheus server compared to recalculating data on every dashboard refresh.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Simplified queries</dt>
+          <dd>Using short metric names, such as <codeph>cluster:network_traffic:rate_5m</codeph>, simplifies complex aggregate calculations in custom dashboards.</dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="network-observability-alert-vs-recording-comparison">
+      <title>Comparison of rule modes</title>
+      <p>The following table compares rule modes based on the expected outcome:</p>
+      <table>
+        <tgroup cols="3">
+          <colspec colname="col_1" colwidth="20*"/>
+          <colspec colname="col_2" colwidth="40*"/>
+          <colspec colname="col_3" colwidth="40*"/>
+          <thead>
+            <row>
+              <entry>Feature</entry>
+              <entry>Alerting rules</entry>
+              <entry>Recording rules</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>Primary goal</p>
+              </entry>
+              <entry>
+                <p>Issue notification.</p>
+              </entry>
+              <entry>
+                <p>Persistent metric history.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Data output</p>
+              </entry>
+              <entry>
+                <p>Alerting state.</p>
+              </entry>
+              <entry>
+                <p>New time series metric.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>UI visibility</p>
+              </entry>
+              <entry>
+                <p><b>Alerting</b> and <b>Network Health</b> views.</p>
+              </entry>
+              <entry>
+                <p><b>Metrics Explorer</b> and <b>Network Health</b> views.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Notifications</p>
+              </entry>
+              <entry>
+                <p>Triggers <codeph>Alertmanager</codeph> notifications.</p>
+              </entry>
+              <entry>
+                <p>Does not trigger notifications.</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+    </section>
+    <section id="network-observability-integrating-recording-rules-with-health-dashboard">
+      <title>Integrate recording rules with the health dashboard</title>
+      <p>Custom recording rules that contribute to the <b>Network Health</b> dashboard must meet specific metadata requirements.</p>
+      <dl>
+        <dlentry>
+          <dt>Label requirements</dt>
+          <dd>Include the <codeph>netobserv: "true"</codeph> label in the <codeph>labels</codeph> field of the rule and the <codeph>PrometheusRule</codeph> metadata. The Network Observability Operator identifies <codeph>PrometheusRule</codeph> resources cluster-wide by using this label.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Annotation requirements</dt>
+          <dd>
+            <p>Include the <codeph>netobserv.io/network-health</codeph> annotation in the <codeph>PrometheusRule</codeph> metadata. This annotation is required for recording rules to be displayed in the <b>Network Health</b> dashboard. The value is a JSON object where keys are the metric names (the <codeph>record</codeph> field of each rule). Each value consists of the following fields:</p>
+            <ul>
+              <li><codeph>summary</codeph>: An optional short title. This field supports Prometheus template syntax, such as <codeph>{{ $labels.namespace }}</codeph>.</li>
+              <li><codeph>description</codeph>: An optional description. This field supports Prometheus template syntax.</li>
+              <li><codeph>netobserv_io_network_health</codeph>: A required JSON string that determines the health score and UI behavior. For recording rules, this JSON object supports the following fields:
+<div><table><title>Fields for the <codeph>netobserv_io_network_health</codeph> annotation in recording rules</title><tgroup cols="3"><colspec colname="col_1" colwidth="20*"/><colspec colname="col_2" colwidth="20*"/><colspec colname="col_3" colwidth="60*"/><thead><row><entry>Field</entry><entry>Type</entry><entry>Description</entry></row></thead><tbody><row><entry><p><codeph>recordingThresholds</codeph></p></entry><entry><p>JSON object</p></entry><entry><p>Required. Defines the thresholds for health score calculation. Contains <codeph>info</codeph>, <codeph>warning</codeph>, and <codeph>critical</codeph> severity levels with numeric string values, such as <codeph>{"info":"10","warning":"25","critical":"50"}</codeph>.</p></entry></row><row><entry><p><codeph>contextTab</codeph></p></entry><entry><p>String</p></entry><entry><p>The context tab in which the recording rule is displayed. Valid values include <codeph>netobserv</codeph>, <codeph>ovn</codeph>, <codeph>kiali</codeph>, or other third-party context identifiers. If not specified, the recording rule is displayed in the default NetObserv tab.</p></entry></row><row><entry><p><codeph>displayName</codeph></p></entry><entry><p>String</p></entry><entry><p>A custom display name for the recording rule shown in the <b>Network Health</b> UI. If not specified, the recording rule uses the default naming convention.</p></entry></row><row><entry><p><codeph>namespaceLabels</codeph></p></entry><entry><p>List of strings</p></entry><entry><p>One or more labels containing namespaces. Recording rules are displayed under the <b>Namespaces</b> tab.</p></entry></row><row><entry><p><codeph>nodeLabels</codeph></p></entry><entry><p>List of strings</p></entry><entry><p>One or more labels containing node names. Recording rules are displayed under the <b>Nodes</b> tab.</p></entry></row><row><entry><p><codeph>workloadLabels</codeph></p></entry><entry><p>List of strings</p></entry><entry><p>One or more labels containing owner or workload names. Recording rules are displayed under the <b>Workloads</b> tab when <codeph>namespaceLabels</codeph> and <codeph>kindLabels</codeph> are also provided.</p></entry></row><row><entry><p><codeph>kindLabels</codeph></p></entry><entry><p>List of strings</p></entry><entry><p>One or more labels containing owner or workload kinds. Must be provided alongside <codeph>workloadLabels</codeph> and <codeph>namespaceLabels</codeph> for the recording rule to be displayed under the <b>Workloads</b> tab.</p></entry></row><row><entry><p><codeph>unit</codeph></p></entry><entry><p>String</p></entry><entry><p>The data unit for display purposes.</p></entry></row><row><entry><p><codeph>upperBound</codeph></p></entry><entry><p>String</p></entry><entry><p>An upper bound value used to calculate scores on a closed scale. Metric values exceeding this bound are clamped.</p></entry></row></tbody></tgroup></table></div><note type="note"><p>If both <codeph>namespaceLabels</codeph> and <codeph>nodeLabels</codeph> are provided, <codeph>namespaceLabels</codeph> takes priority. If neither is provided, the recording rule is displayed under the <b>Global</b> tab.</p></note></li>
+            </ul>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+  </conbody>
+</concept>

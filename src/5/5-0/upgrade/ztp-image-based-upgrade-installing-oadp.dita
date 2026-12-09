@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-image-based-upgrade-installing-oadp">
+  <title>Installing and configuring the OADP Operator with GitOps ZTP</title>
+  <shortdesc>Install and configure the OADP Operator with GitOps ZTP before starting the upgrade.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Extract the following CRs from the <codeph>ztp-site-generate</codeph> container image and push them to the <codeph>source-cr</codeph> directory:
+</cmd>
+        <info>
+          <div>
+            <p>Example <codeph>OadpSubscriptionNS.yaml</codeph> file:</p>
+            <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Namespace
+metadata:
+  name: openshift-adp
+  annotations:
+    ran.openshift.io/ztp-deploy-wave: "2"
+  labels:
+    kubernetes.io/metadata.name: openshift-adp</codeblock>
+            <p>Example <codeph>OadpSubscriptionOperGroup.yaml</codeph> file:</p>
+            <codeblock outputclass="language-yaml">apiVersion: operators.coreos.com/v1
+kind: OperatorGroup
+metadata:
+  name: redhat-oadp-operator
+  namespace: openshift-adp
+  annotations:
+    ran.openshift.io/ztp-deploy-wave: "2"
+spec:
+  targetNamespaces:
+  - openshift-adp</codeblock>
+            <p>Example <codeph>OadpSubscription.yaml</codeph> file:</p>
+            <codeblock outputclass="language-yaml">apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: redhat-oadp-operator
+  namespace: openshift-adp
+  annotations:
+    ran.openshift.io/ztp-deploy-wave: "2"
+spec:
+  channel: stable-1.4
+  name: redhat-oadp-operator
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace
+  installPlanApproval: Manual
+status:
+  state: AtLatestKnown</codeblock>
+            <p>Example <codeph>OadpOperatorStatus.yaml</codeph> file:</p>
+            <codeblock outputclass="language-yaml">apiVersion: operators.coreos.com/v1
+kind: Operator
+metadata:
+  name: redhat-oadp-operator.openshift-adp
+  annotations:
+    ran.openshift.io/ztp-deploy-wave: "2"
+status:
+  components:
+    refs:
+    - kind: Subscription
+      namespace: openshift-adp
+      conditions:
+      - type: CatalogSourcesUnhealthy
+        status: "False"
+    - kind: InstallPlan
+      namespace: openshift-adp
+      conditions:
+      - type: Installed
+        status: "True"
+    - kind: ClusterServiceVersion
+      namespace: openshift-adp
+      conditions:
+      - type: Succeeded
+        status: "True"
+        reason: InstallSucceeded</codeblock>
+            <p>Example directory structure:</p>
+            <codeblock outputclass="language-terminal">├── kustomization.yaml
+├── sno
+│   ├── example-cnf.yaml
+│   ├── ran-common.yaml
+│   ├── ran-group-du-sno-templated.yaml
+│   ├── ran-group-du-sno-validator.yaml
+│   └── ns.yaml
+├── source-crs
+│   ├── OadpSubscriptionNS.yaml
+│   ├── OadpSubscriptionOperGroup.yaml
+│   ├── OadpSubscription.yaml
+│   ├── OadpOperatorStatus.yaml</codeblock>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the CRs to your common <codeph>PolicyGenerator</codeph> CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+    name: common-latest
+placementBindingDefaults:
+    name: common-latest-placement-binding
+policyDefaults:
+    namespace: ztp-common
+    placement:
+        labelSelector:
+          common: "true"
+          du-profile: "latest"
+    remediationAction: inform
+    severity: low
+    evaluationInterval:
+        compliant: 10m
+        noncompliant: 10s
+policies:
+    - name: subscriptions-policy
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "2"
+      manifests:
+        - path: source-crs/data-protection/OadpSubscriptionNS.yaml
+        - path: source-crs/data-protection/OadpSubscriptionOperGroup.yaml
+        - path: source-crs/data-protection/OadpSubscription.yaml
+        - path: source-crs/data-protection/OadpOperatorStatus.yaml
+[...]</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>DataProtectionApplication</codeph> CR and the S3 secret only for the target cluster:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Extract the following CRs from the <codeph>ztp-site-generate</codeph> container image and push them to the <codeph>source-cr</codeph> directory:
+</cmd>
+            <info>
+              <div>
+                <p>Example <codeph>OadpDataProtectionApplication.yaml</codeph> file:</p>
+                <codeblock outputclass="language-yaml">apiVersion: oadp.openshift.io/v1alpha1
+kind: DataProtectionApplication
+metadata:
+  name: dataprotectionapplication
+  namespace: openshift-adp
+  annotations:
+    ran.openshift.io/ztp-deploy-wave: "100"
+spec:
+  configuration:
+    restic:
+      enable: false
+    velero:
+      defaultPlugins:
+        - aws
+        - openshift
+      resourceTimeout: 10m
+  backupLocations:
+    - velero:
+        config:
+          profile: "default"
+          region: minio
+          s3Url: $url
+          insecureSkipTLSVerify: "true"
+          s3ForcePathStyle: "true"
+        provider: aws
+        default: true
+        credential:
+          key: cloud
+          name: cloud-credentials
+        objectStorage:
+          bucket: $bucketName
+          prefix: $prefixName
+status:
+  conditions:
+  - reason: Complete
+    status: "True"
+    type: Reconciled</codeblock>
+                <ul>
+                  <li><codeph>spec.configuration.restic.enable</codeph> must be set to <codeph>false</codeph> for an image-based upgrade because persistent volume contents are retained and reused after the upgrade.</li>
+                  <li><codeph>bucket</codeph> defines the bucket name created in S3 backend. <codeph>prefix</codeph> defines the name of the subdirectory that will be automatically created in the bucket. The combination of bucket and prefix must be unique for each target cluster to avoid interference between them. To ensure a unique storage directory for each target cluster, you can use the Red Hat Advanced Cluster Management hub template function, for example, <codeph>prefix: {{hub .ManagedClusterName hub}}</codeph>.</li>
+                </ul>
+                <p>Example <codeph>OadpSecret.yaml</codeph> file:</p>
+                <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Secret
+metadata:
+  name: cloud-credentials
+  namespace: openshift-adp
+  annotations:
+    ran.openshift.io/ztp-deploy-wave: "100"
+type: Opaque</codeblock>
+                <p>Example <codeph>OadpBackupStorageLocationStatus.yaml</codeph> file:</p>
+                <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: BackupStorageLocation
+metadata:
+  name: dataprotectionapplication-1
+  namespace: openshift-adp
+  annotations:
+    ran.openshift.io/ztp-deploy-wave: "100"
+status:
+  phase: Available</codeblock>
+                <p>The <codeph>name</codeph> value in the <codeph>BackupStorageLocation</codeph> resource must follow a specific naming convention that aligns with the corresponding <codeph>DataProtectionApplication</codeph> resource.</p>
+                <ul>
+                  <li>The name must use the <codeph>&lt;DataProtectionApplication.metadata.name&gt;-&lt;index&gt;</codeph> pattern.</li>
+                  <li>The <codeph>&lt;index&gt;</codeph> represents the position of the corresponding entry in the <codeph>spec.backupLocations</codeph> field in the <codeph>DataProtectionApplication</codeph> resource. The position starts at <codeph>1</codeph>.</li>
+                  <li>If you change the <codeph>metadata.name</codeph> value of the <codeph>DataProtectionApplication</codeph> resource in the <codeph>OadpDataProtectionApplication.yaml</codeph> file, you must also update the <codeph>metadata.name</codeph> field in the <codeph>BackupStorageLocation</codeph> resource to match the new value.</li>
+                </ul>
+                <p>The <codeph>OadpBackupStorageLocationStatus.yaml</codeph> CR verifies the availability of backup storage locations created by OADP.</p>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add the CRs to your site <codeph>PolicyGenerator</codeph> CR with overrides:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+    name: example-cnf
+placementBindingDefaults:
+    name: example-cnf-placement-binding
+policyDefaults:
+    namespace: ztp-site
+    placement:
+        labelSelector:
+            matchExpressions:
+                - key: sites
+                  operator: In
+                  values:
+                    - example-cnf
+                - key: du-profile
+                  operator: In
+                  values:
+                    - latest
+    remediationAction: inform
+    severity: low
+    evaluationInterval:
+        compliant: 10m
+        noncompliant: 10s
+policies:
+    - name: oadp-config-policy
+      policyAnnotations:
+        ran.openshift.io/ztp-deploy-wave: "100"
+      manifests:
+        ...
+        - path: source-crs/data-protection/OadpSecret.yaml
+          patches:
+            - data:
+                cloud: &lt;your_credentials&gt;
+        - path: source-crs/data-protection/OadpDataProtectionApplication.yaml
+          patches:
+            - spec:
+                backupLocations:
+                  - velero:
+                      config:
+                        region: minio
+                        s3Url: &lt;your_S3_URL&gt;
+                        profile: "default"
+                        insecureSkipTLSVerify: "true"
+                        s3ForcePathStyle: "true"
+                      provider: aws
+                      default: true
+                      credential:
+                        key: cloud
+                        name: cloud-credentials
+                      objectStorage:
+                        bucket: ibu
+                        prefix: '{{hub .ManagedClusterName hub}}'
+        - path: source-crs/data-protection/OadpBackupStorageLocationStatus.yaml</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>your_credentials</codeph>
+                  </dt>
+                  <dd>Specifies your credentials for your S3 storage backend.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>OadpDataProtectionApplication.yaml</codeph>
+                  </dt>
+                  <dd>If more than one <codeph>backupLocations</codeph> entries are defined in the <codeph>OadpDataProtectionApplication</codeph> CR, ensure that each location has a corresponding <codeph>OadpBackupStorageLocation</codeph> CR added for status tracking. Ensure that the name of each additional <codeph>OadpBackupStorageLocation</codeph> CR is overridden with the correct index as described in the example <codeph>OadpBackupStorageLocationStatus.yaml</codeph> file.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>your_S3_URL</codeph>
+                  </dt>
+                  <dd>Specifies the URL for your S3-compatible bucket.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt><codeph>bucket</codeph> and <codeph>prefix</codeph></dt>
+                  <dd>The <codeph>bucket</codeph> defines the bucket name that is created in S3 backend, for example <codeph>ibu</codeph>. The <codeph>prefix</codeph> defines the name of the subdirectory that will be automatically created in the <codeph>bucket</codeph>. The combination of <codeph>bucket</codeph> and <codeph>prefix</codeph> must be unique for each target cluster to avoid interference between them. To ensure a unique storage directory for each target cluster, you can use the Red Hat Advanced Cluster Management hub template function, as shown in the example.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

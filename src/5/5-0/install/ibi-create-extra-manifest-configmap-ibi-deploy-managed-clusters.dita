@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="ibi-create-extra-manifest-configmap_ibi-deploy-managed-clusters">
+  <title>Creating a ConfigMap resource to add extra manifests in an image-based deployment</title>
+  <refbody>
+    <section>
+      <p>You can use a <codeph>ConfigMap</codeph> resource to add extra manifests to the image-based deployment for single-node OpenShift clusters.</p>
+      <p>The following example adds an single-root I/O virtualization (SR-IOV) network to the deployment.</p>
+      <note type="note">
+        <p>Filenames for extra manifests must not exceed 30 characters. Longer filenames might cause deployment failures.</p>
+      </note>
+      <p>Before you begin, ensure that:</p>
+      <ul>
+        <li>You preinstalled a host with single-node OpenShift using an image-based installation.</li>
+        <li>You logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+      <p>To create the <codeph>ConfigMap</codeph> resource, complete the following steps:</p>
+      <ol>
+        <li>Create the <codeph>SriovNetworkNodePolicy</codeph> and <codeph>SriovNetwork</codeph> resources:
+<ol><li>Create a YAML file that defines the resources, as in the following example:
+<codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetworkNodePolicy
+metadata:
+  name: "example-sriov-node-policy"
+  namespace: openshift-sriov-network-operator
+spec:
+  deviceType: vfio-pci
+  isRdma: false
+  nicSelector:
+    pfNames: [ens1f0]
+  nodeSelector:
+    node-role.kubernetes.io/master: ""
+  mtu: 1500
+  numVfs: 8
+  priority: 99
+  resourceName: example-sriov-node-policy
+---
+apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetwork
+metadata:
+  name: "example-sriov-network"
+  namespace: openshift-sriov-network-operator
+spec:
+  ipam: |-
+    {
+    }
+  linkState: auto
+  networkNamespace: sriov-namespace
+  resourceName: example-sriov-node-policy
+  spoofChk: "on"
+  trust: "off"</codeblock></li><li>Create the <codeph>ConfigMap</codeph> resource by running the following command:
+<codeblock outputclass="language-terminal">$ oc create configmap sr-iov-extra-manifest --from-file=sriov-extra-manifest.yaml -n &lt;namespace&gt;</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;namespace&gt;</codeph></dt><dd><p>Specifies the namespace that has the <codeph>ImageClusterInstall</codeph> resource, for example <codeph>ibi-ns</codeph>.</p><p>Example output:</p><codeblock outputclass="language-terminal">configmap/sr-iov-extra-manifest created</codeblock><note type="note"><p>If you add more than one extra manifest, and the manifests must be applied in a specific order, you must prefix the filenames of the manifests with numbers that represent the required order. For example, <codeph>00-namespace.yaml</codeph>, <codeph>01-sriov-extra-manifest.yaml</codeph>, and so on.</p></note></dd></dlentry></dl></li></ol></li>
+        <li>Reference the <codeph>ConfigMap</codeph> resource in the <codeph>spec.extraManifestsRefs</codeph> field of the <codeph>ImageClusterInstall</codeph> resource:
+<codeblock outputclass="language-yaml">#...
+  spec:
+    extraManifestsRefs:
+    - name: sr-iov-extra-manifest
+#...</codeblock></li>
+      </ol>
+    </section>
+  </refbody>
+</reference>

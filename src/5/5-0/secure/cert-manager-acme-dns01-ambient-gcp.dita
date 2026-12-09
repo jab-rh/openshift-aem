@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cert-manager-acme-dns01-ambient-gcp">
+  <title>Configure an ACME issuer by using ambient credentials on Google Cloud</title>
+  <shortdesc>You can use the cert-manager Operator for Red Hat OpenShift to set up an ACME issuer to solve DNS-01 challenges by using ambient credentials on Google Cloud. This procedure uses <i>Let’s Encrypt</i> as the ACME CA server and shows how to solve DNS-01 challenges with Google Cloud DNS.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>If your cluster is configured to use Google Cloud Workload Identity, you followed the instructions from the <i>Configuring cloud credentials for the cert-manager Operator for Red Hat OpenShift with Google Cloud Workload Identity</i> section.</li>
+        <li>If your cluster does not use Google Cloud Workload Identity, you followed the instructions from the <i>Configuring cloud credentials for the cert-manager Operator for Red Hat OpenShift on Google Cloud</i> section.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Optional: Override the name server settings for the DNS-01 self check.
+</cmd>
+        <info>
+          <p>This step is required only when the target public-hosted zone overlaps with the cluster’s default private-hosted zone.</p>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Edit the <codeph>CertManager</codeph> resource by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc edit certmanager cluster</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add a <codeph>spec.controllerConfig</codeph> section with the following override arguments:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: CertManager
+metadata:
+  name: cluster
+  ...
+spec:
+  ...
+  controllerConfig:
+    overrideArgs:
+      - '--dns01-recursive-nameservers-only'
+      - '--dns01-recursive-nameservers=1.1.1.1:53'</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>--dns01-recursive-nameservers-only</codeph>
+                  </dt>
+                  <dd>Specifies recursive name servers instead of checking the authoritative name servers associated with that domain.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>--dns01-recursive-nameservers=1.1.1.1:53</codeph>
+                  </dt>
+                  <dd>Specifies a comma-separated list of <codeph>&lt;host&gt;:&lt;port&gt;</codeph> name servers to query for the DNS-01 self check. You must use a <codeph>1.1.1.1:53</codeph> value to avoid the public and private zones overlapping.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Save the file to apply the changes.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Optional: Create a namespace for the issuer:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project &lt;issuer_namespace&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Modify the <codeph>CertManager</codeph> resource to add the <codeph>--issuer-ambient-credentials</codeph> argument:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch certmanager/cluster \
+  --type=merge \
+  -p='{"spec":{"controllerConfig":{"overrideArgs":["--issuer-ambient-credentials"]}}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an issuer:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file that defines the <codeph>Issuer</codeph> object:
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>issuer.yaml</codeph> file</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: &lt;issuer_name&gt;
+  namespace: &lt;issuer_namespace&gt;
+spec:
+  acme:
+    preferredChain: ""
+    privateKeySecretRef:
+      name: &lt;secret_private_key&gt;
+    server: &lt;server&gt;
+    solvers:
+    - dns01:
+        cloudDNS:
+          project: &lt;gcp_project_id&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;issuer_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies a name for the issuer.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;issuer_namespace&gt;</codeph>
+                  </dt>
+                  <dd>Specifies a namespace for the issuer.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;secret_private_key&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the secret to store the ACME account private key in.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;server&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the URL to access the ACME server’s <codeph>directory</codeph> endpoint. This example uses the <i>Let’s Encrypt</i> staging environment.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;gcp_project_id&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the Google Cloud project that contains the Cloud DNS zone.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>Issuer</codeph> object by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f issuer.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cleaning-crio-storage">
+  <title>Cleaning CRI-O storage</title>
+  <shortdesc>You can manually clear the CRI-O ephemeral storage if you experience the following issues:</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <ul>
+        <li>A node cannot run any pods and this error appears:
+<codeblock outputclass="language-terminal">Failed to create pod sandbox: rpc error: code = Unknown desc = failed to mount container XXX: error recreating the missing symlinks: error reading name of symlink for XXX: open /var/lib/containers/storage/overlay/XXX/link: no such file or directory</codeblock></li>
+        <li>You cannot create a new container on a working node and the  “can’t stat lower layer” error appears:
+<codeblock outputclass="language-terminal">can't stat lower layer ...  because it does not exist.  Going through storage to recreate the missing symlinks.</codeblock></li>
+        <li>Your node is in the <codeph>NotReady</codeph> state after a cluster upgrade or if you attempt to reboot it.</li>
+        <li>The container runtime implementation (<codeph>crio</codeph>) is not working properly.</li>
+        <li>You are unable to start a debug shell on the node using <codeph>oc debug node/&lt;node_name&gt;</codeph> because the container runtime instance (<codeph>crio</codeph>) is not working.</li>
+      </ul>
+      <p>Follow this process to completely wipe the CRI-O storage and resolve the errors.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Use <codeph>cordon</codeph> on the node. This is to avoid any workload getting scheduled if the node gets into the <codeph>Ready</codeph> status. You will know that scheduling is disabled when <codeph>SchedulingDisabled</codeph> is in your Status section:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm cordon &lt;node_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Drain the node as the cluster-admin user:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm drain &lt;node_name&gt; --ignore-daemonsets --delete-emptydir-data</codeblock>
+          <note type="note">
+            <p>The <codeph>terminationGracePeriodSeconds</codeph> attribute of a pod or pod template controls the graceful termination period. This attribute defaults at 30 seconds, but can be customized for each application as necessary. If set to more than 90 seconds, the pod might be marked as <codeph>SIGKILLed</codeph> and fail to terminate successfully.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>When the node returns, connect back to the node via SSH or Console. Then connect to the root user:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ssh core@node1.example.com
+$ sudo -i</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Manually stop the kubelet:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># systemctl stop kubelet</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Stop the containers and pods:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Use the following command to stop the pods that are not in the <codeph>HostNetwork</codeph>. They must be removed first because their removal relies on the networking plugin pods, which are in the <codeph>HostNetwork</codeph>.
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">.. for pod in $(crictl pods -q); do if [[ "$(crictl inspectp $pod | jq -r .status.linux.namespaces.options.network)" != "NODE" ]]; then crictl rmp -f $pod; fi; done</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Stop all other pods:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal"># crictl rmp -fa</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Manually stop the crio services:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># systemctl stop crio</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>After you run those commands, you can completely wipe the ephemeral storage:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># crio wipe -f</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Start the crio and kubelet service:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># systemctl start crio
+# systemctl start kubelet</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>You will know if the clean up worked if the crio and kubelet services are started, and the node is in the <codeph>Ready</codeph> status:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes</codeblock>
+          <codeblock outputclass="language-terminal">NAME				    STATUS	                ROLES    AGE    VERSION
+ci-ln-tkbxyft-f76d1-nvwhr-master-1  Ready, SchedulingDisabled   master	 133m   v1.36.3</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Mark the node schedulable. You will know that the scheduling is enabled when <codeph>SchedulingDisabled</codeph> is no longer in status:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm uncordon &lt;node_name&gt;</codeblock>
+          <codeblock outputclass="language-terminal">NAME				     STATUS	      ROLES    AGE    VERSION
+ci-ln-tkbxyft-f76d1-nvwhr-master-1   Ready            master   133m   v1.36.3</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

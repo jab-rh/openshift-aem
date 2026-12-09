@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="spo-log-debug">
+  <title>Audit node debugging sessions</title>
+  <shortdesc>Enable privileged <codeph>seccomp</codeph> profiles in CRI-O so Advanced Audit Logging can record activity from <codeph>kubectl debug</codeph> and <codeph>oc debug</codeph> node sessions.</shortdesc>
+  <taskbody>
+    <context>
+      <p>If you are using the CRI-O runtime, you must configure it to allow <codeph>seccomp</codeph> profiles on privileged containers by adding the <codeph>--privileged-seccomp-profile=/var/lib/kubelet/seccomp/operator/profile1.json</codeph> flag to your CRI-O runtime configuration.</p>
+      <note type="note">
+        <p>The <codeph>--privileged-seccomp-profile</codeph> flag is available starting with OpenShift Container Platform 4.20 or later and CRI-O version 1.33 or later.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>SSH into the target node using the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># ssh core@&lt;node_ip_address&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check to see if the files are there:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># ls /var/lib/kubelet/seccomp/operator/</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal"># kubelet-config.json  profile1.json</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Stop the <codeph>kubelet</codeph> with the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># systemctl stop kubelet</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Stop CRI-O with the command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># systemctl stop crio</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the CRI-O options with the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># echo "CRIO_CONFIG_OPTIONS --privileged-seccomp-profile=/var/lib/kubelet/seccomp/operator/profile1.json" &gt; /etc/sysconfig/crio</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Now restart the kubelet with this command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># systemctl start kubelet</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Restart CRI-O with this command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># systemctl start crio</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To audit kubectl debug sessions, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># kubectl debug node/&lt;node_name&gt; -it --image=ubuntu -- bash</codeblock>
+          <p>Create the file on the container for the debugging information.</p>
+        </info>
+      </step>
+      <step>
+        <cmd><codeph>chroot</codeph> to the host with this command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># chroot /host</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Go into the <codeph>/tmp</codeph> directory with this command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># cd /tmp</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an empty file named <codeph>demonodedebug</codeph> with this command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># touch demonodedebug</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Exit the node with the command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># exit</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>To monitor the logs, SSH to a node with this command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo ssh core@&lt;node_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the audit log using this command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat /tmp/logs/audit1.log</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-yaml">{
+  "auditID": "edce381a-998d-4f3f-99d8-d0c4d0c8a613",
+  "cmdLine": "touch demonodedebug",
+  "executable": "/usr/bin/bash",
+  "gid": 0,
+  "node": {"name": "worker-1"},
+  "pid": 99086,
+  "resource": {
+    "container": "container-00",
+    "namespace": "openshift-security-profiles",
+    "pod": "worker-1-debug"
+  },
+  "syscalls": ["execve", "getpid"],
+  "timestamp": "2026-02-12T13:50:11.000Z",
+  "uid": 0,
+  "version": "spo/v1_alpha"
+}</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-cma-autoscaling-custom-prometheus-config">
+  <title>Configure the custom metrics autoscaler to use OpenShift Container Platform monitoring</title>
+  <shortdesc>You can use the installed OpenShift Container Platform Prometheus monitoring as a source for the metrics used by the custom metrics autoscaler. However, there are some additional configurations you must perform.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>OpenShift Container Platform monitoring must be installed.</li>
+        <li>Monitoring of user-defined workloads must be enabled in OpenShift Container Platform monitoring, as described in the <b>Creating a user-defined workload monitoring config map</b> section.</li>
+        <li>The Custom Metrics Autoscaler Operator must be installed.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>For your scaled objects to be able to read the OpenShift Container Platform Prometheus metrics, you must use a trigger authentication or a cluster trigger authentication in order to provide the authentication information required. The following procedure differs depending on which trigger authentication method you use. For more information on trigger authentications, see "Understanding custom metrics autoscaler trigger authentications".</p>
+      <note type="note">
+        <p>These steps are not required for an external Prometheus source.</p>
+      </note>
+      <p>You must perform the following tasks, as described in this section:</p>
+      <ul>
+        <li>Create a service account.</li>
+        <li>Create the trigger authentication.</li>
+        <li>Create a role.</li>
+        <li>Add that role to the service account.</li>
+        <li>Reference the token in the trigger authentication object used by Prometheus.</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Change to the appropriate project:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc project &lt;project_name&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;project_name&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies one of the following projects:</p>
+                <ul>
+                  <li>If you are using a trigger authentication, specify the project with the object you want to scale.</li>
+                  <li>If you are using a cluster trigger authentication, specify the <codeph>openshift-keda</codeph> project.</li>
+                </ul>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a service account if your cluster does not have one:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a <codeph>service account</codeph> object by using the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create serviceaccount thanos</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>thanos</codeph>
+                  </dt>
+                  <dd>Specifies the name of the service account.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a trigger authentication with the service account token:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file similar to the following:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: keda.sh/v1alpha1
+kind: &lt;authentication_method&gt;
+metadata:
+  name: keda-trigger-auth-prometheus
+spec:
+  boundServiceAccountToken:
+    - parameter: bearerToken
+      serviceAccountName: thanos</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>kind</codeph>
+                  </dt>
+                  <dd>
+                    <p>Specifies one of the following trigger authentication methods:</p>
+                    <ul>
+                      <li>If you are using a trigger authentication, specify <codeph>TriggerAuthentication</codeph>. This example configures a trigger authentication.</li>
+                      <li>If you are using a cluster trigger authentication, specify <codeph>ClusterTriggerAuthentication</codeph>.</li>
+                    </ul>
+                  </dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.boundServiceAccountToken</codeph>
+                  </dt>
+                  <dd>Specifies that this trigger authentication uses a bound service account token for authorization when connecting to the metrics endpoint.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.boundServiceAccountToken[].parameter</codeph>
+                  </dt>
+                  <dd>Specifies the authentication parameter to supply by using the token. Here, the example uses bearer authentication.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.boundServiceAccountToken[].serviceAccountName</codeph>
+                  </dt>
+                  <dd>Specifies the name of the service account to use.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the CR object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f &lt;file-name&gt;.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a role for reading Thanos metrics:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file with the following parameters:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: thanos-metrics-reader
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - get
+- apiGroups:
+  - metrics.k8s.io
+  resources:
+  - pods
+  - nodes
+  verbs:
+  - get
+  - list
+  - watch</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the CR object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f &lt;file-name&gt;.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a role binding for reading Thanos metrics:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file similar to the following:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: &lt;binding_type&gt;
+metadata:
+  name: thanos-metrics-reader
+  namespace: my-project
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: thanos-metrics-reader
+subjects:
+- kind: ServiceAccount
+  name: thanos
+  namespace: &lt;namespace_name&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>kind</codeph>
+                  </dt>
+                  <dd>
+                    <p>Specifies one of the following object types:</p>
+                    <ul>
+                      <li>If you are using a trigger authentication, specify <codeph>RoleBinding</codeph>.</li>
+                      <li>If you are using a cluster trigger authentication, specify <codeph>ClusterRoleBinding</codeph>.</li>
+                    </ul>
+                  </dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>metadata.name</codeph>
+                  </dt>
+                  <dd>Specifies the name of the role you created.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>metadata.namespace</codeph>
+                  </dt>
+                  <dd>
+                    <p>Specifies one of the following projects:</p>
+                    <ul>
+                      <li>If you are using a trigger authentication, specify the project with the object you want to scale.</li>
+                      <li>If you are using a cluster trigger authentication, specify the <codeph>openshift-keda</codeph> project.</li>
+                    </ul>
+                  </dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>subjects[].name</codeph>
+                  </dt>
+                  <dd>Specifies the name of the service account to bind to the role.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>subjects[].namespace</codeph>
+                  </dt>
+                  <dd>Specifies the project where you previously created the service account.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the CR object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f &lt;file-name&gt;.yaml</codeblock>
+              <p>You can now deploy a scaled object or scaled job to enable autoscaling for your application, as described in "Understanding how to add custom metrics autoscalers". To use OpenShift Container Platform monitoring as the source, in the trigger, or scaler, you must include the following parameters:</p>
+              <ul>
+                <li><codeph>triggers.type</codeph> must be <codeph>prometheus</codeph></li>
+                <li><codeph>triggers.metadata.serverAddress</codeph> must be <codeph>https://thanos-querier.openshift-monitoring.svc.cluster.local:9092</codeph></li>
+                <li><codeph>triggers.metadata.authModes</codeph> must be <codeph>bearer</codeph></li>
+                <li><codeph>triggers.metadata.namespace</codeph> must be set to the namespace of the object to scale</li>
+                <li><codeph>triggers.authenticationRef</codeph> must point to the trigger authentication resource specified in the previous step</li>
+              </ul>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,933 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="nw-metallb-frrconfiguration-crd">
+  <title>Configure the FRRConfiguration CR</title>
+  <shortdesc>To customize routing behavior beyond standard MetalLB capabilities, configure the <codeph>FRRConfiguration</codeph> custom resource (CR).</shortdesc>
+  <refbody>
+    <section>
+      <p>The following reference examples demonstrate how to define specific FRRouting (FRR) parameters to enable advanced services, such as receiving routes:</p>
+      <dl>
+        <dlentry>
+          <dt>The <codeph>routers</codeph> parameter</dt>
+          <dd>
+            <div>
+              <p>You can use the <codeph>routers</codeph> parameter to configure multiple routers, one for each Virtual Routing and Forwarding (VRF) resource. For each router, you must define the Autonomous System Number (ASN).</p>
+              <p>You can also define a list of Border Gateway Protocol (BGP) neighbors to connect to, as in the following example:</p>
+              <p>
+                <b>Example FRRConfiguration CR</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: test
+  namespace: frr-k8s-system
+spec:
+  bgp:
+    routers:
+    - asn: 64512
+      neighbors:
+      - address: 172.30.0.3
+        asn: 4200000000
+        ebgpMultiHop: true
+        port: 180
+      - address: 172.18.0.6
+        asn: 4200000000
+        port: 179
+# ...</codeblock>
+            </div>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>The <codeph>toAdvertise</codeph> parameter</dt>
+          <dd>
+            <div>
+              <p>By default, <codeph>FRR-K8s</codeph> does not advertise the prefixes configured as part of a router configuration. To advertise the prefixes, you use the <codeph>toAdvertise</codeph> parameter.</p>
+              <p>You can advertise a subset of the prefixes, as in the following example:</p>
+              <p>
+                <b>Example FRRConfiguration CR</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: test
+  namespace: frr-k8s-system
+spec:
+  bgp:
+    routers:
+    - asn: 64512
+      neighbors:
+      - address: 172.30.0.3
+        asn: 4200000000
+        ebgpMultiHop: true
+        port: 180
+        toAdvertise:
+          allowed:
+            prefixes:
+            - 192.168.2.0/24
+      prefixes:
+        - 192.168.2.0/24
+        - 192.169.2.0/24
+# ...</codeblock>
+              <ul>
+                <li><codeph>allowed.prefixes</codeph>: Advertises a subset of prefixes.</li>
+              </ul>
+              <p>The following example shows you how to advertise all of the prefixes:</p>
+              <p>
+                <b>Example FRRConfiguration CR</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: test
+  namespace: frr-k8s-system
+spec:
+  bgp:
+    routers:
+    - asn: 64512
+      neighbors:
+      - address: 172.30.0.3
+        asn: 4200000000
+        ebgpMultiHop: true
+        port: 180
+        toAdvertise:
+          allowed:
+            mode: all
+      prefixes:
+        - 192.168.2.0/24
+        - 192.169.2.0/24
+# ...</codeblock>
+              <ul>
+                <li><codeph>allowed.mode</codeph>: Advertises all prefixes.</li>
+              </ul>
+            </div>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>The <codeph>toReceive</codeph> parameter</dt>
+          <dd>
+            <div>
+              <p>By default, <codeph>FRR-K8s</codeph> does not process any prefixes advertised by a neighbor. You can use the <codeph>toReceive</codeph> parameter to process such addresses.</p>
+              <p>You can configure for a subset of the prefixes, as in this example:</p>
+              <p>
+                <b>Example FRRConfiguration CR</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: test
+  namespace: frr-k8s-system
+spec:
+  bgp:
+    routers:
+    - asn: 64512
+      neighbors:
+      - address: 172.18.0.5
+          asn: 64512
+          port: 179
+          toReceive:
+            allowed:
+              prefixes:
+              - prefix: 192.168.1.0/24
+              - prefix: 192.169.2.0/24
+                ge: 25
+                le: 28
+# ...</codeblock>
+              <ul>
+                <li><codeph>prefixes</codeph>: The prefix is applied if the prefix length is less than or equal to the <codeph>le</codeph> prefix length and greater than or equal to the <codeph>ge</codeph> prefix length.</li>
+              </ul>
+              <p>The following example configures FRR to handle all the prefixes announced:</p>
+              <p>
+                <b>Example FRRConfiguration CR</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: test
+  namespace: frr-k8s-system
+spec:
+  bgp:
+    routers:
+    - asn: 64512
+      neighbors:
+      - address: 172.18.0.5
+          asn: 64512
+          port: 179
+          toReceive:
+            allowed:
+              mode: all
+# ...</codeblock>
+            </div>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>The <codeph>bgp</codeph> parameter</dt>
+          <dd>
+            <div>
+              <p>You can use the <codeph>bgp</codeph> parameter to define various <codeph>BFD</codeph> profiles and associate them with a neighbor. In the following example, <codeph>BFD</codeph> backs up the <codeph>BGP</codeph> session and <codeph>FRR</codeph> can detect link failures:</p>
+              <p>
+                <b>Example FRRConfiguration CR</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: test
+  namespace: frr-k8s-system
+spec:
+  bgp:
+    routers:
+    - asn: 64512
+      neighbors:
+      - address: 172.30.0.3
+        asn: 64512
+        port: 180
+        bfdProfile: defaultprofile
+    bfdProfiles:
+      - name: defaultprofile
+# ...</codeblock>
+            </div>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>The <codeph>nodeSelector</codeph> parameter</dt>
+          <dd>
+            <div>
+              <p>By default, <codeph>FRR-K8s</codeph> applies the configuration to all nodes where the daemon is running.
+You can use the <codeph>nodeSelector</codeph> parameter to specify the nodes to which you want to apply the configuration. For example:</p>
+              <p>
+                <b>Example FRRConfiguration CR</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: test
+  namespace: frr-k8s-system
+spec:
+  bgp:
+    routers:
+    - asn: 64512
+  nodeSelector:
+    labelSelector:
+    foo: "bar"
+# ...</codeblock>
+            </div>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>The <codeph>interface</codeph> parameter</dt>
+          <dd>
+            <div>
+              <p>You can use the <codeph>interface</codeph> parameter to configure unnumbered BGP peering by using the following example configuration:</p>
+              <p>
+                <b>Example <codeph>FRRConfiguration</codeph> CR</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: test
+  namespace: frr-k8s-system
+spec:
+  bgp:
+    bfdProfiles:
+    - echoMode: false
+      name: simple
+      passiveMode: false
+    routers:
+    - asn: 64512
+      neighbors:
+      - asn: 64512
+        bfdProfile: simple
+        disableMP: false
+        interface: net10
+        port: 179
+        toAdvertise:
+          allowed:
+            mode: filtered
+            prefixes:
+            - 5.5.5.5/32
+        toReceive:
+          allowed:
+            mode: filtered
+      prefixes:
+      - 5.5.5.5/32
+# ...</codeblock>
+              <ul>
+                <li><codeph>neighbors.interface</codeph>: Activates unnumbered BGP peering.</li>
+              </ul>
+              <note type="note">
+                <p>To use the <codeph>interface</codeph> parameter, you must establish a point-to-point, layer 2 connection between the two BGP peers. You can use unnumbered BGP peering with IPv4, IPv6, or dual-stack, but you must enable IPv6 RAs (Router Advertisements). Each interface is limited to one BGP connection.</p>
+                <p>If you use this parameter, you cannot specify a value in the <codeph>spec.bgp.routers.neighbors.address</codeph> parameter.</p>
+              </note>
+            </div>
+          </dd>
+        </dlentry>
+      </dl>
+      <p>The parameters for the <codeph>FRRConfiguration</codeph> custom resource are described in the following table:</p>
+      <table>
+        <title>MetalLB FRRConfiguration custom resource</title>
+        <tgroup cols="3">
+          <colspec colname="col_1" colwidth="20*"/>
+          <colspec colname="col_2" colwidth="20*"/>
+          <colspec colname="col_3" colwidth="60*"/>
+          <thead>
+            <row>
+              <entry>Parameter</entry>
+              <entry>Type</entry>
+              <entry>Description</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>array</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the routers that FRR is to configure (one per VRF).</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.asn</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>integer</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>The Autonomous System Number (ASN) to use for the local end of the session.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.id</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the ID of the <codeph>bgp</codeph> router.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.vrf</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the host VRF used to establish sessions from this router.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>array</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the neighbors to establish BGP sessions with.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.asn</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>integer</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the ASN to use for the remote end of the session. If you use this parameter, you cannot specify a value in the <codeph>spec.bgp.routers.neighbors.dynamicASN</codeph> parameter.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.dynamicASN</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Detects the ASN to use for the remote end of the session without explicitly setting it.
+Specify <codeph>internal</codeph> for a neighbor with the same ASN, or <codeph>external</codeph> for a neighbor with a different ASN. If you use this parameter, you cannot specify a value in the <codeph>spec.bgp.routers.neighbors.asn</codeph> parameter.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.address</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the IP address to establish the session with. If you use this parameter, you cannot specify a value in the <codeph>spec.bgp.routers.neighbors.interface</codeph> parameter.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.interface</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the interface name to use when establishing a session. Use this parameter to configure unnumbered BGP peering. There must be a point-to-point, layer 2 connection between the two BGP peers. You can use unnumbered BGP peering with IPv4, IPv6, or dual-stack, but you must enable IPv6 RAs (Router Advertisements). Each interface is limited to one BGP connection.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.port</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>integer</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the port to dial when establishing the session. Defaults to <codeph>179</codeph>.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.password</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the password to use for establishing the BGP session. <codeph>Password</codeph> and <codeph>PasswordSecret</codeph> are mutually exclusive.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.passwordSecret</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the name of the authentication secret for the neighbor. The secret must be of type "kubernetes.io/basic-auth", and in the same namespace as the FRR-K8s daemon. The key "password" stores the password in the secret. <codeph>Password</codeph> and <codeph>PasswordSecret</codeph> are mutually exclusive.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.holdTime</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>duration</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the requested BGP hold time, per RFC4271. Defaults to 180s.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.keepaliveTime</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>duration</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the requested BGP keepalive time, per RFC4271. Defaults to <codeph>60s</codeph>.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.connectTime</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>duration</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies how long BGP waits between connection attempts to a neighbor.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.ebgpMultiHop</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>boolean</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Indicates if the BGPPeer is a multi-hop away.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.bfdProfile</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the name of the BFD Profile to use for the BFD session associated with the BGP session. If not set, the BFD session is not set up.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.toAdvertise.allowed</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>array</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Represents the list of prefixes to advertise to a neighbor, and the associated properties.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.toAdvertise.allowed.prefixes</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string array</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the list of prefixes to advertise to a neighbor. This list must match the prefixes that you define in the router.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.toAdvertise.allowed.mode</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the mode to use when handling the prefixes. You can set to <codeph>filtered</codeph> to allow only the prefixes in the prefixes list. You can set to <codeph>all</codeph> to allow all the prefixes configured on the router.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.toAdvertise.withLocalPref</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>array</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the prefixes associated with an advertised local preference. You must specify the prefixes associated with a local preference in the prefixes allowed to be advertised.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.toAdvertise.withLocalPref.prefixes</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string array</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the prefixes associated with the local preference.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.toAdvertise.withLocalPref.localPref</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>integer</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the local preference associated with the prefixes.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.toAdvertise.withCommunity</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>array</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the prefixes associated with an advertised BGP community. You must include the prefixes associated with a local preference in the list of prefixes that you want to advertise.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.toAdvertise.withCommunity.prefixes</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string array</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the prefixes associated with the community.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.toAdvertise.withCommunity.community</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the community associated with the prefixes.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.toReceive</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>array</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the prefixes to receive from a neighbor.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.toReceive.allowed</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>array</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the information that you want to receive from a neighbor.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.toReceive.allowed.prefixes</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>array</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the prefixes allowed from a neighbor.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.toReceive.allowed.mode</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the mode to use when handling the prefixes. When set to <codeph>filtered</codeph>, only the prefixes in the <codeph>prefixes</codeph> list are allowed. When set to <codeph>all</codeph>, all the prefixes configured on the router are allowed.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.neighbors.disableMP</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>boolean</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Disables MP BGP to prevent it from separating IPv4 and IPv6 route exchanges into distinct BGP sessions.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.routers.prefixes</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string array</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies all prefixes to advertise from this router instance.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.bfdProfiles</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>array</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the list of BFD profiles to use when configuring the neighbors.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.bfdProfiles.name</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>The name of the BFD Profile to be referenced in other parts of the configuration.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.bfdProfiles.receiveInterval</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>integer</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the minimum interval at which this system can receive control packets, in milliseconds.
+Defaults to <codeph>300ms</codeph>.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.bfdProfiles.transmitInterval</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>integer</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Specifies the minimum transmission interval, excluding jitter, that this system wants to use to send BFD control packets, in milliseconds.
+Defaults to <codeph>300ms</codeph>.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.bfdProfiles.detectMultiplier</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>integer</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Configures the detection multiplier to determine packet loss. To determine the connection loss-detection timer, multiply the remote transmission interval by this value.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.bfdProfiles.echoInterval</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>integer</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Configures the minimal echo receive transmission-interval that this system can handle, in milliseconds. Defaults to <codeph>50ms</codeph>.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.bfdProfiles.echoMode</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>boolean</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Enables or disables the echo transmission mode. This mode is disabled by default, and not supported on multihop setups.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.bfdProfiles.passiveMode</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>boolean</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Mark session as passive. A passive session does not attempt to start the connection and waits for control packets from peers before it begins replying.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.bgp.bfdProfiles.MinimumTtl</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>integer</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>For multihop sessions only.
+Configures the minimum expected TTL for an incoming BFD control packet.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>spec.nodeSelector</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Limits the nodes that attempt to apply this configuration. If specified, only those nodes whose labels match the specified selectors attempt to apply the configuration. If it is not specified, all nodes attempt to apply this configuration.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>status</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>string</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Defines the observed state of FRRConfiguration.</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+    </section>
+  </refbody>
+</reference>

@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="kueue-dra-extended-resources">
+  <title>Configuring the extended resources path</title>
+  <shortdesc>You can configure Red Hat build of Kueue to manage quota for workloads that request GPUs by using the standard <codeph>resources.requests</codeph> syntax, for example, <codeph>nvidia.com/gpu: "1"</codeph>.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have cluster administrator permissions.</li>
+        <li>You have installed Red Hat build of Kueue by using the Red Hat Build of Kueue Operator.</li>
+        <li>You have created a <codeph>Kueue</codeph> CR.</li>
+        <li>Your cluster is running OpenShift Container Platform 4.21 or later.</li>
+        <li>A DRA driver is installed in the cluster, for example, <codeph>nvidia-dra-driver</codeph>. You can verify that the DRA driver is publishing device information by running the following command:
+<codeblock outputclass="language-terminal">$ oc get resourceslices</codeblock><p>If the command returns one or more <codeph>ResourceSlice</codeph> objects, the DRA driver is running.</p></li>
+        <li>At least one <codeph>DeviceClass</codeph> object exists in the cluster. You can verify this by running the following command:
+<codeblock outputclass="language-terminal">$ oc get deviceclass</codeblock></li>
+        <li>You have enabled the <codeph>DRAExtendedResource</codeph> Kubernetes feature gate by adding the <codeph>CustomNoUpgrade</codeph> feature set to the <codeph>FeatureGate</codeph> CR named <codeph>cluster</codeph>, as shown in the following example:
+<codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: FeatureGate
+metadata:
+  name: cluster
+spec:
+  featureSet: CustomNoUpgrade
+  customNoUpgrade:
+    enabled:
+    - DRAExtendedResource</codeblock><note type="warning"><p>Enabling the <codeph>CustomNoUpgrade</codeph> feature set on your cluster cannot be undone and prevents minor version updates. This feature set is not supported on production clusters.</p></note></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>When a <codeph>DeviceClass</codeph> object includes the <codeph>spec.extendedResourceName</codeph> field, the Kubernetes scheduler automatically generates <codeph>ResourceClaim</codeph> objects. This path does not require <codeph>deviceClassMappings</codeph> configuration because Red Hat build of Kueue auto-discovers the mapping by indexing <codeph>DeviceClass</codeph> objects.</p>
+      <note type="note">
+        <p>The Red Hat build of Kueue Operator automatically enables the required Red Hat build of Kueue feature gates when it detects the <codeph>DRAExtendedResource</codeph> Kubernetes feature gate on the cluster. No manual Red Hat build of Kueue feature gate configuration is required.</p>
+        <p>To use the extended resources path, you must enable the <codeph>DRAExtendedResource</codeph> Kubernetes feature gate. This feature is expected to be generally available in a future OpenShift Container Platform release.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Verify that the <codeph>DeviceClass</codeph> object has <codeph>spec.extendedResourceName</codeph> set by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get deviceclass gpu.nvidia.com -o jsonpath='{.spec.extendedResourceName}'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">nvidia.com/gpu</codeblock>
+          <p>If the command does not return a value, add the <codeph>extendedResourceName</codeph> field by running the following command:</p>
+          <codeblock outputclass="language-terminal">$ oc patch deviceclass gpu.nvidia.com --type=merge -p '{"spec":{"extendedResourceName":"nvidia.com/gpu"}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>ClusterQueue</codeph> object that includes the GPU resource in the <codeph>coveredResources</codeph> parameter by creating a file called <codeph>er-queues.yaml</codeph>, as shown in the following example:
+</cmd>
+        <info>
+          <p>
+            <b>Example quota configuration for extended resources</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: "default-flavor"
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: "cluster-queue"
+spec:
+  namespaceSelector: {}
+  resourceGroups:
+  - coveredResources: ["cpu", "memory", "nvidia.com/gpu"]
+    flavors:
+    - name: "default-flavor"
+      resources:
+      - name: "cpu"
+        nominalQuota: 40
+      - name: "memory"
+        nominalQuota: 200Gi
+      - name: "nvidia.com/gpu"
+        nominalQuota: 8
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-a
+  labels:
+    kueue.openshift.io/managed: "true"
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  namespace: "team-a"
+  name: "user-queue"
+spec:
+  clusterQueue: "cluster-queue"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the quota configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f er-queues.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a workload that uses the standard resource request syntax by creating a file called <codeph>er-job.yaml</codeph>, as shown in the following example:
+</cmd>
+        <info>
+          <p>
+            <b>Example workload using extended resources</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: batch/v1
+kind: Job
+metadata:
+  name: er-test-job
+  namespace: team-a
+  labels:
+    kueue.x-k8s.io/queue-name: user-queue
+spec:
+  template:
+    spec:
+      containers:
+      - name: worker
+        image: registry.k8s.io/e2e-test-images/agnhost:2.53
+        args: ["pause"]
+        resources:
+          requests:
+            cpu: "1"
+            memory: "200Mi"
+            nvidia.com/gpu: "1"
+          limits:
+            nvidia.com/gpu: "1"
+      restartPolicy: Never</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.labels.kueue.x-k8s.io/queue-name</codeph>
+              </dt>
+              <dd>Identifies the local queue to submit the job to.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.template.spec.containers.resources.requests.cpu.nvidia.com/gpu</codeph>
+              </dt>
+              <dd>Requests a GPU by using the standard extended resource syntax. No <codeph>ResourceClaimTemplate</codeph> or <codeph>resourceClaims</codeph> section is needed. The <codeph>DeviceClass</codeph> object with the <codeph>spec.extendedResourceName</codeph> field causes the Kubernetes scheduler to generate a <codeph>ResourceClaim</codeph> object automatically.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.template.spec.containers.resources.limits.cpu.nvidia.com/gpu</codeph>
+              </dt>
+              <dd>Replace <codeph>"1"</codeph> with a GPU by using the standard extended resource syntax. No <codeph>ResourceClaimTemplate</codeph> or <codeph>resourceClaims</codeph> section is needed. The <codeph>DeviceClass</codeph> object with the <codeph>spec.extendedResourceName</codeph> field causes the Kubernetes scheduler to generate a <codeph>ResourceClaim</codeph> object automatically.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the workload by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f er-job.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that a workload has been created and admitted by running the following command:
+<codeblock outputclass="language-terminal">$ oc -n team-a get workloads</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                          QUEUE        RESERVED IN     ADMITTED   AGE
+job-er-test-job-4m2x-d3f4g   user-queue   cluster-queue   True       10s</codeblock></li>
+        <li>Verify that a <codeph>ResourceClaim</codeph> was automatically created by running the following command:
+<codeblock outputclass="language-terminal">$ oc -n team-a get resourceclaims</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                                         STATE                AGE
+er-test-job-jj7vz-extended-resources-bggzk   allocated,reserved   24s</codeblock><p>The Kubernetes scheduler creates a <codeph>ResourceClaim</codeph> for each pod that requests an extended resource backed by a <codeph>DeviceClass</codeph>.</p><p>If the workload is not admitted, verify the following:</p><ul><li>The <codeph>DRAExtendedResource</codeph> Kubernetes feature gate is enabled on the cluster.</li><li>The <codeph>DeviceClass</codeph> has <codeph>spec.extendedResourceName</codeph> set.</li><li>The <codeph>ClusterQueue</codeph> includes the extended resource name in <codeph>coveredResources</codeph>.</li><li>The <codeph>ClusterQueue</codeph> has sufficient quota available.</li></ul></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

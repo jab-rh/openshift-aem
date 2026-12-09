@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-ingress-setting-a-custom-default-certificate">
+  <title>Set a custom default certificate</title>
+  <shortdesc>As an administrator, you can configure an Ingress Controller to use a custom certificate by creating a Secret resource and editing the <codeph>IngressController</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You must have a certificate/key pair in PEM-encoded files, where the
+certificate is signed by a trusted certificate authority or by a private trusted
+certificate authority that you configured in a custom PKI.</li>
+        <li>Your certificate meets the following requirements:
+<ul><li>The certificate is valid for the ingress domain.</li><li>The certificate uses the <codeph>subjectAltName</codeph> extension to specify a wildcard domain, such as <codeph>*.apps.ocp4.example.com</codeph>.</li></ul></li>
+        <li>You must have an <codeph>IngressController</codeph> CR, which includes just having the <codeph>default</codeph><codeph>IngressController</codeph> CR. You can run the following command to check that you have an <codeph>IngressController</codeph> CR:
+<codeblock outputclass="language-terminal">$ oc --namespace openshift-ingress-operator get ingresscontrollers</codeblock><note type="note"><p>If you have intermediate certificates, they must be included in the <codeph>tls.crt</codeph>
+file of the secret containing a custom default certificate. Order matters when
+specifying a certificate; list your intermediate certificate(s) after any server
+certificate(s).</p></note></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The following procedure assumes that the custom certificate and key pair are in the
+<codeph>tls.crt</codeph> and <codeph>tls.key</codeph> files in the current working directory. Substitute the
+actual path names for <codeph>tls.crt</codeph> and <codeph>tls.key</codeph>. You also may substitute another
+name for <codeph>custom-certs-default</codeph> when creating the Secret resource and
+referencing it in the IngressController CR.</p>
+      <note type="note">
+        <p>The following procedure causes the Ingress Controller to be redeployed, using a rolling deployment strategy.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a Secret resource containing the custom certificate in the
+<codeph>openshift-ingress</codeph> namespace using the <codeph>tls.crt</codeph> and <codeph>tls.key</codeph> files.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --namespace openshift-ingress create secret tls custom-certs-default --cert=tls.crt --key=tls.key</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the IngressController CR to reference the new certificate secret:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch --type=merge --namespace openshift-ingress-operator ingresscontrollers/default \
+  --patch '{"spec":{"defaultCertificate":{"name":"custom-certs-default"}}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the update was effective:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ echo Q |\
+  openssl s_client -connect console-openshift-console.apps.&lt;domain&gt;:443 -showcerts 2&gt;/dev/null |\
+  openssl x509 -noout -subject -issuer -enddate</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;domain&gt;</codeph>
+                </dt>
+                <dd>Specifies the base domain name for your cluster.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">subject=C = US, ST = NC, L = Raleigh, O = RH, OU = OCP4, CN = *.apps.example.com
+issuer=C = US, ST = NC, L = Raleigh, O = RH, OU = OCP4, CN = example.com
+notAfter=May 10 08:32:45 2022 GM</codeblock>
+          <note type="tip">
+            <p>You can alternatively apply the following YAML to set a custom default certificate:</p>
+            <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: IngressController
+metadata:
+  name: default
+  namespace: openshift-ingress-operator
+spec:
+  defaultCertificate:
+    name: custom-certs-default</codeblock>
+          </note>
+          <p>The certificate secret name should match the value used to update the CR.</p>
+          <p>Once the IngressController CR has been modified, the Ingress Operator
+updates the Ingress Controller’s deployment to use the custom certificate.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

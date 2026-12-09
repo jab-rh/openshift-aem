@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-hybrid-ovnkubernetes_install-on-azure-with-customizations-ipi">
+  <title>Configure hybrid networking with OVN-Kubernetes</title>
+  <shortdesc>To configure hybrid networking with OVN-Kubernetes, you can set <codeph>hybridOverlayConfig</codeph> during installation or patch the Cluster Network Operator (CNO) after installation.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You defined <codeph>OVNKubernetes</codeph> for the <codeph>networking.networkType</codeph> parameter in the <codeph>install-config.yaml</codeph> file. See the installation documentation for configuring OpenShift Container Platform network customizations on your chosen cloud provider for more information.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>This configuration is necessary to run both Linux and Windows nodes in the same cluster.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Change to the directory that contains the installation program and create the manifests:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./openshift-install create manifests --dir &lt;installation_directory&gt;</codeblock>
+          <p>For the <codeph>&lt;installation_directory&gt;</codeph>, specify the name of the directory that contains the <codeph>install-config.yaml</codeph> file for your cluster.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a stub manifest file for the advanced network configuration that is named <codeph>cluster-network-03-config.yml</codeph> in the <codeph>&lt;installation_directory&gt;/manifests/</codeph> directory:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat &lt;&lt;EOF &gt; &lt;installation_directory&gt;/manifests/cluster-network-03-config.yml
+apiVersion: operator.openshift.io/v1
+kind: Network
+metadata:
+  name: cluster
+spec:
+EOF</codeblock>
+          <p>For <codeph>&lt;installation_directory&gt;</codeph>, specify the directory name that contains the <codeph>manifests/</codeph> directory for your cluster.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Open the <codeph>cluster-network-03-config.yml</codeph> file in an editor and specify a hybrid networking configuration similar to the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: Network
+metadata:
+  name: cluster
+spec:
+  defaultNetwork:
+    ovnKubernetesConfig:
+      hybridOverlayConfig:
+        hybridClusterNetwork:
+        - cidr: 10.132.0.0/14
+          hostPrefix: 23
+        hybridOverlayVXLANPort: 9898</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.defaultNetwork.ovnKubernetesConfig.hybridOverlayConfig.hybridClusterNetwork</codeph>
+              </dt>
+              <dd>Specifies the CIDR configuration used for nodes on the additional overlay network. The <codeph>hybridClusterNetwork</codeph> CIDR must not overlap with the <codeph>clusterNetwork</codeph> CIDR.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.defaultNetwork.ovnKubernetesConfig.hybridOverlayConfig.hybridOverlayVXLANPort</codeph>
+              </dt>
+              <dd>
+                <p>Specifies a custom VXLAN port for the additional overlay network. This is required for running Windows nodes in a cluster installed on vSphere, and must not be configured for any other cloud provider. The custom port can be any open port excluding the default <codeph>6081</codeph> port. For more information on this requirement, see <xref format="html" href="https://docs.microsoft.com/en-us/virtualization/windowscontainers/kubernetes/common-problems#pod-to-pod-connectivity-between-hosts-is-broken-on-my-kubernetes-cluster-running-on-vsphere" scope="external">Pod-to-pod connectivity between hosts is broken</xref> in the Microsoft documentation.</p>
+                <note type="note">
+                  <p>Windows Server Long-Term Servicing Channel (LTSC): Windows Server 2019 is not supported on clusters with a custom <codeph>hybridOverlayVXLANPort</codeph> value because this Windows server version does not support selecting a custom VXLAN port.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the <codeph>cluster-network-03-config.yml</codeph> file and quit the text editor.</cmd>
+      </step>
+      <step>
+        <cmd>Optional: Back up the <codeph>manifests/cluster-network-03-config.yml</codeph> file. The installation program deletes the <codeph>manifests/</codeph> directory when creating the cluster.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

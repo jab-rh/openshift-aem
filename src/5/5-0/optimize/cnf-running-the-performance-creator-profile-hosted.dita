@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="running-the-performance-profile-profile-hosted-cluster-using-podman">
+  <title>Run the Performance Profile Creator on a hosted cluster using Podman</title>
+  <shortdesc>As a cluster administrator, you can use Podman with the Performance Profile Creator (PPC) tool to create a performance profile.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>A hosted cluster is installed.</li>
+        <li>Installation of Podman and the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Access to the Node Tuning Operator image.</li>
+        <li>Access to the <codeph>must-gather</codeph> data for your cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>For more information about PPC arguments, see "Performance Profile Creator arguments".</p>
+      <p>The PPC tool is designed to be hosted-cluster aware. When it detects a hosted cluster from the <codeph>must-gather</codeph> data it automatically takes the following actions:</p>
+      <ul>
+        <li>Recognizes that there is no machine config pool (MCP).</li>
+        <li>Uses node pools as the source of truth for compute node configurations instead of MCPs.</li>
+        <li>Does not require you to specify the <codeph>node-pool-name</codeph> value explicitly unless you want to target a specific pool.</li>
+      </ul>
+      <note type="important">
+        <p>The PPC uses the <codeph>must-gather</codeph> data from your hosted cluster to create the performance profile. If you make any changes to your cluster, such as relabeling a node targeted for performance configuration, you must re-create the <codeph>must-gather</codeph> data before running PPC again.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>On the hosted cluster, use Podman to authenticate to <codeph>registry.redhat.io</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ podman login registry.redhat.io</codeblock>
+          <codeblock outputclass="language-bash">Username: &lt;user_name&gt;
+Password: &lt;password&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a performance profile on the hosted cluster, by running the following command. The example uses sample PPC arguments and values:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ podman run --entrypoint performance-profile-creator \
+    -v /path/to/must-gather:/must-gather:z \
+    registry.redhat.io/openshift4/ose-cluster-node-tuning-rhel9-operator:v5.0 \
+    --must-gather-dir-path /must-gather \
+    --reserved-cpu-count=2 \
+    --rt-kernel=false \
+    --split-reserved-cpus-across-numa=false \
+    --topology-manager-policy=single-numa-node \
+    --node-pool-name=democluster-us-east-1a \
+    --power-consumption-mode=ultra-low-latency \
+    --offlined-cpu-count=1 \
+    &gt; my-hosted-cp-performance-profile.yaml</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>/path/to/must-gather:/must-gather:z</codeph>
+                </dt>
+                <dd>Specifies the local directory to mount where the output of an <codeph>oc adm must-gather</codeph> was created into the container.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>reserved-cpu-count=2</codeph>
+                </dt>
+                <dd>Specifies two reserved CPUs.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>rt-kernel=false</codeph>
+                </dt>
+                <dd>Specifies whether to disable the real-time kernel. A setting of <codeph>false</codeph> disables the kernel.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>split-reserved-cpus-across-numa=false</codeph>
+                </dt>
+                <dd>Specifies whether to split CPUs across NUMA nodes. A setting of <codeph>false</codeph> disables the CPU-splitting.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>topology-manager-policy=single-numa-node</codeph>
+                </dt>
+                <dd>Specifies the NUMA topology policy. If installing the NUMA Resources Operator, this must be set to <codeph>single-numa-node</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>power-consumption-mode=ultra-low-latency</codeph>
+                </dt>
+                <dd>Specifies minimal latency at the cost of increased power consumption.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>offlined-cpu-count=1</codeph>
+                </dt>
+                <dd>Specifies one offlined CPU.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">level=info msg="Nodes names targeted by democluster-us-east-1a pool are: ip-10-0-129-110.ec2.internal "
+level=info msg="NUMA cell(s): 1"
+level=info msg="NUMA cell 0 : [0 2 1 3]"
+level=info msg="CPU(s): 4"
+level=info msg="2 reserved CPUs allocated: 0,2 "
+level=info msg="1 isolated CPUs allocated: 1"
+level=info msg="Additional Kernel Args based on configuration: []</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Review the created YAML file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat my-hosted-cp-performance-profile</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-yaml">---
+apiVersion: v1
+data:
+  tuning: |
+    apiVersion: performance.openshift.io/v2
+    kind: PerformanceProfile
+    metadata:
+      creationTimestamp: null
+      name: performance
+    spec:
+      cpu:
+        isolated: "1"
+        offlined: "3"
+        reserved: 0,2
+      net:
+        userLevelNetworking: false
+      nodeSelector:
+        node-role.kubernetes.io/worker: ""
+      numa:
+        topologyPolicy: single-numa-node
+      realTimeKernel:
+        enabled: false
+      workloadHints:
+        highPowerConsumption: true
+        perPodPowerManagement: false
+        realTime: true
+    status: {}
+kind: ConfigMap
+metadata:
+  name: performance
+  namespace: clusters</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

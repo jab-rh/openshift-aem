@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-user-infra-generate-k8s-manifest-ignition_installing-restricted-networks-aws">
+  <title>Creating the Kubernetes manifest and Ignition config files</title>
+  <shortdesc>Because you manually provision infrastructure, you must generate the Kubernetes manifest and Ignition config files that the cluster requires.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You obtained the OpenShift Container Platform installation program.
+For a restricted network installation, these files are on your mirror host.</li>
+        <li>You created the <codeph>install-config.yaml</codeph> installation configuration file.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The installation program converts the installation configuration into Kubernetes manifests and then wraps them into Ignition configuration files. You use these Ignition files to configure the cluster machines.</p>
+      <note type="important">
+        <ul>
+          <li>The Ignition config files that the OpenShift Container Platform installation program generates contain certificates that expire after 24 hours, which the system then renews. If you shut down the cluster before the system renews the certificates and you later restart the cluster after the 24 hours have elapsed, the cluster automatically recovers the expired certificates. The exception is that you must manually approve the pending <codeph>node-bootstrapper</codeph> certificate signing requests (CSRs) to recover kubelet certificates. See the documentation for <i>Recovering from expired control plane certificates</i> for more information.</li>
+          <li>Use Ignition config files within 12 hours after you generate them, because the 24-hour certificate rotates from 16 to 22 hours after you install the cluster. By using the Ignition config files within 12 hours, you can avoid installation failure if the certificate update runs during installation.</li>
+        </ul>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Change to the directory that contains the OpenShift Container Platform installation program and generate the Kubernetes manifests for the cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./openshift-install create manifests --dir &lt;installation_directory&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;installation_directory&gt;</codeph>
+              </dt>
+              <dd>Specifies the installation directory that contains the <codeph>install-config.yaml</codeph> file you created.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove the Kubernetes manifest files that define the control plane machines:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ rm -f &lt;installation_directory&gt;/openshift/99_openshift-cluster-api_master-machines-*.yaml</codeblock>
+          <p>By removing these files, you prevent the cluster from automatically generating control plane machines.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove the Kubernetes manifest files that define the control plane machine set:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ rm -f &lt;installation_directory&gt;/openshift/99_openshift-machine-api_master-control-plane-machine-set.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove the Kubernetes manifest files that define the worker machines:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ rm -f &lt;installation_directory&gt;/openshift/99_openshift-cluster-api_worker-machineset-*.yaml</codeblock>
+          <note type="important">
+            <p>If you disabled the <codeph>MachineAPI</codeph> capability when installing a cluster on user-provisioned infrastructure, you must remove the Kubernetes manifest files that define the worker machines. Otherwise, your cluster fails to install.</p>
+          </note>
+          <p>Because you create and manage the worker machines yourself, you do not need to initialize these machines.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>mastersSchedulable</codeph> parameter in the <codeph>&lt;installation_directory&gt;/manifests/cluster-scheduler-02-config.yml</codeph> Kubernetes manifest file is set to <codeph>false</codeph>. This setting prevents pods from being scheduled on the control plane machines:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Open the <codeph>&lt;installation_directory&gt;/manifests/cluster-scheduler-02-config.yml</codeph> file.</cmd>
+          </substep>
+          <substep>
+            <cmd>Locate the <codeph>mastersSchedulable</codeph> parameter and verify that it is set to <codeph>false</codeph>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Save and exit the file.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Optional: If you do not want <xref format="html" href="https://github.com/openshift/cluster-ingress-operator" scope="external">the Ingress Operator</xref> to create DNS records on your behalf, remove the <codeph>privateZone</codeph> and <codeph>publicZone</codeph> sections from the <codeph>&lt;installation_directory&gt;/manifests/cluster-dns-02-config.yml</codeph> DNS configuration file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: DNS
+metadata:
+  creationTimestamp: null
+  name: cluster
+spec:
+  baseDomain: example.openshift.com
+  privateZone:
+    id: mycluster-100419-private-zone
+  publicZone:
+    id: example.openshift.com
+status: {}</codeblock>
+          <p><codeph>spec.privateZone</codeph>: Remove this section completely.</p>
+          <p>If you do so, you must add ingress DNS records manually in a later step.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>To create the Ignition configuration files, run the following command from the directory that contains the installation program:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ./openshift-install create ignition-configs --dir &lt;installation_directory&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;installation_directory&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the same installation directory.</p>
+                <p>The installation program creates Ignition config files for the bootstrap, control plane, and compute nodes in the installation directory. The program also creates the <codeph>kubeadmin-password</codeph> and <codeph>kubeconfig</codeph> files in the <codeph>./&lt;installation_directory&gt;/auth</codeph> directory:</p>
+                <codeblock>.
+├── auth
+│   ├── kubeadmin-password
+│   └── kubeconfig
+├── bootstrap.ign
+├── master.ign
+├── metadata.json
+└── worker.ign</codeblock>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

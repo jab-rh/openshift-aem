@@ -1,0 +1,264 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="kmm-2-4-RN">
+  <title>Release notes for Kernel Module Management Operator 2.4</title>
+  <shortdesc>Review what is new, changed, or fixed in Kernel Module Management Operator 2.4 on OpenShift Container Platform.</shortdesc>
+  <refbody>
+    <section>
+      <p>The following new features and enhancements are included in this release:</p>
+      <ul>
+        <li>In this release, you now have the option to configure the Kernel Module Management (KMM) module to not load an out-of-tree kernel driver and use the in-tree driver instead, and run only the device plugin. For more information, see <xref href="../configure/kmm-using-intree-modules.dita#kmm-using-intree-modules">Using in-tree modules with the device plugin</xref>.</li>
+      </ul>
+      <ul>
+        <li>In this release, KMM configurations are now persistent after cluster and KMM Operator upgrades and redeployments of KMM.
+          <p>In earlier releases, a cluster or KMM upgrade, or any other action, such as upgrading a non-default configuration like the firmware path that redeploys KMM, could create the need to reconfigure KMM. In this release, KMM configurations now remain persistent regardless of any of such actions.</p>
+          <p>For more information, see <xref href="../configure/kmm-configuring-kmmo.dita#kmm-configuring-kmmo">Configuring the Kernel Module Management Operator</xref>.</p>
+        </li>
+      </ul>
+      <ul>
+        <li>Improvements have been added to KMM so that GPU Operator vendors do not need to replicate KMM functionality in their code, but instead use KMM as is. This change greatly improves Operators' code size, tests, and reliability.</li>
+      </ul>
+      <ul>
+        <li>In this release, KMM no longer uses HTTP(S) direct requests to check if a kmod image exists. Instead, CRI-O is used internally to check for the images. This mitigates the need to access container image registries directly from HTTP(S) requests and manually handle tasks such as reading <codeph>/etc/containers/registries.conf</codeph> for mirroring configuration, accessing the image cluster resource for TLS configuration, mounting the CAs from the node, and maintaining your own cache in Hub &amp; Spoke.</li>
+      </ul>
+      <ul>
+        <li>The KMM and KMM-hub Operators have been assigned the "Meets Best Practices" label in the <xref format="html" href="https://catalog.redhat.com/search?searchType=software" scope="external">Red Hat Catalog</xref>.</li>
+      </ul>
+      <ul>
+        <li>You can now install KMM on compute nodes, if needed. Previously, it was not possible to deploy workloads on the control-plane nodes. Because the compute nodes do not have the <codeph>node-role.kubernetes.io/control-plane</codeph> or <codeph>node-role.kubernetes.io/master</codeph> labels, the Kernel Module Management Operator might need further configurations. An internal code change has resolved this issue.</li>
+      </ul>
+      <ul>
+        <li>In this release, the heartbeat filter for the NMC reconciler has been updated to filter the following events on nodes:
+          <ul>
+            <li><codeph>node.spec</codeph></li>
+            <li><codeph>metadata.labels</codeph></li>
+            <li><codeph>status.nodeInfo</codeph></li>
+            <li><codeph>status.conditions[]</codeph> (<codeph>NodeReady</codeph> only) and still filtering heartbeats</li>
+          </ul>
+        </li>
+      </ul>
+      <p>The following notable technical changes are included in this release:</p>
+      <ul>
+        <li>In this release, the preflight validation resource in the cluster has been modified. You can use the preflight validation to verify kernel modules to be installed on the nodes after cluster upgrades and possible kernel upgrades. Preflight validation also reports on the status and progress of each module in the cluster that it attempts or has attempted to validate. <!-- For more information, see <xref href="GUID-482229ed-3281-4c49-9c2d-906ac2b65d80.dita#kmm-validation-kickoff_kmm-preflight-validation">Preflight validation for Kernel Module Management (KMM) Modules</xref>. --> </li>
+      </ul>
+      <ul>
+        <li>A requirement when creating a kmod image is that both the <codeph>.ko</codeph> kernel module files and the <codeph>cp</codeph> binary must be included, which is required for copying files during the image loading process. For more information, see <xref href="../configure/kmm-creating-kmod-image.dita#kmm-creating-kmod-image">Creating a kmod image</xref>.</li>
+      </ul>
+      <ul>
+        <li>The <codeph>capabilities</codeph> field that refers to the Operator maturity level has been changed from <codeph>Basic Install</codeph> to <codeph>Seamless upgrades</codeph>. <codeph>Basic Install</codeph> indicates that the Operator does not have an upgrade option. This is not the case for KMM, where seamless upgrades are supported.</li>
+      </ul>
+      <p>The following bug fixes are included in this release:</p>
+      <ul>
+        <li>Webhook deployment has been renamed from <codeph>webhook-server</codeph> to <codeph>webhook</codeph>.
+          <ul>
+            <li><b>Cause</b>: Generating files with <codeph>controller-gen</codeph> generated a service called <codeph>webhook-service</codeph> that is not configurable. And, when deploying KMM with Operator Lifecycle Manager (OLM), OLM deploys a service for the webhook called <codeph>-service</codeph>.</li>
+            <li><b>Consequence</b>: Two services were generated for the same deployment. One generated by <codeph>controller-gen</codeph> and added to the bundle manifests and the other that the OLM created.</li>
+            <li><b>Fix</b>: Make OLM find an already existing service called <codeph>webhook-service</codeph> in the cluster because the deployment is called <codeph>webhook</codeph>.</li>
+            <li><b>Result</b>: A second service is no longer created.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>Using <codeph>imageRepoSecret</codeph> object in conjunction with DTK as the image stream results in <codeph>authorization required</codeph> error.
+          <ul>
+            <li><b>Cause</b>: On the Kernel Module Management (KMM) Operator, when you set <codeph>imageRepoSecret</codeph> object in the KMM module, and the build’s resulting container image is defined to be stored in the cluster’s internal registry, the build fails to push the final image and generate an <codeph>authorization required</codeph> error.</li>
+            <li><b>Consequence</b>: The KMM Operator does not work as expected.</li>
+            <li><b>Fix</b>: When the <codeph>imageRepoSecret</codeph> object is user-defined, it is used as both a pull and push secret by the build process. To support using the cluster’s internal registry, you must add the authorization token for that registry to the <codeph>imageRepoSecret</codeph> object. You can obtain the token from the "build" service account of the KMM module’s namespace.</li>
+            <li><b>Result</b>: The KMM Operator works as expected.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>Creating or deleting the image or creating an MCM module does not load the module on the spoke.
+          <ul>
+            <li><b>Cause</b>: In a hub and spoke environment, when creating or deleting the image in registry, or when creating a <codeph>ManagedClusterModule</codeph> (MCM), the module on the spoke cluster is not loaded.</li>
+            <li><b>Consequence</b>: The module on the spoke is not created.</li>
+            <li><b>Fix</b>: Remove the cache package and image translation from the hub and spoke environment.</li>
+            <li><b>Result:</b> The module on the spoke is created for the second time the MCM object is created.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>KMM cannot pull images from the private registry while doing in-cluster builds.
+          <ul>
+            <li><b>Cause</b>: The Kernel Module Management (KMM) Operator cannot pull images from private registry while doing in-cluster builds.</li>
+            <li><b>Consequence</b>: Images in private registries that are used in the build process can not be pulled.</li>
+            <li><b>Fix</b>: The <codeph>imageRepoSecret</codeph> object configuration is now also used in the build process. The <codeph>imageRepoSecret</codeph> object specified must include all registries that are being used.</li>
+            <li><b>Result:</b> You can now use private registries when doing in-cluster builds.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>KMM worker pod is orphaned when deleting a module with a container image that can not be pulled.
+          <ul>
+            <li><b>Cause</b>: A Kernel Module Management (KMM) Operator worker pod is orphaned when deleting a module with a container image that can not be pulled.</li>
+            <li><b>Consequence</b>: Failing worker pods are left on the cluster and at no point being collected for garbage.</li>
+            <li><b>Fix</b>: KMM, now collects orphaned failing pods upon the modules deletion for garbage.</li>
+            <li><b>Result:</b> The module is successfully deleted, and all associated orphaned failing pods are also deleted.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>The KMM Operator tries to create a MIC even when the node selector does not match.
+          <ul>
+            <li><b>Cause</b>: The Kernel Module Management (KMM) Operator tries to create a 'ModuleImagesConfig' (MIC) resource even when the node selector does not match with any actual nodes and fails.</li>
+            <li><b>Consequence</b>: The KMM Operator reports an error when reconciling a module that does not target any node.</li>
+            <li><b>Fix</b>: The <codeph>Images</codeph> field in the MIC resource is now optional.</li>
+            <li><b>Result:</b> The KMM Operator can successfully create the MIC resource even when there are no images in it.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>KMM does not reload the kernel module in case the node reboot sequence is too quick.
+          <ul>
+            <li><b>Cause</b>: The Kernel Module Management (KMM) Operator does not reload the kernel module in case the node reboot sequence is too quick. The reboot is determined based on the timestamp of the status condition being later than the timestamp in the Node Machine Configuration (NMC) status.</li>
+            <li><b>Consequence</b>: When the reboot happens quickly, in less time than the grace period, the node state does not change. After the node reboots, KMM does not load the kernel module again.</li>
+            <li><b>Fix</b>: Instead of relying on the condition state, NMC can rely on the <codeph>Status.NodeInfo.BootID</codeph> field. This field is set by kubelet based on the <codeph>/proc/sys/kernel/random/boot_id</codeph> file of the server node, so it is updated after each reboot.</li>
+            <li><b>Result:</b> The more accurate timestamps enable the Kernel Module Management (KMM) Operator to reload the kernel module after the node reboot sequence.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>Filtering out node heartbeats events for the Node Machine Configuration (NMC) controller.
+          <ul>
+            <li><b>Cause</b>: The NMC controller gets spammed with events from node heartbeats. The node heartbeats let the Kubernetes API server know that the node is still connected and functional.</li>
+            <li><b>Consequence</b>: The spamming causes a constant reconciliation even when there is no module, and therefore no NMC, are applied to the cluster.</li>
+            <li><b>Fix</b>: The NMC controller now filter the node’s heartbeat from its reconciliation loop.</li>
+            <li><b>Result:</b> The NMC controller only gets real events and filters out node heartbeats.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>NMC status contains toleration values, even though there are no tolerations in the <codeph>NMC.spec</codeph> or in the module.
+          <ul>
+            <li><b>Cause</b>: The Node Machine Configuration (NMC) status contains toleration values, even though there are no tolerations in the <codeph>NMC.spec</codeph> or in the module.</li>
+            <li><b>Consequence</b>: Tolerations other than Kernel Module Management-specific tolerations can appear in the status.</li>
+            <li><b>Fix</b>: The NMC status now gets its toleration from a dedicated annotation rather than from the worker pod.</li>
+            <li><b>Result:</b> The NMC status only contains the module’s tolerations.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>The KMM Operator version 2.4 fails to start properly and cannot list the <codeph>\modulebuildsignconfigs\</codeph> resource.
+          <ul>
+            <li><b>Cause</b>: On the Kernel Module Management (KMM) Operator, when the Operator is installed using Red Hat Konflux, it does not start properly because the log files contain errors.</li>
+            <li><b>Consequence</b>: The KMM Operator does not work as expected.</li>
+            <li><b>Fix</b>: The Cluster Service Version (CSV) file is updated to list the <codeph>\modulebuildsignconfigs\</codeph> and the <codeph>moduleimagesconfig</codeph> resources .</li>
+            <li><b>Result:</b> The KMM Operator works as expected.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>The Red Hat Konflux build does not include version and git commit ID in the Operator logs.
+          <ul>
+            <li><b>Cause</b>: On the Kernel Module Management (KMM) Operator, when the Operator was built using Communications Platform as a Service (CPaas), the build included the Operator version and git commit ID in the log files. However, with Red Hat Konflux these details are not included in the log files.</li>
+            <li><b>Consequence</b>: Important information is missing from the log files.</li>
+            <li><b>Fix</b>: Some modifications are introduced in Konflux to resolve this issue.</li>
+            <li><b>Result:</b> The KMM Operator build now includes the Operator version and git commit ID in the log files.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>The KMM Operator does not load the module after node with taint is rebooted.
+          <ul>
+            <li><b>Cause</b>: The Kernel Module Management (KMM) Operator does not reload the kernel module in case the node reboot sequence is too quick. The reboot is determined based on the timestamp of the status condition being later than the timestamp in the Node Machine Configuration (NMC) status.</li>
+            <li><b>Consequence</b>: When the reboot happens quickly, in less time than the grace period, the node state does not change. After the node reboots, KMM does not load the kernel module again.</li>
+            <li><b>Fix</b>: Instead of relying on the condition state, NMC can rely on the <codeph>Status.NodeInfo.BootID</codeph> field. This field is set by kubelet based on the /proc/sys/kernel/random/boot_id file of the server node, so it is updated after each reboot.</li>
+            <li><b>Result:</b> The more accurate timestamps enable the Kernel Module Management (KMM) Operator to reload the kernel module after the node reboot sequence.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>Redeploying a module that uses in-cluster builds fails with the <codeph>ImagePullBackOff</codeph> policy.
+          <ul>
+            <li><b>Cause</b>: On the Kernel Module Management (KMM) Operator, the image pull policy for the puller pod and the worker pod is different.</li>
+            <li><b>Consequence</b>: An image can be considered as existing while, in fact, it is not.</li>
+            <li><b>Fix</b>: Make the image pull policy of the pull pod the same as the pull policy defined in the KMM module since its the same policy that is used by the worker pod.</li>
+            <li><b>Result:</b> The MIC represents the state of the image in the same way the worker pod accesses it.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>The MIC controller creates two pull-pods when it should create just one.
+          <ul>
+            <li><b>Cause</b>: On the Kernel Module Management (KMM) Operator, the <codeph>ModuleImagesConfig</codeph> (MIC) controller may create multiple pull-pods for the same image.</li>
+            <li><b>Consequence</b>: Resources are not used appropriately or as intended.</li>
+            <li><b>Fix</b>: The <codeph>CreateOrPatch</codeph> MIC API receives a slice of <codeph>ImageSpecs</codeph>, as the input is created by going over the target nodes and adding their images to the slice, so any duplicate <codeph>ImageSpecs</codeph>, are now filtered out.</li>
+            <li><b>Result:</b> The KMM Operator works as expected.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>The <codeph>job.dcDelay</codeph> example in the documentation should specify <codeph>0s</codeph> instead of <codeph>0</codeph>.
+          <ul>
+            <li><b>Cause</b>: The Kernel Module Management (KMM) Operator default <codeph>job.gcDelay</codeph> duration field is <codeph>0s</codeph> but the documentation mentions the value as <codeph>0</codeph>.</li>
+            <li><b>Consequence</b>: Entering a custom value of <codeph>60</codeph> instead of <codeph>60s</codeph> or <codeph>1m</codeph> might result in an error due to the wrong input type.</li>
+            <li><b>Fix</b>: The <codeph>job.gcDelay</codeph> field in the documentation is updated to default value of <codeph>0s</codeph>.</li>
+            <li><b>Result:</b> Users are less likely to get confused.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>The KMM Operator Hub environment does not work because of missing MIC and MBSC CRDs.
+          <ul>
+            <li><b>Cause</b>: The Kernel Module Management (KMM) Operator hub environment only generates Custom Resource Definitions (CRD) files based on the <codeph>api-hub/</codeph> directory. As a result, this does not contain some CRDs that are required for the KMM Operator Hub environment, such as, <codeph>ModuleImagesConfig</codeph> (MIC) resource and Managed Kubernetes Service (MBSC).</li>
+            <li><b>Consequence</b>: The KMM Operator hub environment cannot work because it tries to start controllers reconciling CRDs that do not exist in the cluster.</li>
+            <li><b>Fix</b>: The fix generates all CRD files into the <codeph>config/crd-hub/bases</codeph> directory, but only applies the resources to the cluster that it actually needs.</li>
+            <li><b>Result:</b> The KMM Operator hub environment works as expected.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>The KMM OperatorHub environment cannot build when finalisers are not set on a resource.
+          <ul>
+            <li><b>Cause</b>: The Kernel Module Management (KMM) Operator displays an error with the <codeph>ManagedClusterModule</codeph> controller failing to build. This is due to the missing <codeph>ModuleImagesConfig</codeph> (MIC) resource finalizers and Role-based Action Control (RBAC) permissions for the KMM OperatorHub environment.</li>
+            <li><b>Consequence</b>: The KMM OperatorHub environment cannot build images.</li>
+            <li><b>Fix</b>: The RBAC permissions are updated to allow updating finalizers on the MIC resource, and then the appropriate rules created.</li>
+            <li><b>Result:</b> The KMM OperatorHub environment builds images without errors with the <codeph>ManagedClusterModule</codeph> controller.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>The <codeph>PreflightValidationOCP</codeph> custom resource, with a <codeph>kernelVersion: tesdt</codeph> causes the KMM Operator to panic.
+          <ul>
+            <li><b>Cause</b>: Creating a <codeph>PreflightValidationOCP</codeph> custom resource (CR), with a <codeph>kernelVersion</codeph> flag that is set to <codeph>tesdt</codeph>, causes the Kernel Module Management (KMM) Operator to generate a panic runtime error.</li>
+            <li><b>Consequence</b>: Entering invalid kernel versions causes the KMM Operator to panic.</li>
+            <li><b>Fix</b>: A webhook - a method for one application to automatically send real-time data to another application when a specific event occurs - is now added to the <codeph>PreflightValidationOCP</codeph> CR.</li>
+            <li><b>Result:</b> The <codeph>PreflightValidationOCP</codeph> CR with invalid kernel versions can no longer be applied to the cluster, therefore, preventing the Operator from generating a panic runtime error.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>The <codeph>PreFflightValidationOCP</codeph> custom resource, with a <codeph>kernelVersion</codeph> flag that is different that the one of the cluster, does not work.
+          <ul>
+            <li><b>Cause</b>: Creating a <codeph>PreflightValidationOCP</codeph> custom resource (CR), with a <codeph>kernelVersion</codeph> flag that is different from the one of the cluster, does not work.</li>
+            <li><b>Consequence</b>: The Kernel Module Management (KMM) Operator is unable to find the Driver Toolkit (DTK) input image for the new kernel version.</li>
+            <li><b>Fix</b>: You must use the <codeph>PreflightValidationOCP</codeph> CR and explicitly set the <codeph>dtkImage</codeph> field in the CR.</li>
+            <li><b>Result:</b> Using the fields <codeph>kernelVersion</codeph> and <codeph>dtkImage</codeph> the feature can build installed modules for target OpenShift Container Platform versions.</li>
+          </ul>
+        </li>
+      </ul>
+      <ul>
+        <li>The KMM Operator version 2.4 documentation is updated with <codeph>PreflightValidationOCP</codeph> information.
+          <ul>
+            <li><b>Cause</b>: Previously, when creating an <codeph>PreflightValidationOCP</codeph> CR, you were required to supply the release-image. This has now changed and you need to set the <codeph>kernelVersion</codeph> the <codeph>dtkImage</codeph> fields.</li>
+            <li><b>Consequence</b>: The documentation was outdated and required an update.</li>
+            <li><b>Fix</b>: The documentation is updated with the new support details.</li>
+            <li><b>Result:</b> The KMM preflight feature is documented as expected.</li>
+          </ul>
+        </li>
+      </ul>
+      <p>The following known issues apply to this release:</p>
+      <ul>
+        <li>The <codeph>ModuleUnloaded</codeph> event does not appear when a module is <codeph>Unloaded</codeph>.
+          <ul>
+            <li><b>Cause</b>: When a module is <codeph>Loaded</codeph> (using the create a <codeph>ModuleLoad</codeph> event) or <codeph>Unloaded ` (using the create a `ModuleUnloaded</codeph> event) the events might not appear. This happens when you load and unload the kernel module in a quick succession.</li>
+            <li><b>Consequence</b>: The <codeph>ModuleLoad</codeph> and the <codeph>ModuleUnloaded</codeph> events might not appear in OpenShift Container Platform.</li>
+            <li><b>Fix</b>: Introduce an alerting mechanism for this potential behavior and for awareness when working with modules.</li>
+            <li><b>Result:</b> Not yet available.</li>
+          </ul>
+        </li>
+      </ul>
+    </section>
+  </refbody>
+</reference>

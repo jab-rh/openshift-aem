@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-autoscaling-to-from-zero-configure">
+  <title>Configure autoscaling to and from zero on hosted control planes node pools</title>
+  <shortdesc>Configure a <codeph>NodePool</codeph> object to autoscale between zero and a maximum replica count on supported Amazon Web Services (AWS) or Azure hosted clusters. After configuration, verify the <codeph>AutoscalingEnabled</codeph> condition and validate scale-down and scale-up behavior.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>A hosted cluster on AWS or Azure running OpenShift Container Platform 4.18 or later</li>
+        <li>Permission to edit <codeph>NodePool</codeph> objects in the hosted cluster namespace</li>
+        <li>Understanding of scale-to-zero use cases, platform support, and Operator implications</li>
+        <li>For AWS and Azure, scale-from-zero provider credentials</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Confirm that your hosted cluster platform supports <codeph>spec.autoScaling.min: 0</codeph>.
+</cmd>
+        <info>
+          <p>On AWS and Azure, the <codeph>NodePool</codeph> API accepts <codeph>min: 0</codeph>. On other platforms, <codeph>min</codeph> must be at least <codeph>1</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm that the HyperShift Operator enables scale-from-zero.
+</cmd>
+        <info>
+          <p>On AWS and Azure, confirm that <codeph>--scale-from-zero-provider</codeph> and <codeph>--scale-from-zero-creds</codeph> are configured so instance-type metadata is available.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Enable autoscaling on the target <codeph>NodePool</codeph> object by removing fixed replicas and setting autoscaling bounds.
+</cmd>
+        <info>
+          <p>Replace <codeph>&lt;hosted_cluster_namespace&gt;</codeph>, <codeph>&lt;nodepool_name&gt;</codeph>, and <codeph>&lt;max_replicas&gt;</codeph> with your values.</p>
+          <codeblock outputclass="language-terminal">$ oc -n &lt;hosted_cluster_namespace&gt; patch nodepool &lt;nodepool_name&gt; \
+  --type=json \
+  -p '[{"op": "remove", "path": "/spec/replicas"}, \
+       {"op": "add", "path": "/spec/autoScaling", \
+        "value": {"min": 0, "max": &lt;max_replicas&gt;}}]'</codeblock>
+          <note type="note">
+            <p><codeph>spec.replicas</codeph> and <codeph>spec.autoScaling</codeph> are mutually exclusive. When autoscaling is enabled, omit <codeph>spec.replicas</codeph> so the cluster autoscaler manages pool size.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Configure hosted cluster-level autoscaling behavior on the <codeph>HostedCluster</codeph> resource.
+</cmd>
+        <info>
+          <p>For example, set scaling behavior to <codeph>ScaleUpAndScaleDown</codeph>:</p>
+          <codeblock outputclass="language-terminal">$ oc patch -n &lt;hosted_cluster_namespace&gt; \
+  hostedcluster &lt;hosted_cluster_name&gt; \
+  --type=merge \
+  --patch='{"spec": {"autoscaling": {"scaling": "ScaleUpAndScaleDown"}}}'</codeblock>
+          <p>Hosted cluster autoscaling settings apply cluster-wide autoscaler behavior. Node pool autoscaling bounds are configured on each <codeph>NodePool</codeph> object.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>AutoscalingEnabled</codeph> condition on the <codeph>NodePool</codeph> is <codeph>True</codeph>.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodepool -n &lt;hosted_cluster_namespace&gt; &lt;nodepool_name&gt; \
+  -o jsonpath='{range .status.conditions[*]}\
+{.type}={.status}{"\n"}{end}'</codeblock>
+          <p>The output must include <codeph>AutoscalingEnabled=True</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify scale-down to zero by removing schedulable workloads from the pool.
+</cmd>
+        <info>
+          <p>Remove or reschedule deployments, jobs, or other workloads that schedule on the target pool. If the pool uses taints, only workloads with matching tolerations count toward pool utilization.</p>
+          <p>Wait for the cluster autoscaler to scale the pool down. When no schedulable workloads remain, the pool can reach zero nodes if <codeph>spec.autoScaling.min</codeph> is <codeph>0</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify scale-up from zero by deploying a workload that creates pending pods on the pool.
+</cmd>
+        <info>
+          <p>For example, create a deployment with resource requests that exceed available capacity:</p>
+          <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scale-from-zero-test
+  namespace: default
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: scale-from-zero-test
+  template:
+    metadata:
+      labels:
+        app: scale-from-zero-test
+    spec:
+      tolerations:
+      - key: "&lt;taint_key&gt;"
+        operator: "Equal"
+        value: "&lt;taint_value&gt;"
+        effect: "NoSchedule"
+      containers:
+      - name: app
+        image: registry.redhat.io/ubi9/ubi-minimal
+        resources:
+          requests:
+            cpu: "1"
+            memory: 1Gi</codeblock>
+          <p>Apply the manifest and wait for the cluster autoscaler to provision nodes from zero.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Extract the hosted cluster kubeconfig and verify node count changes.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc extract -n &lt;hosted_cluster_namespace&gt; \
+  secret/&lt;hosted_cluster_name&gt;-admin-kubeconfig \
+  --to=./hostedcluster-secrets --confirm</codeblock>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig ./hostedcluster-secrets/kubeconfig get nodes</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>The <codeph>AutoscalingEnabled</codeph> condition on the <codeph>NodePool</codeph> is <codeph>True</codeph>.</li>
+        <li>After workloads are removed, the pool scales down and <codeph>CURRENT NODES</codeph> can reach <codeph>0</codeph> when <codeph>min</codeph> is <codeph>0</codeph>.</li>
+        <li>After pending pods are created, new nodes appear and reach <codeph>Ready</codeph> status.</li>
+      </ul>
+      <note type="note">
+        <p>When pools are at zero nodes, platform Operators on non-tainted baseline pools can report degraded status if minimum replica constraints are not satisfied.</p>
+      </note>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nvidia-gpu-aws-adding-a-gpu-node">
+  <title>Add a GPU node to an existing OpenShift Container Platform cluster</title>
+  <shortdesc>You can copy and modify a default compute machine set configuration to create a GPU-enabled machine set and machines for the AWS EC2 cloud provider.</shortdesc>
+  <taskbody>
+    <context>
+      <p>For more information about the supported instance types, see the following NVIDIA documentation:</p>
+      <ul>
+        <li>
+          <xref format="html" href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/platform-support.html" scope="external">NVIDIA GPU Operator Community support matrix</xref>
+        </li>
+        <li>
+          <xref format="html" href="https://docs.nvidia.com/ai-enterprise/latest/product-support-matrix/index.html" scope="external">NVIDIA AI Enterprise support matrix</xref>
+        </li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>View the existing nodes, machines, and machine sets  by running the following command. Note that each node is an instance of a machine definition with a specific AWS region and OpenShift Container Platform role.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                        STATUS   ROLES                  AGE     VERSION
+ip-10-0-52-50.us-east-2.compute.internal    Ready    worker                 3d17h   v1.36.3
+ip-10-0-58-24.us-east-2.compute.internal    Ready    control-plane,master   3d17h   v1.36.3
+ip-10-0-68-148.us-east-2.compute.internal   Ready    worker                 3d17h   v1.36.3
+ip-10-0-68-68.us-east-2.compute.internal    Ready    control-plane,master   3d17h   v1.36.3
+ip-10-0-72-170.us-east-2.compute.internal   Ready    control-plane,master   3d17h   v1.36.3
+ip-10-0-74-50.us-east-2.compute.internal    Ready    worker                 3d17h   v1.36.3</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the machines and machine sets that exist in the <codeph>openshift-machine-api</codeph> namespace by running the following command. Each compute machine set is associated with a different availability zone within the AWS region. The installation program automatically load balances compute machines across availability zones.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machinesets -n openshift-machine-api</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                        DESIRED   CURRENT   READY   AVAILABLE   AGE
+preserve-dsoc12r4-ktjfc-worker-us-east-2a   1         1         1       1           3d11h
+preserve-dsoc12r4-ktjfc-worker-us-east-2b   2         2         2       2           3d11h</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the machines that exist in the <codeph>openshift-machine-api</codeph> namespace by running the following command. At this time, there is only one compute machine per machine set, though a compute machine set could be scaled to add a node in a particular region and zone.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machines -n openshift-machine-api | grep worker</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">preserve-dsoc12r4-ktjfc-worker-us-east-2a-dts8r      Running   m5.xlarge   us-east-2   us-east-2a   3d11h
+preserve-dsoc12r4-ktjfc-worker-us-east-2b-dkv7w      Running   m5.xlarge   us-east-2   us-east-2b   3d11h
+preserve-dsoc12r4-ktjfc-worker-us-east-2b-k58cw      Running   m5.xlarge   us-east-2   us-east-2b   3d11h</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Make a copy of one of the existing compute <codeph>MachineSet</codeph> definitions and output the result to a JSON file by running the following command. This will be the basis for the GPU-enabled compute machine set definition.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machineset preserve-dsoc12r4-ktjfc-worker-us-east-2a -n openshift-machine-api -o json &gt; &lt;output_file.json&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit the JSON file and make the following changes to the new <codeph>MachineSet</codeph> definition:
+</cmd>
+        <info>
+          <ul>
+            <li>Replace <codeph>worker</codeph> with <codeph>gpu</codeph>. This will be the name of the new machine set.</li>
+            <li>Change the instance type of the new <codeph>MachineSet</codeph> definition to <codeph>g4dn</codeph>, which includes an NVIDIA Tesla T4 GPU.
+To learn more about AWS <codeph>g4dn</codeph> instance types, see <xref format="html" href="https://aws.amazon.com/ec2/instance-types/#Accelerated_Computing" scope="external">Accelerated Computing</xref>.
+<codeblock outputclass="language-terminal">$ jq .spec.template.spec.providerSpec.value.instanceType preserve-dsoc12r4-ktjfc-worker-gpu-us-east-2a.json
+
+"g4dn.xlarge"</codeblock><p>The <codeph>&lt;output_file.json&gt;</codeph> file is saved as <codeph>preserve-dsoc12r4-ktjfc-worker-gpu-us-east-2a.json</codeph>.</p></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the following fields in <codeph>preserve-dsoc12r4-ktjfc-worker-gpu-us-east-2a.json</codeph>:
+</cmd>
+        <info>
+          <ul>
+            <li><codeph>.metadata.name</codeph> to a name containing <codeph>gpu</codeph>.</li>
+            <li><codeph>.spec.selector.matchLabels["machine.openshift.io/cluster-api-machineset"]</codeph> to
+match the new <codeph>.metadata.name</codeph>.</li>
+            <li><codeph>.spec.template.metadata.labels["machine.openshift.io/cluster-api-machineset"]</codeph>
+to match the new <codeph>.metadata.name</codeph>.</li>
+            <li><codeph>.spec.template.spec.providerSpec.value.instanceType</codeph> to <codeph>g4dn.xlarge</codeph>.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>To verify your changes, perform a <codeph>diff</codeph> of the original compute definition and the new GPU-enabled node definition by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-machine-api get preserve-dsoc12r4-ktjfc-worker-us-east-2a -o json | diff preserve-dsoc12r4-ktjfc-worker-gpu-us-east-2a.json -</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">10c10
+
+&lt; "name": "preserve-dsoc12r4-ktjfc-worker-gpu-us-east-2a",
+---
+&gt; "name": "preserve-dsoc12r4-ktjfc-worker-us-east-2a",
+
+21c21
+
+&lt; "machine.openshift.io/cluster-api-machineset": "preserve-dsoc12r4-ktjfc-worker-gpu-us-east-2a"
+---
+&gt; "machine.openshift.io/cluster-api-machineset": "preserve-dsoc12r4-ktjfc-worker-us-east-2a"
+
+31c31
+
+&lt; "machine.openshift.io/cluster-api-machineset": "preserve-dsoc12r4-ktjfc-worker-gpu-us-east-2a"
+---
+&gt; "machine.openshift.io/cluster-api-machineset": "preserve-dsoc12r4-ktjfc-worker-us-east-2a"
+
+60c60
+
+&lt; "instanceType": "g4dn.xlarge",
+---
+&gt; "instanceType": "m5.xlarge",</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the GPU-enabled compute machine set from the definition by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f preserve-dsoc12r4-ktjfc-worker-gpu-us-east-2a.json</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">machineset.machine.openshift.io/preserve-dsoc12r4-ktjfc-worker-gpu-us-east-2a created</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>View the machine set you created by running the following command:
+<codeblock outputclass="language-terminal">$ oc -n openshift-machine-api get machinesets | grep gpu</codeblock><p>The MachineSet replica count is set to <codeph>1</codeph> so a new <codeph>Machine</codeph> object is created automatically.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">preserve-dsoc12r4-ktjfc-worker-gpu-us-east-2a   1         1         1       1           4m21s</codeblock></li>
+        <li>View the <codeph>Machine</codeph> object that the machine set created by running the following command:
+<codeblock outputclass="language-terminal">$ oc -n openshift-machine-api get machines | grep gpu</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">preserve-dsoc12r4-ktjfc-worker-gpu-us-east-2a    running    g4dn.xlarge   us-east-2   us-east-2a  4m36s</codeblock></li>
+      </ol>
+      <p>Note that there is no need to specify a namespace for the node. The node definition is cluster scoped.</p>
+    </result>
+  </taskbody>
+</task>

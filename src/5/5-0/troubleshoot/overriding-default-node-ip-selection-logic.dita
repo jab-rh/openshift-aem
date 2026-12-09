@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="overriding-default-node-ip-selection-logic">
+  <title>Optional: Overriding the default node IP selection logic</title>
+  <shortdesc>To override the default IP selection logic, you can create a hint file that includes the <codeph>NODEIP_HINT</codeph> variable to override the default IP selection logic.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Creating a hint file allows you to select a specific node IP address from the interface in the subnet of the IP address specified in the <codeph>NODEIP_HINT</codeph> variable.</p>
+      <p>For example, if a node has two interfaces, <codeph>eth0</codeph> with an address of <codeph>10.0.0.10/24</codeph>, and <codeph>eth1</codeph> with an address of <codeph>192.0.2.5/24</codeph>, and the default route points to <codeph>eth0</codeph> (<codeph>10.0.0.10</codeph>),the node IP address would normally use the <codeph>10.0.0.10</codeph> IP address.</p>
+      <p>Users can configure the <codeph>NODEIP_HINT</codeph> variable to point at a known IP in the subnet, for example, a subnet gateway such as <codeph>192.0.2.1</codeph> so that the other subnet, <codeph>192.0.2.0/24</codeph>, is selected. As a result, the <codeph>192.0.2.5</codeph> IP address on <codeph>eth1</codeph> is used for the node.</p>
+      <p>The following procedure shows how to override the default node IP selection logic.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Add a hint file to your <codeph>/etc/default/nodeip-configuration</codeph> file, for example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-text">NODEIP_HINT=192.0.2.1</codeblock>
+          <note type="important">
+            <ul>
+              <li>Do not use the exact IP address of a node as a hint, for example, <codeph>192.0.2.5</codeph>. Using the exact IP address of a node causes the node using the hint IP address to fail to configure correctly.</li>
+              <li>The IP address in the hint file is only used to determine the correct subnet. It will not receive traffic as a result of appearing in the hint file.</li>
+            </ul>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Generate the <codeph>base-64</codeph> encoded content by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ echo -n 'NODEIP_HINT=192.0.2.1' | base64 -w0</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Tk9ERUlQX0hJTlQ9MTkyLjAuMCxxxx==</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Activate the hint by creating a machine config manifest for both <codeph>master</codeph> and <codeph>worker</codeph> roles before deploying the cluster:
+</cmd>
+        <info>
+          <p>
+            <b>99-nodeip-hint-master.yaml</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: master
+  name: 99-nodeip-hint-master
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+    storage:
+      files:
+      - contents:
+          source: data:text/plain;charset=utf-8;base64,&lt;encoded_content&gt;
+        mode: 0644
+        overwrite: true
+        path: /etc/default/nodeip-configuration</codeblock>
+          <p>
+            <b>99-nodeip-hint-worker.yaml</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+ labels:
+   machineconfiguration.openshift.io/role: worker
+   name: 99-nodeip-hint-worker
+spec:
+ config:
+   ignition:
+     version: 3.2.0
+   storage:
+     files:
+     - contents:
+         source: data:text/plain;charset=utf-8;base64,&lt;encoded_content&gt;
+       mode: 0644
+       overwrite: true
+       path: /etc/default/nodeip-configuration</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.config.storage.files.contents.source.&lt;encoded_content&gt;</codeph>
+              </dt>
+              <dd>Replace this placeholder with the base64-encoded content of the <codeph>/etc/default/nodeip-configuration</codeph> file, for example, <codeph>Tk9ERUlQX0hJTlQ9MTkyLjAuMCxxxx==</codeph>. Note that a space is not acceptable after the comma and before the encoded content.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the manifest to the directory where you store your cluster configuration, for example, <codeph>~/clusterconfigs</codeph>.</cmd>
+      </step>
+      <step>
+        <cmd>Deploy the cluster.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

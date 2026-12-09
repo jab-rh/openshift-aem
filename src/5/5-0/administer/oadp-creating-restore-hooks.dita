@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-creating-restore-hooks">
+  <title>Create restore hooks</title>
+  <shortdesc>Create restore hooks to run commands in a container in a pod by editing the <codeph>Restore</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <context>
+      <p>You can create two types of restore hooks:</p>
+      <ul>
+        <li>An <codeph>init</codeph> hook adds an init container to a pod to perform setup tasks before the application container starts.
+<p>If you restore a Restic backup, the <codeph>restic-wait</codeph> init container is added before the restore hook init container.</p></li>
+        <li>An <codeph>exec</codeph> hook runs commands or scripts in a container of a restored pod.</li>
+      </ul>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>Add a hook to the <codeph>spec.hooks</codeph> block of the <codeph>Restore</codeph> CR, as in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Restore
+metadata:
+  name: &lt;restore&gt;
+  namespace: openshift-adp
+spec:
+  hooks:
+    resources:
+      - name: &lt;hook_name&gt;
+        includedNamespaces:
+        - &lt;namespace&gt;
+        excludedNamespaces:
+        - &lt;namespace&gt;
+        includedResources:
+        - pods
+        excludedResources: []
+        labelSelector:
+          matchLabels:
+            app: velero
+            component: server
+        postHooks:
+        - init:
+            initContainers:
+            - name: restore-hook-init
+              image: alpine:latest
+              volumeMounts:
+              - mountPath: /restores/pvc1-vm
+                name: pvc1-vm
+              command:
+              - /bin/ash
+              - -c
+            timeout:
+        - exec:
+            container: &lt;container&gt;
+            command:
+            - /bin/bash
+            - -c
+            - "psql &lt; /backup/backup.sql"
+            waitTimeout: 5m
+            execTimeout: 1m
+            onError: Continue</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;namespace&gt;</codeph>
+              </dt>
+              <dd>Optional: Specifies an array of namespaces to which the hook applies. If this value is not specified, the hook applies to all namespaces.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>pods</codeph>
+              </dt>
+              <dd>Currently, pods are the only supported resource that hooks can apply to.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>labelSelector</codeph>
+              </dt>
+              <dd>Optional: This hook only applies to objects matching the label selector.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>timeout</codeph>
+              </dt>
+              <dd>Optional: Specifies the maximum length of time Velero waits for <codeph>initContainers</codeph> to complete.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;container&gt;</codeph>
+              </dt>
+              <dd>Optional: Specifies the container in which the command runs. If the container is not specified, the command runs in the first container in the pod.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>/bin/bash</codeph>
+              </dt>
+              <dd>Specifies the entrypoint for the init container being added.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>waitTimeout: 5m</codeph>
+              </dt>
+              <dd>Optional: Specifies how long to wait for a container to become ready. This should be long enough for the container to start and for any preceding hooks in the same container to complete. If not set, the restore process waits indefinitely.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>execTimeout: 1m</codeph>
+              </dt>
+              <dd>Optional: Specifies how long to wait for the commands to run. The default is <codeph>30s</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>onError: Continue</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the error handling behavior. Allowed values are <codeph>Fail</codeph> and <codeph>Continue</codeph>:</p>
+                <ul>
+                  <li><codeph>Continue</codeph>: Only command failures are logged.</li>
+                  <li><codeph>Fail</codeph>: No more restore hooks run in any container in any pod. The status of the <codeph>Restore</codeph> CR will be <codeph>PartiallyFailed</codeph>.</li>
+                </ul>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps-unordered>
+  </taskbody>
+</task>

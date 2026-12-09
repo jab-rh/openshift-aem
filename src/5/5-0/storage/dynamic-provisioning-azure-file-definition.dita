@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="azure-file-definition">
+  <title>Azure File object definition</title>
+  <shortdesc>To enable Azure File storage classes to dynamically provision file shares, grant the persistent volume binder permissions to create and manage secrets containing Azure storage credentials.</shortdesc>
+  <taskbody>
+    <context>
+      <p>This allows the provisioner to securely store and access the Azure storage account name and key required for file share creation.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Define a <codeph>ClusterRole</codeph> object that allows access to create and view secrets as in the following example file:
+</cmd>
+        <info>
+          <p>
+            <b>Cluster role example YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: &lt;persistent_volume_binder_role&gt;
+rules:
+- apiGroups: ['']
+  resources: ['secrets']
+  verbs:     ['get','create']</codeblock>
+          <ul>
+            <li><codeph>Metadata.name</codeph>: The name of the cluster role to view and create secrets.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the cluster role to the service account by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm policy add-cluster-role-to-user &lt;persistent-volume-binder-role&gt; system:serviceaccount:kube-system:persistent-volume-binder</codeblock>
+          <p>Where <codeph>&lt;persistent-volume-binder-role&gt;</codeph> is the name of the cluster role you provided in the preceding step.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the Azure File <codeph>StorageClass</codeph> object as in the following example file:
+</cmd>
+        <info>
+          <p>
+            <b>Example Azure File storage class YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml">kind: StorageClass
+apiVersion: storage.k8s.io/v1
+metadata:
+  name: &lt;azure-file&gt;
+provisioner: kubernetes.io/azure-file
+parameters:
+  location: eastus
+  skuName: Standard_LRS
+  storageAccount: &lt;storage-account&gt;
+reclaimPolicy: Delete
+volumeBindingMode: Immediate</codeblock>
+          <ul>
+            <li><codeph>metadata.name</codeph>: Name of the storage class. The persistent volume claim uses this storage class for provisioning the associated persistent volumes.</li>
+            <li><codeph>parameters.location</codeph>: Location of the Azure storage account, such as <codeph>eastus</codeph>. The default is empty, meaning that a new Azure storage account is created in the OpenShift Container Platform cluster’s location.</li>
+            <li><codeph>parameters.skuName</codeph>: SKU tier of the Azure storage account, such as <codeph>Standard_LRS</codeph>. The default is empty, meaning that a new Azure storage account is created with the <codeph>Standard_LRS</codeph> SKU.</li>
+            <li><codeph>parameters.storageAccount</codeph>: Name of the Azure storage account. If a storage account is provided, then <codeph>skuName</codeph> and <codeph>location</codeph> are ignored. If no storage account is provided, the storage class searches for storage accounts associated with the resource group for accounts that match the defined <codeph>skuName</codeph> and <codeph>location</codeph>.</li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

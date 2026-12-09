@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="verifying-queue-status">
+  <title>Verifying the queue status</title>
+  <shortdesc>To ensure that your performance profile changes are active, verify the queue status.</shortdesc>
+  <refbody>
+    <section>
+      <p>By reviewing the provided examples, you can confirm that specific tuning configurations are successfully applied to your environment.</p>
+      <p>In this section, several examples illustrate different performance profiles and how to verify the changes are applied.</p>
+      <dl>
+        <dlentry>
+          <dt>Example 1</dt>
+          <dd>
+            <p>Example 1 demonstrates that the net queue count that is set to the reserved CPU count (2) for <i>all</i> supported devices.</p>
+            <p>The relevant section from the performance profile is:</p>
+            <codeblock outputclass="language-yaml">apiVersion: performance.openshift.io/v2
+metadata:
+  name: performance
+spec:
+  kind: PerformanceProfile
+  spec:
+    cpu:
+      reserved: 0-1  #total = 2
+      isolated: 2-8
+    net:
+      userLevelNetworking: true
+# ...</codeblock>
+            <p>The following command displays the status of the queues associated with a device:</p>
+            <note type="note">
+              <p>Run this command on the node where the performance profile was applied.</p>
+            </note>
+            <codeblock outputclass="language-terminal">$ ethtool -l &lt;device&gt;</codeblock>
+            <p>The following command verifies the queue status before the profile is applied:</p>
+            <codeblock outputclass="language-terminal">$ ethtool -l ens4</codeblock>
+            <p>
+              <b>Example output</b>
+            </p>
+            <codeblock outputclass="language-terminal">Channel parameters for ens4:
+Pre-set maximums:
+RX:         0
+TX:         0
+Other:      0
+Combined:   4
+Current hardware settings:
+RX:         0
+TX:         0
+Other:      0
+Combined:   4</codeblock>
+            <p>The following command verifies the queue status after the profile is applied:</p>
+            <codeblock outputclass="language-terminal">$ ethtool -l ens4</codeblock>
+            <p>
+              <b>Example output</b>
+            </p>
+            <codeblock outputclass="language-terminal">Channel parameters for ens4:
+Pre-set maximums:
+RX:         0
+TX:         0
+Other:      0
+Combined:   4
+Current hardware settings:
+RX:         0
+TX:         0
+Other:      0
+Combined:   2</codeblock>
+            <ul>
+              <li><codeph>Combined</codeph>: Specifies the combined channel that shows the total count of reserved CPUs for <i>all</i> supported devices is 2. This matches what is configured in the performance profile.</li>
+            </ul>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Example 2</dt>
+          <dd>
+            <p>Example 2 demonstrates that the net queue count is set to the reserved CPU count (2) for <i>all</i> supported network devices with a specific <codeph>vendorID</codeph>.</p>
+            <p>The relevant section from the performance profile is:</p>
+            <codeblock outputclass="language-yaml">apiVersion: performance.openshift.io/v2
+metadata:
+  name: performance
+spec:
+  kind: PerformanceProfile
+  spec:
+    cpu:
+      reserved: 0-1
+      isolated: 2-8
+    net:
+      userLevelNetworking: true
+      devices:
+      - vendorID = 0x1af4
+# ...</codeblock>
+            <p>The following command displays the status of the queues associated with a device:</p>
+            <note type="note">
+              <p>Run this command on the node where the performance profile was applied.</p>
+            </note>
+            <codeblock outputclass="language-terminal">$ ethtool -l &lt;device&gt;</codeblock>
+            <p>The following command verifies the queue status after the profile is applied:</p>
+            <codeblock outputclass="language-terminal">$ ethtool -l ens4</codeblock>
+            <p>
+              <b>Example output</b>
+            </p>
+            <codeblock outputclass="language-terminal">Channel parameters for ens4:
+Pre-set maximums:
+RX:         0
+TX:         0
+Other:      0
+Combined:   4
+Current hardware settings:
+RX:         0
+TX:         0
+Other:      0
+Combined:   2</codeblock>
+            <ul>
+              <li><codeph>Combined</codeph>: Specifies that the total count of reserved CPUs for all supported devices with <codeph>vendorID=0x1af4</codeph> is 2. For example, if there is another network device <codeph>ens2</codeph> with <codeph>vendorID=0x1af4</codeph> it will also have total net queues of 2. This matches what is configured in the performance profile.</li>
+            </ul>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Example 3</dt>
+          <dd>
+            <p>Example 3 shows that the net queue count is set to the reserved CPU count (2) for <i>all</i> supported network devices that match any of the defined device identifiers. The command <codeph>udevadm info</codeph> provides a detailed report on a device. In this example the devices are:</p>
+            <codeblock outputclass="language-terminal"># udevadm info -p /sys/class/net/ens4
+...
+E: ID_MODEL_ID=0x1000
+E: ID_VENDOR_ID=0x1af4
+E: INTERFACE=ens4
+...</codeblock>
+            <codeblock outputclass="language-terminal"># udevadm info -p /sys/class/net/eth0
+...
+E: ID_MODEL_ID=0x1002
+E: ID_VENDOR_ID=0x1001
+E: INTERFACE=eth0
+...</codeblock>
+            <p>Set the net queues to 2 for a device with <codeph>interfaceName</codeph> equal to <codeph>eth0</codeph> and any devices that have a <codeph>vendorID=0x1af4</codeph> with the following performance profile:</p>
+            <codeblock outputclass="language-terminal">apiVersion: performance.openshift.io/v2
+metadata:
+  name: performance
+spec:
+  kind: PerformanceProfile
+    spec:
+      cpu:
+        reserved: 0-1  #total = 2
+        isolated: 2-8
+      net:
+        userLevelNetworking: true
+        devices:
+        - interfaceName = eth0
+        - vendorID = 0x1af4
+# ...</codeblock>
+            <p>The following command verifies the queue status after the profile is applied:</p>
+            <codeblock outputclass="language-terminal">$ ethtool -l ens4</codeblock>
+            <p>
+              <b>Example output</b>
+            </p>
+            <codeblock outputclass="language-terminal">Channel parameters for ens4:
+Pre-set maximums:
+RX:         0
+TX:         0
+Other:      0
+Combined:   4
+Current hardware settings:
+RX:         0
+TX:         0
+Other:      0
+Combined:   2</codeblock>
+            <ul>
+              <li><codeph>Combined</codeph>: Specifies that the total count of reserved CPUs for all supported devices with <codeph>vendorID=0x1af4</codeph> is set to 2.
+<p>For example, if there is another network device <codeph>ens2</codeph> with <codeph>vendorID=0x1af4</codeph>, it will also have the total net queues set to 2. Similarly, a device with <codeph>interfaceName</codeph> equal to <codeph>eth0</codeph> will have total net queues set to 2.</p></li>
+            </ul>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+  </refbody>
+</reference>

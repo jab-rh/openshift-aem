@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="sno-adding-worker-nodes-to-single-node-clusters-manually">
+  <title>Adding worker nodes to single-node OpenShift clusters manually</title>
+  <shortdesc>You can add a worker node to a single-node OpenShift cluster manually by booting the worker node from Red Hat Enterprise Linux CoreOS (RHCOS) ISO and by using the cluster <codeph>worker.ign</codeph> file to join the new worker node to the cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install a single-node OpenShift cluster on bare metal.</li>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Log in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>Ensure that all the required DNS records exist for the cluster that you are adding the worker node to.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Set the OpenShift Container Platform version:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ OCP_VERSION=&lt;ocp_version&gt;</codeblock>
+          <p>Replace <codeph>&lt;ocp_version&gt;</codeph> with the current version, for example, <codeph>latest-5.0</codeph></p>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the host architecture:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ARCH=&lt;architecture&gt;</codeblock>
+          <p>Replace <codeph>&lt;architecture&gt;</codeph> with the target host architecture, for example, <codeph>aarch64</codeph> or <codeph>x86_64</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the <codeph>worker.ign</codeph> data from the running single-node cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc extract -n openshift-machine-api secret/worker-user-data-managed --keys=userData --to=- &gt; worker.ign</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Host the <codeph>worker.ign</codeph> file on a web server accessible from your network.</cmd>
+      </step>
+      <step>
+        <cmd>Download the OpenShift Container Platform installer and make it available for use by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -k https://mirror.openshift.com/pub/openshift-v4/clients/ocp/$OCP_VERSION/openshift-install-linux.tar.gz &gt; openshift-install-linux.tar.gz</codeblock>
+          <codeblock outputclass="language-terminal">$ tar zxvf openshift-install-linux.tar.gz</codeblock>
+          <codeblock outputclass="language-terminal">$ chmod +x openshift-install</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Retrieve the RHCOS ISO URL:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ISO_URL=$(./openshift-install coreos print-stream-json | grep location | grep $ARCH | grep iso | cut -d\" -f4)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Download the RHCOS ISO:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ curl -L $ISO_URL -o rhcos-live.iso</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Use the RHCOS ISO and the hosted <codeph>worker.ign</codeph> file to install the worker node:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Boot the target host with the RHCOS ISO and your preferred method of installation.</cmd>
+          </substep>
+          <substep>
+            <cmd>When the target host has booted from the RHCOS ISO, open a console on the target host.</cmd>
+          </substep>
+          <substep>
+            <cmd>If your local network does not have DHCP enabled, you need to create an ignition file with the new hostname and configure the worker node static IP address before running the RHCOS installation. Perform the following steps:
+</cmd>
+            <info>
+              <ol>
+                <li>Configure the worker host network connection with a static IP. Run the following command on the target host console:
+<codeblock outputclass="language-terminal">$ nmcli con mod &lt;network_interface&gt; ipv4.method manual /
+ipv4.addresses &lt;static_ip&gt; ipv4.gateway &lt;network_gateway&gt; ipv4.dns &lt;dns_server&gt; /
+802-3-ethernet.mtu 9000</codeblock><p>where:</p><div><dl><dlentry><dt><codeph>&lt;static_ip&gt;</codeph></dt><dd>Specifies the host static IP address and CIDR, for example, <codeph>10.1.101.50/24</codeph>.</dd></dlentry><dlentry><dt><codeph>&lt;network_gateway&gt;</codeph></dt><dd>Specifies the network gateway, for example, <codeph>10.1.101.1</codeph>.</dd></dlentry></dl></div></li>
+                <li>Activate the modified network interface:
+<codeblock outputclass="language-terminal">$ nmcli con up &lt;network_interface&gt;</codeblock></li>
+                <li>Create a new ignition file <codeph>new-worker.ign</codeph> that includes a reference to the original <codeph>worker.ign</codeph> and an additional instruction that the <codeph>coreos-installer</codeph> program uses to populate the <codeph>/etc/hostname</codeph> file on the new worker host. For example:
+<codeblock outputclass="language-json">{
+  "ignition":{
+    "version":"3.2.0",
+    "config":{
+      "merge":[
+        {
+          "source":"&lt;hosted_worker_ign_file&gt;"
+        }
+      ]
+    }
+  },
+  "storage":{
+    "files":[
+      {
+        "path":"/etc/hostname",
+        "contents":{
+          "source":"data:,&lt;new_fqdn&gt;"
+        },
+        "mode":420,
+        "overwrite":true,
+        "path":"/etc/hostname"
+      }
+    ]
+  }
+}</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;hosted_worker_ign_file&gt;</codeph></dt><dd>Specifies the locally accessible URL for the original <codeph>worker.ign</codeph> file. For example, <codeph><xref format="html" href="http://webserver.example.com/worker.ign" scope="external">http://webserver.example.com/worker.ign</xref></codeph>.</dd></dlentry><dlentry><dt><codeph>&lt;new_fqdn&gt;</codeph></dt><dd>Specifies the new FQDN that you set for the worker node. For example, <codeph>new-worker.example.com</codeph>.</dd></dlentry></dl></li>
+                <li>Host the <codeph>new-worker.ign</codeph> file on a web server accessible from your network.</li>
+                <li>Run the following <codeph>coreos-installer</codeph> command, passing in the <codeph>ignition-url</codeph> and hard disk details:
+<codeblock outputclass="language-terminal">$ sudo coreos-installer install --copy-network /
+--ignition-url=&lt;new_worker_ign_file&gt; &lt;hard_disk&gt; --insecure-ignition</codeblock><p>where:</p><div><dl><dlentry><dt><codeph>&lt;new_worker_ign_file&gt;</codeph></dt><dd>Specifies the locally accessible URL for the hosted <codeph>new-worker.ign</codeph> file, for example, <codeph><xref format="html" href="http://webserver.example.com/new-worker.ign" scope="external">http://webserver.example.com/new-worker.ign</xref></codeph>.</dd></dlentry><dlentry><dt><codeph>&lt;hard_disk&gt;</codeph></dt><dd>Specifies the hard disk where you install RHCOS, for example, <codeph>/dev/sda</codeph>.</dd></dlentry></dl></div></li>
+              </ol>
+            </info>
+          </substep>
+          <substep>
+            <cmd>For networks that have DHCP enabled, you do not need to set a static IP. Run the following <codeph>coreos-installer</codeph> command from the target host console to install the system:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ coreos-installer install --ignition-url=&lt;hosted_worker_ign_file&gt; &lt;hard_disk&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>To manually enable DHCP, apply the following <codeph>NMStateConfig</codeph> CR to the single-node OpenShift cluster:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: agent-install.openshift.io/v1
+kind: NMStateConfig
+metadata:
+  name: nmstateconfig-dhcp
+  namespace: example-sno
+  labels:
+    nmstate_config_cluster_name: &lt;nmstate_config_cluster_label&gt;
+spec:
+  config:
+    interfaces:
+      - name: eth0
+        type: ethernet
+        state: up
+        ipv4:
+          enabled: true
+          dhcp: true
+        ipv6:
+          enabled: false
+  interfaces:
+    - name: "eth0"
+      macAddress: "AA:BB:CC:DD:EE:11"</codeblock>
+              <note type="important">
+                <p>The <codeph>NMStateConfig</codeph> CR is required for successful deployment of worker nodes with static IP addresses and for adding a worker node with a dynamic IP address if the single-node OpenShift was deployed with a static IP address. The cluster network DHCP does not automatically set these network settings for the new worker node.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>As the installation proceeds, the installation generates pending certificate signing requests (CSRs) for the worker node. When prompted, approve the pending CSRs to complete the installation.</cmd>
+      </step>
+      <step>
+        <cmd>When the installation is complete, reboot the host. The host joins the cluster as a new worker node.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Check that the new worker node was successfully added to the cluster with a status of <codeph>Ready</codeph>:
+<codeblock outputclass="language-terminal">$ oc get nodes</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                           STATUS   ROLES           AGE   VERSION
+control-plane-1.example.com    Ready    master,worker   56m   v1.36.3
+compute-1.example.com          Ready    worker          11m   v1.36.3</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

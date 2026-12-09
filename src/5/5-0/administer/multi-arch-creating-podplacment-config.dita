@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="multi-architecture-creating-podplacement-config">
+  <title>The ClusterPodPlacementConfig object</title>
+  <shortdesc>After installing the Multiarch Tuning Operator, you must create a <codeph>ClusterPodPlacementConfig</codeph> object.</shortdesc>
+  <conbody>
+    <p>The object instructs the Operator to deploy its operand, which enables architecture-aware workload scheduling across your cluster.</p>
+    <p>The <codeph>ClusterPodPlacementConfig</codeph> object supports two optional plugins:</p>
+    <ul>
+      <li>The <codeph>node affinity scoring</codeph> plugin patches pods to set soft preferences, using weighted affinities, for the architectures specified by the user. Pods are more likely to be scheduled on nodes running architectures with higher weights.</li>
+      <li>The <codeph>exec format error monitor</codeph> plugin detects <codeph>ENOEXEC</codeph> errors, which occur when a pod attempts to execute a binary incompatible with the architecture of the node. When enabled, this plugin generates events in the affected event stream of the pod. The plugin triggers an <codeph>ExecFormatErrorsDetected</codeph> Prometheus alert if one or more <codeph>ENOEXEC</codeph> errors are detected within the last six hours. These errors can result from incorrect architecture node selectors, invalid image metadata that affects architecture-aware workload scheduling, an incorrect binary in an image, or an incompatible binary injected at runtime.</li>
+    </ul>
+    <note type="note">
+      <p>You can create only one instance of the <codeph>ClusterPodPlacementConfig</codeph> object.</p>
+    </note>
+    <p>
+      <b>Example <codeph>ClusterPodPlacementConfig</codeph> object configuration</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: multiarch.openshift.io/v1beta1
+kind: ClusterPodPlacementConfig
+metadata:
+  name: cluster
+spec:
+  logVerbosity: Normal
+  namespaceSelector:
+    matchExpressions:
+      - key: multiarch.openshift.io/exclude-pod-placement
+        operator: DoesNotExist
+  plugins:
+    nodeAffinityScoring:
+      enabled: true
+      platforms:
+        - architecture: amd64
+          weight: 100
+        - architecture: arm64
+          weight: 50
+    execFormatErrorMonitor:
+      enabled: true
+  fallbackArchitecture: amd64</codeblock>
+    <p>where:</p>
+    <dl>
+      <dlentry>
+        <dt>
+          <codeph>metadata.name</codeph>
+        </dt>
+        <dd>Specifies the name of the object. You must set this parameter to <codeph>cluster</codeph>.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.logVerbosity</codeph>
+        </dt>
+        <dd>Optional parameter. Specifies the log verbosity level. You can set the field value to <codeph>Normal</codeph>, <codeph>Debug</codeph>, <codeph>Trace</codeph>, or <codeph>TraceAll</codeph>. The value is set to <codeph>Normal</codeph> by default.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.namespaceSelector</codeph>
+        </dt>
+        <dd>Optional parameter. You can configure the <codeph>namespaceSelector</codeph> to select the namespaces in which the Multiarch Tuning Operator’s pod placement operand must process the <codeph>nodeAffinity</codeph> of the pods. All namespaces are considered by default.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.plugins.nodeAffinityScoring.enabled</codeph>
+        </dt>
+        <dd>Optional parameter. You can enable the node affinity scoring plugin to set architecture preferences for pod placement. When enabled, the scheduler first filters out nodes that do not meet the pod’s requirements. Then, it prioritizes the remaining nodes based on the architecture scores defined in the <codeph>nodeAffinityScoring.platforms</codeph> field. The default value is false.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.plugins.nodeAffinityScoring.platforms</codeph>
+        </dt>
+        <dd>Optional parameter. Defines a list of architectures and their corresponding scores. The scheduler prioritizes nodes for pod placement based on the architecture scores that you set and the scheduling requirements defined in the pod specification.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.plugins.nodeAffinityScoring.platforms.architecture</codeph>
+        </dt>
+        <dd>Specifies the architecture for the node affinity scoring plugin. Accepted values are <codeph>arm64</codeph>, <codeph>amd64</codeph>, <codeph>ppc64le</codeph>, or <codeph>s390x</codeph>.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.plugins.nodeAffinityScoring.platforms.weight</codeph>
+        </dt>
+        <dd>Specifies the weight for the architecture you specified in the <codeph>spec.plugins.nodeAffinityScoring.platforms.architecture</codeph> parameter. The value must be configured in the range of <codeph>1</codeph> (lowest priority) to <codeph>100</codeph> (highest priority). The scheduler uses this score to prioritize nodes for pod placement, favoring nodes with architectures that have higher scores.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.plugins.execFormatErrorMonitor.enabled</codeph>
+        </dt>
+        <dd>Optional parameter. Set this field to <codeph>true</codeph> to enable the <codeph>execFormatErrorMonitor</codeph> plugin. When enabled, the plugin detects <codeph>ENOEXEC</codeph> errors, caused when a pod executes a binary incompatible with the node’s architecture. The plugin generates events in the affected pods, and triggers the <codeph>ExecFormatErrorsDetected</codeph> Prometheus alert if one or more errors are found in the last six hours.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.fallbackArchitecture</codeph>
+        </dt>
+        <dd>Optional parameter. Specifies an architecture where pods are scheduled if the image inspector cannot determine the architecture of the image. Valid values are <codeph>""</codeph>, <codeph>arm64</codeph>, <codeph>amd64</codeph>, <codeph>ppc64le</codeph>, or <codeph>s390x</codeph>. The value is set to <codeph>""</codeph> by default.</dd>
+      </dlentry>
+    </dl>
+    <p>In this example, the <codeph>operator</codeph> field value is set to <codeph>DoesNotExist</codeph>. Therefore, if the <codeph>key</codeph> field value (<codeph>multiarch.openshift.io/exclude-pod-placement</codeph>) is set as a label in a namespace, the operand does not process the <codeph>nodeAffinity</codeph> of the pods in that namespace. Instead, the operand processes the <codeph>nodeAffinity</codeph> of the pods in namespaces that do not contain the label.</p>
+    <p>If you want the operand to process the <codeph>nodeAffinity</codeph> of the pods only in specific namespaces, you can configure the <codeph>namespaceSelector</codeph> as follows:</p>
+    <codeblock outputclass="language-yaml">namespaceSelector:
+  matchExpressions:
+    - key: multiarch.openshift.io/include-pod-placement
+      operator: Exists</codeblock>
+    <p>In this example, the <codeph>operator</codeph> field value is set to <codeph>Exists</codeph>. Therefore, the operand processes the <codeph>nodeAffinity</codeph> of the pods only in namespaces that contain the <codeph>multiarch.openshift.io/include-pod-placement</codeph> label.</p>
+    <note type="important">
+      <p>This Operator excludes pods in namespaces starting with <codeph>kube-</codeph>. The Operator also excludes pods that are expected to be scheduled on control plane nodes.</p>
+    </note>
+  </conbody>
+</concept>

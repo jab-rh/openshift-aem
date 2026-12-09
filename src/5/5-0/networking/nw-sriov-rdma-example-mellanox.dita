@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="example-vf-use-in-rdma-mode-mellanox">
+  <title>Use a virtual function in RDMA mode with a Mellanox NIC</title>
+  <shortdesc>RDMA over Converged Ethernet (RoCE) is the only supported mode when using RDMA on OpenShift Container Platform.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Install the SR-IOV Network Operator.</li>
+        <li>Log in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>RDMA over Converged Ethernet (RoCE) is a Technology Preview feature only.</p>
+      <note type="important">
+        <p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p>
+        <p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the following <codeph>SriovNetworkNodePolicy</codeph> object, and then save the YAML in the <codeph>mlx-rdma-node-policy.yaml</codeph> file.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetworkNodePolicy
+metadata:
+  name: mlx-rdma-node-policy
+  namespace: openshift-sriov-network-operator
+spec:
+  resourceName: mlxnics
+  nodeSelector:
+    feature.node.kubernetes.io/network-sriov.capable: "true"
+  priority: &lt;priority&gt;
+  numVfs: &lt;num&gt;
+  nicSelector:
+    vendor: "15b3"
+    deviceID: "1015"
+    pfNames: ["&lt;pf_name&gt;", ...]
+    rootDevices: ["&lt;pci_bus_id&gt;", "..."]
+  deviceType: netdevice
+  isRdma: true</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.nicSelector.deviceID</codeph>
+              </dt>
+              <dd>Specifies the device hex code of the SR-IOV network device.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.deviceType</codeph>
+              </dt>
+              <dd>Specifies the driver type for the virtual functions. Set to <codeph>netdevice</codeph> for Mellanox NICs.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.isRdma</codeph>
+              </dt>
+              <dd>
+                <p>Set to <codeph>true</codeph> to enable RDMA mode.</p>
+                <note type="note">
+                  <p>See the <codeph>Configuring SR-IOV network devices</codeph> section for a detailed explanation on each option in <codeph>SriovNetworkNodePolicy</codeph>.</p>
+                  <p>When applying the configuration specified in a <codeph>SriovNetworkNodePolicy</codeph> object, the SR-IOV Operator might drain the nodes, and in some cases, reboot nodes.
+It might take several minutes for a configuration change to apply.
+Ensure that there are enough available nodes in your cluster to handle the evicted workload beforehand.</p>
+                  <p>After the configuration update is applied, all the pods in the <codeph>openshift-sriov-network-operator</codeph> namespace will change to a <codeph>Running</codeph> status.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetworkNodePolicy</codeph> object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f mlx-rdma-node-policy.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the following <codeph>SriovNetwork</codeph> object, and then save the YAML in the <codeph>mlx-rdma-network.yaml</codeph> file.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetwork
+metadata:
+  name: mlx-rdma-network
+  namespace: openshift-sriov-network-operator
+spec:
+  networkNamespace: &lt;target_namespace&gt;
+  ipam: |-
+# ...
+  vlan: &lt;vlan&gt;
+  resourceName: mlxnics</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.ipam</codeph>
+              </dt>
+              <dd>
+                <p>Specifies a configuration object for the IPAM CNI plugin as a YAML block scalar. The plugin manages IP address assignment for the attachment definition.</p>
+                <note type="note">
+                  <p>See the "Configuring SR-IOV additional network" section for a detailed explanation on each option in <codeph>SriovNetwork</codeph>.</p>
+                </note>
+                <p>An optional library, app-netutil, provides several API methods for gathering network information about a container’s parent pod.</p>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetworkNodePolicy</codeph> object by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f mlx-rdma-network.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the following <codeph>Pod</codeph> spec, and then save the YAML in the <codeph>mlx-rdma-pod.yaml</codeph> file.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: rdma-app
+  namespace: &lt;target_namespace&gt;
+  annotations:
+    k8s.v1.cni.cncf.io/networks: mlx-rdma-network
+spec:
+  containers:
+  - name: testpmd
+    image: &lt;RDMA_image&gt;
+    securityContext:
+      runAsUser: 0
+      capabilities:
+        add: ["IPC_LOCK","SYS_RESOURCE","NET_RAW"]
+    volumeMounts:
+    - mountPath: /mnt/huge
+      name: hugepage
+    resources:
+      limits:
+        memory: "1Gi"
+        cpu: "4"
+        hugepages-1Gi: "4Gi"
+      requests:
+        memory: "1Gi"
+        cpu: "4"
+        hugepages-1Gi: "4Gi"
+    command: ["sleep", "infinity"]
+  volumes:
+  - name: hugepage
+    emptyDir:
+      medium: HugePages</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.namespace</codeph>
+              </dt>
+              <dd>Specifies the same namespace where <codeph>SriovNetwork</codeph> object <codeph>mlx-rdma-network</codeph> is created. If you want to create the pod in a different namespace, change <codeph>target_namespace</codeph> in both the <codeph>Pod</codeph> spec and the <codeph>SriovNetwork</codeph> object.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.image</codeph>
+              </dt>
+              <dd>Specifies the RDMA image which includes your application and the RDMA library used by the application.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.securityContext.capabilities.add</codeph>
+              </dt>
+              <dd>Specifies additional capabilities required by the application inside the container for hugepage allocation, system resource allocation, and network interface access.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.volumeMounts.mountPath</codeph>
+              </dt>
+              <dd>Specifies the path where the hugepage volume is mounted in the RDMA pod. The hugepage volume is backed by the <codeph>emptyDir</codeph> volume type with the medium being <codeph>HugePages</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.resources.limits.cpu</codeph>
+              </dt>
+              <dd>Specifies the number of CPUs. The RDMA pod usually requires exclusive CPUs be allocated from the kubelet. This is achieved by setting CPU Manager policy to <codeph>static</codeph> and creating a pod with <codeph>Guaranteed</codeph> QoS.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.resources.limits.hugepages-1Gi</codeph>
+              </dt>
+              <dd>Specifies the hugepage size (<codeph>hugepages-1Gi</codeph> or <codeph>hugepages-2Mi</codeph>) and the quantity of hugepages that will be allocated to the RDMA pod. Configure <codeph>2Mi</codeph> and <codeph>1Gi</codeph> hugepages separately. Configuring <codeph>1Gi</codeph> hugepage requires adding kernel arguments to Nodes.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the RDMA pod by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f mlx-rdma-pod.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

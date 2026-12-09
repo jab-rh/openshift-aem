@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-image-based-upgrade-procedure-steps">
+  <title>Performing an image-based upgrade on managed clusters at scale in several steps</title>
+  <shortdesc>For use cases when you need better control of when the upgrade interrupts your service, you can upgrade a set of your managed clusters by using the <codeph>ImageBasedGroupUpgrade</codeph> CR. You can use the <codeph>ImageBasedGroupUpgrade</codeph> CR to add actions after the earlier step is complete.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have logged in to the hub cluster as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have created policies and <codeph>ConfigMap</codeph> objects for resources used in the image-based upgrade.</li>
+        <li>You have installed the Lifecycle Agent and OADP Operators on all managed clusters through the hub cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>After evaluating the results of the earlier steps, you can move to the next upgrade stage or troubleshoot any failed steps throughout the procedure.</p>
+      <note type="important">
+        <p>Only certain action combinations are supported and listed in <i>Supported action combinations</i>.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a YAML file on the hub cluster that has the <codeph>ImageBasedGroupUpgrade</codeph> CR:
+</cmd>
+        <info>
+          <div>
+            <codeblock outputclass="language-yaml">apiVersion: lcm.openshift.io/v1alpha1
+kind: ImageBasedGroupUpgrade
+metadata:
+  name: &lt;filename&gt;
+  namespace: default
+spec:
+  clusterLabelSelectors:
+    - matchExpressions:
+      - key: name
+        operator: In
+        values:
+        - spoke1
+        - spoke4
+        - spoke6
+  ibuSpec:
+    seedImageRef:
+      image: quay.io/seed/image:4.16.0-rc.1
+      version: 4.16.0-rc.1
+      pullSecretRef:
+        name: "&lt;seed_pull_secret&gt;"
+    extraManifests:
+      - name: example-extra-manifests
+        namespace: openshift-lifecycle-agent
+    oadpContent:
+      - name: oadp-cm
+        namespace: openshift-adp
+  plan:
+    - actions: ["Prep"]
+      rolloutStrategy:
+        maxConcurrency: 2
+        timeout: 2400</codeblock>
+            <p>where:</p>
+            <ul>
+              <li><codeph>clusterLabelSelectors</codeph>: Clusters to upgrade.</li>
+              <li><codeph>seedImageRef</codeph>: Target platform version, the seed image, and the secret required to access the image.
+<note type="note"><p>If you add the seed image pull secret in the hub cluster, in the same namespace as the <codeph>ImageBasedGroupUpgrade</codeph> resource, the {lco} adds the secret to the manifest list for the <codeph>Prep</codeph> stage. The {lco} recreates the secret in each spoke cluster in the <codeph>openshift-lifecycle-agent</codeph> namespace.</p></note></li>
+              <li><codeph>extraManifests</codeph>: Optional: Applies additional manifests, which are not in the seed image, to the target cluster. Also applies <codeph>ConfigMap</codeph> objects for custom catalog sources.</li>
+              <li><codeph>oadpContent</codeph>: List of <codeph>ConfigMap</codeph> resources that contain the OADP <codeph>Backup</codeph> and <codeph>Restore</codeph> CRs.</li>
+              <li><codeph>plan</codeph>: Upgrade plan details.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the created file by running the following command on the hub cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;filename&gt;.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Monitor the status updates by running the following command on the hub cluster:
+</cmd>
+        <info>
+          <div>
+            <codeblock outputclass="language-terminal">$ oc get ibgu -o yaml</codeblock>
+            <p>Example output:</p>
+            <codeblock outputclass="language-yaml"># ...
+status:
+  clusters:
+  - completedActions:
+    - action: Prep
+    name: spoke1
+  - completedActions:
+    - action: Prep
+    name: spoke4
+  - failedActions:
+    - action: Prep
+    name: spoke6
+# ...</codeblock>
+            <p>The earlier output of an example plan starts with the <codeph>Prep</codeph> stage only and you add actions to the plan based on the results of the earlier step.
+The TALM adds a label to the clusters to mark if the upgrade succeeded or failed.
+For example, the TALM applies the <codeph>lcm.openshift.io/ibgu-prep-failed</codeph> label to clusters that failed the <codeph>Prep</codeph> stage.</p>
+            <p>After investigating the failure, you can add the <codeph>AbortOnFailure</codeph> step to your upgrade plan.
+It moves the clusters labeled with <codeph>lcm.openshift.io/ibgu-&lt;action&gt;-failed</codeph> back to the <codeph>Idle</codeph> stage.
+The TALM deletes the resources that are related to the upgrade on the selected clusters.</p>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Add the <codeph>AbortOnFailure</codeph> action to your existing <codeph>ImageBasedGroupUpgrade</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch ibgu &lt;filename&gt; --type=json -p \
+'[{"op": "add", "path": "/spec/plan/-", "value": {"actions": ["AbortOnFailure"], "rolloutStrategy": {"maxConcurrency": 5, "timeout": 10}}}]'</codeblock>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Continue monitoring the status updates by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get ibgu -o yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Add the action to your existing <codeph>ImageBasedGroupUpgrade</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch ibgu &lt;filename&gt; --type=json -p \
+'[{"op": "add", "path": "/spec/plan/-", "value": {"actions": ["Upgrade"], "rolloutStrategy": {"maxConcurrency": 2, "timeout": 30}}}]'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Add the <codeph>AbortOnFailure</codeph> action to your existing <codeph>ImageBasedGroupUpgrade</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch ibgu &lt;filename&gt; --type=json -p \
+'[{"op": "add", "path": "/spec/plan/-", "value": {"actions": ["AbortOnFailure"], "rolloutStrategy": {"maxConcurrency": 5, "timeout": 10}}}]'</codeblock>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Continue monitoring the status updates by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get ibgu -o yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Add the action to your existing <codeph>ImageBasedGroupUpgrade</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch ibgu &lt;filename&gt; --type=json -p \
+'[{"op": "add", "path": "/spec/plan/-", "value": {"actions": ["FinalizeUpgrade"], "rolloutStrategy": {"maxConcurrency": 10, "timeout": 3}}}]'</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Monitor the status updates by running the following command:
+<div><codeblock outputclass="language-terminal">$ oc get ibgu -o yaml</codeblock><p>Example output:</p><codeblock outputclass="language-yaml"># ...
+status:
+  clusters:
+  - completedActions:
+    - action: Prep
+    - action: AbortOnFailure
+    failedActions:
+    - action: Upgrade
+    name: spoke1
+  - completedActions:
+    - action: Prep
+    - action: Upgrade
+    - action: FinalizeUpgrade
+    name: spoke4
+  - completedActions:
+    - action: AbortOnFailure
+    failedActions:
+    - action: Prep
+    name: spoke6
+# ...</codeblock></div></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

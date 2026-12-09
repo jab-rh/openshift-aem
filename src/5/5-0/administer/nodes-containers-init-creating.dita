@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-containers-init-creating">
+  <title>Creating Init Containers</title>
+  <shortdesc>You create an init container by creating a pod spec that contains an <codeph>initContainers</codeph> configuration.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The following example outlines a simple pod which has two init containers. The first init continer waits for the <codeph>myservice</codeph> service to complete. After that, the second waits for <codeph>mydb</codeph> service to complete. After both init containers complete, the pod begins.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the pod for the Init Container:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file similar to the following:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: myapp-pod
+  labels:
+    app: myapp
+spec:
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: myapp-container
+    image: registry.access.redhat.com/ubi9/ubi:latest
+    command: ['sh', '-c', 'echo The app is running! &amp;&amp; sleep 3600']
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+  initContainers:
+  - name: init-myservice
+    image: registry.access.redhat.com/ubi9/ubi:latest
+    command: ['sh', '-c', 'until getent hosts myservice; do echo waiting for myservice; sleep 2; done;']
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+  - name: init-mydb
+    image: registry.access.redhat.com/ubi9/ubi:latest
+    command: ['sh', '-c', 'until getent hosts mydb; do echo waiting for mydb; sleep 2; done;']
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the pod by using the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f myapp.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>View the status of the pod by using the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get pods</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                          READY     STATUS              RESTARTS   AGE
+myapp-pod                     0/1       Init:0/2            0          5s</codeblock>
+              <p>The pod status, <codeph>Init:0/2</codeph>, indicates it is waiting for the two services.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the <codeph>myservice</codeph> service.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file similar to the following:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">kind: Service
+apiVersion: v1
+metadata:
+  name: myservice
+spec:
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 9376</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the pod by using the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f myservice.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>View the status of the pod by using the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get pods</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                          READY     STATUS              RESTARTS   AGE
+myapp-pod                     0/1       Init:1/2            0          5s</codeblock>
+              <p>The pod status, <codeph>Init:1/2</codeph>, indicates it is waiting for one service, in this case the <codeph>mydb</codeph> service.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the <codeph>mydb</codeph> service:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file similar to the following:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">kind: Service
+apiVersion: v1
+metadata:
+  name: mydb
+spec:
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 9377</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the pod by using the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f mydb.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>View the status of the pod by using the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get pods</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                          READY     STATUS              RESTARTS   AGE
+myapp-pod                     1/1       Running             0          2m</codeblock>
+              <p>The pod status, <codeph>Running</codeph>, indicates that it is no longer waiting for the services and is running.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

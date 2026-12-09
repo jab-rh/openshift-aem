@@ -1,0 +1,821 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="persistent-volumes">
+  <title>Persistent volumes</title>
+  <shortdesc>Configure persistent volumes (PVs) with capacity, access modes, mount options, and reclaim policies to manage cluster-wide storage resources across their lifecycle phases.</shortdesc>
+  <refbody>
+    <section>
+      <p>Each storage backend supports different access mode combinations, and volumes transition through phases (Available, Bound, Released, Failed) affecting claim availability.</p>
+      <p>Each PV contains a <codeph>spec</codeph> and <codeph>status</codeph>, which is the specification and status of the volume, for example:</p>
+      <p>
+        <b>Example <codeph>PersistentVolume</codeph> object definition</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv0001
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  ...
+status:
+  ...</codeblock>
+      <ul>
+        <li><codeph>metadata.name</codeph>: Specifies the name of the persistent volume.</li>
+        <li><codeph>spec.storage</codeph>: Specifies the amount of storage available to the volume.</li>
+        <li><codeph>spec.accessModes</codeph>: Specifies the access mode, defining the read/write and mount permissions.</li>
+        <li><codeph>spec.persistentVolumeReclaimPolicy</codeph>: Specifies the reclaim policy, indicating how the resource should be handled once it is released.</li>
+      </ul>
+      <p>You can view the name of a PVC that is bound to a PV by running the following command:</p>
+      <codeblock outputclass="language-terminal">$ oc get pv &lt;pv_name&gt; -o jsonpath='{.spec.claimRef.name}'</codeblock>
+    </section>
+    <section id="types-of-persistent-volumes" product="openshift-enterprise openshift-origin openshift-dedicated openshift-rosa openshift-rosa-hcp">
+      <title>Types of PVs</title>
+      <p product="openshift-enterprise openshift-origin openshift-dedicated">OpenShift Container Platform supports the following persistent volume plugins:</p>
+      <p product="openshift-rosa openshift-rosa-hcp">OpenShift Container Platform supports the following persistent volume storage options:</p>
+      <ul>
+        <li product="openshift-enterprise openshift-origin openshift-dedicated openshift-rosa openshift-rosa-hcp">AWS Elastic Block Store (EBS), which is installed by default.</li>
+        <li product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">AWS Elastic File Store (EFS)</li>
+        <li product="openshift-enterprise openshift-origin">Azure Disk</li>
+        <li product="openshift-enterprise openshift-origin">Azure File</li>
+        <li product="openshift-enterprise openshift-origin">Cinder</li>
+        <li product="openshift-enterprise openshift-origin">Fibre Channel</li>
+        <li product="openshift-enterprise openshift-origin openshift-dedicated">GCP Persistent Disk</li>
+        <li product="openshift-enterprise openshift-origin openshift-dedicated">GCP Filestore</li>
+        <li product="openshift-enterprise openshift-origin">IBM Power Virtual Server Block</li>
+        <li product="openshift-enterprise openshift-origin">IBM Cloud® VPC Block</li>
+        <li product="openshift-enterprise openshift-origin">HostPath</li>
+        <li product="openshift-enterprise openshift-origin">iSCSI</li>
+        <li product="openshift-enterprise openshift-origin">Local volume</li>
+        <li product="openshift-enterprise openshift-origin">LVM Storage</li>
+        <li product="openshift-enterprise openshift-origin">NFS</li>
+        <li product="openshift-enterprise openshift-origin">OpenStack Manila</li>
+        <li product="openshift-enterprise openshift-origin">Red Hat OpenShift Data Foundation</li>
+        <li product="openshift-enterprise openshift-origin">CIFS/SMB</li>
+        <li product="openshift-enterprise openshift-origin">VMware vSphere</li>
+      </ul>
+      <p product="openshift-rosa openshift-rosa-hcp">OpenShift Container Platform functions with Kubernetes Container Storage Interface (CSI) compatible volume provisioners from other storage vendors. For more information about CSI drivers in OpenShift Container Platform, see "Configuring CSI volumes".</p>
+    </section>
+    <section id="pv-capacity">
+      <title>Capacity</title>
+      <p>Generally, a persistent volume (PV) has a specific storage capacity. This is set by using the <codeph>capacity</codeph> attribute of the PV.</p>
+      <p>Currently, storage capacity is the only resource that can be set or requested. Future attributes may include IOPS, throughput, and so on.</p>
+    </section>
+    <section id="pv-access-modes" product="openshift-enterprise openshift-origin openshift-dedicated openshift-rosa openshift-rosa-hcp">
+      <title>Access modes</title>
+      <p product="openshift-enterprise openshift-origin openshift-dedicated openshift-rosa openshift-rosa-hcp">A persistent volume can be mounted on a host in any way supported by the resource provider. Providers have different capabilities and each PV’s access modes are set to the specific modes supported by that particular volume. For example, NFS can support multiple read/write clients, but a specific NFS PV might be exported on the server as read-only. Each PV gets its own set of access modes describing that specific PV’s capabilities.</p>
+      <p>Claims are matched to volumes with similar access modes. The only two matching criteria are access modes and size. A claim’s access modes represent a request. Therefore, you might be granted more, but never less. For example, if a claim requests RWO, but the only volume available is an NFS PV (RWO+ROX+RWX), the claim would then match NFS because it supports RWO.</p>
+      <p>Direct matches are always attempted first. The volume’s modes must match or contain more modes than you requested. The size must be greater than or equal to what is expected. If two types of volumes, such as NFS and iSCSI, have the same set of access modes, either of them can match a claim with those modes. There is no ordering between types of volumes and no way to choose one type over another.</p>
+      <p>All volumes with the same modes are grouped, and then sorted by size, smallest to largest. The binder gets the group with matching modes and iterates over each, in size order, until one size matches.</p>
+      <note type="important">
+        <p>Volume access modes describe volume capabilities. They are not enforced constraints. The storage provider is responsible for runtime errors resulting from invalid use of the resource. Errors in the provider show up at runtime as mount errors.</p>
+        <p>For example, NFS offers <codeph>ReadWriteOnce</codeph> access mode. If you want to use the volume’s ROX capability, mark the claims as <codeph>ReadOnlyMany</codeph>.</p>
+        <p>iSCSI and Fibre Channel volumes do not currently have any fencing mechanisms. You must ensure the volumes are only used by one node at a time. In certain situations, such as draining a node, the volumes can be used simultaneously by two nodes. Before draining the node, delete the pods that use the volumes.</p>
+      </note>
+      <p>The following table lists the access modes:</p>
+      <table product="openshift-enterprise openshift-origin">
+        <title>Access modes</title>
+        <tgroup cols="3">
+          <colspec colname="col_1" colwidth="20*"/>
+          <colspec colname="col_2" colwidth="20*"/>
+          <colspec colname="col_3" colwidth="60*"/>
+          <thead>
+            <row>
+              <entry>Access Mode</entry>
+              <entry>CLI abbreviation</entry>
+              <entry>Description</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>ReadWriteOnce</p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>RWO</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>The volume can be mounted as read/write by a single node.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>ReadWriteOncePod</p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>RWOP</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>The volume can be mounted as read/write by a single pod on a single node.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>ReadOnlyMany</p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>ROX</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>The volume can be mounted as read-only by many nodes.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>ReadWriteMany</p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>RWX</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>The volume can be mounted as read/write by many nodes.</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <table product="openshift-dedicated openshift-rosa openshift-rosa-hcp">
+        <title>Access modes</title>
+        <tgroup cols="3">
+          <colspec colname="col_1" colwidth="20*"/>
+          <colspec colname="col_2" colwidth="20*"/>
+          <colspec colname="col_3" colwidth="60*"/>
+          <thead>
+            <row>
+              <entry>Access Mode</entry>
+              <entry>CLI abbreviation</entry>
+              <entry>Description</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>ReadWriteOnce</p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>RWO</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>The volume can be mounted as read/write by a single node.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>ReadWriteOncePod</p>
+              </entry>
+              <entry>
+                <p>
+                  <codeph>RWOP</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>The volume can be mounted as read/write by a single pod on a single node.</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <table product="openshift-enterprise openshift-origin">
+        <title>Supported access modes for persistent volumes</title>
+        <tgroup cols="5">
+          <colspec colname="col_1" colwidth="*"/>
+          <colspec colname="col_2" colwidth="*"/>
+          <colspec colname="col_3" colwidth="*"/>
+          <colspec colname="col_4" colwidth="*"/>
+          <colspec colname="col_5" colwidth="*"/>
+          <thead>
+            <row>
+              <entry>Volume plugin</entry>
+              <entry>ReadWriteOnce <sup>[1]</sup></entry>
+              <entry>ReadWriteOncePod</entry>
+              <entry>ReadOnlyMany</entry>
+              <entry>ReadWriteMany</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>AWS EBS <sup>[2]</sup></p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry/>
+              <entry/>
+            </row>
+            <row>
+              <entry>
+                <p>AWS EFS</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Azure File</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Azure Disk</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry/>
+              <entry/>
+            </row>
+            <row>
+              <entry>
+                <p>CIFS/SMB</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Cinder</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry/>
+              <entry/>
+            </row>
+            <row>
+              <entry>
+                <p>Fibre Channel</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅ <sup>[3]</sup></p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>GCP Persistent Disk</p>
+              </entry>
+              <entry>
+                <p>✅ <sup>[4]</sup></p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅ <sup>[4]</sup></p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>GCP Filestore</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>HostPath</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry/>
+              <entry/>
+            </row>
+            <row>
+              <entry>
+                <p>IBM Power Virtual Server  Disk</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>IBM Cloud® VPC Disk</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry/>
+              <entry/>
+            </row>
+            <row>
+              <entry>
+                <p>iSCSI</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅ <sup>[3]</sup></p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Local volume</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry/>
+              <entry/>
+            </row>
+            <row>
+              <entry>
+                <p>LVM Storage</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry/>
+              <entry/>
+            </row>
+            <row>
+              <entry>
+                <p>NFS</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>OpenStack Manila</p>
+              </entry>
+              <entry/>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry/>
+              <entry>
+                <p>✅</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Red Hat OpenShift Data Foundation</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry/>
+              <entry>
+                <p>✅</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>VMware vSphere</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry/>
+              <entry>
+                <p>✅ <sup>[5]</sup></p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <div product="openshift-enterprise openshift-origin">
+        <ol>
+          <li>ReadWriteOnce (RWO) volumes cannot be mounted on multiple nodes. If a node fails, the system does not allow the attached RWO volume to be mounted on a new node because it is already assigned to the failed node. If you encounter a multi-attach error message as a result, force delete the pod on a shutdown or crashed node to avoid data loss in critical workloads, such as when dynamic persistent volumes are attached.</li>
+          <li>Use a recreate deployment strategy for pods that rely on AWS EBS.</li>
+          <li>Only raw block volumes support the <codeph>ReadWriteMany</codeph> (RWX) access mode for Fibre Channel and iSCSI. For more information, see "Block volume support".</li>
+          <li>For GCP hyperdisk-balanced disks:
+<ul><li>The supported access modes are:
+<ul><li><codeph>ReadWriteOnce</codeph></li><li><codeph>ReadWriteMany</codeph></li></ul></li><li>Cloning and snapshotting is disabled for disks with <codeph>ReadWriteMany</codeph> access mode enabled.</li><li>You can attach a single hyperdisk-balanced disk volume in <codeph>ReadWriteMany</codeph> to a maximum of 8 instances.</li><li>You can only resize a disk in <codeph>ReadWriteMany</codeph> if you detach the disk from all instances.</li><li>For additional limitations, see  Google Cloud documentation "GCP hyperdisk-balanced disk additional limitations".</li></ul></li>
+          <li>If the underlying vSphere environment supports the vSAN file service, the vSphere Container Storage Interface (CSI) Driver Operator installed by OpenShift Container Platform supports provisioning of ReadWriteMany (RWX) volumes. If you do not have vSAN file service configured, and you request RWX, the volume fails to get created and an error is logged. For more information, see "VMware vSphere CSI Driver Operator".</li>
+        </ol>
+      </div>
+      <table product="openshift-dedicated">
+        <title>Supported access modes for persistent volumes</title>
+        <tgroup cols="5">
+          <colspec colname="col_1" colwidth="*"/>
+          <colspec colname="col_2" colwidth="*"/>
+          <colspec colname="col_3" colwidth="*"/>
+          <colspec colname="col_4" colwidth="*"/>
+          <colspec colname="col_5" colwidth="*"/>
+          <thead>
+            <row>
+              <entry>Volume plugin</entry>
+              <entry>ReadWriteOnce <sup>[1]</sup></entry>
+              <entry>ReadWriteOncePod</entry>
+              <entry>ReadOnlyMany</entry>
+              <entry>ReadWriteMany</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>AWS EBS <sup>[2]</sup></p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry/>
+              <entry/>
+            </row>
+            <row>
+              <entry>
+                <p>AWS EFS</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>GCP Persistent Disk</p>
+              </entry>
+              <entry>
+                <p>✅ <sup>[3]</sup></p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅ <sup>[3]</sup></p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>GCP Filestore</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>LVM Storage</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry/>
+              <entry/>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <div product="openshift-dedicated">
+        <ol>
+          <li>ReadWriteOnce (RWO) volumes cannot be mounted on multiple nodes. If a node fails, the system does not allow the attached RWO volume to be mounted on a new node because it is already assigned to the failed node. If you encounter a multi-attach error message as a result, force delete the pod on a shutdown or crashed node to avoid data loss in critical workloads, such as when dynamic persistent volumes are attached.</li>
+          <li>Use a recreate deployment strategy for pods that rely on AWS EBS.</li>
+          <li>For GCP hyperdisk-balanced disks:
+<ul><li>The supported access modes are:
+<ul><li><codeph>ReadWriteOnce</codeph></li><li><codeph>ReadWriteMany</codeph></li></ul></li><li>Cloning and snapshotting is disabled for disks with <codeph>ReadWriteMany</codeph> access mode enabled.</li><li>You can attach a single hyperdisk-balanced disk volume in <codeph>ReadWriteMany</codeph> to a maximum of 8 instances.</li><li>You can only resize a disk in <codeph>ReadWriteMany</codeph> if you detach the disk from all instances.</li><li>For additional limitations, see  Google Cloud documentation "GCP hyperdisk-balanced disk additional limitations".</li></ul></li>
+        </ol>
+      </div>
+      <table product="openshift-rosa openshift-rosa-hcp">
+        <title>Supported access modes for persistent volumes</title>
+        <tgroup cols="5">
+          <colspec colname="col_1" colwidth="*"/>
+          <colspec colname="col_2" colwidth="*"/>
+          <colspec colname="col_3" colwidth="*"/>
+          <colspec colname="col_4" colwidth="*"/>
+          <colspec colname="col_5" colwidth="*"/>
+          <thead>
+            <row>
+              <entry>Volume plugin</entry>
+              <entry>ReadWriteOnce <sup>[1]</sup></entry>
+              <entry>ReadWriteOncePod</entry>
+              <entry>ReadOnlyMany</entry>
+              <entry>ReadWriteMany</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>AWS EBS <sup>[2]</sup></p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry/>
+              <entry/>
+            </row>
+            <row>
+              <entry>
+                <p>AWS EFS</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>LVM Storage</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry>
+                <p>✅</p>
+              </entry>
+              <entry/>
+              <entry/>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <div product="openshift-rosa openshift-rosa-hcp">
+        <ol>
+          <li>ReadWriteOnce (RWO) volumes cannot be mounted on multiple nodes. If a node fails, the system does not allow the attached RWO volume to be mounted on a new node because it is already assigned to the failed node. If you encounter a multi-attach error message as a result, force delete the pod on a shutdown or crashed node to avoid data loss in critical workloads, such as when dynamic persistent volumes are attached.</li>
+          <li>Use a recreate deployment strategy for pods that rely on AWS EBS.</li>
+        </ol>
+      </div>
+    </section>
+    <section id="supported-access-modes" product="microshift">
+      <title>Supported access modes</title>
+      <p>LVMS is the only CSI plugin OpenShift Container Platform supports. The hostPath and LVs built in to {OCP} also support RWO.</p>
+    </section>
+    <section id="pv-phase">
+      <title>Phase</title>
+      <p>Volumes can be found in one of the following phases:</p>
+      <table>
+        <title>Volume phases</title>
+        <tgroup cols="2">
+          <colspec colname="col_1" colwidth="33.3333*"/>
+          <colspec colname="col_2" colwidth="66.6667*"/>
+          <thead>
+            <row>
+              <entry>Phase</entry>
+              <entry>Description</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>Available</p>
+              </entry>
+              <entry>
+                <p>A free resource not yet bound to a claim.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Bound</p>
+              </entry>
+              <entry>
+                <p>The volume is bound to a claim.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Released</p>
+              </entry>
+              <entry>
+                <p>The claim was deleted, but the resource is not yet reclaimed by the
+cluster.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Failed</p>
+              </entry>
+              <entry>
+                <p>The volume has failed its automatic reclamation.</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <dl>
+        <dlentry>
+          <dt>Last phase transition time</dt>
+          <dd>
+            <p>The <codeph>LastPhaseTransitionTime</codeph> field has a timestamp that updates every time a persistent volume (PV) transitions to a different phase (<codeph>pv.Status.Phase</codeph>). To find the time of the last phase transition for a PV, run the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc get pv &lt;pv_name&gt; -o json | jq '.status.lastPhaseTransitionTime'</codeblock>
+            <p>For '.status.lastPhaseTransitionTime' specify the name of the PV that you want to see the last phase transition.</p>
+          </dd>
+        </dlentry>
+      </dl>
+      <dl id="pv-mount-options">
+        <dlentry>
+          <dt>Mount options</dt>
+          <dd>
+            <p>You can specify mount options while mounting a PV by using the attribute <codeph>mountOptions</codeph>.</p>
+            <p>For example:</p>
+            <p product="openshift-enterprise openshift-origin openshift-dedicated openshift-rosa openshift-rosa-hcp">
+              <b>Mount options example</b>
+            </p>
+            <codeblock outputclass="language-yaml" product="openshift-enterprise openshift-origin openshift-dedicated openshift-rosa openshift-rosa-hcp">apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv0001
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  mountOptions:
+    - nfsvers=4.1
+  nfs:
+    path: /tmp
+    server: 172.17.0.2
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    name: claim1
+    namespace: default</codeblock>
+            <p product="openshift-enterprise openshift-origin openshift-dedicated openshift-rosa openshift-rosa-hcp"><codeph>spec.mountOptions</codeph>: Specified mount options are used while mounting the PV to the disk.</p>
+            <p>The following PV types support mount options:</p>
+            <ul>
+              <li>AWS Elastic Block Store (EBS)</li>
+              <li>AWS Elastic File Storage (EFS)</li>
+              <li product="openshift-enterprise openshift-origin">Azure Disk</li>
+              <li product="openshift-enterprise openshift-origin">Azure File</li>
+              <li product="openshift-enterprise openshift-origin">Cinder</li>
+              <li product="openshift-enterprise openshift-origin openshift-dedicated">GCE Persistent Disk</li>
+              <li product="openshift-enterprise openshift-origin">iSCSI</li>
+              <li product="openshift-enterprise openshift-origin">Local volume</li>
+              <li product="openshift-enterprise openshift-origin">NFS</li>
+              <li product="openshift-enterprise openshift-origin">Red Hat OpenShift Data Foundation (Ceph RBD only)</li>
+              <li product="openshift-enterprise openshift-origin">CIFS/SMB</li>
+              <li product="openshift-enterprise openshift-origin">VMware vSphere
+<p>Fibre Channel and HostPath PVs do not support mount options.</p></li>
+            </ul>
+          </dd>
+        </dlentry>
+      </dl>
+      <p product="microshift">
+        <b>Mount options example</b>
+      </p>
+      <codeblock outputclass="language-yaml" product="microshift">apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+  name: topolvm-provisioner
+mountOptions:
+  - uid=1500
+  - gid=1500
+parameters:
+  csi.storage.k8s.io/fstype: xfs
+provisioner: topolvm.io
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true</codeblock>
+      <p product="microshift">The <codeph>mountOptions</codeph> parameter values are not validated. Incorrect values cause the mount to fail and an event to be logged to the PVC.</p>
+    </section>
+  </refbody>
+</reference>

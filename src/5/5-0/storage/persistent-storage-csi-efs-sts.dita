@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="efs-sts">
+  <title>Obtaining a role Amazon Resource Name for Security Token Service</title>
+  <shortdesc>To configure the AWS Elastic File System (EFS) Container Storage Interface (CSI) Driver Operator on clusters using Security Token Service (STS), obtain a role Amazon Resource Name (ARN) using the Cloud Credential Operator utility before installation.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to the cluster as a user with the cluster-admin role.</li>
+        <li>AWS account credentials</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="important">
+        <p>Perform this procedure before you install the AWS EFS CSI Driver Operator (see <i>Installing the AWS EFS CSI Driver Operator</i> procedure).</p>
+      </note>
+      <p>You can obtain the ARN role in multiple ways. The following procedure shows one method that uses the same concept and CCO utility (<codeph>ccoctl</codeph>) binary tool as cluster installation.</p>
+      <note type="note">
+        <p>If you are using One Zone file system, you need to create two <codeph>CredentialRequests</codeph>, one for the controller and one for the driver node. For more information, see Section <i>Setting up One Zone file systems with STS</i>.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Extract the <codeph>ccoctl</codeph> from the OpenShift Container Platform release image, which you used to install the cluster with STS. For more information, see "Configuring the Cloud Credential Operator utility".</cmd>
+      </step>
+      <step>
+        <cmd>Create and save an EFS <codeph>CredentialsRequest</codeph> YAML file, such as shown in the following example, and then place it in the <codeph>credrequests</codeph> directory:
+</cmd>
+        <info>
+          <p>
+            <b>Example</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: cloudcredential.openshift.io/v1
+kind: CredentialsRequest
+metadata:
+  name: openshift-aws-efs-csi-driver
+  namespace: openshift-cloud-credential-operator
+spec:
+  providerSpec:
+    apiVersion: cloudcredential.openshift.io/v1
+    kind: AWSProviderSpec
+    statementEntries:
+    - action:
+      - elasticfilesystem:*
+      effect: Allow
+      resource: '*'
+  secretRef:
+    name: aws-efs-cloud-credentials
+    namespace: openshift-cluster-csi-drivers
+  serviceAccountNames:
+  - aws-efs-csi-driver-operator
+  - aws-efs-csi-driver-controller-sa</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the <codeph>ccoctl</codeph> tool to generate a new IAM role in AWS, and create a YAML file for it in the local file system (<codeph>&lt;path_to_ccoctl_output_dir&gt;/manifests/openshift-cluster-csi-drivers-aws-efs-cloud-credentials-credentials.yaml</codeph>).
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ccoctl aws create-iam-roles --name=&lt;name&gt; --region=&lt;aws_region&gt; --credentials-requests-dir=&lt;path_to_directory_with_list_of_credentials_requests&gt;/credrequests --identity-provider-arn=arn:aws:iam::&lt;aws_account_id&gt;:oidc-provider/&lt;name&gt;-oidc.s3.&lt;aws_region&gt;.amazonaws.com</codeblock>
+          <ul>
+            <li><codeph>name=&lt;name&gt;</codeph> is the name used to tag any cloud resources that are created for tracking.</li>
+            <li><codeph>region=&lt;aws_region&gt;</codeph> is the AWS region where cloud resources are created.</li>
+            <li><codeph>dir=&lt;path_to_directory_with_list_of_credentials_requests&gt;/credrequests</codeph> is the directory containing the EFS CredentialsRequest file in previous step.</li>
+            <li><codeph>&lt;aws_account_id&gt;</codeph> is the AWS account ID.
+<p><b>Example</b></p><codeblock outputclass="language-terminal">$ ccoctl aws create-iam-roles --name my-aws-efs --credentials-requests-dir credrequests --identity-provider-arn arn:aws:iam::123456789012:oidc-provider/my-aws-efs-oidc.s3.us-east-2.amazonaws.com</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">2022/03/21 06:24:44 Role arn:aws:iam::123456789012:role/my-aws-efs -openshift-cluster-csi-drivers-aws-efs-cloud- created
+2022/03/21 06:24:44 Saved credentials configuration to: /manifests/openshift-cluster-csi-drivers-aws-efs-cloud-credentials-credentials.yaml
+2022/03/21 06:24:45 Updated Role policy for Role my-aws-efs-openshift-cluster-csi-drivers-aws-efs-cloud-</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Copy the role ARN from the first line of the <i>Example output</i> in the preceding step. The role ARN is between "Role" and "created". In this example, the role ARN is "arn:aws:iam::123456789012:role/my-aws-efs -openshift-cluster-csi-drivers-aws-efs-cloud".
+</cmd>
+        <info>
+          <p>You will need the role ARN when you install the AWS EFS CSI Driver Operator.</p>
+        </info>
+      </step>
+    </steps>
+    <postreq>
+      <p>Install the AWS EFS CSI Driver Operator. For information, see Inst"alling the AWS EFS CSI Driver Operator".</p>
+    </postreq>
+  </taskbody>
+</task>

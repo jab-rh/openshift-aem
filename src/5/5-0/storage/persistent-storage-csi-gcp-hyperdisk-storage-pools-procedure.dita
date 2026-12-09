@@ -1,0 +1,274 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="persistent-storage-csi-gcp-hyperdisk-storage-pools-procedure">
+  <title>Setting up hyperdisk-balanced disks</title>
+  <shortdesc>To provision high-performance hyperdisk-balanced storage volumes, configure a storage class, create persistent volume claims, and deploy applications that use the hyperdisk storage.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to the cluster with administrative privileges</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step product="openshift-dedicated">
+        <cmd>Create an OpenShift Container Platform cluster on {GCP} with attached disks provisioned with hyperdisk-balanced disks. This can be achieved by provisioning the cluster with compute node types that support hyperdisk-balanced disks, such as the C3 and N4 machine series from {GCP}.</cmd>
+      </step>
+      <step product="openshift-dedicated">
+        <cmd>After the OSD cluster is ready, navigate to the <b>OpenShift console</b> for Storage Class creation.
+Within the console, navigate to the <b>Storage</b> section to create a Storage Class specifying the hyperdisk-balanced disk:
+</cmd>
+        <info>
+          <p product="openshift-dedicated">
+            <b>Example StorageClass YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml" product="openshift-dedicated">kind: StorageClass
+apiVersion: storage.k8s.io/v1
+metadata:
+ name: hyperdisk-sc
+ annotations:
+   storageclass.kubernetes.io/is-default-class: 'true'
+provisioner: pd.csi.storage.gke.io
+parameters:
+ replication-type: none
+ storage-pools: projects/myproject/zones/us-east1-c/storagePools/hyperdisk-storagepool
+ type: hyperdisk-balanced
+reclaimPolicy: Delete
+allowVolumeExpansion: true
+volumeBindingMode: Immediate</codeblock>
+          <ul>
+            <li product="openshift-dedicated"><codeph>metadata.name</codeph>: Specifies the name for your storage class. In this example, the name is <codeph>hyperdisk-sc</codeph>.</li>
+            <li product="openshift-dedicated"><codeph>provisioner</codeph>: Specifies the GCP CSI provisioner as <codeph>pd.csi.storage.gke.io</codeph>.</li>
+            <li product="openshift-dedicated"><codeph>parameters.storage-pools</codeph>: If using storage pools, specifies a list of specific storage pools that you want to use in the following format: <codeph>projects/PROJECT_ID/zones/ZONE/storagePools/STORAGE_POOL_NAME</codeph>.</li>
+            <li product="openshift-dedicated"><codeph>parameters.type</codeph>: Specifies the disk type as <codeph>hyperdisk-balanced</codeph>.
+<note type="note"><p><ph product="openshift-dedicated">If you use storage pools, you must first create a Hyperdisk Storage Pool of the type "Hyperdisk Balanced" in the Google Cloud console before referencing it in the OpenShift Storage Class. The Hyperdisk Storage Pool must be created in the same zone as the compute node supporting Hyperdisk is installed in the cluster configuration. For more information about creating a Hyperdisk Storage Pool, see "Create a Hyperdisk Storage Pool" in the Google Cloud documentation.</ph></p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift">
+        <cmd>Create a GCP cluster with attached disks provisioned with hyperdisk-balanced disks.</cmd>
+      </step>
+      <step product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift">
+        <cmd>Create a storage class specifying the hyperdisk-balanced disks during installation:
+</cmd>
+        <substeps>
+          <substep product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift">
+            <cmd>Follow the procedure in "Installing a cluster on GCP with customizations".
+</cmd>
+            <info>
+              <p product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift">For your install-config.yaml file, use the following example file:</p>
+              <p product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift">
+                <b>Example install-config YAML file</b>
+              </p>
+              <codeblock outputclass="language-yaml" product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift">apiVersion: v1
+metadata:
+  name: ci-op-9976b7t2-8aa6b
+
+sshKey: |
+  XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+baseDomain: XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+platform:
+  gcp:
+    projectID: XXXXXXXXXXXXXXXXXXXXXX
+    region: us-central1
+controlPlane:
+  architecture: amd64
+  name: master
+  platform:
+    gcp:
+      type: n4-standard-4
+      osDisk:
+        diskType: hyperdisk-balanced
+        diskSizeGB: 200
+  replicas: 3
+compute:
+- architecture: amd64
+  name: worker
+  replicas: 3
+  platform:
+    gcp:
+      type: n4-standard-4
+      osDisk:
+        diskType: hyperdisk-balanced</codeblock>
+              <ul>
+                <li product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift"><codeph>controlPlane.platform.gcp.type</codeph> and <codeph>compute.platform.gcp.type</codeph>: Specifies the node type as n4-standard-4.</li>
+                <li product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift"><codeph>controlPlane.platform.gcp.osDisk.diskType</codeph> and <codeph>compute.platform.osDisk.diskType</codeph>: Specifies the node has the root disk backed by hyperdisk-balanced disk type. All nodes in the cluster should use the same disk type, either hyperdisks-balanced or pd-*.
+<note type="note"><p><ph product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift">All nodes in the cluster must support hyperdisk-balanced volumes. Clusters with mixed nodes are not supported, for example N2 and N3 using hyperdisk-balanced disks.</ph></p></note></li>
+              </ul>
+            </info>
+          </substep>
+          <substep product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift">
+            <cmd>After step 3 in "Incorporating the Cloud Credential Operator utility manifests", copy the following manifests into the manifests directory created by the installation program:
+</cmd>
+            <info>
+              <ul>
+                <li product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift">cluster_csi_driver.yaml - specifies opting out of the default storage class creation</li>
+                <li product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift">storageclass.yaml - creates a hyperdisk-specific storage class
+<p product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift"><b>Example cluster CSI driver YAML file</b></p><codeblock outputclass="language-yaml" product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift">apiVersion: operator.openshift.io/v1
+kind: "ClusterCSIDriver"
+metadata:
+  name: "pd.csi.storage.gke.io"
+spec:
+  logLevel: Normal
+  managementState: Managed
+  operatorLogLevel: Normal
+  storageClassState: Unmanaged</codeblock><p product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift"><codeph>spec.storageClassState</codeph> specifies disabling creation of the default OpenShift Container Platform storage classes.</p><p product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift"><b>Example storage class YAML file</b></p><codeblock outputclass="language-yaml" product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift">apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: hyperdisk-sc
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: pd.csi.storage.gke.io
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+parameters:
+  type: hyperdisk-balanced
+  replication-type: none
+  provisioned-throughput-on-create: "140Mi"
+  provisioned-iops-on-create: "3000"
+  storage-pools: projects/my-project/zones/us-east4-c/storagePools/pool-us-east4-c
+allowedTopologies:
+- matchLabelExpressions:
+  - key: topology.kubernetes.io/zone
+    values:
+    - us-east4-c
+...</codeblock></li>
+                <li product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift"><codeph>metadata</codeph>.name: Specifies the name for your storage class. In this example, it is <codeph>hyperdisk-sc</codeph>.</li>
+                <li product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift"><codeph>provisioner</codeph>: <codeph>pd.csi.storage.gke.io</codeph> specifies GCP CSI provisioner.</li>
+                <li product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift"><codeph>parameters.type</codeph>: Specifies using hyperdisk-balanced disks. To specify high availability hyperdisk-balanced disk, set the value to <codeph>hyperdisk-balanced-high-availability</codeph>.</li>
+                <li product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift"><codeph>parameters.provisioned-throughput-on-create</codeph>: Specifies the throughput value in MiBps using the "Mi" qualifier. For example, if your required throughput is 250 MiBps, specify "250Mi". If you do not specify a value, the capacity is based upon the disk type default.</li>
+                <li product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift"><codeph>parameters.provisioned-iops-on-create</codeph>: Specifies the IOPS value without any qualifiers. For example, if you require 7,000 IOPS, specify "7000". If you do not specify a value, the capacity is based upon the disk type default.</li>
+                <li product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift"><codeph>parameters.storage-pools</codeph>: If using storage pools, specifies a list of specific storage pools that you want to use in the format: projects/PROJECT_ID/zones/ZONE/storagePools/STORAGE_POOL_NAME.</li>
+                <li product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift"><codeph>parameters.allowedTopologies</codeph>: If using storage pools, set <codeph>allowedTopologies</codeph> to restrict the topology of provisioned volumes to where the storage pool exists. In this example, <codeph>us-east4-c</codeph>.</li>
+              </ul>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a persistent volume claim (PVC) that uses the hyperdisk-specific storage class using the following example YAML file:
+</cmd>
+        <info>
+          <p>
+            <b>Example PVC YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: my-pvc
+spec:
+  storageClassName: hyperdisk-sc
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2048Gi</codeblock>
+          <ul>
+            <li><codeph>spec.storageClassName</codeph>: The PVC references the storage pool-specific storage class. In this example, <codeph>hyperdisk-sc</codeph>.</li>
+            <li><codeph>spec.resources.requests.storage</codeph>: Target storage capacity of the hyperdisk-balanced volume. In this example, <codeph>2048Gi</codeph>.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a deployment that uses the PVC that you just created. Using a deployment helps ensure that your application has access to the persistent storage even after the pod restarts and rescheduling:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Ensure a node pool with the specified machine series is up and running before creating the deployment. Otherwise, the pod fails to schedule.</cmd>
+          </substep>
+          <substep>
+            <cmd>Use the following example YAML file to create the deployment:
+</cmd>
+            <info>
+              <p>
+                <b>Example deployment YAML file</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+spec:
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      nodeSelector:
+        cloud.google.com/machine-family: n4
+      containers:
+      - name: postgres
+        image: postgres:14-alpine
+        args: [ "sleep", "3600" ]
+        volumeMounts:
+        - name: sdk-volume
+          mountPath: /usr/share/data/
+      volumes:
+      - name: sdk-volume
+        persistentVolumeClaim:
+          claimName: my-pvc</codeblock>
+              <ul>
+                <li><codeph>spec.template.spec.nodeSelector</codeph>:  Specifies the machine family. In this example, it is <codeph>n4</codeph>.</li>
+                <li><codeph>spec.template.spec.volumes.persistentVolumeClaim.claimName</codeph>: Specifies the name of the PVC created in the preceding step. In this example, it is <codeph>my-pfc</codeph>.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Confirm that the deployment was successfully created by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get deployment</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME       READY   UP-TO-DATE   AVAILABLE   AGE
+postgres   0/1     1            0           42s</codeblock>
+              <p>It might take a few minutes for hyperdisk instances to complete provisioning and display a READY status.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Confirm that PVC <codeph>my-pvc</codeph> has been successfully bound to a persistent volume (PV) by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get pvc my-pvc</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME          STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS       VOLUMEATTRIBUTESCLASS  AGE
+my-pvc        Bound    pvc-1ff52479-4c81-4481-aa1d-b21c8f8860c6   2Ti        RWO            hyperdisk-sc       &lt;unset&gt;                2m24s</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Confirm the expected configuration of your hyperdisk-balanced disk:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gcloud compute disks list</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                                        LOCATION        LOCATION_SCOPE  SIZE_GB  TYPE                STATUS
+instance-20240914-173145-boot               us-central1-a   zone            150      pd-standard         READY
+instance-20240914-173145-data-workspace     us-central1-a   zone            100      pd-balanced         READY
+c4a-rhel-vm                                 us-central1-a   zone            50       hyperdisk-balanced  READY</codeblock>
+              <p>Where <codeph>c4a-rhel.vm</codeph> is a hyperdisk-balanced disk.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If using storage pools, check that the volume is provisioned as specified in your storage class and PVC by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ gcloud compute storage-pools list-disks pool-us-east4-c --zone=us-east4-c</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME                                      STATUS  PROVISIONED_IOPS  PROVISIONED_THROUGHPUT  SIZE_GB
+pvc-1ff52479-4c81-4481-aa1d-b21c8f8860c6  READY   3000              140                     2048</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

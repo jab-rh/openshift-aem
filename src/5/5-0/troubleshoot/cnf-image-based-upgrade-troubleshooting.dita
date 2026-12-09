@@ -1,0 +1,264 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="cnf-image-based-upgrade-troubleshooting">
+  <title>Troubleshooting image-based upgrades with Lifecycle Agent</title>
+  <shortdesc>Perform troubleshooting steps on the managed clusters to resolve any issues.</shortdesc>
+  <refbody>
+    <section>
+      <note type="important">
+        <p>If you are using the <codeph>ImageBasedGroupUpgrade</codeph> CR to upgrade your clusters, ensure that you update the <codeph>lcm.openshift.io/ibgu-&lt;stage&gt;-completed</codeph> or <codeph>lcm.openshift.io/ibgu-&lt;stage&gt;-failed</codeph> cluster labels properly after performing troubleshooting or recovery steps on the managed clusters.
+This ensures that the TALM continues to manage the image-based upgrade for the cluster.</p>
+      </note>
+    </section>
+    <section id="cnf-image-based-upgrade-troubleshooting-must-gather">
+      <title>Collecting logs</title>
+      <p>You can use the <codeph>oc adm must-gather</codeph> CLI to collect information for debugging and troubleshooting.</p>
+      <p>To collect data about the Operators, run the following command:</p>
+      <codeblock outputclass="language-terminal">$  oc adm must-gather \
+  --dest-dir=must-gather/tmp \
+  --image=$(oc -n openshift-lifecycle-agent get deployment.apps/lifecycle-agent-controller-manager -o jsonpath='{.spec.template.spec.containers[?(@.name == "manager")].image}') \
+  --image=quay.io/konveyor/oadp-must-gather:latest \//
+  --image=quay.io/openshift/origin-must-gather:latest</codeblock>
+      <p>+
+Where:</p>
+      <p>+
+* <codeph>--image=quay.io/konveyor/oadp-must-gather:latest</codeph>: Optional: Add this option if you need to gather more information from the OADP Operator.
+* <codeph>--image=quay.io/openshift/origin-must-gather:latest</codeph>: Optional: Add this option if you need to gather more information from the SR-IOV Operator.</p>
+    </section>
+    <section id="cnf-image-based-upgrade-troubleshooting-manual-cleanup">
+      <title><codeph>AbortFailed</codeph> or <codeph>FinalizeFailed</codeph> error</title>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>
+            <div>
+              <p>During the finalization stage or when you stop the process at the <codeph>Prep</codeph> stage, Lifecycle Agent cleans up the following resources:</p>
+              <ul>
+                <li>Stateroot that is no longer required</li>
+                <li>Precaching resources</li>
+                <li>OADP CRs</li>
+                <li><codeph>ImageBasedUpgrade</codeph> CR</li>
+              </ul>
+              <p>If the Lifecycle Agent fails to clean up these resources, it transitions to the <codeph>AbortFailed</codeph> or <codeph>FinalizeFailed</codeph> states.
+The condition message and log show the steps that failed, as shown in the following example:</p>
+              <p>Example error message:</p>
+              <codeblock outputclass="language-yaml">message: failed to delete all the backup CRs. Perform cleanup manually then add 'lca.openshift.io/manual-cleanup-done' annotation to ibu CR to transition back to Idle
+      observedGeneration: 5
+      reason: AbortFailed
+      status: "False"
+      type: Idle</codeblock>
+            </div>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <div>
+              <ol>
+                <li>Inspect the logs to find the reason for failure.</li>
+                <li>To prompt Lifecycle Agent to retry the cleanup, add the <codeph>lca.openshift.io/manual-cleanup-done</codeph> annotation to the <codeph>ImageBasedUpgrade</codeph> CR.
+<p>After observing this annotation, Lifecycle Agent retries the cleanup and, if it is successful, the <codeph>ImageBasedUpgrade</codeph> stage transitions to <codeph>Idle</codeph>.</p><p>If the cleanup fails again, you can manually clean up the resources.</p></li>
+              </ol>
+            </div>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="cnf-image-based-upgrade-troubleshooting-stateroot">
+      <title>Cleaning up stateroot manually</title>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>Stopping at the <codeph>Prep</codeph> stage, Lifecycle Agent cleans up the new stateroot. When finalizing after a successful upgrade or a rollback, Lifecycle Agent cleans up the old stateroot.
+If this step fails, you must inspect the logs to decide why the failure occurred.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <div>
+              <ol>
+                <li>Check if there are any existing deployments in the stateroot by running the following command:
+<codeblock outputclass="language-terminal">$ ostree admin status</codeblock></li>
+                <li>If there are any, clean up the existing deployment by running the following command:
+<codeblock outputclass="language-terminal">$ ostree admin undeploy &lt;index_of_deployment&gt;</codeblock></li>
+                <li>After cleaning up all the deployments of the stateroot, wipe the stateroot directory by running the following commands:
+<note type="warning"><p>Ensure that the booted deployment is not in this stateroot.</p></note><codeblock outputclass="language-terminal">$ stateroot="&lt;stateroot_to_delete&gt;"</codeblock><codeblock outputclass="language-terminal">$ unshare -m /bin/sh -c "mount -o remount,rw /sysroot &amp;&amp; rm -rf /sysroot/ostree/deploy/${stateroot}"</codeblock></li>
+              </ol>
+            </div>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="cnf-image-based-upgrade-troubleshooting-oadp-resources">
+      <title>Cleaning up OADP resources manually</title>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>Automatic cleanup of OADP resources can fail due to connection issues between Lifecycle Agent and the S3 backend. By restoring the connection and adding the <codeph>lca.openshift.io/manual-cleanup-done</codeph> annotation, the Lifecycle Agent can successfully cleanup backup resources.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <div>
+              <ol>
+                <li>Check the backend connectivity by running the following command:
+<codeblock outputclass="language-terminal">$ oc get backupstoragelocations.velero.io -n openshift-adp</codeblock><p>The following example shows successful backend connectivity:</p><codeblock outputclass="language-terminal">NAME                          PHASE       LAST VALIDATED   AGE   DEFAULT
+dataprotectionapplication-1   Available   33s              8d    true</codeblock></li>
+                <li>Remove all backup resources and then add the <codeph>lca.openshift.io/manual-cleanup-done</codeph> annotation to the <codeph>ImageBasedUpgrade</codeph> CR.</li>
+              </ol>
+            </div>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="cnf-image-based-upgrade-troubleshooting-lvms">
+      <title>LVM Storage volume contents not restored</title>
+      <p>When you use LVM Storage to configure dynamic persistent volume storage, LVM Storage might not restore the persistent volume contents if you have configured it incorrectly.</p>
+    </section>
+    <section id="cnf-image-based-upgrade-troubleshooting-lvms-backup">
+      <title>Missing LVM Storage-related fields in Backup CR</title>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>
+            <p>Your <codeph>Backup</codeph> CRs might be missing fields that you need to restore your persistent volumes.
+You can check for events in your application pod to decide if you have this issue by running the following:</p>
+            <div>
+              <codeblock outputclass="language-terminal">$ oc describe pod &lt;your_app_name&gt;</codeblock>
+              <p>The following example output shows a pod failing due to missing LVM Storage-related fields in the <codeph>Backup</codeph> CR:</p>
+              <codeblock outputclass="language-terminal">Events:
+  Type     Reason            Age                From               Message
+  ----     ------            ----               ----               -------
+  Warning  FailedScheduling  58s (x2 over 66s)  default-scheduler  0/1 nodes are available: pod has unbound immediate PersistentVolumeClaims. preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling..
+  Normal   Scheduled         56s                default-scheduler  Successfully assigned default/db-1234 to sno1.example.lab
+  Warning  FailedMount       24s (x7 over 55s)  kubelet            MountVolume.SetUp failed for volume "pvc-1234" : rpc error: code = Unknown desc = VolumeID is not found</codeblock>
+            </div>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <p>You must include <codeph>logicalvolumes.topolvm.io</codeph> in the application <codeph>Backup</codeph> CR.
+Without this resource, the application restores its persistent volume claims and persistent volume manifests correctly, however, the <codeph>logicalvolume</codeph> associated with this persistent volume is not restored properly after pivot. The following example shows a correctly configured <codeph>Backup</codeph> CR:</p>
+            <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  labels:
+    velero.io/storage-location: default
+  name: small-app
+  namespace: openshift-adp
+spec:
+  includedNamespaces:
+  - test
+  includedNamespaceScopedResources:
+  - secrets
+  - persistentvolumeclaims
+  - deployments
+  - statefulsets
+  includedClusterScopedResources:
+  - persistentVolumes
+  - volumesnapshotcontents
+  - logicalvolumes.topolvm.io</codeblock>
+            <p>To restore the persistent volumes for your application, you must configure the <codeph>includedClusterScopedResources</codeph> section as shown.</p>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="cnf-image-based-upgrade-troubleshooting-lvms-restore">
+      <title>Missing LVM Storage-related fields in Restore CR</title>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>
+            <p>LVM Storage restores the expected resources for the applications but it does not preserve the persistent volume contents after upgrading.</p>
+            <ol>
+              <li>List the persistent volumes for you applications by running the following command before pivot:
+<div><codeblock outputclass="language-terminal">$ oc get pv,pvc,logicalvolumes.topolvm.io -A</codeblock><p>The following shows the output before pivot:</p><codeblock outputclass="language-terminal">NAME                        CAPACITY   ACCESS MODES   RECLAIM POLICY   STATUS   CLAIM            STORAGECLASS   REASON   AGE
+persistentvolume/pvc-1234   1Gi        RWO            Retain           Bound    default/pvc-db   lvms-vg1                4h45m
+
+NAMESPACE   NAME                           STATUS   VOLUME     CAPACITY   ACCESS MODES   STORAGECLASS   AGE
+default     persistentvolumeclaim/pvc-db   Bound    pvc-1234   1Gi        RWO            lvms-vg1       4h45m
+
+NAMESPACE   NAME                                AGE
+            logicalvolume.topolvm.io/pvc-1234   4h45m</codeblock></div></li>
+              <li>List the persistent volumes for you applications by running the following command after pivot:
+<div><codeblock outputclass="language-terminal">$ oc get pv,pvc,logicalvolumes.topolvm.io -A</codeblock><p>The following shows the output after pivot:</p><codeblock outputclass="language-terminal">NAME                        CAPACITY   ACCESS MODES   RECLAIM POLICY   STATUS   CLAIM            STORAGECLASS   REASON   AGE
+persistentvolume/pvc-1234   1Gi        RWO            Delete           Bound    default/pvc-db   lvms-vg1                19s
+
+NAMESPACE   NAME                           STATUS   VOLUME     CAPACITY   ACCESS MODES   STORAGECLASS   AGE
+default     persistentvolumeclaim/pvc-db   Bound    pvc-1234   1Gi        RWO            lvms-vg1       19s
+
+NAMESPACE   NAME                                AGE
+            logicalvolume.topolvm.io/pvc-1234   18s</codeblock></div></li>
+            </ol>
+          </dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <div>
+              <p>The reason for this issue is that the <codeph>logicalvolume</codeph> status is not preserved in the <codeph>Restore</codeph> CR.
+This status is important because Velero requires this status to reference the volumes that you must preserve after pivoting.
+You must include the following fields in the application <codeph>Restore</codeph> CR, as shown in the following example:</p>
+              <codeblock outputclass="language-yaml">apiVersion: velero.io/v1
+kind: Restore
+metadata:
+  name: sample-vote-app
+  namespace: openshift-adp
+  labels:
+    velero.io/storage-location: default
+  annotations:
+    lca.openshift.io/apply-wave: "3"
+spec:
+  backupName:
+    sample-vote-app
+  restorePVs: &lt;restore_pvs&gt;
+  restoreStatus:
+    includedResources:
+      - logicalvolumes</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;restore_pvs&gt;</codeph>
+                  </dt>
+                  <dd>To preserve the persistent volumes for your application, you must set <codeph>restorePVs</codeph> to <codeph>true</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>restoreStatus</codeph>
+                  </dt>
+                  <dd>To preserve the persistent volumes for your application, you must configure this field as shown.</dd>
+                </dlentry>
+              </dl>
+            </div>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="cnf-image-based-upgrade-troubleshooting-debugging-oadp-crs">
+      <title>Debugging failed Backup and Restore CRs</title>
+      <dl>
+        <dlentry>
+          <dt>Issue</dt>
+          <dd>The backup or restoration of artifacts failed.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>Resolution</dt>
+          <dd>
+            <p>You can debug <codeph>Backup</codeph> and <codeph>Restore</codeph> CRs and retrieve logs with the OADP CLI.
+The OADP CLI offers more detailed information than the OpenShift CLI tool.</p>
+            <ol>
+              <li>Describe the <codeph>Backup</codeph> CR that has errors by running the following command:
+<codeblock outputclass="language-terminal">$ oc oadp backup describe backup-acm-klusterlet -n openshift-adp --details</codeblock></li>
+              <li>Describe the <codeph>Restore</codeph> CR that has errors by running the following command:
+<codeblock outputclass="language-terminal">$ oc oadp restore describe restore-acm-klusterlet -n openshift-adp --details</codeblock></li>
+              <li>Download the backed up resources to a local directory by running the following command:
+<codeblock outputclass="language-terminal">$ oc oadp backup download backup-acm-klusterlet -n openshift-adp -o ~/backup-acm-klusterlet.tar.gz</codeblock></li>
+            </ol>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+  </refbody>
+</reference>

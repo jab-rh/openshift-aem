@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-image-based-upgrade-prep-label-extramanifests">
+  <title>Labeling extra manifests for the image-based upgrade with GitOps ZTP</title>
+  <shortdesc>Label your extra manifests so that the Lifecycle Agent can extract resources that are labeled with the <codeph>lca.openshift.io/target-ocp-version: &lt;target_version&gt;</codeph> label.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have provisioned one or more managed clusters with GitOps ZTP.</li>
+        <li>You have logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have generated a seed image from a compatible seed cluster.</li>
+        <li>You have created a separate partition on the target cluster for the container images that is shared between stateroots. For more information, see "Configuring a shared container directory between ostree stateroots when using GitOps ZTP".</li>
+        <li>You have deployed a version of Lifecycle Agent that is compatible with the version used with the seed image.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Label your required extra manifests with the <codeph>lca.openshift.io/target-ocp-version: &lt;target_version&gt;</codeph> label in your existing site <codeph>PolicyGenerator</codeph> CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+    name: example-sno
+placementBindingDefaults:
+    name: example-sno-placement-binding
+policyDefaults:
+    namespace: example-sno
+    placement:
+        labelSelector:
+          common: "true"
+          du-profile: "latest"
+    remediationAction: inform
+    severity: low
+    evaluationInterval:
+        compliant: 10m
+        noncompliant: 10s
+policies:
+    - name: config-policy
+      manifests:
+        - path: source-crs/sriov-operator/SriovNetwork.yaml
+          patches:
+            - metadata:
+                name: "sriov-nw-du-fh"
+                labels:
+                    lca.openshift.io/target-ocp-version: "5.0"
+              spec:
+                resourceName: du_fh
+                vlan: 140
+        - path: source-crs/sriov-operator/SriovNetworkNodePolicy.yaml
+          patches:
+            - metadata:
+                name: "sriov-nnp-du-fh"
+                labels:
+                    lca.openshift.io/target-ocp-version: "5.0"
+              spec:
+                deviceType: netdevice
+                isRdma: false
+                nicSelector:
+                    pfNames: ["ens5f0"]
+                numVfs: 8
+                priority: 10
+                resourceName: du_fh
+        - path: source-crs/sriov-operator/SriovNetwork.yaml
+          patches:
+            - metadata:
+                name: "sriov-nw-du-mh"
+                labels:
+                    lca.openshift.io/target-ocp-version: "5.0"
+              spec:
+                resourceName: du_mh
+                vlan: 150
+        - path: source-crs/sriov-operator/SriovNetworkNodePolicy.yaml
+          patches:
+            - metadata:
+                name: "sriov-nnp-du-mh"
+                labels:
+                    lca.openshift.io/target-ocp-version: "5.0"
+              spec:
+                deviceType: vfio-pci
+                isRdma: false
+                nicSelector:
+                    pfNames: ["ens7f0"]
+                numVfs: 8
+                priority: 10
+                resourceName: du_mh
+        - path: source-crs/DefaultCatsrc.yaml
+          patches:
+            - metadata:
+                name: default-cat-source
+                namespace: openshift-marketplace
+                labels:
+                    lca.openshift.io/target-ocp-version: "5.0"
+              spec:
+                displayName: default-cat-source
+                image: quay.io/example-org/example-catalog:v1</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>lca.openshift.io/target-ocp-version</codeph>
+              </dt>
+              <dd>Ensure that this label matches either the y-stream or the z-stream of the target OpenShift Container Platform version that is specified in the <codeph>spec.seedImageRef.version</codeph> field of the <codeph>ImageBasedUpgrade</codeph> CR. The Lifecycle Agent only applies the CRs that match the specified version.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>DefaultCatsrc.yaml</codeph>
+              </dt>
+              <dd>If you do not want to use custom catalog sources, remove this entry.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Push the changes to your Git repository.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

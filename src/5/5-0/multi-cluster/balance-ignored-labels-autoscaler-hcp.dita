@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="balance-ignored-labels-autoscaler-hcp">
+  <title>Balance ignored labels in a hosted cluster</title>
+  <shortdesc>After you scale up your node pools, you can use <codeph>balancingIgnoredLabels</codeph> to evenly distribute the machines across node pools.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have created the <codeph>HostedCluster</codeph> and <codeph>NodePool</codeph> resources.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Add the <codeph>node.group.balancing.ignored</codeph> label to each of the relevant node pool by using the same label value. Run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch -n &lt;hosted_cluster_namespace&gt; \
+  nodepool &lt;node_pool_name&gt; \
+  --type=merge \
+  --patch='{"spec": {"nodeLabels": {"node.group.balancing.ignored": "&lt;label_name&gt;"}}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enable cluster autoscaling for your hosted cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch -n &lt;hosted_cluster_namespace&gt; \
+ hostedcluster &lt;hosted_cluster_name&gt; \
+ --type=merge \
+ --patch='{"spec": {"autoscaling": {"balancingIgnoredLabels": ["node.group.balancing.ignored"]}}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove the <codeph>spec.replicas</codeph> field from the <codeph>NodePool</codeph> resource to allow the cluster autoscaler to manage the node count. Run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch -n &lt;hosted_cluster_namespace&gt; \
+  nodepool &lt;node_pool_name&gt; \
+  --type=json \
+  --patch='[{"op": "remove", "path": "/spec/replicas"}]'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enable cluster autoscaling to configure the minimum and maximum node counts for your node pools. Run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch -n &lt;hosted_cluster_namespace&gt; \
+  nodepool &lt;nodepool_name&gt; \
+  --type=merge --patch='{"spec": {"autoScaling": {"max": 3, "min": 1}}}'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Generate the <codeph>kubeconfig</codeph> file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ hcp create kubeconfig \
+  --name &lt;hosted_cluster_name&gt; \
+  --namespace &lt;hosted_cluster_namespace&gt; &gt; nested.config</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>After you scale up the node pools, check that all compute nodes are in the <codeph>Ready</codeph> status by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig nested.config get nodes -l 'hypershift.openshift.io/nodePool=&lt;node_pool_name&gt;'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm that the new nodes contain the <codeph>node.group.balancing.ignored</codeph> label by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc --kubeconfig nested.config get nodes \
+  -l 'hypershift.openshift.io/nodePool=&lt;node_pool_name&gt;' \
+  -o jsonpath='{.items[*].metadata.labels}' | grep "node.group.balancing.ignored"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enable cluster autoscaling for your hosted cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch -n &lt;hosted_cluster_namespace&gt; \
+  hostedcluster &lt;hosted_cluster_name&gt; \
+  --type=merge \
+  --patch='{"spec": {"autoscaling": {"balancingIgnoredLabels": ["node.group.balancing.ignored"]}}}'</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the number of nodes provisioned by each node pool is evenly distributed. For example, if you created three node pools with the same label value, the node counts might be 3, 2, and 3. Run the following command:
+<codeblock outputclass="language-terminal">$ oc --kubeconfig nested.config get nodes -l 'hypershift.openshift.io/nodePool=&lt;node_pool_name&gt;'</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

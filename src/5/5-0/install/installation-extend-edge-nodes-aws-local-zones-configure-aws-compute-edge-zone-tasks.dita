@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-extend-edge-nodes-aws-local-zones_configure-aws-compute-edge-zone-tasks">
+  <title>Creating user workloads in AWS Local Zones or Wavelength Zones</title>
+  <shortdesc>After you create an Amazon Web Services (AWS) Local Zones or Wavelength Zones infrastructure and deploy your cluster, you can use edge compute nodes to create user workloads in Local Zones or Wavelength Zones subnets.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the OpenShift CLI (oc).</li>
+        <li>You deployed your cluster in a Virtual Private Cloud (VPC) with defined Local Zones or Wavelength Zones subnets.</li>
+        <li>You ensured that the compute machine set for the edge compute nodes on Local Zones or Wavelength Zones subnets specifies the taints for <codeph>node-role.kubernetes.io/edge</codeph>.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>deployment</codeph> resource YAML file for an example application to be deployed in the edge compute node that operates in a Local Zones subnet. Ensure that you specify the correct tolerations that match the taints for the edge compute node.
+</cmd>
+        <info>
+          <p>
+            <b>Example of a configured <codeph>deployment</codeph> resource for an edge compute node that operates in a Local Zone subnet</b>
+          </p>
+          <codeblock outputclass="language-yaml">kind: Namespace
+apiVersion: v1
+metadata:
+  name: &lt;local_zone_application_namespace&gt;
+---
+kind: PersistentVolumeClaim
+apiVersion: v1
+metadata:
+  name: &lt;pvc_name&gt;
+  namespace: &lt;local_zone_application_namespace&gt;
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: gp2-csi
+  volumeMode: Filesystem
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: &lt;local_zone_application&gt;
+  namespace: &lt;local_zone_application_namespace&gt;
+spec:
+  selector:
+    matchLabels:
+      app: &lt;local_zone_application&gt;
+  replicas: 1
+  template:
+    metadata:
+      labels:
+        app: &lt;local_zone_application&gt;
+        zone-group: ${ZONE_GROUP_NAME}
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        machine.openshift.io/zone-group: ${ZONE_GROUP_NAME}
+      tolerations:
+      - key: "node-role.kubernetes.io/edge"
+        operator: "Equal"
+        value: ""
+        effect: "NoSchedule"
+      containers:
+        - image: openshift/origin-node
+          command:
+           - "/bin/socat"
+          args:
+            - TCP4-LISTEN:8080,reuseaddr,fork
+            - EXEC:'/bin/bash -c \"printf \\\"HTTP/1.0 200 OK\r\n\r\n\\\"; sed -e \\\"/^\r/q\\\"\"'
+          imagePullPolicy: Always
+          name: echoserver
+          ports:
+            - containerPort: 8080
+          volumeMounts:
+            - mountPath: "/mnt/storage"
+              name: data
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: &lt;pvc_name&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>storageClassName</codeph>
+              </dt>
+              <dd>You must specify this the Local Zone configuration.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>kind</codeph>
+              </dt>
+              <dd>Defines the <codeph>deployment</codeph> resource.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>name</codeph>
+              </dt>
+              <dd>Specifies the name of your Local Zone application. For example, <codeph>local-zone-demo-app-nyc-1</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>namespace</codeph>
+              </dt>
+              <dd>Defines the namespace for the AWS Local Zone where you want to run the user workload. For example: <codeph>local-zone-app-nyc-1a</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>zone-group</codeph>
+              </dt>
+              <dd>Defines the group to where a zone belongs. For example, <codeph>us-east-1-iah-1</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>nodeSelector</codeph>
+              </dt>
+              <dd>Targets edge compute nodes that match the specified labels.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>tolerations</codeph>
+              </dt>
+              <dd>Sets the values that match with the <codeph>taints</codeph> defined on the <codeph>MachineSet</codeph> manifest for the Local Zone node.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>service</codeph> resource YAML file for the node. This resource exposes a pod from a targeted edge compute node to services that run inside your Local Zone network.
+</cmd>
+        <info>
+          <p>
+            <b>Example of a configured <codeph>service</codeph> resource for an edge compute node that operates in a Local Zone subnet</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Service
+metadata:
+  name:  &lt;local_zone_application&gt;
+  namespace: &lt;local_zone_application_namespace&gt;
+spec:
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+  type: NodePort
+  selector:
+    app: &lt;local_zone_application&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>kind</codeph>
+              </dt>
+              <dd>Defines the <codeph>service</codeph> resource.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>selector</codeph>
+              </dt>
+              <dd>Specifies the label type applied to managed pods.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

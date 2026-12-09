@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-azure-create-ingress-dns-records_installing-azure-user-infra">
+  <title>Adding the Ingress DNS records</title>
+  <shortdesc>If you removed the DNS Zone configuration when creating Kubernetes manifests and generating Ignition configs, you must manually create DNS records that point at the Ingress load balancer. You can create either a wildcard <codeph>*.apps.{baseDomain}.</codeph> or specific records.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You deployed an OpenShift Container Platform cluster on Microsoft Azure by using infrastructure that you provisioned.</li>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Install or update the <xref format="html" href="https://docs.microsoft.com/en-us/cli/azure/install-azure-cli-yum?view=azure-cli-latest" scope="external">Azure CLI</xref>.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can use A, CNAME, and other
+records per your requirements.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Confirm the Ingress router has created a load balancer and populated the
+<codeph>EXTERNAL-IP</codeph> field:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-ingress get service router-default</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME             TYPE           CLUSTER-IP      EXTERNAL-IP     PORT(S)                      AGE
+router-default   LoadBalancer   172.30.20.10   35.130.120.110   80:32288/TCP,443:31215/TCP   20</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Export the Ingress router IP as a variable:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export PUBLIC_IP_ROUTER=`oc -n openshift-ingress get service router-default --no-headers | awk '{print $4}'`</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add a <codeph>*.apps</codeph> record to the public DNS zone.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>If you are adding this cluster to a new public zone, run:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ az network dns record-set a add-record -g ${BASE_DOMAIN_RESOURCE_GROUP} -z ${CLUSTER_NAME}.${BASE_DOMAIN} -n *.apps -a ${PUBLIC_IP_ROUTER} --ttl 300</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If you are adding this cluster to an already existing public zone, run:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ az network dns record-set a add-record -g ${BASE_DOMAIN_RESOURCE_GROUP} -z ${BASE_DOMAIN} -n *.apps.${CLUSTER_NAME} -a ${PUBLIC_IP_ROUTER} --ttl 300</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Add a <codeph>*.apps</codeph> record to the private DNS zone:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a <codeph>*.apps</codeph> record by using the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ az network private-dns record-set a create -g ${RESOURCE_GROUP} -z ${CLUSTER_NAME}.${BASE_DOMAIN} -n *.apps --ttl 300</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add the <codeph>*.apps</codeph> record to the private DNS zone by using the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ az network private-dns record-set a add-record -g ${RESOURCE_GROUP} -z ${CLUSTER_NAME}.${BASE_DOMAIN} -n *.apps -a ${PUBLIC_IP_ROUTER}</codeblock>
+              <p>If you prefer to add explicit domains instead of using a wildcard, you can
+create entries for each of the cluster’s current routes:</p>
+              <codeblock outputclass="language-terminal">$ oc get --all-namespaces -o jsonpath='{range .items[*]}{range .status.ingress[*]}{.host}{"\n"}{end}{end}' routes</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">oauth-openshift.apps.cluster.basedomain.com
+console-openshift-console.apps.cluster.basedomain.com
+downloads-openshift-console.apps.cluster.basedomain.com
+alertmanager-main-openshift-monitoring.apps.cluster.basedomain.com
+prometheus-k8s-openshift-monitoring.apps.cluster.basedomain.com</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

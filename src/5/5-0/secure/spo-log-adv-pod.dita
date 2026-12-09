@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="spo-log-adv-pod">
+  <title>Advanced audit logs for a specific pod</title>
+  <shortdesc>To log activity for a single pod, create a <codeph>SeccompProfile</codeph> that logs specific syscalls such as <codeph>execve</codeph>, and create a <codeph>ProfileBinding</codeph> that applies the profile to pods in a target namespace. The <codeph>SeccompProfile</codeph> applies cluster-wide. The <codeph>ProfileBinding</codeph> applies to workloads in that namespace.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Starting with OpenShift Container Platform 4.20 and CRI-O 1.33, you can apply a <codeph>SeccompProfile</codeph> to privileged containers. Add the <codeph>--privileged-seccomp-profile</codeph> flag to the CRI-O runtime configuration so that privileged debugging pods are also covered by the profile.</p>
+      <p>Bind the profile to a namespace to apply it to workloads. New pods in that namespace then receive the profile automatically.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a file such as <codeph>profile1.yaml</codeph> with the following content:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: security-profiles-operator.x-k8s.io/v1beta1
+kind: SeccompProfile
+metadata:
+  name: profile1
+  namespace: openshift-security-profiles
+spec:
+  defaultAction: SCMP_ACT_ALLOW
+  syscalls:
+  - action: SCMP_ACT_LOG
+    names:
+      - execve
+      - clone
+      - getpid</codeblock>
+          <p>This profile allows all normal actions (<codeph>defaultAction: SCMP_ACT_ALLOW</codeph>). It specifically tells the system to log when a process tries to run a new program (<codeph>execve</codeph>), create a new process (<codeph>clone</codeph>), or get its own process ID (<codeph>getpid</codeph>). These actions often indicate user interaction within a pod.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply this <codeph>SeccompProfile</codeph> to your cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># kubectl apply -f profile1.yaml</codeblock>
+          <note type="note">
+            <p>The Security Profiles Operator must use the privileged <codeph>SeccompProfile</codeph>.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file named <codeph>image_sec_comp.yaml</codeph> that contains the following YAML:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: security-profiles-operator.x-k8s.io/v1alpha1
+kind: ProfileBinding
+metadata:
+  namespace: default
+  name: all-pod-binding
+spec:
+  profileRef:
+    kind: SeccompProfile
+    name: profile1
+  image: "*"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the binding by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># kubectl apply -f image_sec_comp.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Label the namespace to activate the binding by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># kubectl label ns default spo.x-k8s.io/enable-binding=true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file such as <codeph>my-pod.yaml</codeph> that contains the following pod definition:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: my-pod
+  labels:
+    app: my-app
+spec:
+  securityContext:
+    seccompProfile:
+      type: Localhost
+      localhostProfile: operator/profile1.json
+  containers:
+    - name: nginx
+      image: quay.io/security-profiles-operator/test-nginx:1.19.1</codeblock>
+          <ul>
+            <li><codeph>type: Localhost</codeph> means you are using a profile that you defined in the cluster.</li>
+            <li><codeph>localhostProfile: operator/profile1.json</codeph> tells the pod to use the <codeph>profile1</codeph> profile that you created. The <codeph>operator/</codeph> path is where the Security Profiles Operator stores these profiles.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the pod definition by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># kubectl apply -f my-pod.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Open a shell in the pod by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># kubectl exec -it my-pod -- /bin/sh</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an empty file in the pod by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># touch /tmp/audittest/demo-file</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Stream the advanced audit log by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># kubectl -n openshift-security-profiles logs --since=1m --selector name=spod -c json-enricher --max-log-requests 6 -f</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Identify the node where the pod runs by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal"># kubectl get pod my-pod -o wide</codeblock>
+          <p>The audit log file specified in the <codeph>auditLogPath</codeph> field is written to the file system on the node where the pod is running. To inspect the audit logs, access the node and open the file at the configured path, such as <codeph>/tmp/logs/audit1.log</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Access the node by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo ssh core@&lt;node_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>View the audit log by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat /tmp/logs/audit1.log</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">{
+"auditID": "a1b2c3d4-e5f6-7890-abcd-111111111111",
+"cmdLine": "mkdir /tmp/audittest ",
+"executable": "/bin/bash",
+"gid": 0,
+"node": {"name": "worker-1"},
+"pid": 27184,
+"requestUID": "f011c4a3-b20e-44ed-bb91-23e03ae31b3e",
+"resource": {
+"container": "nginx",
+"namespace": "default",
+"pod": "my-pod"
+},
+"syscalls": ["getpid", "execve"],
+"timestamp": "2026-02-16T06:34:53.000Z",
+"uid": 0,
+"version": "spo/v1_alpha"
+}
+{
+"auditID": "a1b2c3d4-e5f6-7890-abcd-222222222222",
+"cmdLine": "touch /tmp/audittest/demo-file ",
+"executable": "/bin/bash",
+"gid": 0,
+"node": {"name": "worker-1"},
+"pid": 27274,
+"requestUID": "f011c4a3-b20e-44ed-bb91-23e03ae31b3e",
+"resource": {
+"container": "nginx",
+"namespace": "default",
+"pod": "my-pod"
+},
+"syscalls": ["getpid", "execve"],
+"timestamp": "2026-02-16T06:35:02.000Z",
+"uid": 0,
+"version": "spo/v1_alpha"
+}</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

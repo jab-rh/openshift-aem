@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="updating-bootloader-auto">
+  <title>Updating the boot loader automatically by using a machine config</title>
+  <shortdesc>You can automatically update the boot loader with <codeph>bootupd</codeph> by creating a systemd service unit that will update the boot loader as needed on every boot.
+This unit will run the <codeph>bootupctl update</codeph> command during the boot process and will be installed on the nodes via a machine config.</shortdesc>
+  <taskbody>
+    <context>
+      <note type="note">
+        <p>This configuration is not enabled by default because unexpected interruptions of the update operation might lead to unbootable nodes.
+If you enable this configuration, make sure to avoid interrupting nodes during the boot process while the boot loader update is in progress.
+The boot loader update operation generally completes quickly thus the risk is low.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a Butane config file, <codeph>99-worker-bootupctl-update.bu</codeph>, including the contents of the <codeph>bootupctl-update.service</codeph> systemd unit.
+</cmd>
+        <info>
+          <note type="note">
+            <p>The <xref format="html" href="https://coreos.github.io/butane/specs/" scope="external">Butane version</xref> you specify in the config file should match the OpenShift Container Platform version and always ends in <codeph>0</codeph>. For example, <codeph>5.0.0</codeph>. See "Creating machine configs with Butane" for information about Butane.</p>
+          </note>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-yaml">variant: openshift
+version: 5.0.0
+metadata:
+  name: 99-worker-chrony
+  labels:
+    machineconfiguration.openshift.io/role: worker
+systemd:
+  units:
+  - name: bootloader-update.service
+    enabled: true</codeblock>
+          <p>On control plane nodes, substitute <codeph>master</codeph> for <codeph>worker</codeph> in <codeph>metadata.name</codeph> and <codeph>metadata.labels.machineconfiguration.openshift.io/role</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Generate a <codeph>MachineConfig</codeph> object file, <codeph>99-worker-bootupctl-update.yaml</codeph>, containing the configuration to be delivered to the nodes by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ butane 99-worker-bootupctl-update.bu -o 99-worker-bootupctl-update.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the configurations in one of two ways:
+</cmd>
+        <info>
+          <ul>
+            <li>If the cluster is not running yet, after you generate manifest files, add the <codeph>MachineConfig</codeph> object file to the <codeph>&lt;installation_directory&gt;/openshift</codeph> directory, and then continue to create the cluster.</li>
+            <li>If the cluster is already running, apply the file by running the following command:
+<codeblock outputclass="language-terminal">$ oc apply -f ./99-worker-bootupctl-update.yaml</codeblock></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Check that the <codeph>99-worker-chrony</codeph> machine config object was created by running the following command:
+<codeblock outputclass="language-terminal">$ oc describe mc 99-worker-chrony</codeblock><p><b>Expected output</b></p><codeblock outputclass="language-yaml">Name:         99-worker-chrony
+Namespace:
+Labels:       machineconfiguration.openshift.io/role=worker
+Annotations:  &lt;none&gt;
+API Version:  machineconfiguration.openshift.io/v1
+Kind:         MachineConfig
+Metadata:
+  Creation Timestamp:  2026-10-01T19:09:36Z
+  Generation:          1
+  Resource Version:    54580
+  UID:                 cde98e8e-9b9c-4b9c-bad9-5608fbe8af74
+Spec:
+  Config:
+    Ignition:
+      Version:  3.5.0
+    Systemd:
+      Units:
+        Enabled:  true
+        Name:     bootloader-update.service
+Events:           &lt;none&gt;</codeblock><ul><li>Check that the <codeph>bootloader-update.service</codeph> systemd unit is enabled on the nodes in the machine config pool specified in the machine config object:
+<ol><li>Log in to a node:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock></li><li>Set <codeph>/host</codeph> as the root directory within the debug shell:
+<codeblock outputclass="language-terminal">sh-5.1# chroot /host</codeblock></li><li>Verify that the unit is enabled by running the following command:
+<codeblock outputclass="language-terminal">$ sh-5.2# systemctl is-enabled bootloader-update.service</codeblock><p><b>Expected output</b></p><codeblock outputclass="language-terminal">enabled</codeblock></li></ol></li></ul></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-sysctl-on-bonded-sriov-network">
+  <title>Configure sysctl on a bonded SR-IOV network</title>
+  <shortdesc>You can set interface specific <codeph>sysctl</codeph> settings on a bonded interface created from two SR-IOV interfaces. Do this by adding the tuning configuration to the optional <codeph>Plugins</codeph> parameter of the bond network attachment definition.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the OpenShift Container Platform CLI (oc).</li>
+        <li>Log in to the OpenShift Container Platform cluster as a user with cluster-admin privileges.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>Do not edit <codeph>NetworkAttachmentDefinition</codeph> custom resources that the SR-IOV Network Operator manages. Doing so might disrupt network traffic on your additional network.</p>
+      </note>
+      <p>To change specific interface-level network <codeph>sysctl</codeph> settings create the <codeph>SriovNetwork</codeph> custom resource (CR)  with the Container Network Interface (CNI) tuning plugin by using the following procedure.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>SriovNetwork</codeph> custom resource (CR) for the bonded interface as in the following example CR. Save the YAML as the file <codeph>sriov-network-attachment.yaml</codeph>.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: sriovnetwork.openshift.io/v1
+kind: SriovNetwork
+metadata:
+  name: allvalidflags
+  namespace: openshift-sriov-network-operator
+spec:
+  resourceName: policyallflags
+  networkNamespace: sysctl-tuning-test
+  capabilities: '{ "mac": true, "ips": true }'</codeblock>
+          <div>
+            <ul>
+              <li><codeph>&lt;name&gt;</codeph>: A name for the object. The SR-IOV Network Operator creates a NetworkAttachmentDefinition object with same name.</li>
+              <li><codeph>&lt;namespace&gt;</codeph>: The namespace where the SR-IOV Network Operator is installed.</li>
+              <li><codeph>&lt;resourceName&gt;</codeph>: The value for the <codeph>spec.resourceName</codeph> parameter from the <codeph>SriovNetworkNodePolicy</codeph> object that defines the SR-IOV hardware for this additional network.</li>
+              <li><codeph>&lt;networkNamespace&gt;</codeph>: The target namespace for the <codeph>SriovNetwork</codeph> object. Only pods in the target namespace can attach to the additional network.</li>
+              <li><codeph>&lt;capabilities&gt;</codeph>: Optional: The capabilities to configure for this additional network. You can specify <codeph>"{ "ips": true }"</codeph> to enable IP address support or <codeph>"{ "mac": true }"</codeph> to enable MAC address support.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SriovNetwork</codeph> resource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f sriov-network-attachment.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a bond network attachment definition as in the following example CR. Save the YAML as the file <codeph>sriov-bond-network-interface.yaml</codeph>.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: "k8s.cni.cncf.io/v1"
+kind: NetworkAttachmentDefinition
+metadata:
+  name: bond-sysctl-network
+  namespace: sysctl-tuning-test
+spec:
+  config: '{
+  "cniVersion":"0.4.0",
+  "name":"bound-net",
+  "plugins":[
+    {
+      "type":"bond",
+      "mode": "active-backup",
+      "failOverMac": 1,
+      "linksInContainer": true,
+      "miimon": "100",
+      "links": [
+        {"name": "net1"},
+        {"name": "net2"}
+      ],
+      "ipam":{
+        "type":"static"
+      }
+    },
+    {
+      "type":"tuning",
+      "capabilities":{
+        "mac":true
+      },
+      "sysctl":{
+        "net.ipv4.conf.IFNAME.accept_redirects": "0",
+        "net.ipv4.conf.IFNAME.accept_source_route": "0",
+        "net.ipv4.conf.IFNAME.disable_policy": "1",
+        "net.ipv4.conf.IFNAME.secure_redirects": "0",
+        "net.ipv4.conf.IFNAME.send_redirects": "0",
+        "net.ipv6.conf.IFNAME.accept_redirects": "0",
+        "net.ipv6.conf.IFNAME.accept_source_route": "1",
+        "net.ipv6.neigh.IFNAME.base_reachable_time_ms": "20000",
+        "net.ipv6.neigh.IFNAME.retrans_time_ms": "2000"
+      }
+    }
+  ]
+}'</codeblock>
+          <div>
+            <ul>
+              <li><codeph>&lt;type&gt;</codeph>: The type is <codeph>bond</codeph>.</li>
+              <li><codeph>&lt;mode&gt;</codeph>: The <codeph>mode</codeph> attribute specifies the bonding mode. The bonding modes supported are <codeph>balance-rr</codeph> - 0, <codeph>active-backup</codeph> - 1, and <codeph>balance-xor</codeph> - 2. For <codeph>balance-rr</codeph> or <codeph>balance-xor</codeph> modes, you must set the <codeph>trust</codeph> mode to <codeph>on</codeph> for the SR-IOV virtual function.</li>
+              <li><codeph>&lt;failOverMac&gt;</codeph>: The <codeph>failover</codeph> attribute is mandatory for active-backup mode.</li>
+              <li><codeph>&lt;linksInContainer&gt;</codeph>: The <codeph>linksInContainer=true</codeph> flag informs the Bond CNI that the required interfaces are to be found inside the container. By default, Bond CNI looks for these interfaces on the host which does not work for integration with SRIOV and Multus.</li>
+              <li><codeph>&lt;links&gt;</codeph>: The <codeph>links</codeph> section defines which interfaces will be used to create the bond. By default, Multus names the attached interfaces as: "net", plus a consecutive number, starting with one.</li>
+              <li><codeph>&lt;ipam&gt;</codeph>: A configuration object for the IPAM CNI plugin as a YAML block scalar. The plugin manages IP address assignment for the attachment definition. In this pod example IP addresses are configured manually, so in this case,<codeph>ipam</codeph> is set to static.</li>
+              <li><codeph>&lt;tuning&gt;</codeph>: Add additional capabilities to the device. For example, set the <codeph>type</codeph> field to <codeph>tuning</codeph>. Specify the interface-level network <codeph>sysctl</codeph> you want to set in the sysctl field. This example sets all interface-level network <codeph>sysctl</codeph> settings that can be set.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the bond network attachment resource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f sriov-bond-network-interface.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Confirm that the SR-IOV Network Operator created the <codeph>NetworkAttachmentDefinition</codeph> CR by running the following command:
+<codeblock outputclass="language-terminal">$ oc get network-attachment-definitions -n &lt;namespace&gt;</codeblock><div><ul><li><codeph>&lt;namespace&gt;</codeph>: Replace with the networkNamespace that you specified when configuring the network attachment, for example, <codeph>sysctl-tuning-test</codeph>. Expected output shows the names of the NAD CRDs and the creation age in minutes.</li></ul></div><note type="note"><p>There might be a delay before the SR-IOV Network Operator creates the CR.</p></note></li>
+        <li>Create a <codeph>Pod</codeph> CR. For example, save the following YAML as the file <codeph>examplepod.yaml</codeph>:
+<codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: tunepod
+  namespace: sysctl-tuning-test
+  annotations:
+    k8s.v1.cni.cncf.io/networks: |-
+      [
+        {"name": "allvalidflags"},
+        {"name": "allvalidflags"},
+        {
+          "name": "bond-sysctl-network",
+          "interface": "bond0",
+          "mac": "0a:56:0a:83:04:0c",
+          "ips": ["10.100.100.200/24"]
+       }
+      ]
+spec:
+  containers:
+  - name: podexample
+    image: centos
+    command: ["/bin/bash", "-c", "sleep INF"]
+    securityContext:
+      runAsUser: 2000
+      runAsGroup: 3000
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault</codeblock><div><ul><li><codeph>&lt;allvalidflags&gt;</codeph>: The name of the SR-IOV network attachment definition CR.</li><li><codeph>&lt;mac&gt;</codeph>: Optional: The MAC address for the SR-IOV device that is allocated from the resource type defined in the SR-IOV network attachment definition CR. To use this feature, you also must specify <codeph>{ "mac": true }</codeph> in the SriovNetwork object.</li><li><codeph>&lt;ips&gt;</codeph>: Optional: IP addresses for the SR-IOV device that are allocated from the resource type defined in the SR-IOV network attachment definition CR. Both IPv4 and IPv6 addresses are supported. To use this feature, you also must specify <codeph>{ "ips": true }</codeph> in the <codeph>SriovNetwork</codeph> object.</li></ul></div></li>
+        <li>Apply the YAML:
+<codeblock outputclass="language-terminal">$ oc apply -f examplepod.yaml</codeblock></li>
+        <li>Verify that the pod is created by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pod -n sysctl-tuning-test</codeblock><p>The following is example output:</p><codeblock outputclass="language-terminal">NAME      READY   STATUS    RESTARTS   AGE
+tunepod   1/1     Running   0          47s</codeblock></li>
+        <li>Log in to the pod by running the following command:
+<codeblock outputclass="language-terminal">$ oc rsh -n sysctl-tuning-test tunepod</codeblock></li>
+        <li>Verify the values of the configured <codeph>sysctl</codeph> flag. Find the value  <codeph>net.ipv6.neigh.IFNAME.base_reachable_time_ms</codeph> by running the following command:
+<codeblock outputclass="language-terminal">$ sysctl net.ipv6.neigh.bond0.base_reachable_time_ms</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

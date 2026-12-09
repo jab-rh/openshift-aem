@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-control-dns-records-public-dns-zone-infoblox">
+  <title>Create DNS records on a public DNS zone on Infoblox</title>
+  <shortdesc>To create DNS records on Infoblox, use the External DNS Operator. The Operator manages external name resolution for your cluster services.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have access to the Infoblox UI.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>secret</codeph> object with Infoblox credentials by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n external-dns-operator create secret generic infoblox-credentials --from-literal=EXTERNAL_DNS_INFOBLOX_WAPI_USERNAME=&lt;infoblox_username&gt; --from-literal=EXTERNAL_DNS_INFOBLOX_WAPI_PASSWORD=&lt;infoblox_password&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get a list of routes by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get routes --all-namespaces | grep console</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">openshift-console          console             console-openshift-console.apps.test.example.com                       console             https   reencrypt/Redirect     None
+openshift-console          downloads           downloads-openshift-console.apps.test.example.com                     downloads           http    edge/Redirect          None</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a YAML file, for example, <codeph>external-dns-sample-infoblox.yaml</codeph>, that defines the <codeph>ExternalDNS</codeph> object:
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>external-dns-sample-infoblox.yaml</codeph> file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: externaldns.olm.openshift.io/v1beta1
+kind: ExternalDNS
+metadata:
+  name: sample-infoblox
+spec:
+  provider:
+    type: Infoblox
+    infoblox:
+      credentials:
+        name: infoblox-credentials
+      gridHost: ${INFOBLOX_GRID_PUBLIC_IP}
+      wapiPort: 443
+      wapiVersion: "2.3.1"
+  domains:
+  - filterType: Include
+    matchType: Exact
+    name: test.example.com
+  source:
+    type: OpenShiftRoute
+    openshiftRouteOptions:
+      routerName: default</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies the External DNS name.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>provider.type</codeph>
+              </dt>
+              <dd>Specifies the provider type.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>source.type</codeph>
+              </dt>
+              <dd>Specifies options for the source of DNS records.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>routerName</codeph>
+              </dt>
+              <dd>If the source type is <codeph>OpenShiftRoute</codeph>, you can pass the OpenShift Ingress Controller name. External DNS selects the canonical hostname of that router as the target while creating a CNAME record.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ExternalDNS</codeph> resource on Infoblox by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f external-dns-sample-infoblox.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>From the Infoblox UI, check the DNS records created for <codeph>console</codeph> routes:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Click <b>Data Management</b> → <b>DNS</b> → <b>Zones</b>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Select the zone name.</cmd>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

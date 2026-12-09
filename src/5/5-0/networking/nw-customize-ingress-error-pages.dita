@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-customize-ingress-error-pages">
+  <title>Customize HAProxy error code response pages</title>
+  <shortdesc>To customize HAProxy 503 or 404 error pages for the Ingress router in OpenShift Container Platform, you can provide custom pages in a config map and patch the Ingress Controller.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Custom error code response pages are specified in a config map then patched to the Ingress Controller. The config map keys have two available file names as follows:
+<codeph>error-page-503.http</codeph> and <codeph>error-page-404.http</codeph>.</p>
+      <p>Custom HTTP error code response pages must follow the <xref format="html" href="https://www.haproxy.com/documentation/hapee/latest/configuration/config-sections/http-errors/" scope="external">HAProxy HTTP error page configuration guidelines</xref>. Here is an example of the default OpenShift Container Platform HAProxy router <xref format="html" href="https://raw.githubusercontent.com/openshift/router/master/images/router/haproxy/conf/error-page-503.http" scope="external">http 503 error code response page</xref>. You can use the default content as a template for creating your own custom page.</p>
+      <p>By default, the HAProxy router serves only a 503 error page when the application is not running or when the route is incorrect or non-existent. This default behavior is the same as the behavior on OpenShift Container Platform 4.8 and earlier. If a config map for the customization of an HTTP error code response is not provided, and you are using a custom HTTP error code response page, the router serves a default 404 or 503 error code response page.</p>
+      <note type="note">
+        <p>If you use the OpenShift Container Platform default 503 error code page as a template for your customizations, the headers in the file require an editor that can use CRLF line endings.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a config map named <codeph>my-custom-error-code-pages</codeph> in the <codeph>openshift-config</codeph> namespace:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-config create configmap my-custom-error-code-pages \
+  --from-file=error-page-503.http \
+  --from-file=error-page-404.http</codeblock>
+          <note type="important">
+            <p>If you do not specify the correct format for the custom error code response page, a router pod outage occurs. To resolve this outage, you must delete or correct the config map and delete the affected router pods so they can be recreated with the correct information.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Patch the Ingress Controller to reference the <codeph>my-custom-error-code-pages</codeph> config map by name:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch -n openshift-ingress-operator ingresscontroller/default --patch '{"spec":{"httpErrorCodePages":{"name":"my-custom-error-code-pages"}}}' --type=merge</codeblock>
+          <p>The Ingress Operator copies the <codeph>my-custom-error-code-pages</codeph> config map from the <codeph>openshift-config</codeph> namespace to the <codeph>openshift-ingress</codeph> namespace. The Operator names the config map according to the pattern, <codeph>&lt;your_ingresscontroller_name&gt;-errorpages</codeph>, in the <codeph>openshift-ingress</codeph> namespace.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Display the copy:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get cm default-errorpages -n openshift-ingress</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock>NAME                       DATA   AGE
+default-errorpages         2      25s</codeblock>
+          <p>The example config map name is <codeph>default-errorpages</codeph> because the <codeph>default</codeph> Ingress Controller custom resource (CR) was patched.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm that the config map containing the custom error response page mounts on the router volume where the config map key is the filename that has the custom HTTP error code response:
+</cmd>
+        <info>
+          <ul>
+            <li>For 503 custom HTTP custom error code response:
+<codeblock outputclass="language-terminal">$ oc -n openshift-ingress rsh &lt;router_pod&gt; cat /var/lib/haproxy/conf/error_code_pages/error-page-503.http</codeblock></li>
+            <li>For 404 custom HTTP custom error code response:
+<codeblock outputclass="language-terminal">$ oc -n openshift-ingress rsh &lt;router_pod&gt; cat /var/lib/haproxy/conf/error_code_pages/error-page-404.http</codeblock></li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>Verify your custom error code HTTP response:</p>
+      <ol>
+        <li>Create a test project and application:
+<codeblock outputclass="language-terminal">$ oc new-project test-ingress</codeblock><codeblock outputclass="language-terminal">$ oc new-app django-psql-example</codeblock></li>
+        <li>For 503 custom http error code response:
+<ol><li>Stop all the pods for the application.</li><li>Run the following curl command or visit the route hostname in the browser:
+<codeblock outputclass="language-terminal">$ curl -vk &lt;route_hostname&gt;</codeblock></li></ol></li>
+        <li>For 404 custom http error code response:
+<ol><li>Visit a non-existent route or an incorrect route.</li><li>Run the following curl command or visit the route hostname in the browser:
+<codeblock outputclass="language-terminal">$ curl -vk &lt;route_hostname&gt;</codeblock></li></ol></li>
+        <li>Check if the <codeph>errorfile</codeph> attribute is properly in the <codeph>haproxy.config</codeph> file:
+<codeblock outputclass="language-terminal">$ oc -n openshift-ingress rsh &lt;router&gt; cat /var/lib/haproxy/conf/haproxy.config | grep errorfile</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

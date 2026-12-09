@@ -1,0 +1,319 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-linuxptp-services-as-grandmaster-clock-dual-nic">
+  <title>Configuring linuxptp services as a grandmaster clock for 2 E810 NICs</title>
+  <shortdesc>You can configure the <codeph>linuxptp</codeph> services (<codeph>ptp4l</codeph>, <codeph>phc2sys</codeph>, <codeph>ts2phc</codeph>) as a grandmaster clock (T-GM) for 2 E810 NICs by creating a <codeph>PtpConfig</codeph> custom resource (CR) that configures the NICs.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>For T-GM clocks in production environments, install two Intel E810 NICs in the bare-metal cluster host.</li>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Log in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>Install the PTP Operator.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>You can configure the <codeph>linuxptp</codeph> services as a T-GM for the following E810 NICs:</p>
+      <ul>
+        <li>Intel E810-XXVDA4T Westport Channel NIC</li>
+        <li>Intel E810-CQDA2T Logan Beach NIC</li>
+      </ul>
+      <p>For distributed RAN (D-RAN) use cases, you can configure PTP for 2 NICs as follows:</p>
+      <ul>
+        <li>NIC 1 is synced to the global navigation satellite system (GNSS) time source.</li>
+        <li>NIC 2 is synced to the 1PPS timing output provided by NIC one. This configuration is provided by the PTP hardware plugin in the <codeph>PtpConfig</codeph> CR.</li>
+      </ul>
+      <p>The 2-card PTP T-GM configuration uses one instance of <codeph>ptp4l</codeph> and one instance of <codeph>ts2phc</codeph>.
+The <codeph>ptp4l</codeph> and <codeph>ts2phc</codeph> programs are each configured to operate on two PTP hardware clocks (PHCs), one for each NIC.
+The host system clock is synchronized from the NIC that is connected to the GNSS time source.</p>
+      <note type="note">
+        <p>Use the following example <codeph>PtpConfig</codeph> CR as the basis to configure <codeph>linuxptp</codeph> services as T-GM for dual Intel E810 network interfaces.</p>
+        <p>To configure PTP fast events, set appropriate values for <codeph>ptp4lOpts</codeph>, <codeph>ptp4lConf</codeph>, and <codeph>ptpClockThreshold</codeph>.
+<codeph>ptpClockThreshold</codeph> is used only when events are enabled.
+See "Configuring the PTP fast event notifications publisher" for more information.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>PtpConfig</codeph> CR. For example:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Save the following YAML in the <codeph>grandmaster-clock-ptp-config-dual-nics.yaml</codeph> file:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml"># In this example two cards $iface_nic1 and $iface_nic2 are connected via
+# SMA1 ports by a cable and $iface_nic2 receives 1PPS signals from $iface_nic1
+apiVersion: ptp.openshift.io/v1
+kind: PtpConfig
+metadata:
+  name: grandmaster
+  namespace: openshift-ptp
+  annotations: {}
+spec:
+  profile:
+    - name: "grandmaster"
+      ptp4lOpts: "-2 --summary_interval -4"
+      phc2sysOpts: -r -u 0 -m -N 8 -R 16 -s $iface_nic1 -n 24
+      ptpSchedulingPolicy: SCHED_FIFO
+      ptpSchedulingPriority: 10
+      ptpSettings:
+        logReduce: "true"
+      plugins:
+        e810:
+          enableDefaultConfig: false
+          settings:
+            LocalMaxHoldoverOffSet: 1500
+            LocalHoldoverTimeout: 14400
+            MaxInSpecOffset: 1500
+          pins: $e810_pins
+          #  "$iface_nic1":
+          #    "U.FL2": "0 2"
+          #    "U.FL1": "0 1"
+          #    "SMA2": "0 2"
+          #    "SMA1": "2 1"
+          #  "$iface_nic2":
+          #    "U.FL2": "0 2"
+          #    "U.FL1": "0 1"
+          #    "SMA2": "0 2"
+          #    "SMA1": "1 1"
+          ublxCmds:
+            - args: #ubxtool -P 29.20 -z CFG-HW-ANT_CFG_VOLTCTRL,1
+                - "-P"
+                - "29.20"
+                - "-z"
+                - "CFG-HW-ANT_CFG_VOLTCTRL,1"
+              reportOutput: false
+            - args: #ubxtool -P 29.20 -e GPS
+                - "-P"
+                - "29.20"
+                - "-e"
+                - "GPS"
+              reportOutput: false
+            - args: #ubxtool -P 29.20 -d Galileo
+                - "-P"
+                - "29.20"
+                - "-d"
+                - "Galileo"
+              reportOutput: false
+            - args: #ubxtool -P 29.20 -d GLONASS
+                - "-P"
+                - "29.20"
+                - "-d"
+                - "GLONASS"
+              reportOutput: false
+            - args: #ubxtool -P 29.20 -d BeiDou
+                - "-P"
+                - "29.20"
+                - "-d"
+                - "BeiDou"
+              reportOutput: false
+            - args: #ubxtool -P 29.20 -d SBAS
+                - "-P"
+                - "29.20"
+                - "-d"
+                - "SBAS"
+              reportOutput: false
+            - args: #ubxtool -P 29.20 -t -w 5 -v 1 -e SURVEYIN,600,50000
+                - "-P"
+                - "29.20"
+                - "-t"
+                - "-w"
+                - "5"
+                - "-v"
+                - "1"
+                - "-e"
+                - "SURVEYIN,600,50000"
+              reportOutput: true
+            - args: #ubxtool -P 29.20 -p MON-HW
+                - "-P"
+                - "29.20"
+                - "-p"
+                - "MON-HW"
+              reportOutput: true
+            - args: #ubxtool -P 29.20 -p CFG-MSG,1,38,248
+                - "-P"
+                - "29.20"
+                - "-p"
+                - "CFG-MSG,1,38,248"
+              reportOutput: true
+      ts2phcOpts: " "
+      ts2phcConf: |
+        [nmea]
+        ts2phc.master 1
+        [global]
+        use_syslog  0
+        verbose 1
+        logging_level 7
+        ts2phc.pulsewidth 100000000
+        #cat /dev/GNSS to find available serial port
+        #example value of gnss_serialport is /dev/ttyGNSS_1700_0
+        ts2phc.nmea_serialport $gnss_serialport
+        [$iface_nic1]
+        ts2phc.extts_polarity rising
+        ts2phc.extts_correction 0
+        [$iface_nic2]
+        ts2phc.master 0
+        ts2phc.extts_polarity rising
+        #this is a measured value in nanoseconds to compensate for SMA cable delay
+        ts2phc.extts_correction -10
+      ptp4lConf: |
+        [$iface_nic1]
+        masterOnly 1
+        [$iface_nic1_1]
+        masterOnly 1
+        [$iface_nic1_2]
+        masterOnly 1
+        [$iface_nic1_3]
+        masterOnly 1
+        [$iface_nic2]
+        masterOnly 1
+        [$iface_nic2_1]
+        masterOnly 1
+        [$iface_nic2_2]
+        masterOnly 1
+        [$iface_nic2_3]
+        masterOnly 1
+        [global]
+        #
+        # Default Data Set
+        #
+        twoStepFlag 1
+        priority1 128
+        priority2 128
+        domainNumber 24
+        #utc_offset 37
+        clockClass 6
+        clockAccuracy 0x27
+        offsetScaledLogVariance 0xFFFF
+        free_running 0
+        freq_est_interval 1
+        dscp_event 0
+        dscp_general 0
+        dataset_comparison G.8275.x
+        G.8275.defaultDS.localPriority 128
+        #
+        # Port Data Set
+        #
+        logAnnounceInterval -3
+        logSyncInterval -4
+        logMinDelayReqInterval -4
+        logMinPdelayReqInterval 0
+        announceReceiptTimeout 3
+        syncReceiptTimeout 0
+        delayAsymmetry 0
+        fault_reset_interval -4
+        neighborPropDelayThresh 20000000
+        masterOnly 0
+        G.8275.portDS.localPriority 128
+        #
+        # Run time options
+        #
+        assume_two_step 0
+        logging_level 6
+        path_trace_enabled 0
+        follow_up_info 0
+        hybrid_e2e 0
+        inhibit_multicast_service 0
+        net_sync_monitor 0
+        tc_spanning_tree 0
+        tx_timestamp_timeout 50
+        unicast_listen 0
+        unicast_master_table 0
+        unicast_req_duration 3600
+        use_syslog 1
+        verbose 0
+        summary_interval -4
+        kernel_leap 1
+        check_fup_sync 0
+        clock_class_threshold 7
+        #
+        # Servo Options
+        #
+        pi_proportional_const 0.0
+        pi_integral_const 0.0
+        pi_proportional_scale 0.0
+        pi_proportional_exponent -0.3
+        pi_proportional_norm_max 0.7
+        pi_integral_scale 0.0
+        pi_integral_exponent 0.4
+        pi_integral_norm_max 0.3
+        step_threshold 2.0
+        first_step_threshold 0.00002
+        clock_servo pi
+        sanity_freq_limit  200000000
+        ntpshm_segment 0
+        #
+        # Transport options
+        #
+        transportSpecific 0x0
+        ptp_dst_mac 01:1B:19:00:00:00
+        p2p_dst_mac 01:80:C2:00:00:0E
+        udp_ttl 1
+        udp6_scope 0x0E
+        uds_address /var/run/ptp4l
+        #
+        # Default interface options
+        #
+        clock_type BC
+        network_transport L2
+        delay_mechanism E2E
+        time_stamping hardware
+        tsproc_mode filter
+        delay_filter moving_median
+        delay_filter_length 10
+        egressLatency 0
+        ingressLatency 0
+        boundary_clock_jbod 1
+        #
+        # Clock description
+        #
+        productDescription ;;
+        revisionData ;;
+        manufacturerIdentity 00:00:00
+        userDescription ;
+        timeSource 0x20
+  recommend:
+    - profile: "grandmaster"
+      priority: 4
+      match:
+        - nodeLabel: "node-role.kubernetes.io/$mcp"</codeblock>
+              <note type="note">
+                <p>Set the value for <codeph>ts2phc.nmea_serialport</codeph> to <codeph>/dev/gnss0</codeph>.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the CR by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f grandmaster-clock-ptp-config-dual-nics.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Check that the <codeph>PtpConfig</codeph> profile is applied to the node.
+<ol><li>Get the list of pods in the <codeph>openshift-ptp</codeph> namespace by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -n openshift-ptp -o wide</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                          READY   STATUS    RESTARTS   AGE     IP             NODE
+linuxptp-daemon-74m2g         3/3     Running   3          4d15h   10.16.230.7    compute-1.example.com
+ptp-operator-5f4f48d7c-x7zkf  1/1     Running   1          4d15h   10.128.1.145   compute-1.example.com</codeblock></li><li>Check that the profile is correct. Examine the logs of the <codeph>linuxptp</codeph> daemon that corresponds to the node you specified in the <codeph>PtpConfig</codeph> profile.
+Run the following command:
+<codeblock outputclass="language-terminal">$ oc logs linuxptp-daemon-74m2g -n openshift-ptp -c linuxptp-daemon-container</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">ts2phc[509863.660]: [ts2phc.0.config] nmea delay: 347527248 ns
+ts2phc[509863.660]: [ts2phc.0.config] ens2f0 extts index 0 at 1705516553.000000000 corr 0 src 1705516553.652499081 diff 0
+ts2phc[509863.660]: [ts2phc.0.config] ens2f0 master offset          0 s2 freq      -0
+I0117 18:35:16.000146 1633226 stats.go:57] state updated for ts2phc =s2
+I0117 18:35:16.000163 1633226 event.go:417] dpll State s2, gnss State s2, tsphc state s2, gm state s2,
+ts2phc[1705516516]:[ts2phc.0.config] ens2f0 nmea_status 1 offset 0 s2
+GM[1705516516]:[ts2phc.0.config] ens2f0 T-GM-STATUS s2
+ts2phc[509863.677]: [ts2phc.0.config] ens7f0 extts index 0 at 1705516553.000000010 corr -10 src 1705516553.652499081 diff 0
+ts2phc[509863.677]: [ts2phc.0.config] ens7f0 master offset          0 s2 freq      -0
+I0117 18:35:16.016597 1633226 stats.go:57] state updated for ts2phc =s2
+phc2sys[509863.719]: [ptp4l.0.config] CLOCK_REALTIME phc offset        -6 s2 freq  +15441 delay    510
+phc2sys[509863.782]: [ptp4l.0.config] CLOCK_REALTIME phc offset        -7 s2 freq  +15438 delay    502</codeblock></li></ol></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="mco-update-boot-images-ibm-bare-metal">
+  <title>Manually updating the boot image on a bare-metal cluster</title>
+  <shortdesc>For a bare-metal cluster that was installed with OpenShift Container Platform version 4.9 or earlier, you need to change how the cluster provisions new nodes in order to update the boot image used with those nodes. Using an up-to-date boot image ensures that any new nodes can scale up properly.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have completed the general boot image prerequisites as described in the "Prerequisites" section of the <xref format="html" href="https://access.redhat.com/articles/7053165#prerequisites-2" scope="external">OpenShift Container Platform Boot Image Updates knowledgebase article</xref>.</li>
+        <li>You have the OpenShift CLI (<codeph>oc</codeph>) installed.</li>
+        <li>A new physical host must be registered and in the <codeph>available</codeph> state and an associated <codeph>BareMetalHost</codeph> object must be present in the <codeph>openshift-machine-api</codeph> namespace so that you can scale a new machine to verify the procedure.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>The standard boot image management feature is not supported for bare-metal clusters.</p>
+      </note>
+      <p>If your bare-metal cluster was installed with OpenShift Container Platform version 4.10 or later, boot images are kept current by the Cluster Version Operator (CVO) and are not at risk of boot image skew. Skew enforcement is disabled for the cluster by default. No further action on your part is required to maintain the boot image versioning.</p>
+      <p>If your bare-metal cluster was installed with OpenShift Container Platform version 4.9 or earlier, the cluster is using the legacy qcow2-based provisioning method. Boot images in these clusters are not managed by the CVO and could be significantly out of date. Follow the steps below to migrate the cluster to use the <codeph>machine-os-images</codeph> provisioning method, which was introduced in OpenShift Container Platform 4.10. This migration ensures that the cluster always uses the release version as the boot image when a scale-up is taking place.</p>
+      <p>Use the following procedure to enable the <codeph>install_coreos</codeph> deployment method and disable the qcow2 image cache. With these changes, the Cluster Baremetal Operator (CBO) will use the <codeph>machine-os-images</codeph> container from the release payload for new node provisioning. The cluster will have no skew risk, the same as a cluster at version 4.10 or later. Skew enforcement is automatically disabled after the migration is complete.</p>
+      <note type="note">
+        <p>Boot image updates are not required for Agent-based Installer clusters. The boot image for Agent-based Installer nodes is generated from the current release payload through the <codeph>oc adm node-image create</codeph> command and does not have skew issues.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Check whether your cluster is using the legacy boot image provisioning path by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get provisioning provisioning-configuration \
+  -o jsonpath='{.spec.provisioningOSDownloadURL}'</codeblock>
+          <ul>
+            <li>If the output is non-empty, your cluster was installed with OpenShift Container Platform version 4.9 or earlier. Boot images are not managed by the Cluster Version Operator (CVO) and could be significantly out of date. Follow the steps in this procedure to migrate to the current provisioning path.</li>
+            <li>If the output is empty, your cluster was installed with OpenShift Container Platform version 4.10 or later. Boot images are kept current by the Cluster Version Operator (CVO) and are not at risk of skew. Skew enforcement is disabled for this cluster. No further action on your part is required to maintain the boot image versioning.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Clear the legacy image fields and enable the <codeph>install_coreos</codeph> deployment method:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Migrate each machine set to the <codeph>machine-os-images</codeph> provisioning path by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc patch machineset &lt;machineset_name&gt; -n openshift-machine-api --type merge \
+  -p '{"spec":{"template":{"spec":{"providerSpec":{"value":{"customDeploy":{"method":"install_coreos"},"image":{"url":"","checksum":""}}}}}}}'</codeblock>
+              <p>Replace <codeph>&lt;machineset_name&gt;</codeph> with the name of your machine set.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Clear the legacy download URL by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc patch provisioning provisioning-configuration --type=merge -p '{"spec":{"provisioningOSDownloadURL":""}}'</codeblock>
+              <p>This process migrates the cluster to the <codeph>machine-os-images</codeph> provisioning method, which ensures that the latest boot image is used for scaling nodes.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Scale up a machine set to check that the new node is using the new boot image:
+<ol><li>Increase the machine set replicas by one to trigger a new machine by running the following command:
+<codeblock outputclass="language-terminal">$ oc scale --replicas=&lt;count&gt; machineset &lt;machineset_name&gt; -n openshift-machine-api</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;count&gt;</codeph></dt><dd>Specifies the total number of replicas, including any existing replicas, that you want for this machine set.</dd></dlentry><dlentry><dt><codeph>&lt;machineset_name&gt;</codeph></dt><dd>Specifies the name of the machine set to scale.</dd></dlentry></dl></li><li>Optional: View the status of the machine set as it provisions by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machines.machine.openshift.io -n openshift-machine-api -w</codeblock><p>It can take several minutes for the machine set to achieve the <codeph>Running</codeph> state.</p></li><li>Verify that the new node has been created and is in the <codeph>Ready</codeph> state by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nodes</codeblock></li></ol></li>
+        <li>Verify that the new node is using the new boot image by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;new_node&gt; -- chroot /host cat /sysroot/.coreos-aleph-version.json</codeblock><p>Replace <codeph>&lt;new_node&gt;</codeph> with the name of your new node.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">{
+# ...
+    "ref": "docker://ostree-image-signed:oci-archive:/rhcos-9.6.20251212-1-ostree.x86_64.ociarchive",
+    "version": "9.6.20251212-1"
+}</codeblock><p>where:</p><dl><dlentry><dt><codeph>version</codeph></dt><dd>Specifies the boot image version.</dd></dlentry></dl></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

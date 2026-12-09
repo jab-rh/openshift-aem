@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="zero-trust-manager-deploy-istio">
+  <title>Deploying Red Hat OpenShift Service Mesh for SPIRE integration</title>
+  <shortdesc>Deploy Red Hat OpenShift Service Mesh by creating the <codeph>IstioCNI</codeph> and <codeph>Istio</codeph> CRs with SPIRE integration settings so Envoy sidecars obtain SPIRE-issued certificates for workload mTLS after the SPIRE stack is running.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed Zero Trust Workload Identity Manager.</li>
+        <li>The OpenShift CLI (<codeph>oc</codeph>) is configured with access to the cluster.</li>
+        <li>You have permissions to create namespaces and custom resources in the <codeph>istio-cni</codeph> and <codeph>istio-system</codeph> namespaces.</li>
+        <li>You have permissions to read secrets in the <codeph>zero-trust-workload-identity-manager</codeph> namespace.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Set the Istio environment variables by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export ZTWIM_NS=zero-trust-workload-identity-manager
+$ export TRUST_DOMAIN=ocp.one
+$ export JWT_ISSUER="https://oidc-discovery.$(oc get ingresses.config/cluster -o jsonpath={.spec.domain})"
+$ export OSSM_NS=istio-system
+$ export OSSM_CNI=istio-cni
+$ export VERIFY_NS=verify-ossm-ztwim
+$ export EXTRA_ROOT_CA="$(oc get secret oidc-serving-cert \
+                         -n ${ZTWIM_NS} -o json | \
+                         jq -r '.data."tls.crt"' | \
+                         base64 -d | \
+                         sed 's/^/        /')"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>IstioCNI</codeph> CR to deploy Istio CNI by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project "${OSSM_CNI}" 2&gt;/dev/null || oc project "${OSSM_CNI}"</codeblock>
+          <codeblock outputclass="language-yaml">$ oc apply -f - &lt;&lt;EOF
+apiVersion: sailoperator.io/v1
+kind: IstioCNI
+metadata:
+  name: default
+spec:
+  version: &lt;version&gt;
+  namespace: ${OSSM_CNI}
+EOF</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.version</codeph>
+              </dt>
+              <dd>Replace <codeph>&lt;version&gt;</codeph> with the Istio version supported by your Red Hat OpenShift Service Mesh Operator. You can find supported versions by running <codeph>oc get IstioCNI -o jsonpath='{.items[*].spec.version}'</codeph> after the Operator is installed.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for Istio CNI to become ready by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ until oc get daemonset/istio-cni-node -n "${OSSM_CNI}" &amp;&gt; /dev/null; do sleep 3; done</codeblock>
+          <codeblock outputclass="language-terminal">$ kubectl rollout status daemonset/istio-cni-node -n "${OSSM_CNI}" --timeout=300s</codeblock>
+          <p>The <codeph>until</codeph> loop waits for the Red Hat OpenShift Service Mesh Operator to create the <codeph>istio-cni-node</codeph> DaemonSet. The <codeph>oc rollout status</codeph> command waits for the DaemonSet pods to become ready.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Install the Istio CR with SPIRE integration by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project "${OSSM_NS}" 2&gt;/dev/null</codeblock>
+          <codeblock outputclass="language-yaml">$ cat &lt;&lt;EOF | oc apply -f -
+apiVersion: sailoperator.io/v1
+kind: Istio
+metadata:
+  name: default
+spec:
+  namespace: istio-system
+  updateStrategy:
+    type: InPlace
+  values:
+    pilot:
+      jwksResolverExtraRootCA: |
+${EXTRA_ROOT_CA}
+      env:
+        PILOT_JWT_ENABLE_REMOTE_JWKS: "true"
+    meshConfig:
+      trustDomain: $TRUST_DOMAIN
+      defaultConfig:
+        proxyMetadata:
+          WORKLOAD_IDENTITY_SOCKET_FILE: "spire-agent.sock"
+    sidecarInjectorWebhook:
+      templates:
+        spire: |
+          spec:
+            initContainers:
+            - name: istio-proxy
+              volumeMounts:
+              - name: workload-socket
+                mountPath: /run/secrets/workload-spiffe-uds
+                readOnly: true
+            volumes:
+              - name: workload-socket
+                csi:
+                  driver: "csi.spiffe.io"
+                  readOnly: true
+        spireGateway: |
+          spec:
+            containers:
+            - name: istio-proxy
+              volumeMounts:
+              - name: workload-socket
+                mountPath: /run/secrets/workload-spiffe-uds
+                readOnly: true
+            volumes:
+              - name: workload-socket
+                csi:
+                  driver: "csi.spiffe.io"
+                  readOnly: true
+EOF</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for all of the resources to become ready by running the following commands:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ until oc get deployment istiod -n "${OSSM_NS}" &amp;&gt; /dev/null; do sleep 3; done</codeblock>
+          <codeblock outputclass="language-terminal">$ oc wait --for=condition=Available deployment/istiod -n "${OSSM_NS}" --timeout=300s</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that Istio is integrated with SPIRE:
+<ol><li>Create a test workload with the <codeph>spire</codeph> injection template by running the following commands:
+<codeblock outputclass="language-terminal">$ oc new-project "${VERIFY_NS}" 2&gt;/dev/null</codeblock></li><li>Enable the sidecar injection by running the following command:
+<codeblock outputclass="language-terminal">$ oc label namespace "${VERIFY_NS}" istio-injection=enabled</codeblock></li><li>Create the <codeph>httpbin</codeph> workload:
+<codeblock outputclass="language-yaml">$ cat &lt;&lt;EOF | oc apply -f -
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: httpbin
+  namespace: ${VERIFY_NS}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: httpbin
+      version: v1
+  template:
+    metadata:
+      annotations:
+        inject.istio.io/templates: "sidecar,spire"
+        spiffe.io/audience: "test-audience"
+      labels:
+        app: httpbin
+        version: v1
+    spec:
+      containers:
+      - image: docker.io/mccutchen/go-httpbin:v2.15.0
+        imagePullPolicy: IfNotPresent
+        name: httpbin
+        ports:
+        - containerPort: 8080
+EOF</codeblock></li><li>Wait for all of the resources to become ready by running the following commands:
+<codeblock outputclass="language-terminal">$ until oc get deployment httpbin -n "${VERIFY_NS}" &amp;&gt; /dev/null; do sleep 3; done</codeblock><codeblock outputclass="language-terminal">$ oc wait --for=condition=Available deployment/httpbin -n "${VERIFY_NS}" --timeout=300s</codeblock></li><li>Verify the SPIRE workload identity by running the following command:
+<codeblock outputclass="language-terminal">$ HTTPBIN_POD=$(oc get pod -l app=httpbin -n "${VERIFY_NS}" -o jsonpath="{.items[0].metadata.name}")
+
+$ istioctl proxy-config secret "$HTTPBIN_POD" \
+  -n "${VERIFY_NS}" -o json \
+  | jq -r '.dynamicActiveSecrets[0].secret.tlsCertificate.certificateChain.inlineBytes' \
+  | base64 --decode &gt; chain.pem
+
+openssl x509 -in chain.pem -text | grep SPIRE</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal"> Issuer: C=US, O=RH, CN=&lt;APP_DOMAIN&gt;/serialNumber=...
+        Subject: C=US, O=SPIRE</codeblock><p>If you see <codeph>SPIRE</codeph> in both <codeph>Issuer</codeph> and <codeph>Subject</codeph>, the integration is working. Envoy is getting its certificates from SPIRE, not from Istio’s built-in CA.</p></li><li>Remove the namespace by running the following command:
+<codeblock outputclass="language-terminal">$ oc delete namespace "${VERIFY_NS}"</codeblock></li></ol></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

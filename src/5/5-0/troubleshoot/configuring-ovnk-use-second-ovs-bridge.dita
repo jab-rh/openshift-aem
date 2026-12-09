@@ -1,0 +1,277 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-ovnk-use-second-ovs-bridge">
+  <title>Configuring OVN-Kubernetes to use a secondary OVS bridge</title>
+  <shortdesc>You can create an additional or <i>secondary</i> Open vSwitch (OVS) bridge, <codeph>br-ex1</codeph>, that OVN-Kubernetes manages and the Multiple External Gateways (MEG) implementation uses for defining external gateways for an OpenShift Container Platform node.</shortdesc>
+  <taskbody>
+    <context>
+      <p>You can define a MEG in an <codeph>AdminPolicyBasedExternalRoute</codeph> custom resource (CR). The MEG implementation provides a pod with access to multiple gateways, equal-cost multipath (ECMP) routes, and the Bidirectional Forwarding Detection (BFD) implementation.</p>
+      <p>Consider a use case for pods impacted by the Multiple External Gateways (MEG) feature and you want to egress traffic to a different interface, for example <codeph>br-ex1</codeph>, on a node. Egress traffic for pods not impacted by MEG get routed to the default OVS <codeph>br-ex</codeph> bridge.</p>
+      <note type="important">
+        <p>Currently, MEG is unsupported for use with other egress features, such as egress IP, egress firewalls, or egress routers. Attempting to use MEG with egress features like egress IP can result in routing and traffic flow conflicts. This occurs because of how OVN-Kubernetes handles routing and source network address translation (SNAT). This results in inconsistent routing and might break connections in some environments where the return path must patch the incoming path.</p>
+      </note>
+      <p>You must define the additional bridge in an interface definition of a machine configuration manifest file. The Machine Config Operator uses the manifest to create a new file at <codeph>/etc/ovnk/extra_bridge</codeph> on the host. The new file includes the name of the network interface that the additional OVS bridge configures for a node.</p>
+      <note type="important">
+        <p>Do not use the <codeph>nmstate</codeph> API to make configuration changes to the secondary interface that is defined in the <codeph>/etc/ovnk/extra_bridge</codeph> directory path. The <codeph>configure-ovs.sh</codeph> configuration script creates and manages OVS bridge interfaces, so any interruptive changes to these interfaces by the <codeph>nmstate</codeph> API can lead to network configuration instability.</p>
+      </note>
+      <p>After you create and edit the manifest file, the Machine Config Operator completes tasks in the following order:</p>
+      <ol>
+        <li>Drains nodes in singular order based on the selected machine configuration pool.</li>
+        <li>Injects Ignition configuration files into each node, so that each node receives the additional <codeph>br-ex1</codeph> bridge network configuration.</li>
+        <li>Verify that the <codeph>br-ex</codeph> MAC address matches the MAC address for the interface that <codeph>br-ex</codeph> uses for the network connection.</li>
+        <li>Executes the <codeph>configure-ovs.sh</codeph> shell script that references the new interface definition.</li>
+        <li>Adds <codeph>br-ex</codeph> and <codeph>br-ex1</codeph> to the host node.</li>
+        <li>Uncordons the nodes.</li>
+      </ol>
+      <note type="note">
+        <p>After all the nodes return to the <codeph>Ready</codeph> state and the OVN-Kubernetes Operator detects and configures <codeph>br-ex</codeph> and <codeph>br-ex1</codeph>, the Operator applies the <codeph>k8s.ovn.org/l3-gateway-config</codeph> annotation to each node.</p>
+      </note>
+      <p>For more information about useful situations for the additional <codeph>br-ex1</codeph> bridge and a situation that always requires the default <codeph>br-ex</codeph> bridge, see "Configuration for a localnet topology".</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Optional: Create an interface connection that your additional bridge, <codeph>br-ex1</codeph>, can use by completing the following steps. The example steps show the creation of a new bond and its dependent interfaces that are all defined in a machine configuration manifest file. The additional bridge uses the <codeph>MachineConfig</codeph> object to form a additional bond interface.
+</cmd>
+        <info>
+          <note type="important">
+            <p>Do not use the Kubernetes NMState Operator or a <codeph>NodeNetworkConfigurationPolicy</codeph> (NNCP) manifest file to define the additional interface. Ensure that the additional interface or sub-interfaces when defining a <codeph>bond</codeph> interface are not used by an existing <codeph>br-ex</codeph> OVN Kubernetes network deployment.</p>
+            <p>You cannot make configuration changes to the <codeph>br-ex</codeph> bridge or its underlying interfaces as a postinstallation task. As a workaround, use a secondary network interface connected to your host or switch.</p>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Create the following interface definition files. These files get added to a machine configuration manifest file so that host nodes can access the definition files.
+</cmd>
+            <info>
+              <p>
+                <b>Example of the first interface definition file that is named <codeph>eno1.config</codeph></b>
+              </p>
+              <codeblock outputclass="language-ini">[connection]
+id=eno1
+type=ethernet
+interface-name=eno1
+master=bond1
+slave-type=bond
+autoconnect=true
+autoconnect-priority=20</codeblock>
+              <p>
+                <b>Example of the second interface definition file that is named <codeph>eno2.config</codeph></b>
+              </p>
+              <codeblock outputclass="language-ini">[connection]
+id=eno2
+type=ethernet
+interface-name=eno2
+master=bond1
+slave-type=bond
+autoconnect=true
+autoconnect-priority=20</codeblock>
+              <p>
+                <b>Example of the second bond interface definition file that is named <codeph>bond1.config</codeph></b>
+              </p>
+              <codeblock outputclass="language-ini">[connection]
+id=bond1
+type=bond
+interface-name=bond1
+autoconnect=true
+connection.autoconnect-slaves=1
+autoconnect-priority=20
+
+[bond]
+mode=802.3ad
+miimon=100
+xmit_hash_policy="layer3+4"
+
+[ipv4]
+method=auto</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Convert the definition files to Base64 encoded strings by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ base64 &lt;directory_path&gt;/en01.config</codeblock>
+              <codeblock outputclass="language-terminal">$ base64 &lt;directory_path&gt;/eno2.config</codeblock>
+              <codeblock outputclass="language-terminal">$ base64 &lt;directory_path&gt;/bond1.config</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Prepare the environment variables. Replace <codeph>&lt;machine_role&gt;</codeph> with the node role, such as <codeph>worker</codeph>, and replace <codeph>&lt;interface_name&gt;</codeph> with the name of your additional <codeph>br-ex</codeph> bridge name.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export ROLE=&lt;machine_role&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Define each interface definition in a machine configuration manifest file:
+</cmd>
+        <info>
+          <p>
+            <b>Example of a machine configuration file with definitions added for <codeph>bond1</codeph>, <codeph>eno1</codeph>, and <codeph>en02</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: ${worker}
+  name: 12-${ROLE}-sec-bridge-cni
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+    storage:
+      files:
+      - contents:
+          source: data:;base64,&lt;base-64-encoded-contents-for-bond1.conf&gt;
+        path: /etc/NetworkManager/system-connections/bond1.nmconnection
+        filesystem: root
+        mode: 0600
+      - contents:
+          source: data:;base64,&lt;base-64-encoded-contents-for-eno1.conf&gt;
+        path: /etc/NetworkManager/system-connections/eno1.nmconnection
+        filesystem: root
+        mode: 0600
+      - contents:
+          source: data:;base64,&lt;base-64-encoded-contents-for-eno2.conf&gt;
+        path: /etc/NetworkManager/system-connections/eno2.nmconnection
+        filesystem: root
+        mode: 0600
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a machine configuration manifest file for configuring the network plugin by entering the following command in your terminal:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;machine_config_file_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an Open vSwitch (OVS) bridge, <codeph>br-ex1</codeph>, on nodes by using the OVN-Kubernetes network plugin to create an <codeph>extra_bridge</codeph> file`. Ensure that you save the file in the <codeph>/etc/ovnk/extra_bridge</codeph> path of the host. The file must state the interface name that supports the additional bridge and not the default interface that supports <codeph>br-ex</codeph>, which holds the primary IP address of the node.
+</cmd>
+        <info>
+          <p>
+            <b>Example configuration for the <codeph>extra_bridge</codeph> file, <codeph>/etc/ovnk/extra_bridge</codeph>, that references a additional interface</b>
+          </p>
+          <codeblock outputclass="language-text">bond1</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a machine configuration manifest file that defines the existing static interface that hosts <codeph>br-ex1</codeph> on any nodes restarted on your cluster:
+</cmd>
+        <info>
+          <p>
+            <b>Example of a machine configuration file that defines <codeph>bond1</codeph> as the interface for hosting <codeph>br-ex1</codeph></b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: ${worker}
+  name: 12-worker-extra-bridge
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+    storage:
+      files:
+        - path: /etc/ovnk/extra_bridge
+          mode: 0420
+          overwrite: true
+          contents:
+            source: data:text/plain;charset=utf-8,bond1
+          filesystem: root</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the machine-configuration to your selected nodes:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;machine_config_file_name&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: You can override the <codeph>br-ex</codeph> selection logic for nodes by creating a machine configuration file that in turn creates a <codeph>/var/lib/ovnk/iface_default_hint</codeph> resource.
+</cmd>
+        <info>
+          <note type="note">
+            <p>The resource lists the name of the interface that <codeph>br-ex</codeph> selects for your cluster. By default, <codeph>br-ex</codeph> selects the primary interface for a node based on boot order and the IP address subnet in the machine network. Certain machine network configurations might require that <codeph>br-ex</codeph> continues to select the default interfaces or bonds for a host node.</p>
+          </note>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Create a machine configuration file on the host node to override the default interface.
+</cmd>
+            <info>
+              <note type="important">
+                <p>Only create this machine configuration file for the purposes of changing the <codeph>br-ex</codeph> selection logic. Using this file to change the IP addresses of existing nodes in your cluster is not supported.</p>
+              </note>
+              <p>
+                <b>Example of a machine configuration file that overrides the default interface</b>
+              </p>
+              <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  labels:
+    machineconfiguration.openshift.io/role: ${worker}
+  name: 12-worker-br-ex-override
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+    storage:
+      files:
+        - path: /var/lib/ovnk/iface_default_hint
+          mode: 0420
+          overwrite: true
+          contents:
+            source: data:text/plain;charset=utf-8,bond0
+          filesystem: root</codeblock>
+              <p>where:</p>
+              <div>
+                <ul>
+                  <li>Ensure <codeph>bond0</codeph> exists on the node before you apply the machine configuration file to the node.</li>
+                </ul>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Before you apply the configuration to all new nodes in your cluster, reboot the host node to verify that <codeph>br-ex</codeph> selects the intended interface and does not conflict with the new interfaces that you defined on <codeph>br-ex1</codeph>.</cmd>
+          </substep>
+          <substep>
+            <cmd>Apply the machine configuration file to all new nodes in your cluster:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f &lt;machine_config_file_name&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Identify the IP addresses of nodes with the <codeph>exgw-ip-addresses</codeph> label in your cluster to verify that the nodes use the additional bridge instead of the default bridge:
+<codeblock outputclass="language-terminal">$ oc get nodes -o json | grep --color exgw-ip-addresses</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">"k8s.ovn.org/l3-gateway-config":
+   \"exgw-ip-address\":\"172.xx.xx.yy/24\",\"next-hops\":[\"xx.xx.xx.xx\"],</codeblock></li>
+        <li>Observe that the additional bridge exists on target nodes by reviewing the network interface names on the host node:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt; -- chroot /host sh -c "ip a | grep mtu | grep br-ex"</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Starting pod/worker-1-debug ...
+To use host binaries, run `chroot /host`
+# ...
+5: br-ex: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 1500 qdisc noqueue state UNKNOWN group default qlen 1000
+6: br-ex1: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 1500 qdisc noqueue state UNKNOWN group default qlen 1000</codeblock></li>
+        <li>Optional: If you use <codeph>/var/lib/ovnk/iface_default_hint</codeph>, check that the MAC address of <codeph>br-ex</codeph> matches the MAC address of the primary selected interface:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt; -- chroot /host sh -c "ip a | grep -A1 -E 'br-ex|bond0'</codeblock><p><b>Example output that shows the primary interface for <codeph>br-ex</codeph> as <codeph>bond0</codeph></b></p><codeblock outputclass="language-terminal">Starting pod/worker-1-debug ...
+To use host binaries, run `chroot /host`
+# ...
+sh-5.1# ip a | grep -A1 -E 'br-ex|bond0'
+2: bond0: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 1500 qdisc fq_codel master ovs-system state UP group default qlen 1000
+    link/ether fa:16:3e:47:99:98 brd ff:ff:ff:ff:ff:ff
+--
+5: br-ex: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 1500 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether fa:16:3e:47:99:98 brd ff:ff:ff:ff:ff:ff
+    inet 10.xx.xx.xx/21 brd 10.xx.xx.255 scope global dynamic noprefixroute br-ex</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

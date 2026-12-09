@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configuring-the-public-subnet_install-on-ibm-cloud-bare-metal-classic">
+  <title>Configuring the public subnet</title>
+  <shortdesc>To offer DHCP services for OpenShift Container Platform cluster nodes on the public subnet in IBM Cloud® Bare Metal (Classic), you can install and configure <codeph>dnsmasq</codeph> on the provisioner node.</shortdesc>
+  <taskbody>
+    <context>
+      <p>All of the OpenShift Container Platform cluster nodes must be on the public subnet. IBM Cloud® Bare Metal (Classic) does not offer a DHCP server on the subnet. Set it up separately on the provisioner node.</p>
+      <p>You must reset the BASH variables defined when preparing the provisioner node. Rebooting the provisioner node after preparing it will delete the BASH variables set before.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Install <codeph>dnsmasq</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo dnf install dnsmasq</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Open the <codeph>dnsmasq</codeph> configuration file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo vi /etc/dnsmasq.conf</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the following configuration to the <codeph>dnsmasq</codeph> configuration file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-text">interface=baremetal
+except-interface=lo
+bind-dynamic
+log-dhcp
+
+dhcp-range=&lt;ip_addr&gt;,&lt;ip_addr&gt;,&lt;pub_cidr&gt;
+dhcp-option=baremetal,121,0.0.0.0/0,&lt;pub_gateway&gt;,&lt;prvn_priv_ip&gt;,&lt;prvn_pub_ip&gt;
+
+dhcp-hostsfile=/var/lib/dnsmasq/dnsmasq.hostsfile</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>dhcp-range</codeph>
+              </dt>
+              <dd>Specifies the DHCP range for the <codeph>baremetal</codeph> network. Replace both instances of <codeph>&lt;ip_addr&gt;</codeph> with one unused IP address from the public subnet so that the range begins and ends with the same IP address. Replace <codeph>&lt;pub_cidr&gt;</codeph> with the CIDR of the public subnet.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>dhcp-option</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the DHCP option for the <codeph>baremetal</codeph> network. Replace <codeph>&lt;pub_gateway&gt;</codeph> with the IP address of the gateway for the <codeph>baremetal</codeph> network. Replace <codeph>&lt;prvn_priv_ip&gt;</codeph> with the private IP address of the provisioner node on the <codeph>provisioning</codeph> network. Replace <codeph>&lt;prvn_pub_ip&gt;</codeph> with the public IP address of the provisioner node on the <codeph>baremetal</codeph> network.</p>
+                <ol>
+                  <li>To retrieve the value for <codeph>&lt;pub_cidr&gt;</codeph>, run the following command:
+<codeblock outputclass="language-terminal">$ ibmcloud sl subnet detail &lt;publicsubnetid&gt; --output JSON | jq .cidr</codeblock><p>Replace <codeph>&lt;publicsubnetid&gt;</codeph> with the ID of the public subnet.</p></li>
+                  <li>To retrieve the value for <codeph>&lt;pub_gateway&gt;</codeph>, run the following command:
+<codeblock outputclass="language-terminal">$ ibmcloud sl subnet detail &lt;publicsubnetid&gt; --output JSON | jq .gateway -r</codeblock><p>Replace <codeph>&lt;publicsubnetid&gt;</codeph> with the ID of the public subnet.</p></li>
+                  <li>To retrieve the value for <codeph>&lt;prvn_priv_ip&gt;</codeph>, run the following command:
+<codeblock outputclass="language-terminal">$ ibmcloud  sl hardware detail &lt;id&gt; --output JSON | \
+            jq .primaryBackendIpAddress -r</codeblock><p>Replace <codeph>&lt;id&gt;</codeph> with the ID of the provisioner node.</p></li>
+                  <li>To retrieve the value for <codeph>&lt;prvn_pub_ip&gt;</codeph>, run the following command:
+<codeblock outputclass="language-terminal">$ ibmcloud sl hardware detail &lt;id&gt; --output JSON | jq .primaryIpAddress -r</codeblock><p>Replace <codeph>&lt;id&gt;</codeph> with the ID of the provisioner node.</p></li>
+                </ol>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Obtain the list of hardware for the cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ibmcloud sl hardware list</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Obtain the MAC addresses and IP addresses for each node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ibmcloud sl hardware detail &lt;id&gt; --output JSON | \
+  jq '.networkComponents[] | \
+  "\(.primaryIpAddress) \(.macAddress)"' | grep -v null</codeblock>
+          <p>Replace <codeph>&lt;id&gt;</codeph> with the ID of the node.</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">"10.196.130.144 00:e0:ed:6a:ca:b4"
+"141.125.65.215 00:e0:ed:6a:ca:b5"</codeblock>
+          <p>Make a note of the MAC address and IP address of the public network. Make a separate note of the MAC address of the private network, which you will use later in the <codeph>install-config.yaml</codeph> file. Repeat this procedure for each node until you have all the public MAC and IP addresses for the public <codeph>baremetal</codeph> network, and the MAC addresses of the private <codeph>provisioning</codeph> network.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the MAC and IP address pair of the public <codeph>baremetal</codeph> network for each node into the <codeph>dnsmasq.hostsfile</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo vim /var/lib/dnsmasq/dnsmasq.hostsfile</codeblock>
+          <p>
+            <b>Example input</b>
+          </p>
+          <codeblock outputclass="language-text">00:e0:ed:6a:ca:b5,141.125.65.215,master-0
+&lt;mac&gt;,&lt;ip&gt;,master-1
+&lt;mac&gt;,&lt;ip&gt;,master-2
+&lt;mac&gt;,&lt;ip&gt;,worker-0
+&lt;mac&gt;,&lt;ip&gt;,worker-1
+...</codeblock>
+          <p>Replace <codeph>&lt;mac&gt;,&lt;ip&gt;</codeph> with the public MAC address and public IP address of the corresponding node name.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Start <codeph>dnsmasq</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo systemctl start dnsmasq</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Enable <codeph>dnsmasq</codeph> so that it starts when booting the node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo systemctl enable dnsmasq</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify <codeph>dnsmasq</codeph> is running:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo systemctl status dnsmasq</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">● dnsmasq.service - DNS caching server.
+Loaded: loaded (/usr/lib/systemd/system/dnsmasq.service; enabled; vendor preset: disabled)
+Active: active (running) since Tue 2021-10-05 05:04:14 CDT; 49s ago
+Main PID: 3101 (dnsmasq)
+Tasks: 1 (limit: 204038)
+Memory: 732.0K
+CGroup: /system.slice/dnsmasq.service
+└─3101 /usr/sbin/dnsmasq -k</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Open ports <codeph>53</codeph> and <codeph>67</codeph> with UDP protocol:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo firewall-cmd --add-port 53/udp --permanent</codeblock>
+          <codeblock outputclass="language-terminal">$ sudo firewall-cmd --add-port 67/udp --permanent</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add <codeph>provisioning</codeph> to the external zone with masquerade:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo firewall-cmd --change-zone=provisioning --zone=external --permanent</codeblock>
+          <p>This step ensures network address translation for IPMI calls to the management subnet.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Reload the <codeph>firewalld</codeph> configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ sudo firewall-cmd --reload</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-image-based-upgrade-prep">
+  <title>Moving to the Prep stage of the image-based upgrade with Lifecycle Agent</title>
+  <shortdesc>When you deploy the Lifecycle Agent on a cluster, the Lifecycle Agent automatically creates an <codeph>ImageBasedUpgrade</codeph> custom resource (CR).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have created resources to back up and restore your clusters.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>After you create all the resources that you need during the upgrade, you can move on to the <codeph>Prep</codeph> stage.
+For more information, see the "Creating ConfigMap objects for the image-based upgrade with Lifecycle Agent" section.</p>
+      <note type="note">
+        <p>In a disconnected environment, if the seed cluster’s release image registry is different from the target cluster’s release image registry, you must create an <codeph>ImageDigestMirrorSet</codeph> (IDMS) resource to configure alternative mirrored repository locations. For more information, see "Configuring image registry repository mirroring".</p>
+        <p>You can retrieve the release registry used in the seed image by running the following command:</p>
+        <codeblock outputclass="language-terminal">$ skopeo inspect docker://&lt;imagename&gt; | jq -r '.Labels."com.openshift.lifecycle-agent.seed_cluster_info" | fromjson | .release_registry'</codeblock>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Check that you have patched your <codeph>ImageBasedUpgrade</codeph> CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: lca.openshift.io/v1
+kind: ImageBasedUpgrade
+metadata:
+  name: upgrade
+spec:
+  stage: Idle
+  seedImageRef:
+    version: &lt;target_version&gt;
+    image: &lt;seed_container_image&gt;
+    pullSecretRef: &lt;seed_pull_secret&gt;
+  autoRollbackOnFailure: {}
+    initMonitorTimeoutSeconds: &lt;initMonitorTimeoutSeconds&gt;
+  extraManifests:
+  - name: example-extra-manifests-cm
+    namespace: openshift-lifecycle-agent
+  - name: example-catalogsources-cm
+    namespace: openshift-lifecycle-agent
+  oadpContent:
+  - name: oadp-cm-example
+    namespace: openshift-adp</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;target_version&gt;</codeph>
+              </dt>
+              <dd>Target platform version. The value must match the version of the seed image.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;seed_container_image&gt;</codeph>
+              </dt>
+              <dd>Repository where the target cluster can pull the seed image from.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;seed_pull_secret&gt;</codeph>
+              </dt>
+              <dd>Reference to a secret with credentials to pull container images if the images are in a private registry.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;initMonitorTimeoutSeconds&gt;</codeph>
+              </dt>
+              <dd>Optional: Time frame in seconds to roll back if the upgrade does not complete within that time frame after the first reboot. If not defined or set to <codeph>0</codeph>, the Lifecycle Agent uses the default value of <codeph>1800</codeph> seconds (30 minutes).</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>extraManifests</codeph>
+              </dt>
+              <dd>Optional: List of <codeph>ConfigMap</codeph> resources. These resources contain your custom catalog sources to retain after the upgrade and any extra manifests that the seed image does not include.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>oadpContent</codeph>
+              </dt>
+              <dd>List of <codeph>ConfigMap</codeph> resources that contain the OADP <codeph>Backup</codeph> and <codeph>Restore</codeph> CRs.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>To start the <codeph>Prep</codeph> stage, change the value of the <codeph>stage</codeph> field to <codeph>Prep</codeph> in the <codeph>ImageBasedUpgrade</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <div>
+            <codeblock outputclass="language-terminal">$ oc patch imagebasedupgrades.lca.openshift.io upgrade -p='{"spec": {"stage": "Prep"}}' --type=merge -n openshift-lifecycle-agent</codeblock>
+            <p>If you include <codeph>ConfigMap</codeph> objects for OADP resources and extra manifests, Lifecycle Agent validates the specified <codeph>ConfigMap</codeph> objects during the <codeph>Prep</codeph> stage.</p>
+            <p>The following issues might occur:</p>
+            <ul>
+              <li>Validation warnings or errors if the Lifecycle Agent detects any issues with the <codeph>extraManifests</codeph> parameters.</li>
+              <li>Validation errors if the Lifecycle Agent detects any issues with the <codeph>oadpContent</codeph> parameters.</li>
+            </ul>
+            <p>Validation warnings do not block the <codeph>Upgrade</codeph> stage but you must decide if it is safe to proceed with the upgrade.
+These warnings, for example missing custom resource definitions (CRDs), namespaces, or dry run failures, update the <codeph>status.conditions</codeph> for the <codeph>Prep</codeph> stage and <codeph>annotation</codeph> fields in the <codeph>ImageBasedUpgrade</codeph> CR with details about the warning. The following example shows these details:</p>
+            <codeblock outputclass="language-yaml"># ...
+metadata:
+annotations:
+  extra-manifest.lca.openshift.io/validation-warning: '...'
+# ...</codeblock>
+            <p>However, validation errors, such as adding <codeph>MachineConfig</codeph> or Operator manifests to extra manifests, cause the <codeph>Prep</codeph> stage to fail and block the <codeph>Upgrade</codeph> stage.</p>
+            <p>When the validations pass, the cluster creates a new <codeph>ostree</codeph> stateroot, which involves pulling and unpacking the seed image, and running host-level commands.
+Finally, the Lifecycle Agent precaches all the required images on the target cluster.</p>
+          </div>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Check the status of the <codeph>ImageBasedUpgrade</codeph> CR by running the following command:
+<div><codeblock outputclass="language-terminal">$ oc get ibu -o yaml</codeblock><p>The following example shows a successful <codeph>Prep</codeph> stage:</p><codeblock outputclass="language-yaml">  conditions:
+  - lastTransitionTime: "2024-01-01T09:00:00Z"
+    message: In progress
+    observedGeneration: 13
+    reason: InProgress
+    status: "False"
+    type: Idle
+  - lastTransitionTime: "2024-01-01T09:00:00Z"
+    message: Prep completed
+    observedGeneration: 13
+    reason: Completed
+    status: "False"
+    type: PrepInProgress
+  - lastTransitionTime: "2024-01-01T09:00:00Z"
+    message: Prep stage completed successfully
+    observedGeneration: 13
+    reason: Completed
+    status: "True"
+    type: PrepCompleted
+  observedGeneration: 13
+  validNextStages:
+  - Idle
+  - Upgrade</codeblock></div></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

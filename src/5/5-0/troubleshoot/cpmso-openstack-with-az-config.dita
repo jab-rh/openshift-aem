@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cpmso-openstack-with-az-config">
+  <title>Configuring RHOSP clusters that have control plane machines with availability zones after an upgrade</title>
+  <shortdesc>For some clusters that run on Red Hat OpenStack Platform (RHOSP) that you upgrade, you must manually update machine resources before you can use control plane machine sets if the following configurations are true:</shortdesc>
+  <taskbody>
+    <context>
+      <ul>
+        <li>The upgraded cluster was created with OpenShift Container Platform 4.13 or earlier.</li>
+        <li>The cluster infrastructure is installer-provisioned.</li>
+        <li>Control plane machines were distributed across multiple compute availability zones.</li>
+      </ul>
+      <p>To understand why this procedure is necessary, see <xref format="html" href="https://access.redhat.com/solutions/7013893" scope="external">Solution #7013893</xref>.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>For the <codeph>master-1</codeph> and <codeph>master-2</codeph> control plane machines, open the provider specs for editing. For example, to edit the first machine, enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit machine/&lt;cluster_id&gt;-master-1 -n openshift-machine-api</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;cluster_id&gt;</codeph>
+              </dt>
+              <dd>Specifies the ID of the upgraded cluster.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>For the <codeph>master-1</codeph> and <codeph>master-2</codeph> control plane machines, edit the value of the <codeph>serverGroupName</codeph> property in their provider specs to match that of the machine <codeph>master-0</codeph>.
+</cmd>
+        <info>
+          <p>
+            <b>An example RHOSP provider spec</b>
+          </p>
+          <codeblock outputclass="language-yaml">providerSpec:
+  value:
+    apiVersion: machine.openshift.io/v1alpha1
+    availabilityZone: az0
+      cloudName: openstack
+    cloudsSecret:
+      name: openstack-cloud-credentials
+      namespace: openshift-machine-api
+    flavor: m1.xlarge
+    image: rhcos-5.0
+    kind: OpenstackProviderSpec
+    metadata:
+      creationTimestamp: null
+    networks:
+    - filter: {}
+      subnets:
+      - filter:
+          name: refarch-lv7q9-nodes
+          tags: openshiftClusterID=refarch-lv7q9
+    securityGroups:
+    - filter: {}
+      name: refarch-lv7q9-master
+    serverGroupName: refarch-lv7q9-master-az0
+    serverMetadata:
+      Name: refarch-lv7q9-master
+      openshiftClusterID: refarch-lv7q9
+    tags:
+    - openshiftClusterID=refarch-lv7q9
+    trunk: true
+    userDataSecret:
+      name: master-user-data</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>serverGroupName</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the server group name. This value must match for machines <codeph>master-0</codeph>, <codeph>master-1</codeph>, and <codeph>master-2</codeph>.</p>
+                <note type="note">
+                  <p>If you edited or recreated machine resources after your initial cluster deployment, you might have to adapt these steps for your configuration.</p>
+                  <p>In your RHOSP cluster, find the server group that your control plane instances are in and use that as the value.</p>
+                </note>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to retrieve information about the control plane machine set resource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe controlplanemachineset.machine.openshift.io/cluster --namespace openshift-machine-api</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to edit the resource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit controlplanemachineset.machine.openshift.io/cluster --namespace openshift-machine-api</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>For that resource, set the value of the <codeph>spec.state</codeph> property to <codeph>Active</codeph> to activate control plane machine sets for your cluster.
+</cmd>
+        <info>
+          <p>The control plane is now ready to be managed by the Cluster Control Plane Machine Set Operator.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

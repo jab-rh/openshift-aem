@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-image-based-upgrade-generate-seed-image">
+  <title>Generating a seed image with the Lifecycle Agent</title>
+  <shortdesc>Use the Lifecycle Agent to generate a seed image from a managed cluster. The Operator checks for required system configurations, performs any necessary system cleanup before generating the seed image, and launches the image generation. The seed image generation includes the following tasks:</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>RHACM and multicluster engine for Kubernetes Operator are not installed on the seed cluster.</li>
+        <li>You have configured a shared container directory on the seed cluster.</li>
+        <li>You have installed the minimum version of the OADP Operator and the Lifecycle Agent on the seed cluster.</li>
+        <li>Ensure that persistent volumes are not configured on the seed cluster.</li>
+        <li>Ensure that the <codeph>LocalVolume</codeph> CR does not exist on the seed cluster if the Local Storage Operator is used.</li>
+        <li>Ensure that the <codeph>LVMCluster</codeph> CR does not exist on the seed cluster if LVM Storage is used.</li>
+        <li>Ensure that the <codeph>DataProtectionApplication</codeph> CR does not exist on the seed cluster if OADP is used.</li>
+      </ul>
+    </prereq>
+    <context>
+      <ul>
+        <li>Stopping cluster Operators</li>
+        <li>Preparing the seed image configuration</li>
+        <li>Generating and pushing the seed image to the image repository specified in the <codeph>SeedGenerator</codeph> CR</li>
+        <li>Restoring cluster Operators</li>
+        <li>Expiring seed cluster certificates</li>
+        <li>Generating new certificates for the seed cluster</li>
+        <li>Restoring and updating the <codeph>SeedGenerator</codeph> CR on the seed cluster</li>
+      </ul>
+    </context>
+    <steps>
+      <step>
+        <cmd>Detach the managed cluster from the hub to delete any RHACM-specific resources from the seed cluster that must not be in the seed image:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Manually detach the seed cluster by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc delete managedcluster sno-worker-example</codeblock>
+              <ol>
+                <li>Wait until the managed cluster is removed. After the cluster is removed, create the proper <codeph>SeedGenerator</codeph> CR. The Lifecycle Agent cleans up the RHACM artifacts.</li>
+              </ol>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If you are using GitOps ZTP, detach your cluster by removing the seed cluster’s <codeph>ClusterInstance</codeph> CR from the <codeph>kustomization.yaml</codeph>.
+</cmd>
+            <info>
+              <ol>
+                <li>If you have a <codeph>kustomization.yaml</codeph> file that references multiple <codeph>ClusterInstance</codeph> CRs, remove your seed cluster’s <codeph>ClusterInstance</codeph> CR from the <codeph>kustomization.yaml</codeph>:
+<codeblock outputclass="language-yaml">apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+#- clusterinstance-seed-sno1.yaml
+- clusterinstance-target-sno2.yaml
+- clusterinstance-target-sno3.yaml</codeblock></li>
+                <li>If you have a <codeph>kustomization.yaml</codeph> that references one <codeph>ClusterInstance</codeph> CR, remove your seed cluster’s <codeph>ClusterInstance</codeph> CR from the <codeph>kustomization.yaml</codeph> and add the <codeph>resources: []</codeph> line:
+<codeblock outputclass="language-yaml">apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources: []</codeblock></li>
+                <li>Commit the <codeph>kustomization.yaml</codeph> changes in your Git repository and push the changes to your repository.
+<p>The ArgoCD pipeline detects the changes and removes the managed cluster.</p></li>
+              </ol>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the <codeph>Secret</codeph> object so that you can push the seed image to your registry.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create the authentication file by running the following commands:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ MY_USER=myuserid</codeblock>
+              <codeblock outputclass="language-terminal">$ AUTHFILE=/tmp/my-auth.json</codeblock>
+              <codeblock outputclass="language-terminal">$ podman login --authfile ${AUTHFILE} -u ${MY_USER} quay.io/${MY_USER}</codeblock>
+              <codeblock outputclass="language-terminal">$ base64 -w 0 ${AUTHFILE} ; echo</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Copy the output into the <codeph>seedAuth</codeph> field in the <codeph>Secret</codeph> YAML file named <codeph>seedgen</codeph> in the <codeph>openshift-lifecycle-agent</codeph> namespace:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Secret
+metadata:
+  name: &lt;secret_name&gt;
+  namespace: openshift-lifecycle-agent
+type: Opaque
+data:
+  seedAuth: &lt;encoded_authfile&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;secret_name&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the <codeph>Secret</codeph> resource. The value must be <codeph>seedgen</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;encoded_authfile&gt;</codeph>
+                  </dt>
+                  <dd>Specifies a base64-encoded authfile for write-access to the registry for pushing the generated seed images.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>Secret</codeph> by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f secretseedgenerator.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the <codeph>SeedGenerator</codeph> CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: lca.openshift.io/v1
+kind: SeedGenerator
+metadata:
+  name: &lt;seedgenerator_name&gt;
+spec:
+  seedImage: &lt;seed_container_image&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;seedgenerator_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the <codeph>SeedGenerator</codeph> CR. The value must be <codeph>seedimage</codeph>.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;seed_container_image&gt;</codeph>
+              </dt>
+              <dd>Specifies the container image URL, for example, <codeph>quay.io/example/seed-container-image:&lt;tag&gt;</codeph>. It is recommended to use the <codeph>&lt;seed_cluster_name&gt;:&lt;ocp_version&gt;</codeph> format.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Generate the seed image by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f seedgenerator.yaml</codeblock>
+          <note type="important">
+            <p>The cluster reboots and loses API capabilities while the Lifecycle Agent generates the seed image.
+Applying the <codeph>SeedGenerator</codeph> CR stops the <codeph>kubelet</codeph> and the CRI-O operations, then it starts the image generation.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>After the cluster recovers and it is available, you can check the status of the <codeph>SeedGenerator</codeph> CR by running the following command:
+<codeblock outputclass="language-terminal">$ oc get seedgenerator -o yaml</codeblock><p>The following example shows the output when the seed image generation is complete:</p><codeblock outputclass="language-yaml">status:
+  conditions:
+  - lastTransitionTime: "2024-02-13T21:24:26Z"
+    message: Seed Generation completed
+    observedGeneration: 1
+    reason: Completed
+    status: "False"
+    type: SeedGenInProgress
+  - lastTransitionTime: "2024-02-13T21:24:26Z"
+    message: Seed Generation completed
+    observedGeneration: 1
+    reason: Completed
+    status: "True"
+    type: SeedGenCompleted
+  observedGeneration: 1</codeblock><p>The <codeph>SeedGenCompleted</codeph> type indicates that the seed image generation is complete.</p><note type="important"><p>After the seed image generation completes, do not use the seed cluster. Do not continue to run <codeph>oc</codeph> commands against the seed cluster or use it to manage managed clusters.</p><p>If you access the seed cluster after generating the seed image, you can meet TLS certificate validation errors because the seed cluster certificates expire during seed image generation. If you need to generate another seed image, provision a new seed cluster.</p></note></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

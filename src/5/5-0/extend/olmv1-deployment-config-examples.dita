@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="olmv1-deployment-config-examples">
+  <title><codeph>deploymentConfig</codeph> examples</title>
+  <shortdesc>Customize Operator deployments using resource limits, node placement, custom volumes, environment variables, and combined configurations.</shortdesc>
+  <refbody>
+    <section>
+      <p>OLM v1 <codeph>deploymentConfig</codeph> API is a Technology Preview feature only.</p>
+      <note type="important">
+        <p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p>
+        <p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p>
+      </note>
+    </section>
+    <section id="olmv1-deployment-config-env-vars">
+      <title>Environment variables</title>
+      <p>Add environment variables for runtime configuration.</p>
+      <p>
+        <b>Adding environment variables</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: olm.operatorframework.io/v1
+kind: ClusterExtension
+metadata:
+  name: kmm-operator
+spec:
+  namespace: openshift-kmm
+  config:
+    configType: Inline
+    inline:
+      deploymentConfig:
+        env:
+        - name: KMM_MANAGED
+          value: "1"
+  source:
+    sourceType: Catalog
+    catalog:
+      packageName: kernel-module-management</codeblock>
+      <p>where:</p>
+      <div>
+        <dl>
+          <dlentry>
+            <dt>
+              <codeph>KMM_MANAGED</codeph>
+            </dt>
+            <dd>Specifies the environment variable used when deploying the Kernel Module Management Operator in a hub-and-spoke configuration.</dd>
+          </dlentry>
+        </dl>
+      </div>
+    </section>
+    <section id="olmv1-deployment-config-volumes">
+      <title>Custom volumes</title>
+      <p>Mount a custom CA certificate for HTTPS communication through a proxy.</p>
+      <p>
+        <b>Mounting a custom CA certificate</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: olm.operatorframework.io/v1
+kind: ClusterExtension
+metadata:
+  name: my-operator
+spec:
+  namespace: my-operator-ns
+  config:
+    configType: Inline
+    inline:
+      deploymentConfig:
+        volumes:
+        - name: trusted-ca
+          configMap:
+            name: trusted-ca
+            items:
+            - key: ca-bundle.crt
+              path: tls-ca-bundle.pem
+        volumeMounts:
+        - name: trusted-ca
+          mountPath: /etc/pki/ca-trust/extracted/pem
+          readOnly: true
+  source:
+    sourceType: Catalog
+    catalog:
+      packageName: my-operator</codeblock>
+      <p>where:</p>
+      <div>
+        <dl>
+          <dlentry>
+            <dt>
+              <codeph>volumes:</codeph>
+            </dt>
+            <dd>Specifies a volume created from the <codeph>trusted-ca</codeph> config map.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>volumeMounts:</codeph>
+            </dt>
+            <dd>Specifies the volume mount to the Operator container at the specified path.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>mountPath:</codeph>
+            </dt>
+            <dd>Specifies the path where the certificate bundle is available inside the container.</dd>
+          </dlentry>
+        </dl>
+      </div>
+    </section>
+    <section id="olmv1-deployment-config-affinity">
+      <title>Pod anti-affinity</title>
+      <p>Spread Operator pods across nodes for high availability.</p>
+      <p>
+        <b>Pod anti-affinity for high availability</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: olm.operatorframework.io/v1
+kind: ClusterExtension
+metadata:
+  name: my-operator
+spec:
+  namespace: my-operator-ns
+  config:
+    configType: Inline
+    inline:
+      deploymentConfig:
+        affinity:
+          podAntiAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                  - key: app.kubernetes.io/name
+                    operator: In
+                    values:
+                    - my-operator
+                topologyKey: kubernetes.io/hostname
+  source:
+    sourceType: Catalog
+    catalog:
+      packageName: my-operator</codeblock>
+      <p>where:</p>
+      <div>
+        <dl>
+          <dlentry>
+            <dt>
+              <codeph>podAntiAffinity:</codeph>
+            </dt>
+            <dd>Specifies anti-affinity rules for the Operator pod.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>preferredDuringSchedulingIgnoredDuringExecution:</codeph>
+            </dt>
+            <dd>Specifies soft constraints that the scheduler tries to enforce but does not guarantee.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>topologyKey</codeph>
+            </dt>
+            <dd>Specifies the topology key that groups nodes by hostname to ensure pods are spread across different nodes.</dd>
+          </dlentry>
+        </dl>
+      </div>
+    </section>
+    <section id="olmv1-deployment-config-combined">
+      <title>Multiple customizations</title>
+      <p>Combine multiple deployment customizations.</p>
+      <p>
+        <b>Production Operator with combined customizations</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: olm.operatorframework.io/v1
+kind: ClusterExtension
+metadata:
+  name: production-operator
+spec:
+  namespace: production-operators
+  config:
+    configType: Inline
+    inline:
+      deploymentConfig:
+        resources:
+          requests:
+            cpu: 200m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 1Gi
+        env:
+        - name: LOG_LEVEL
+          value: info
+        - name: ENABLE_METRICS
+          value: "true"
+        nodeSelector:
+          node-role.kubernetes.io/infra: ""
+        tolerations:
+        - key: node-role.kubernetes.io/infra
+          operator: Exists
+          effect: NoSchedule
+        annotations:
+          monitoring.openshift.io/scrape: "true"
+          monitoring.openshift.io/port: "8080"
+  source:
+    sourceType: Catalog
+    catalog:
+      packageName: production-operator
+      version: 2.1.0</codeblock>
+      <p>where:</p>
+      <div>
+        <dl>
+          <dlentry>
+            <dt>
+              <codeph>resources:</codeph>
+            </dt>
+            <dd>Specifies memory and CPU requests and limits for the Operator pod.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>env:</codeph>
+            </dt>
+            <dd>Specifies environment variables for the Operator.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>nodeSelector:</codeph>
+            </dt>
+            <dd>Specifies that the pod runs on infrastructure nodes.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>tolerations:</codeph>
+            </dt>
+            <dd>Specifies pod tolerations that allow scheduling on nodes with the specified taint.</dd>
+          </dlentry>
+          <dlentry>
+            <dt>
+              <codeph>annotations:</codeph>
+            </dt>
+            <dd>Specifies Prometheus monitoring annotations for the pod.</dd>
+          </dlentry>
+        </dl>
+      </div>
+    </section>
+  </refbody>
+</reference>

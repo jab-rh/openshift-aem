@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="auth-component-proxy-configuring">
+  <title>Configuring a component-scoped proxy for authentication</title>
+  <shortdesc>You can configure a component-scoped proxy for the authentication stack by setting the <codeph>spec.proxy</codeph> field on the <codeph>Authentication</codeph> operator resource.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have cluster administrator privileges.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have installed the <codeph>jq</codeph> CLI tool.</li>
+        <li>The <codeph>AuthenticationComponentProxy</codeph> feature gate is enabled by applying the <codeph>TechPreviewNoUpgrade</codeph> or <codeph>DevPreviewNoUpgrade</codeph> feature set. For more information, see "Enabling features using feature gates".</li>
+        <li>You have a working HTTP or HTTPS proxy server accessible from the cluster nodes.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Optional: If the proxy requires a custom CA certificate, create a config map in the <codeph>openshift-config</codeph> namespace containing the CA bundle:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file called <codeph>auth-proxy-ca-bundle.yaml</codeph> with the following content:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: auth-proxy-ca-bundle
+  namespace: openshift-config
+data:
+  ca-bundle.crt: |
+    -----BEGIN CERTIFICATE-----
+    &lt;PEM_encoded_CA_certificate&gt;
+    -----END CERTIFICATE-----</codeblock>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>name</codeph>
+                  </dt>
+                  <dd>Specifies the config map name. Use this name in the <codeph>spec.proxy.trustedCA.name</codeph> field.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>namespace</codeph>
+                  </dt>
+                  <dd>Specifies the namespace. Must be <codeph>openshift-config</codeph>.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>ca-bundle.crt</codeph>
+                  </dt>
+                  <dd>Specifies the Privacy-Enhanced Mail (PEM)-encoded CA certificate bundle. The key must be <codeph>ca-bundle.crt</codeph>.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the config map by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f auth-proxy-ca-bundle.yaml</codeblock>
+              <p>Alternatively, if you already have the CA certificate file, you can create the config map directly by running the following command:</p>
+              <codeblock outputclass="language-terminal">$ oc create configmap auth-proxy-ca-bundle \
+  --from-file=ca-bundle.crt=&lt;path_to_ca_certificate&gt; \
+  -n openshift-config</codeblock>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;path_to_ca_certificate&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the path to the PEM-encoded CA certificate file.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Edit the <codeph>Authentication</codeph> operator resource to add the proxy configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit authentication.operator.openshift.io cluster</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the <codeph>spec.proxy</codeph> field with your proxy settings:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: Authentication
+metadata:
+  name: cluster
+spec:
+  managementState: Managed
+  proxy:
+    httpProxy: "http://proxy.example.com:3128"
+    httpsProxy: "http://proxy.example.com:3128"
+    noProxy:
+      - ".example.com"
+      - "idp.internal.example.com"
+    trustedCA:
+      name: "auth-proxy-ca-bundle"</codeblock>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>httpProxy</codeph>
+              </dt>
+              <dd>Specifies the proxy URL for HTTP requests. At least one of <codeph>httpProxy</codeph> or <codeph>httpsProxy</codeph> is required.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>httpsProxy</codeph>
+              </dt>
+              <dd>Specifies the proxy URL for HTTPS requests. At least one of <codeph>httpProxy</codeph> or <codeph>httpsProxy</codeph> is required.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>noProxy</codeph>
+              </dt>
+              <dd>Specifies hostnames, domains, CIDR ranges, or IP addresses that bypass the proxy. Cluster-internal defaults (<codeph>.cluster.local</codeph>, <codeph>.svc</codeph>, <codeph>127.0.0.1</codeph>, the Kubernetes API service IP, and <codeph>localhost</codeph>) are appended automatically. Maximum 64 entries.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>trustedCA</codeph>
+              </dt>
+              <dd>Specifies the config map name in <codeph>openshift-config</codeph> containing the proxy CA bundle under the key <codeph>ca-bundle.crt</codeph>. Required only if the proxy uses TLS interception or a private CA. Omit this block if you did not create a CA config map in step 1.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the file to apply the changes.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the configuration was accepted by running the following command:
+<codeblock outputclass="language-terminal">$ oc get authentication.operator.openshift.io cluster -o jsonpath='{.spec.proxy}' | jq .</codeblock><p><b>Example output</b></p><codeblock outputclass="language-json">{
+  "httpProxy": "http://proxy.example.com:3128",
+  "httpsProxy": "http://proxy.example.com:3128",
+  "noProxy": [
+    ".example.com",
+    "idp.internal.example.com"
+  ],
+  "trustedCA": {
+    "name": "auth-proxy-ca-bundle"
+  }
+}</codeblock></li>
+        <li>Verify that the authentication operator is not reporting errors by running the following command:
+<codeblock outputclass="language-terminal">$ oc get clusteroperator authentication</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME             VERSION   AVAILABLE   PROGRESSING   DEGRADED   SINCE   MESSAGE
+authentication   5.0.0     True        False         False      10m</codeblock><p>The <codeph>AVAILABLE</codeph> column shows <codeph>True</codeph> and the <codeph>DEGRADED</codeph> column shows <codeph>False</codeph>.</p></li>
+        <li>Optional: Test authentication through the proxy by running the following command:
+<codeblock outputclass="language-terminal">$ oc login</codeblock></li>
+      </ul>
+      <p>Changing the proxy URL triggers an OAuth server redeployment. On single-node OpenShift Container Platform deployments, this causes a brief authentication outage. Updates to <codeph>trustedCA</codeph> config map content are hot-reloaded without redeployment.</p>
+      <note type="warning">
+        <p>A misconfigured proxy can prevent the OAuth server from reaching the identity provider, locking all users out of the cluster. To recover, log in with <codeph>kubeadmin</codeph> credentials or client certificate authentication, both of which bypass OAuth, and correct the proxy configuration.</p>
+      </note>
+    </result>
+  </taskbody>
+</task>

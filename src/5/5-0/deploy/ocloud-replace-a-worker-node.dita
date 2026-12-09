@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ocloud-replace-a-worker-node">
+  <title>Replace a worker node in a provisioned cluster</title>
+  <shortdesc>You can replace one or more worker nodes in a single update to the <codeph>ProvisioningRequest</codeph> custom resource (CR). The O-Cloud Manager processes the replacement sequentially, removing the old nodes before provisioning new ones.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The cluster is fully provisioned with <codeph>ClusterProvisioned=Completed</codeph> status on the <codeph>ProvisioningRequest</codeph> CR.</li>
+        <li>Available <codeph>BareMetalHost</codeph> resources exist in the resource pool with labels matching the worker node group that you define in the <codeph>resourceSelector</codeph> field.</li>
+        <li>No upgrade operation is in progress on the cluster.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Edit the <codeph>ProvisioningRequest</codeph> CR to simultaneously remove old worker node entries and add new worker node entries in the worker node group by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit provisioningrequests.clcm.openshift.io &lt;uuid&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;uuid&gt;</codeph>
+              </dt>
+              <dd>Specifies the UUID of the <codeph>ProvisioningRequest</codeph> CR for the target cluster.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Remove the entries for the worker nodes you want to replace and add entries for the replacement nodes in the same edit, for example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml"># ...
+spec:
+  templateParameters:
+    clusterInstanceParameters:
+      nodeGroups:
+        - name: master
+          nodes:
+            - hostName: master-1.cluster.example.com
+              nodeNetwork:
+                interfaces:
+                  - name: eno1
+                    addresses:
+                      ipv4: ["192.0.2.11/24"]
+            - hostName: master-2.cluster.example.com
+              nodeNetwork:
+                interfaces:
+                  - name: eno1
+                    addresses:
+                      ipv4: ["192.0.2.12/24"]
+            - hostName: master-3.cluster.example.com
+              nodeNetwork:
+                interfaces:
+                  - name: eno1
+                    addresses:
+                      ipv4: ["192.0.2.13/24"]
+        - name: worker
+          nodes:
+            - hostName: worker-1.cluster.example.com
+              nodeNetwork:
+                interfaces:
+                  - name: eno1
+                    addresses:
+                      ipv4: ["192.0.2.21/24"]
+            - hostName: worker-4.cluster.example.com
+              nodeNetwork:
+                interfaces:
+                  - name: eno1
+                    addresses:
+                      ipv4: ["192.0.2.24/24"]
+# ...</codeblock>
+          <ul>
+            <li>The old worker node entry <codeph>worker-2.cluster.example.com</codeph> is removed and a new entry <codeph>worker-4.cluster.example.com</codeph> is added in the same update.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the updated <codeph>ProvisioningRequest</codeph> CR to the hub cluster, or commit it to the GitOps repository for ArgoCD synchronization.</cmd>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the <codeph>ProvisioningRequest</codeph> CR returns to <codeph>fulfilled</codeph> after the replacement completes by running the following command:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt; -o jsonpath='{.status.provisioningStatus.provisioningPhase}'</codeblock><p>The <codeph>ProvisioningRequest</codeph> status shows <codeph>ClusterProvisioned=InProgress</codeph> throughout the swap, with the message reflecting which phase is active. The <codeph>provisioningPhase</codeph> returns to <codeph>fulfilled</codeph> when all replacement nodes have joined the cluster.</p></li>
+      </ul>
+    </result>
+    <tasktroubleshooting>
+      <ul>
+        <li>If the <codeph>provisioningPhase</codeph> shows <codeph>failed</codeph>, identify which phase encountered an error by running the following command:
+<codeblock outputclass="language-terminal">$ oc get provisioningrequests.clcm.openshift.io &lt;uuid&gt; \
+  -o jsonpath='{.status.conditions}' | jq '.[] | select(.status=="False")'</codeblock><p>The output shows the condition that failed, with a <codeph>message</codeph> field describing the cause. Common failures include hardware allocation timeout when no <codeph>BareMetalHost</codeph> resources match the resource selector criteria.</p></li>
+      </ul>
+    </tasktroubleshooting>
+  </taskbody>
+</task>

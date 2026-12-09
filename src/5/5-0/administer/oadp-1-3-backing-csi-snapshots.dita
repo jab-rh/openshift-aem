@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="oadp-1-3-backing-csi-snapshots">
+  <title>Back up persistent volumes with CSI snapshots</title>
+  <shortdesc>You can use the OADP Data Mover to back up Container Storage Interface (CSI) volume snapshots to a remote object store.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the cluster with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the OADP Operator.</li>
+        <li>You have included the CSI plugin and enabled the node agent in the <codeph>DataProtectionApplication</codeph> custom resource (CR).</li>
+        <li>You have an application with persistent volumes running in a separate namespace.</li>
+        <li>You have added the <codeph>metadata.labels.velero.io/csi-volumesnapshot-class: "true"</codeph> key-value pair to the <codeph>VolumeSnapshotClass</codeph> CR.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a YAML file for the <codeph>Backup</codeph> object, as in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">kind: Backup
+apiVersion: velero.io/v1
+metadata:
+  name: backup
+  namespace: openshift-adp
+spec:
+  csiSnapshotTimeout: 10m0s
+  defaultVolumesToFsBackup:
+  includedNamespaces:
+  - mysql-persistent
+  itemOperationTimeout: 4h0m0s
+  snapshotMoveData: true
+  storageLocation: default
+  ttl: 720h0m0s
+  volumeSnapshotLocations:
+  - dpa-sample-1
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>defaultVolumesToFsBackup</codeph>
+              </dt>
+              <dd>Set to <codeph>true</codeph> if you use Data Mover only for volumes that opt out of <codeph>fs-backup</codeph>. Set to <codeph>false</codeph> if you use Data Mover by default for volumes.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>snapshotMoveData</codeph>
+              </dt>
+              <dd>Set to <codeph>true</codeph> to enable movement of CSI snapshots to remote object storage.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the manifest:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f backup.yaml</codeblock>
+          <p>A <codeph>DataUpload</codeph> CR is created after the snapshot creation is complete.</p>
+          <note type="note">
+            <p>If you format the volume by using XFS filesystem and the volume is at 100% capacity, the backup fails with a <codeph>no space left on device</codeph> error. For example:</p>
+            <codeblock outputclass="language-terminal">Error: relabel failed /var/lib/kubelet/pods/3ac..34/volumes/ \
+kubernetes.io~csi/pvc-684..12c/mount: lsetxattr /var/lib/kubelet/ \
+pods/3ac..34/volumes/kubernetes.io~csi/pvc-68..2c/mount/data-xfs-103: \
+no space left on device</codeblock>
+            <p>In this scenario, consider resizing the volume or using a different filesystem type, for example, <codeph>ext4</codeph>, so that the backup completes successfully.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the snapshot data is successfully transferred to the remote object store by monitoring the <codeph>status.phase</codeph> field of the <codeph>DataUpload</codeph> CR. Possible values are <codeph>In Progress</codeph>, <codeph>Completed</codeph>, <codeph>Failed</codeph>, or <codeph>Canceled</codeph>. The object store is configured in the <codeph>backupLocations</codeph> stanza of the <codeph>DataProtectionApplication</codeph> CR.
+<ul><li>Run the following command to get a list of all <codeph>DataUpload</codeph> objects:
+<codeblock outputclass="language-terminal">$ oc get datauploads -A</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAMESPACE       NAME                  STATUS      STARTED   BYTES DONE   TOTAL BYTES   STORAGE LOCATION   AGE     NODE
+openshift-adp   backup-test-1-sw76b   Completed   9m47s     108104082    108104082     dpa-sample-1       9m47s   ip-10-0-150-57.us-west-2.compute.internal
+openshift-adp   mongo-block-7dtpf     Completed   14m       1073741824   1073741824    dpa-sample-1       14m     ip-10-0-150-57.us-west-2.compute.internal</codeblock></li><li>Check the value of the <codeph>status.phase</codeph> field of the specific <codeph>DataUpload</codeph> object by running the following command:
+<codeblock outputclass="language-terminal">$ oc get datauploads &lt;dataupload_name&gt; -o yaml</codeblock><p><b>Example output</b></p><codeblock outputclass="language-yaml">apiVersion: velero.io/v2alpha1
+kind: DataUpload
+metadata:
+  name: backup-test-1-sw76b
+  namespace: openshift-adp
+spec:
+  backupStorageLocation: dpa-sample-1
+  csiSnapshot:
+    snapshotClass: ""
+    storageClass: gp3-csi
+    volumeSnapshot: velero-mysql-fq8sl
+  operationTimeout: 10m0s
+  snapshotType: CSI
+  sourceNamespace: mysql-persistent
+  sourcePVC: mysql
+status:
+  completionTimestamp: "2023-11-02T16:57:02Z"
+  node: ip-10-0-150-57.us-west-2.compute.internal
+  path: /host_pods/15116bac-cc01-4d9b-8ee7-609c3bef6bde/volumes/kubernetes.io~csi/pvc-eead8167-556b-461a-b3ec-441749e291c4/mount
+  phase: Completed
+  progress:
+    bytesDone: 108104082
+    totalBytes: 108104082
+  snapshotID: 8da1c5febf25225f4577ada2aeb9f899
+  startTimestamp: "2023-11-02T16:56:22Z"</codeblock><p>where:</p><dl><dlentry><dt><codeph>phase: Completed</codeph></dt><dd>Indicates that snapshot data is successfully transferred to the remote object store.</dd></dlentry></dl></li></ul></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

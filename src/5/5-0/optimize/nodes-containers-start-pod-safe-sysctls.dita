@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-starting-pod-safe-sysctls">
+  <title>Start a pod with safe sysctls</title>
+  <shortdesc>You can modify kernel parameters for all containers in a pod by adding the sysctls parameter to the <codeph>securityContext</codeph> parameter in a pod spec.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Safe sysctls are allowed by default.</p>
+      <p>This example uses the pod <codeph>securityContext</codeph> to set the following safe sysctls:</p>
+      <ul>
+        <li>
+          <codeph>kernel.shm_rmid_forced</codeph>
+        </li>
+        <li>
+          <codeph>net.ipv4.ip_local_port_range</codeph>
+        </li>
+        <li>
+          <codeph>net.ipv4.tcp_syncookies</codeph>
+        </li>
+        <li>
+          <codeph>net.ipv4.ping_group_range</codeph>
+        </li>
+      </ul>
+      <note type="warning">
+        <p>To avoid destabilizing your operating system, modify sysctl parameters only after you understand their effects.</p>
+      </note>
+      <p>The following procedure shows how to start a pod with the configured sysctl settings.</p>
+      <note type="note">
+        <p>In most cases you modify an existing pod definition and add the <codeph>securityContext</codeph> spec.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a YAML file <codeph>sysctl_pod.yaml</codeph> that defines an example pod and add the <codeph>securityContext</codeph> spec, as shown in the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: sysctl-example
+  namespace: default
+spec:
+  containers:
+  - name: podexample
+    image: centos
+    command: ["bin/bash", "-c", "sleep INF"]
+    securityContext:
+      runAsUser: 2000
+      runAsGroup: 3000
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+    sysctls:
+    - name: kernel.shm_rmid_forced
+      value: "1"
+    - name: net.ipv4.ip_local_port_range
+      value: "32770       60666"
+    - name: net.ipv4.tcp_syncookies
+      value: "0"
+    - name: net.ipv4.ping_group_range
+      value: "0           200000000"</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.securityContext.runAsUser</codeph>
+              </dt>
+              <dd>Specifies which user ID the container is run with.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.securityContext.runAsGroup</codeph>
+              </dt>
+              <dd>Specifies which primary group ID the containers is run with.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.securityContext.allowPrivilegeEscalation</codeph>
+              </dt>
+              <dd>Specifies whether a pod can request privilege escalation. The default is <codeph>true</codeph>. This boolean directly controls whether the <codeph>no_new_privs</codeph> flag gets set on the container process.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.containers.securityContext.capabilities</codeph>
+              </dt>
+              <dd>Specifies permitted privileged actions without giving full root access. This policy ensures all capabilities are dropped from the pod.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.securityContext.runAsNonRoot: true</codeph>
+              </dt>
+              <dd>Specifies that the container runs with a user with any UID other than 0.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.securityContext.seccompProfile.type: RuntimeDefault</codeph>
+              </dt>
+              <dd>Specifies that the default seccomp profile is enabled for a pod or container workload.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the pod by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f sysctl_pod.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Check that the pod is created by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pod</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME              READY   STATUS            RESTARTS   AGE
+sysctl-example    1/1     Running           0          14s</codeblock></li>
+        <li>Log in to the pod by running the following command:
+<codeblock outputclass="language-terminal">$ oc rsh sysctl-example</codeblock></li>
+        <li>Verify the values of the configured sysctl flags. For example, find the value <codeph>kernel.shm_rmid_forced</codeph> by running the following command:
+<codeblock outputclass="language-terminal">sh-4.4# sysctl kernel.shm_rmid_forced</codeblock><p><b>Expected output</b></p><codeblock outputclass="language-terminal">kernel.shm_rmid_forced = 1</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="spo-log-corr-log">
+  <title>Correlating with API Server Audit Log</title>
+  <shortdesc>By default, when you use the <codeph>kubectl exec</codeph> command to access a pod or container, Kubernetes does not pass the user’s authentication details into that session’s environment.</shortdesc>
+  <taskbody>
+    <context>
+      <p>This means the Audit JSON log enricher cannot provide audit information for <codeph>exec</codeph> commands. The <codeph>UID</codeph> or <codeph>GID</codeph> shown, maps to the system user. In most cases this would be the root user.</p>
+      <p>To address this, the Audit JSON log enricher relies on mutating webhooks (<codeph>execmetadata.spo.io</codeph> and <codeph>nodedebuggingpod.spo.io</codeph>). The webhook injects the exec <codeph>requestUID</codeph> as an environment variable into the <codeph>exec</codeph> session. When the administrator enables audit logging on the API server, the webhooks add the <codeph>SPO_EXEC_REQUEST_UID</codeph> audit annotation. The API server audit log contains this information. This request ID is also available in the JSON lines produced by the Audit JSON log enricher, specifically within the <codeph>requestUID</codeph> field.</p>
+      <p>By default, these webhooks are enabled for all namespaces with the Audit JSON log enricher enabled. To reduce the scope of this webhook you can disable it for certain namespaces.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Edit the spod security profile by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit spod spod -n openshift-security-profiles</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add <codeph>webhookOptions</codeph> to the <codeph>spec</codeph>. Locate the <codeph>spec</codeph> section and add the following <codeph>webhookOptions</codeph> block to instruct the webhook to apply to a specific namespace.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">spec:
+  webhookOptions:
+    - name: execmetadata.spo.io # or nodedebuggingpod.spo.io
+      namespaceSelector:
+      #...add rules</codeblock>
+          <p>After saving your changes, the Operator reconfigures the mutating webhook, allowing request details to be passed into <codeph>oc exec</codeph> sessions cluster-wide.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

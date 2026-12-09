@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-metallb-bgp-peer-vrf">
+  <title>Expose a service through a network VRF</title>
+  <shortdesc>To isolate network traffic and manage multiple routing tables, expose a service through a virtual routing and forwarding (VRF) instance. Associating a VRF with a MetalLB BGP peer ensures that external traffic is segmented and correctly routed to the intended application workloads.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You defined a <codeph>NodeNetworkConfigurationPolicy</codeph> (NNCP) to associate a Virtual Routing and Forwarding (VRF) instance with a network interface. For more information about completing this prerequisite, see the <i>Additional resources</i> section.</li>
+        <li>You installed MetalLB on your cluster.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Exposing a service through a VRF on a BGP peer is a Technology Preview feature only.</p>
+      <note type="important">
+        <p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p>
+        <p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p>
+      </note>
+      <p>By using a VRF on a network interface to expose a service through a BGP peer, you can segregate traffic to the service, configure independent routing decisions, and enable multi-tenancy support on a network interface.</p>
+      <note type="note">
+        <p>By establishing a BGP session through an interface belonging to a network VRF, MetalLB can advertise services through that interface and enable external traffic to reach the service through this interface. However, the network VRF routing table is different from the default VRF routing table used by OVN-Kubernetes. Therefore, the traffic cannot reach the OVN-Kubernetes network infrastructure.</p>
+        <p>To enable the traffic directed to the service to reach the OVN-Kubernetes network infrastructure, you must configure routing rules to define the next hops for network traffic. See the <codeph>NodeNetworkConfigurationPolicy</codeph> resource in "Managing symmetric routing with MetalLB" in the <i>Additional resources</i> section for more information.</p>
+      </note>
+      <p>The following high-level steps demonstrate how to expose a service through a network VRF with a BGP peer:</p>
+      <ol>
+        <li>Define a BGP peer and add a network VRF instance.</li>
+        <li>Specify an IP address pool for MetalLB.</li>
+        <li>Configure a BGP route advertisement for MetalLB to advertise a route by using the specified IP address pool and the BGP peer associated with the VRF instance.</li>
+        <li>Deploy a service to test the configuration.</li>
+      </ol>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>BGPPeer</codeph> custom resource (CR):
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file, such as <codeph>frrviavrf.yaml</codeph>, with content like the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta2
+kind: BGPPeer
+metadata:
+  name: frrviavrf
+  namespace: metallb-system
+spec:
+  myASN: 100
+  peerASN: 200
+  peerAddress: 192.168.130.1
+  vrf: ens4vrf
+# ...</codeblock>
+              <p><codeph>spec.vrf</codeph>: Specifies the network VRF instance to associate with the BGP peer. MetalLB can advertise services and make routing decisions based on the routing information in the VRF.</p>
+              <note type="note">
+                <p>You must configure this network VRF instance in a <codeph>NodeNetworkConfigurationPolicy</codeph> CR. See the <i>Additional resources</i> for more information.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration for the BGP peer by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f frrviavrf.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create an <codeph>IPAddressPool</codeph> CR:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file, such as <codeph>first-pool.yaml</codeph>, with content like the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: first-pool
+  namespace: metallb-system
+spec:
+  addresses:
+  - 192.169.10.0/32
+# ...</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration for the IP address pool by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f first-pool.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a <codeph>BGPAdvertisement</codeph> CR:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file, such as <codeph>first-adv.yaml</codeph>, with content like the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: metallb.io/v1beta1
+kind: BGPAdvertisement
+metadata:
+  name: first-adv
+  namespace: metallb-system
+spec:
+  ipAddressPools:
+    - first-pool
+  peers:
+    - frrviavrf
+# ...</codeblock>
+              <p><codeph>peers.frrviavrf</codeph>: In this example, MetalLB advertises a range of IP addresses from the <codeph>first-pool</codeph> IP address pool to the <codeph>frrviavrf</codeph> BGP peer.</p>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration for the BGP advertisement by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f first-adv.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Namespace</codeph>, <codeph>Deployment</codeph>, and <codeph>Service</codeph> CR:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a file, such as <codeph>deploy-service.yaml</codeph>, with content like the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Namespace
+metadata:
+  name: test
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: server
+  namespace: test
+spec:
+  selector:
+    matchLabels:
+      app: server
+  template:
+    metadata:
+      labels:
+        app: server
+    spec:
+      containers:
+      - name: server
+        image: registry.access.redhat.com/ubi9/httpd-24
+        ports:
+        - name: http
+          containerPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: server1
+  namespace: test
+spec:
+  ports:
+  - name: http
+    port: 80
+    protocol: TCP
+    targetPort: 8080
+  selector:
+    app: server
+  type: LoadBalancer
+# ...</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the configuration for the namespace, deployment, and service by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc apply -f deploy-service.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Identify a <codeph>frr-k8s</codeph> pod by running the following command:
+<codeblock outputclass="language-terminal">$ oc get -n openshift-frr-k8s pods -l app=frr-k8s</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME            READY   STATUS    RESTARTS   AGE
+frr-k8s-abcde   7/7     Running   0          69m</codeblock></li>
+        <li>Verify that the state of the BGP session is <codeph>Established</codeph> in the <codeph>frr-k8s</codeph> pod by running the following command, replacing the variables to match your configuration:
+<codeblock outputclass="language-terminal">$ oc exec -n openshift-frr-k8s &lt;frr_k8s_pod&gt; -c frr -- vtysh -c "show bgp vrf &lt;vrf_name&gt; neigh"</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">BGP neighbor is 192.168.130.1, remote AS 200, local AS 100, external link
+  BGP version 4, remote router ID 192.168.130.1, local router ID 192.168.130.71
+  BGP state = Established, up for 04:20:09
+
+...</codeblock></li>
+        <li>Verify that the service is advertised correctly by running the following command:
+<codeblock outputclass="language-terminal">$ oc exec -n openshift-frr-k8s &lt;frr_k8s_pod&gt; -c frr -- vtysh -c "show bgp vrf &lt;vrf_name&gt; ipv4"</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

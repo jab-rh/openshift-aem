@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cert-manager-acme-dns01-explicit-gcp">
+  <title>Configure an ACME issuer by using explicit credentials for Google Cloud DNS</title>
+  <shortdesc>You can use the cert-manager Operator for Red Hat OpenShift to set up an ACME issuer to solve DNS-01 challenges by using explicit credentials on Google Cloud. This procedure uses <i>Let’s Encrypt</i> as the ACME CA server and shows how to solve DNS-01 challenges with Google Cloud DNS.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have set up a Google Cloud service account with a desired role for Google Cloud DNS.
+<note type="note"><p>You can use Google Cloud DNS with explicit credentials in an OpenShift Container Platform cluster that is not running on Google Cloud.</p></note></li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Optional: Override the name server settings for the DNS-01 self check.
+</cmd>
+        <info>
+          <p>This step is required only when the target public-hosted zone overlaps with the cluster’s default private-hosted zone.</p>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Edit the <codeph>CertManager</codeph> resource by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc edit certmanager cluster</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Add a <codeph>spec.controllerConfig</codeph> section with the following override arguments:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1alpha1
+kind: CertManager
+metadata:
+  name: cluster
+  ...
+spec:
+  ...
+  controllerConfig:
+    overrideArgs:
+      - '--dns01-recursive-nameservers-only'
+      - '--dns01-recursive-nameservers=1.1.1.1:53'</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>--dns01-recursive-nameservers-only</codeph>
+                  </dt>
+                  <dd>Specifies recursive name servers instead of checking the authoritative name servers associated with that domain.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>--dns01-recursive-nameservers=1.1.1.1:53</codeph>
+                  </dt>
+                  <dd>Specifies a comma-separated list of <codeph>&lt;host&gt;:&lt;port&gt;</codeph> name servers to query for the DNS-01 self check. You must use a <codeph>1.1.1.1:53</codeph> value to avoid the public and private zones overlapping.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Save the file to apply the changes.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Optional: Create a namespace for the issuer:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project my-issuer-namespace</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a secret to store your Google Cloud credentials by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create secret generic clouddns-dns01-solver-svc-acct --from-file=service_account.json=&lt;path/to/gcp_service_account.json&gt; -n my-issuer-namespace</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create an issuer:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file, for example, <codeph>issuer.yaml</codeph>, that defines the <codeph>Issuer</codeph> object:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: &lt;acme_dns01_clouddns_issuer&gt;
+  namespace: &lt;issuer_namespace&gt;
+spec:
+  acme:
+    preferredChain: ""
+    privateKeySecretRef:
+      name: &lt;secret_private_key&gt;
+    server: &lt;server&gt;
+    solvers:
+    - dns01:
+        cloudDNS:
+          project: &lt;project_id&gt;
+          serviceAccountSecretRef:
+            name: &lt;secret&gt;
+            key: &lt;service_account.json&gt;</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;acme_dns01_clouddns_issuer&gt;</codeph>
+                  </dt>
+                  <dd>Specifies a name for the issuer.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;issuer_namespace&gt;</codeph>
+                  </dt>
+                  <dd>Specifies your issuer namespace.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;secret_private_key&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the secret to store the ACME account private key in.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;server&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the URL to access the ACME server’s <codeph>directory</codeph> endpoint. This example uses the <i>Let’s Encrypt</i> staging environment.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;project_id&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the Google Cloud project that contains the Cloud DNS zone.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;secret&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the name of the secret you created.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>&lt;service_account.json&gt;</codeph>
+                  </dt>
+                  <dd>Specifies the key in the secret you created that stores your Google Cloud secret access key.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>Issuer</codeph> object by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f issuer.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

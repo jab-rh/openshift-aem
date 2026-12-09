@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-control-dns-records-public-hosted-zone-aws">
+  <title>Create DNS records on a public hosted zone for AWS by using Red Hat External DNS Operator</title>
+  <shortdesc>You can create DNS records on a public hosted zone for AWS by using the Red Hat External DNS Operator. You can use the same instructions to create DNS records on a hosted zone for AWS GovCloud.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Check the user profile by running the following command. The profile, such as <codeph>system:admin</codeph>, must have access to the <codeph>kube-system</codeph> namespace. If you do not have the credentials, you can fetch the credentials from the <codeph>kube-system</codeph> namespace to use the cloud provider client by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc whoami</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Fetch the values from the <codeph>aws-creds</codeph> secret that exists in the <codeph>kube-system</codeph> namespace.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ export AWS_ACCESS_KEY_ID=$(oc get secrets aws-creds -n kube-system  --template={{.data.aws_access_key_id}} | base64 -d)</codeblock>
+          <codeblock outputclass="language-terminal">$ export AWS_SECRET_ACCESS_KEY=$(oc get secrets aws-creds -n kube-system  --template={{.data.aws_secret_access_key}} | base64 -d)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the routes to check the domain:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get routes --all-namespaces | grep console</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">openshift-console          console             console-openshift-console.apps.testextdnsoperator.apacshift.support                       console             https   reencrypt/Redirect     None
+openshift-console          downloads           downloads-openshift-console.apps.testextdnsoperator.apacshift.support                     downloads           http    edge/Redirect          None</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the list of DNS zones and find the DNS zone that corresponds to the domain of the route that you previously queried:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws route53 list-hosted-zones | grep testextdnsoperator.apacshift.support</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">HOSTEDZONES	terraform	/hostedzone/Z02355203TNN1XXXX1J6O	testextdnsoperator.apacshift.support.	5</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>ExternalDNS</codeph> CR for the <codeph>route</codeph> source:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">$ cat &lt;&lt;EOF | oc create -f -
+apiVersion: externaldns.olm.openshift.io/v1beta1
+kind: ExternalDNS
+metadata:
+  name: sample-aws
+spec:
+  domains:
+  - filterType: Include
+    matchType: Exact
+    name: testextdnsoperator.apacshift.support
+  provider:
+    type: AWS
+  source:
+    type: OpenShiftRoute
+    openshiftRouteOptions:
+      routerName: default
+EOF</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>metadata.name</codeph>
+              </dt>
+              <dd>Specifies the name of the external DNS resource.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.domains</codeph>
+              </dt>
+              <dd>By default all hosted zones are selected as potential targets. You can include a hosted zone that you need.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>domains.matchType</codeph>
+              </dt>
+              <dd>Specifies that the matching of the domain from the target zone has to be exact. Exact as opposed to regular expression match.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>domains.name</codeph>
+              </dt>
+              <dd>Specifies the exact domain of the zone you want to update. The hostname of the routes must be subdomains of the specified domain.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>provider.type</codeph>
+              </dt>
+              <dd>Specifies the <codeph>AWS Route53</codeph> DNS provider.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>source</codeph>
+              </dt>
+              <dd>Specifies the options for the source of DNS records.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>source.type</codeph>
+              </dt>
+              <dd>Specifies the <codeph>OpenShiftRoute</codeph> resource as the source for the DNS records which gets created in the previously specified DNS provider.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>openshiftRouteOptions.routerName</codeph>
+              </dt>
+              <dd>If the source is <codeph>OpenShiftRoute</codeph>, then you can pass the OpenShift Ingress Controller name. External DNS Operator selects the canonical hostname of that router as the target while creating the CNAME record.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the records created for OpenShift Container Platform routes by using the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ aws route53 list-resource-record-sets --hosted-zone-id Z02355203TNN1XXXX1J6O --query "ResourceRecordSets[?Type == 'CNAME']" | grep console</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

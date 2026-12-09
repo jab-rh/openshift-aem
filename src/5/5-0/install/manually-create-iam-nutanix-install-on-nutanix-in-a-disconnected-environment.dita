@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="manually-create-iam-nutanix_install-on-nutanix-in-a-disconnected-environment">
+  <title>Configuring IAM for Nutanix</title>
+  <shortdesc>Installing the cluster requires that the Cloud Credential Operator (CCO) operate in manual mode. While the installation program configures the CCO for manual mode, you must specify the identity and access management secrets.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have configured the <codeph>ccoctl</codeph> binary.</li>
+        <li>You have an <codeph>install-config.yaml</codeph> file.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create a YAML file that contains the credentials data in the following format:
+</cmd>
+        <info>
+          <p>
+            <b>Credentials data format</b>
+          </p>
+          <codeblock outputclass="language-yaml">credentials:
+- type: basic_auth
+  data:
+    prismCentral:
+      username: &lt;username_for_prism_central&gt;
+      password: &lt;password_for_prism_central&gt;
+    prismElements:
+    - name: &lt;name_of_prism_element&gt;
+      username: &lt;username_for_prism_element&gt;
+      password: &lt;password_for_prism_element&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>type</codeph>
+              </dt>
+              <dd>Specifies the authentication type. Only basic authentication is supported.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>prismCentral</codeph>
+              </dt>
+              <dd>Specifies the Prism Central credentials.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>prismElements</codeph>
+              </dt>
+              <dd>Optional: Specifies the Prism Element credentials.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Set a <codeph>$RELEASE_IMAGE</codeph> variable with the release image from your installation file by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ RELEASE_IMAGE=$(./openshift-install version | awk '/release image/ {print $3}')</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Extract the list of <codeph>CredentialsRequest</codeph> custom resources (CRs) from the OpenShift Container Platform release image by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm release extract \
+  --from=$RELEASE_IMAGE \
+  --credentials-requests \
+  --included \
+  --install-config=&lt;path_to_directory_with_installation_configuration&gt;/install-config.yaml \
+  --to=&lt;path_to_directory_for_credentials_requests&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>--included</codeph>
+              </dt>
+              <dd>Includes only the manifests that your specific cluster configuration requires.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;path_to_directory_with_installation_configuration&gt;</codeph>
+              </dt>
+              <dd>Specifies the location of the <codeph>install-config.yaml</codeph> file.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;path_to_directory_for_credentials_requests&gt;</codeph>
+              </dt>
+              <dd>
+                <p>Specifies the path to the directory where you want to store the <codeph>CredentialsRequest</codeph> objects. If the specified directory does not exist, this command creates it.</p>
+                <p>
+                  <b>Sample <codeph>CredentialsRequest</codeph> object</b>
+                </p>
+                <codeblock outputclass="language-yaml">  apiVersion: cloudcredential.openshift.io/v1
+  kind: CredentialsRequest
+  metadata:
+    annotations:
+      include.release.openshift.io/self-managed-high-availability: "true"
+    labels:
+      controller-tools.k8s.io: "1.0"
+    name: openshift-machine-api-nutanix
+    namespace: openshift-cloud-credential-operator
+  spec:
+    providerSpec:
+      apiVersion: cloudcredential.openshift.io/v1
+      kind: NutanixProviderSpec
+    secretRef:
+      name: nutanix-credentials
+      namespace: openshift-machine-api</codeblock>
+              </dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Use the <codeph>ccoctl</codeph> tool to process all <codeph>CredentialsRequest</codeph> objects by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ccoctl nutanix create-shared-secrets \
+  --credentials-requests-dir=&lt;path_to_credentials_requests_directory&gt; \
+  --output-dir=&lt;ccoctl_output_dir&gt; \
+  --credentials-source-filepath=&lt;path_to_credentials_file&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;path_to_credentials_requests_directory&gt;</codeph>
+              </dt>
+              <dd>Specifies the path to the directory that contains the files for the component <codeph>CredentialsRequests</codeph> objects.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;ccoctl_output_dir&gt;</codeph>
+              </dt>
+              <dd>Optional: Specifies the directory in which you want the <codeph>ccoctl</codeph> utility to create objects. By default, the utility creates objects in the directory in which the commands are run.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;path_to_credentials_file&gt;</codeph>
+              </dt>
+              <dd>Optional: Specifies the directory that contains the credentials data YAML file. By default, <codeph>ccoctl</codeph> expects this file to be in <codeph>&lt;home_directory&gt;/.nutanix/credentials</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit the <codeph>install-config.yaml</codeph> configuration file so that the <codeph>credentialsMode</codeph> parameter is set to <codeph>Manual</codeph>.
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>install-config.yaml</codeph> configuration file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+baseDomain: cluster1.example.com
+credentialsMode: Manual
+...</codeblock>
+          <p>Add the <codeph>credentialsMode</codeph> line to set the parameter to <codeph>Manual</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the installation manifests by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openshift-install create manifests --dir &lt;installation_directory&gt;</codeblock>
+          <p>For <codeph>&lt;installation_directory&gt;</codeph>, specify the path to the directory that contains the <codeph>install-config.yaml</codeph> file for your cluster.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Copy the generated credential files to the target manifests directory by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cp &lt;ccoctl_output_dir&gt;/manifests/*credentials.yaml ./&lt;installation_directory&gt;/manifests</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Ensure that the appropriate secrets exist in the <codeph>manifests</codeph> directory.
+<codeblock outputclass="language-terminal">$ ls ./&lt;installation_directory&gt;/manifests</codeblock><p><b>Example output</b></p><codeblock outputclass="language-text">cluster-config.yaml
+cluster-dns-02-config.yml
+cluster-infrastructure-02-config.yml
+cluster-ingress-02-config.yml
+cluster-network-01-crd.yml
+cluster-network-02-config.yml
+cluster-proxy-01-config.yaml
+cluster-scheduler-02-config.yml
+cvo-overrides.yaml
+kube-cloud-config.yaml
+kube-system-configmap-root-ca.yaml
+machine-config-server-tls-secret.yaml
+openshift-config-secret-pull-secret.yaml
+openshift-cloud-controller-manager-nutanix-credentials-credentials.yaml
+openshift-machine-api-nutanix-credentials-credentials.yaml</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

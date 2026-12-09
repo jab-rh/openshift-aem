@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nodes-pods-autoscaling-policies">
+  <title>Scaling policies</title>
+  <shortdesc>To control how the OpenShift Container Platform horizontal pod autoscaler (HPA) scales pods you can define a <i>scaling policy</i> to restrict the rate at which scaling occurs and a <i>stabilization window</i> to restrict the fluctuation of replicas count when the metrics used for scaling keep fluctuating.</shortdesc>
+  <conbody>
+    <p>A scaling policy restricts the rate that HPAs scale pods up or down by setting a specific number or specific percentage to scale in a specified period of time. A stabilization window, which uses previously computed required states to control scaling if the metrics are fluctuating. You can create multiple policies for the same scaling direction, and determine the policy to use, based on the amount of change. You can also restrict the scaling by timed iterations. The HPA scales pods during an iteration, then performs scaling, as needed, in further iterations.</p>
+    <p>Use the <codeph>autoscaling/v2</codeph> API to add <i>scaling policies</i> to a horizontal pod autoscaler.</p>
+    <p>
+      <b>Sample HPA object with a scaling policy</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: hpa-resource-metrics-memory
+  namespace: default
+spec:
+  behavior:
+    scaleDown:
+      policies:
+      - type: Pods
+        value: 4
+        periodSeconds: 60
+      - type: Percent
+        value: 10
+        periodSeconds: 60
+      selectPolicy: Min
+      stabilizationWindowSeconds: 300
+    scaleUp:
+      policies:
+      - type: Pods
+        value: 5
+        periodSeconds: 70
+      - type: Percent
+        value: 12
+        periodSeconds: 80
+      selectPolicy: Max
+      stabilizationWindowSeconds: 0
+...</codeblock>
+    <p>where:</p>
+    <dl>
+      <dlentry>
+        <dt>
+          <codeph>spec.behavior.scaleDown</codeph>
+        </dt>
+        <dd>Specifies a policy for scaling down.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.behavior.scaleDown.policies</codeph>
+        </dt>
+        <dd>
+          <p>Specifies the parameters for the scaling policy. Set the following values:</p>
+          <ul>
+            <li><codeph>type</codeph>. Specifies whether the policy scales by a specific number of pods or a percentage of pods during each iteration. The default value is <codeph>pods</codeph>.</li>
+            <li><codeph>value</codeph>. Specifies the amount of scaling, either the number of pods or percentage of pods, during each iteration. The default value for scaling down by percentage is 100%. There is no default value for scaling down by number of pods.</li>
+            <li><codeph>periodSeconds</codeph>. Specifies the length of a scaling iteration. The default value is <codeph>15</codeph> seconds.</li>
+          </ul>
+        </dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.behavior.scaleDown.selectPolicy</codeph>
+        </dt>
+        <dd>Specifies the policy to use first, if multiple policies are defined. Specify <codeph>Max</codeph> to use the policy that allows the highest amount of change, <codeph>Min</codeph> to use the policy that allows the lowest amount of change, or <codeph>Disabled</codeph> to prevent the HPA from scaling in that policy direction. The default value is <codeph>Max</codeph>.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.behavior.scaleDown.stabilizationWindowSeconds</codeph>
+        </dt>
+        <dd>Specifies the time period the HPA reviews the required states. The default value is <codeph>0</codeph>.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.behavior.scaleUp</codeph>
+        </dt>
+        <dd>Specifies a policy for scaling up.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.behavior.scaleUp.policies</codeph>
+        </dt>
+        <dd>
+          <p>Specifies the parameters for the scaling policy. Set the following values:</p>
+          <ul>
+            <li><codeph>type</codeph>. Specifies whether the policy scales by a specific number of pods or a percentage of pods during each iteration.</li>
+            <li><codeph>value</codeph>. Specifies the amount of scaling, either the number of pods or percentage of pods, during each iteration.  The default value for scaling up by percentage is 100%. The default value for scaling up the number of pods is 4%.</li>
+            <li><codeph>periodSeconds</codeph>. Specifies the length of a scaling iteration.</li>
+          </ul>
+        </dd>
+      </dlentry>
+    </dl>
+    <p>
+      <b>Example policy for scaling down</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: hpa-resource-metrics-memory
+  namespace: default
+spec:
+...
+  minReplicas: 20
+...
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Pods
+        value: 4
+        periodSeconds: 30
+      - type: Percent
+        value: 10
+        periodSeconds: 60
+      selectPolicy: Max
+    scaleUp:
+      selectPolicy: Disabled</codeblock>
+    <p>In this example, when the number of pods is greater than 40, the percent-based policy is used for scaling down, as that policy results in a larger change, as required by the <codeph>selectPolicy</codeph>.</p>
+    <p>If there are 80 pod replicas, in the first iteration the HPA reduces the pods by 8, which is 10% of the 80 pods (based on the <codeph>type: Percent</codeph> and <codeph>value: 10</codeph> parameters), over one minute (<codeph>periodSeconds: 60</codeph>). For the next iteration, the number of pods is 72. The HPA calculates that 10% of the remaining pods is 7.2, which it rounds up to 8 and scales down 8 pods. On each subsequent iteration, the number of pods to be scaled is re-calculated based on the number of remaining pods. When the number of pods falls to less than 40, the pods-based policy is applied, because the pod-based number is greater than the percent-based number. The HPA reduces 4 pods at a time (<codeph>type: Pods</codeph> and <codeph>value: 4</codeph>), over 30 seconds (<codeph>periodSeconds: 30</codeph>), until there are 20 replicas remaining (<codeph>minReplicas</codeph>).</p>
+    <p>The <codeph>selectPolicy: Disabled</codeph> parameter prevents the HPA from scaling up the pods. You can manually scale up by adjusting the number of replicas in the replica set or deployment set, if needed.</p>
+    <p>If set, you can view the scaling policy by using the <codeph>oc edit</codeph> command:</p>
+    <codeblock outputclass="language-terminal">$ oc edit hpa hpa-resource-metrics-memory</codeblock>
+    <p>
+      <b>Example output</b>
+    </p>
+    <codeblock outputclass="language-terminal">apiVersion: autoscaling/v1
+kind: HorizontalPodAutoscaler
+metadata:
+  annotations:
+    autoscaling.alpha.kubernetes.io/behavior:\
+'{"ScaleUp":{"StabilizationWindowSeconds":0,"SelectPolicy":"Max","Policies":[{"Type":"Pods","Value":4,"PeriodSeconds":15},{"Type":"Percent","Value":100,"PeriodSeconds":15}]},\
+"ScaleDown":{"StabilizationWindowSeconds":300,"SelectPolicy":"Min","Policies":[{"Type":"Pods","Value":4,"PeriodSeconds":60},{"Type":"Percent","Value":10,"PeriodSeconds":60}]}}'
+...</codeblock>
+  </conbody>
+</concept>

@@ -1,0 +1,292 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nw-http-header-configuration">
+  <title>HTTP header configuration</title>
+  <shortdesc>You can configure HTTP request and response headers on the Ingress Controller or on individual routes.</shortdesc>
+  <conbody>
+    <p>
+      <ph product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">To customize request and response headers for your applications, configure the Ingress Controller or apply specific route annotations. Understanding the interaction between these configuration methods ensures you effectively manage global and route-specific header policies.</ph>
+      <ph product="microshift">To customize request and response headers, modify individual route configurations or apply route annotations. Understanding the interaction between these methods ensures you effectively manage header policies and resolve potential configuration conflicts.</ph>
+    </p>
+    <p>
+      <ph product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">You can also set certain headers by using route annotations. The various ways of configuring headers can present challenges when working together.</ph>
+      <ph product="microshift">The various ways of configuring headers can present challenges when working together.</ph>
+    </p>
+    <note product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp" type="note">
+      <p>
+        <ph product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">You can only set or delete headers within an <codeph>IngressController</codeph> or <codeph>Route</codeph> CR, you cannot append them. If an HTTP header is set with a value, that value must be complete and not require appending in the future. In situations where it makes sense to append a header, such as the X-Forwarded-For header, use the <codeph>spec.httpHeaders.forwardedHeaderPolicy</codeph> field, instead of <codeph>spec.httpHeaders.actions</codeph>.</ph>
+      </p>
+    </note>
+    <note product="microshift" type="note">
+      <p>
+        <ph product="microshift">You can only set or delete headers within a <codeph>Route</codeph> CR. You cannot append headers. If an HTTP header is set with a value, that value must be complete and not require appending in the future. In situations where it makes sense to append a header, such as the X-Forwarded-For header, use the <codeph>spec.httpHeaders.forwardedHeaderPolicy</codeph> field, instead of <codeph>spec.httpHeaders.actions</codeph>.</ph>
+      </p>
+    </note>
+    <dl product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">
+      <dlentry product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">
+        <dt>
+          <ph product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">Order of precedence</ph>
+        </dt>
+        <dd>
+          <p>
+            <ph product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">When the same HTTP header is modified both in the Ingress Controller and in a route, HAProxy prioritizes the actions in certain ways depending on whether it is a request or response header.</ph>
+          </p>
+          <ul>
+            <li product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">
+              <ph product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">For HTTP response headers, actions specified in the Ingress Controller are executed after the actions specified in a route. This means that the actions specified in the Ingress Controller take precedence.</ph>
+            </li>
+            <li product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">
+              <ph product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">For HTTP request headers, actions specified in a route are executed after the actions specified in the Ingress Controller. This means that the actions specified in the route take precedence.</ph>
+            </li>
+          </ul>
+        </dd>
+      </dlentry>
+    </dl>
+    <p product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">
+      <ph product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">For example, a cluster administrator sets the X-Frame-Options response header with the value <codeph>DENY</codeph> in the Ingress Controller using the following configuration:</ph>
+    </p>
+    <p product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">
+      <b>Example <codeph>IngressController</codeph> spec</b>
+    </p>
+    <codeblock outputclass="language-yaml" product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">apiVersion: operator.openshift.io/v1
+kind: IngressController
+# ...
+spec:
+  httpHeaders:
+    actions:
+      response:
+      - name: X-Frame-Options
+        action:
+          type: Set
+          set:
+            value: DENY</codeblock>
+    <p product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">
+      <ph product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">A route owner sets the same response header that the cluster administrator set in the Ingress Controller, but with the value <codeph>SAMEORIGIN</codeph> using the following configuration:</ph>
+    </p>
+    <p>
+      <b>Example <codeph>Route</codeph> spec</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: route.openshift.io/v1
+kind: Route
+# ...
+spec:
+  httpHeaders:
+    actions:
+      response:
+      - name: X-Frame-Options
+        action:
+          type: Set
+          set:
+            value: SAMEORIGIN</codeblock>
+    <p product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">
+      <ph product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">When both the <codeph>IngressController</codeph> spec and <codeph>Route</codeph> spec are configuring the X-Frame-Options response header, then the value set for this header at the global level in the Ingress Controller takes precedence, even if a specific route allows frames. For a request header, the <codeph>Route</codeph> spec value overrides the <codeph>IngressController</codeph> spec value.</ph>
+    </p>
+    <p product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">
+      <ph product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">This prioritization occurs because the <codeph>haproxy.config</codeph> file uses the following logic, where the Ingress Controller is considered the front end and individual routes are considered the back end. The header value <codeph>DENY</codeph> applied to the front end configurations overrides the same header with the value <codeph>SAMEORIGIN</codeph> that is set in the back end:</ph>
+    </p>
+    <codeblock outputclass="language-text" product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">frontend public
+  http-response set-header X-Frame-Options 'DENY'
+
+frontend fe_sni
+  http-response set-header X-Frame-Options 'DENY'
+
+frontend fe_no_sni
+  http-response set-header X-Frame-Options 'DENY'
+
+backend be_secure:openshift-monitoring:alertmanager-main
+  http-response set-header X-Frame-Options 'SAMEORIGIN'</codeblock>
+    <p product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">
+      <ph product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">Additionally, any actions defined in either the Ingress Controller or a route override values set using route annotations.</ph>
+    </p>
+    <p product="microshift">
+      <ph product="microshift">Any actions defined in a route override values set using route annotations.</ph>
+    </p>
+    <dl>
+      <dlentry>
+        <dt>Special case headers</dt>
+        <dd>The following headers are either prevented entirely from being set or deleted, or allowed under specific circumstances:</dd>
+      </dlentry>
+    </dl>
+    <table product="openshift-dedicated openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp">
+      <title>Special case header configuration options</title>
+      <tgroup cols="5">
+        <colspec colname="col_1" colwidth="20*"/>
+        <colspec colname="col_2" colwidth="20*"/>
+        <colspec colname="col_3" colwidth="20*"/>
+        <colspec colname="col_4" colwidth="20*"/>
+        <colspec colname="col_5" colwidth="20*"/>
+        <thead>
+          <row>
+            <entry>Header name</entry>
+            <entry>Configurable using <codeph>IngressController</codeph> spec</entry>
+            <entry>Configurable using <codeph>Route</codeph> spec</entry>
+            <entry>Reason for disallowment</entry>
+            <entry>Configurable using another method</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>
+              <p>
+                <codeph>proxy</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>No</p>
+            </entry>
+            <entry>
+              <p>No</p>
+            </entry>
+            <entry>
+              <p>The <codeph>proxy</codeph> HTTP request header can be used to exploit vulnerable CGI applications by injecting the header value into the <codeph>HTTP_PROXY</codeph> environment variable. The <codeph>proxy</codeph> HTTP request header is also non-standard and prone to error during configuration.</p>
+            </entry>
+            <entry>
+              <p>No</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>host</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>No</p>
+            </entry>
+            <entry>
+              <p>Yes</p>
+            </entry>
+            <entry>
+              <p>When the <codeph>host</codeph> HTTP request header is set using the <codeph>IngressController</codeph> CR, HAProxy can fail when looking up the correct route.</p>
+            </entry>
+            <entry>
+              <p>No</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>strict-transport-security</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>No</p>
+            </entry>
+            <entry>
+              <p>No</p>
+            </entry>
+            <entry>
+              <p>The <codeph>strict-transport-security</codeph> HTTP response header is already handled using route annotations and does not need a separate implementation.</p>
+            </entry>
+            <entry>
+              <p>Yes: the <codeph>haproxy.router.openshift.io/hsts_header</codeph> route annotation</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p><codeph>cookie</codeph> and <codeph>set-cookie</codeph></p>
+            </entry>
+            <entry>
+              <p>No</p>
+            </entry>
+            <entry>
+              <p>No</p>
+            </entry>
+            <entry>
+              <p>The cookies that HAProxy sets are used for session tracking to map client connections to particular back-end servers. Allowing these headers to be set could interfere with HAProxy’s session affinity and restrict HAProxy’s ownership of a cookie.</p>
+            </entry>
+            <entry>
+              <p>Yes:</p>
+              <ul>
+                <li>the <codeph>haproxy.router.openshift.io/disable_cookie</codeph> route annotation</li>
+                <li>the <codeph>haproxy.router.openshift.io/cookie_name</codeph> route annotation</li>
+              </ul>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+    <table product="microshift">
+      <tgroup cols="4">
+        <colspec colname="col_1" colwidth="25*"/>
+        <colspec colname="col_2" colwidth="25*"/>
+        <colspec colname="col_3" colwidth="25*"/>
+        <colspec colname="col_4" colwidth="25*"/>
+        <thead>
+          <row>
+            <entry>Header name</entry>
+            <entry>Configurable using <codeph>Route</codeph> spec</entry>
+            <entry>Reason for disallowment</entry>
+            <entry>Configurable using another method</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>
+              <p>
+                <codeph>proxy</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>No</p>
+            </entry>
+            <entry>
+              <p>The <codeph>proxy</codeph> HTTP request header can be used to exploit vulnerable CGI applications by injecting the header value into the <codeph>HTTP_PROXY</codeph> environment variable. The <codeph>proxy</codeph> HTTP request header is also non-standard and prone to error during configuration.</p>
+            </entry>
+            <entry>
+              <p>No</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>host</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Yes</p>
+            </entry>
+            <entry>
+              <p>When the <codeph>host</codeph> HTTP request header is set using the <codeph>IngressController</codeph> CR, HAProxy can fail when looking up the correct route.</p>
+            </entry>
+            <entry>
+              <p>No</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>strict-transport-security</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>No</p>
+            </entry>
+            <entry>
+              <p>The <codeph>strict-transport-security</codeph> HTTP response header is already handled using route annotations and does not need a separate implementation.</p>
+            </entry>
+            <entry>
+              <p>Yes: the <codeph>haproxy.router.openshift.io/hsts_header</codeph> route annotation</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p><codeph>cookie</codeph> and <codeph>set-cookie</codeph></p>
+            </entry>
+            <entry>
+              <p>No</p>
+            </entry>
+            <entry>
+              <p>The cookies that HAProxy sets are used for session tracking to map client connections to particular back-end servers. Allowing these headers to be set could interfere with HAProxy’s session affinity and restrict HAProxy’s ownership of a cookie.</p>
+            </entry>
+            <entry>
+              <p>Yes:</p>
+              <p>* the <codeph>haproxy.router.openshift.io/disable_cookie</codeph> route annotation
+* the <codeph>haproxy.router.openshift.io/cookie_name</codeph> route annotation</p>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+  </conbody>
+</concept>

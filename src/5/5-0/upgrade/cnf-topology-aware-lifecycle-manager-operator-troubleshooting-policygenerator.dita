@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cnf-topology-aware-lifecycle-manager-operator-troubleshooting">
+  <title>Troubleshooting missed Operator updates with PolicyGenerator CRs</title>
+  <shortdesc>In some scenarios, Topology Aware Lifecycle Manager (TALM) might miss Operator updates due to an out-of-date policy compliance state.</shortdesc>
+  <taskbody>
+    <context>
+      <p>After a catalog source update, it takes time for the Operator Lifecycle Manager (OLM) to update the subscription status. The status of the subscription policy might continue to show as compliant while TALM decides whether remediation is needed. As a result, the Operator specified in the subscription policy does not get upgraded.</p>
+      <p>To avoid this scenario, add another catalog source configuration to the <codeph>PolicyGenerator</codeph> and specify this configuration in the subscription for any Operators that require an update.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Add a catalog source configuration in the <codeph>PolicyGenerator</codeph> resource:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">manifests:
+- path: source-crs/DefaultCatsrc.yaml
+  patches:
+    - metadata:
+        name: redhat-operators-disconnected
+      spec:
+        displayName: Red Hat Operators Catalog
+        image: registry.example.com:5000/olm/redhat-operators-disconnected:v5.0
+        updateStrategy:
+            registryPoll:
+                interval: 1h
+      status:
+        connectionState:
+            lastObservedState: READY
+- path: source-crs/DefaultCatsrc.yaml
+  patches:
+    - metadata:
+        name: redhat-operators-disconnected-v2
+      spec:
+        displayName: Red Hat Operators Catalog v2
+        image: registry.example.com:5000/olm/redhat-operators-disconnected:&lt;version&gt;
+        updateStrategy:
+            registryPoll:
+                interval: 1h
+      status:
+        connectionState:
+            lastObservedState: READY</codeblock>
+          <ul>
+            <li><codeph>name</codeph> - Update the name for the new configuration.</li>
+            <li><codeph>displayName</codeph> - Update the display name for the new configuration.</li>
+            <li><codeph>image</codeph> - Update the index image URL. This <codeph>policies.manifests.patches.spec.image</codeph> field overrides any configuration in the <codeph>DefaultCatsrc.yaml</codeph> file.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the <codeph>Subscription</codeph> resource to point to the new configuration for Operators that require an update:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: operator-subscription
+  namespace: operator-namspace
+# ...
+spec:
+  source: redhat-operators-disconnected-v2
+# ...</codeblock>
+          <div>
+            <ul>
+              <li><codeph>redhat-operators-disconnected-v2</codeph> specifies the name of the additional catalog source configuration that you defined in the <codeph>PolicyGenerator</codeph> resource.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

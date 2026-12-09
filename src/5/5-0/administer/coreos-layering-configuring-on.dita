@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="coreos-layering-configuring-on">
+  <title>About on-cluster image mode</title>
+  <shortdesc>You can use the image mode for OpenShift on-cluster build process to apply a custom layered image to your nodes by creating a <codeph>MachineOSConfig</codeph> custom resource (CR).</shortdesc>
+  <conbody>
+    <p>When you create the object, the Machine Config Operator (MCO) creates a <codeph>MachineOSBuild</codeph> object and a builder pod. The process also creates transient objects, such as config maps, which are cleaned up after the build is complete. The <codeph>MachineOSBuild</codeph> object and the associated <codeph>builder-*</codeph> pod use the same naming scheme, <codeph>&lt;MachineOSConfig_CR_name&gt;-&lt;hash&gt;</codeph>, for example:</p>
+    <p>
+      <b>Example <codeph>MachineOSBuild</codeph> object</b>
+    </p>
+    <codeblock outputclass="language-terminal">NAME                                             PREPARED   BUILDING   SUCCEEDED   INTERRUPTED   FAILED
+layered-image-c8765e26ebc87e1e17a7d6e0a78e8bae   False      False      True        False         False</codeblock>
+    <p>
+      <b>Example builder pod</b>
+    </p>
+    <codeblock outputclass="language-terminal">NAME                                                      READY   STATUS      RESTARTS        AGE
+build-layered-image-c8765e26ebc87e1e17a7d6e0a78e8bae      2/2     Running     0               11m</codeblock>
+    <p>You should not need to interact with these new objects or the <codeph>machine-os-builder</codeph> pod. However, you can use all of these resources for troubleshooting, if necessary.</p>
+    <p>When the build is complete, the MCO pushes the new custom layered image to your repository and rolls the image out to the nodes in the associated machine config pool. If that pool is paused, the MCO pushes the image to your repository, but does not update the nodes until you unpause the pool, allowing you to confirm that the build succeeds before any node uses the image. You can see the digested image pull spec for the new custom layered image in the <codeph>MachineOSConfig</codeph> object. This is now the active image pull spec for this <codeph>MachineOSConfig</codeph>.</p>
+    <p>
+      <b>Example digested image pull spec</b>
+    </p>
+    <codeblock outputclass="language-terminal">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineOSConfig
+metadata:
+  annotations:
+    machineconfiguration.openshift.io/current-machine-os-build: layered-9a8f89455246fa0c42ecee6ff1fa1a45
+  labels:
+    machineconfiguration.openshift.io/createdByOnClusterBuildsHelper: ""
+  name: layered-image
+# ...
+status:
+  currentImagePullSpec: image-registry.openshift-image-registry.svc:5000/openshift-machine-config-operator/os-image@sha256:3c8fc667adcb432ce0c83581f16086afec08a961dd28fed69bb6bad6db0a0754</codeblock>
+    <note type="tip">
+      <p>You can test a <codeph>MachineOSBuild</codeph> object to make sure it builds correctly without rolling out the custom layered image to active nodes by using a custom machine config pool that contains non-production nodes. Alternatively, you can use a custom machine config pool that has no nodes. The <codeph>MachineOSBuild</codeph> object builds even if there are no nodes for the MCO to deploy the custom layered image onto.</p>
+    </note>
+    <p>You can apply a custom layered image to any machine config pool in your cluster, including the control plane, worker, or custom pools.</p>
+    <note type="note">
+      <p>For single-node OpenShift clusters, you can apply a custom layered image to the control plane node only.</p>
+    </note>
+    <dl>
+      <dlentry>
+        <dt>About pausing the machine config pool before the build</dt>
+        <dd>
+          <p>Making certain changes to a <codeph>MachineOSConfig</codeph> object triggers an automatic rebuild of the associated custom layered image. You can mitigate the effects of the rebuild by pausing the machine config pool where the custom layered image is applied before you make the change, as described in "Pausing the machine config pools". While the pool is paused, the Machine Config Operator (MCO) builds the image and pushes it to your repository. The MCO does not roll the new image out to the nodes until you unpause the pool.</p>
+          <p>For example, if you want to remove and replace a <codeph>MachineOSConfig</codeph> object, pause the machine config pool before you make the change. Pausing the pool prevents the MCO from reverting the associated nodes to the base image, which reduces the number of reboots.</p>
+          <p>Also, when the pool is paused, you can confirm that the build succeeds before any node uses the image.</p>
+          <p>While the pool is paused, the <codeph>Updating</codeph> condition reports the build progress. When the build succeeds, the condition message includes <codeph>OS image build completed successfully</codeph>. Unpause the pool only after that message is reported.</p>
+          <p>When a machine config pool is paused and is not building an image, the <codeph>oc get machineconfigpools</codeph> command reports a status similar to the following for the affected machine config pool:</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME      CONFIG                                              UPDATED   UPDATING   DEGRADED   MACHINECOUNT   READYMACHINECOUNT   UPDATEDMACHINECOUNT   DEGRADEDMACHINECOUNT   AGE
+master    rendered-master-a0b404d061a6183cc36d302363422aba    True      False      False      3              3                   3                     0                      4h14m
+worker    rendered-worker-221507009cbcdec0eec8ab3ccd789d18    False     False      False      2              2                   2                     0                      4h14m</codeblock>
+          <p>In this example, the <codeph>worker</codeph> machine config pool is paused and is not updating nodes. <codeph>UPDATING</codeph> and <codeph>DEGRADED</codeph> are <codeph>False</codeph>, and <codeph>READYMACHINECOUNT</codeph> matches <codeph>MACHINECOUNT</codeph>. <codeph>UPDATED</codeph> is <codeph>False</codeph> when a new machine config is pending and has not rolled out. When an operating system image build is in progress on a paused pool, <codeph>UPDATING</codeph> is <codeph>True</codeph>.</p>
+          <p>The status of the paused machine config pool includes one of the following conditions:</p>
+          <div>
+            <ul>
+              <li><codeph>Pool is paused; waiting for a new OS image build to start (mosc: &lt;mcp_name&gt;)</codeph> when the build has not started. The <codeph>status</codeph> value is <codeph>True</codeph>.</li>
+              <li><codeph>Pool is paused; OS image build in progress (mosb: &lt;machineosbuild_name&gt;)</codeph> while the build is running. The <codeph>status</codeph> value is <codeph>True</codeph>.</li>
+              <li><codeph>Pool is paused; OS image build completed successfully (mosb: &lt;machineosbuild_name&gt;)</codeph> when the image is built and pushed. The <codeph>status</codeph> value is <codeph>False</codeph>.</li>
+              <li><codeph>Pool is paused; OS image build failed (mosb: &lt;machineosbuild_name&gt;)</codeph> if the build fails. The <codeph>status</codeph> value is <codeph>False</codeph>.</li>
+              <li><codeph>Pool is paused; OS image build was interrupted (mosb: &lt;machineosbuild_name&gt;)</codeph> if the build is interrupted. The <codeph>status</codeph> value is <codeph>False</codeph>.</li>
+            </ul>
+          </div>
+          <p>When you get the <codeph>OS image build completed successfully</codeph> message, you can unpause the MCP to roll the new custom layered image out to the nodes.</p>
+          <note type="important">
+            <p>If the message reports that the build failed or was interrupted, do not unpause the pool. The pool also reports a build failure through the <codeph>ImageBuildDegraded</codeph> condition, as described in "About build failures". Use the build pod logs to troubleshoot the failure.</p>
+          </note>
+        </dd>
+      </dlentry>
+      <dlentry>
+        <dt>About build failures</dt>
+        <dd>
+          <p>In the case of a build failure, for example due to network issues or an invalid secret, the MCO retries the build three additional times before the job fails. The MCO creates a different build pod for each build attempt. Note that the MCO automatically removes these build pods after a short period of time. Also, the affected machine config pool reports a build failure through the <codeph>ImageBuildDegraded</codeph> status condition. You can use the build pod logs to troubleshoot any build failures.</p>
+          <p>
+            <b>Example failed <codeph>MachineOSBuild</codeph> object</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                             PREPARED   BUILDING   SUCCEEDED   INTERRUPTED   FAILED   AGE
+layered-image-c8765e26ebc87e1e17a7d6e0a78e8bae   False      False      False        False        True     12m</codeblock>
+        </dd>
+      </dlentry>
+      <dlentry>
+        <dt>About rebuilding custom layered images</dt>
+        <dd>You can manually rebuild your custom layered image by either modifying your <codeph>MachineOSConfig</codeph> object or applying an annotation to the <codeph>MachineOSConfig</codeph> object. For more information, see "Rebuilding an on-cluster custom layered image".</dd>
+      </dlentry>
+      <dlentry>
+        <dt>About removing custom layered images</dt>
+        <dd>If you used a custom machine config pool to apply an on-cluster layered image to a node, you can remove the custom layered image from the node and revert to the base image. For more information, see "Reverting an on-cluster layered node".</dd>
+      </dlentry>
+      <dlentry>
+        <dt>About modifying custom layered images</dt>
+        <dd>You can modify an on-custom layered image as needed, to install additional packages, remove existing packages, change repositories, update secrets, or other similar changes, by editing the MachineOSConfig object. For more information, see "Modifying a custom layered image".</dd>
+      </dlentry>
+    </dl>
+    <section id="coreos-layering-configuring-on-limitations">
+      <title>On-cluster image mode known limitations</title>
+      <p>Note the following limitations when working with the on-cluster layering feature:</p>
+      <ul>
+        <li>On-cluster image mode is not supported on multi-architecture compute machines.</li>
+        <li>Using multiple <codeph>MachineOSConfig</codeph> objects on the same machine config pool is not supported. You need a separate <codeph>MachineOSConfig</codeph> CR for each machine config pool where you want to use a distinct custom layered image.</li>
+        <li>If you scale up a machine set that uses a custom layered image, the nodes reboot two times. The first, when the node is initially created with the base image and a second time when the custom layered image is applied.</li>
+        <li>Node disruption policies are not supported on nodes with a custom layered image. However, the following machine configuration changes do not cause a new image build or the reboot of a node with an on-cluster custom layered image:
+<ul><li>Modifying the configuration files in the <codeph>/var</codeph> or <codeph>/etc</codeph> directory</li><li>Adding or modifying a systemd service</li><li>Changing SSH keys</li><li>Removing mirroring rules from <codeph>ICSP</codeph>, <codeph>ITMS</codeph>, and <codeph>IDMS</codeph> objects</li><li>Changing the trusted CA, by updating the <codeph>user-ca-bundle</codeph> configmap in the <codeph>openshift-config</codeph> namespace</li></ul></li>
+        <li>The following machine configuration changes do cause a new image build and a node reboot:
+<ul><li>Changing the kernel arguments</li><li>Changing the <codeph>OSImageURL</codeph> parameter</li><li>Adding or removing extensions</li></ul></li>
+        <li>The images used in creating custom layered images take up space in your push registry. Always be aware of the free space in your registry and prune the images as needed. You can automatically remove an on-cluster custom layered image from the repository by deleting the <codeph>MachineOSBuild</codeph> object that created the image. Note that the credentials provided by the registry push secret must also grant permission to delete an image from the registry. For more information, see "Removing an on-cluster custom layered image".</li>
+      </ul>
+    </section>
+  </conbody>
+</concept>

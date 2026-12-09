@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cco-determine-mode-cli">
+  <title>Determine the Cloud Credential Operator mode by using the CLI</title>
+  <shortdesc>You can determine what mode the Cloud Credential Operator (CCO) is configured to use by using the CLI.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to an OpenShift Container Platform account with cluster administrator permissions.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Before you perform upgrades or troubleshoot, ensure you understand your cluster’s credential management configuration.</p>
+      <note type="note">
+        <p>Only Amazon Web Services (AWS), global Microsoft Azure, and Google Cloud clusters support multiple CCO modes.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Log in to <codeph>oc</codeph> on the cluster as a user with the <codeph>cluster-admin</codeph> role.</cmd>
+      </step>
+      <step>
+        <cmd>To determine the mode that the CCO is configured to use, enter the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get cloudcredentials cluster \
+  -o=jsonpath={.spec.credentialsMode}</codeblock>
+          <p>The following output values are possible, though not all are supported on all platforms:</p>
+          <div>
+            <ul>
+              <li><codeph>''</codeph>: The CCO is operating in the default mode. In this configuration, the CCO operates in mint or passthrough mode, depending on the credentials provided during installation.</li>
+              <li><codeph>Mint</codeph>: The CCO is operating in mint mode.</li>
+              <li><codeph>Passthrough</codeph>: The CCO is operating in passthrough mode.</li>
+              <li><codeph>Manual</codeph>: The CCO is operating in manual mode.</li>
+            </ul>
+          </div>
+          <note type="important">
+            <p>To determine the specific configuration of an AWS, Google Cloud, or global Microsoft Azure cluster that has a <codeph>spec.credentialsMode</codeph> of <codeph>''</codeph>, <codeph>Mint</codeph>, or <codeph>Manual</codeph>, you must investigate further.</p>
+            <p>AWS and Google Cloud clusters support using mint mode with the root secret deleted.
+If the cluster is specifically configured to use mint mode or uses mint mode by default, you must determine if the root secret is present on the cluster before updating.</p>
+            <p>An AWS, Google Cloud, or global Microsoft Azure cluster that uses manual mode might be configured to create and manage cloud credentials from outside of the cluster with AWS STS, Google Cloud Workload Identity, or Microsoft Entra Workload ID. You can determine whether your cluster uses this strategy by examining the cluster <codeph>Authentication</codeph> object.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>AWS or Google Cloud clusters that use mint mode only: To determine whether the cluster is operating without the root secret, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get secret &lt;secret_name&gt; \
+  -n=kube-system</codeblock>
+          <p>where <codeph>&lt;secret_name&gt;</codeph> is <codeph>aws-creds</codeph> for AWS or <codeph>gcp-credentials</codeph> for Google Cloud.</p>
+          <p>If the root secret is present, the output of this command returns information about the secret. An error indicates that the root secret is not present on the cluster.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>AWS, Google Cloud, or global Microsoft Azure clusters that use manual mode only: To determine whether the cluster is configured to create and manage cloud credentials from outside of the cluster, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get authentication cluster \
+  -o jsonpath \
+  --template='{ .spec.serviceAccountIssuer }'</codeblock>
+          <p>This command displays the value of the <codeph>.spec.serviceAccountIssuer</codeph> parameter in the cluster <codeph>Authentication</codeph> object.</p>
+          <div>
+            <ul>
+              <li>An output of a URL that is associated with your cloud provider indicates that the CCO is using manual mode with short-term credentials for components. These clusters are configured using the <codeph>ccoctl</codeph> utility to create and manage cloud credentials from outside of the cluster.</li>
+              <li>An empty output indicates that the cluster is using the CCO in manual mode but was not configured using the <codeph>ccoctl</codeph> utility.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

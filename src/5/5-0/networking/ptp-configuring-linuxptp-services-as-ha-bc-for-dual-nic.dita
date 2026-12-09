@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ptp-configuring-linuxptp-services-as-ha-bc-for-dual-nic">
+  <title>Configuring linuxptp as a highly available system clock for dual-NIC Intel E810 PTP boundary clocks</title>
+  <shortdesc>You can configure the <codeph>linuxptp</codeph> services <codeph>ptp4l</codeph> and <codeph>phc2sys</codeph> as a highly available (HA) system clock for dual PTP boundary clocks (T-BC).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Install the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>Log in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>Install the PTP Operator.</li>
+        <li>Configure a cluster node with Intel E810 Salem channel dual-NIC.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The highly available system clock uses multiple time sources from dual-NIC Intel E810 Salem channel hardware configured as two boundary clocks.
+Two boundary clocks instances participate in the HA setup, each with its own configuration profile.
+You connect each NIC to the same upstream leader clock with separate <codeph>ptp4l</codeph> instances for each NIC feeding the downstream clocks.</p>
+      <p>Create two <codeph>PtpConfig</codeph> custom resource (CR) objects that configure the NICs as T-BC and a third <codeph>PtpConfig</codeph> CR that configures high availability between the two NICs.</p>
+      <note type="important">
+        <p>You set <codeph>phc2SysOpts</codeph> options once in the <codeph>PtpConfig</codeph> CR that configures HA.
+Set the <codeph>phc2sysOpts</codeph> field to an empty string in the <codeph>PtpConfig</codeph> CRs that configure the two NICs.
+This prevents individual <codeph>phc2sys</codeph> processes from being set up for the two profiles.</p>
+      </note>
+      <p>The third <codeph>PtpConfig</codeph> CR configures a highly available system clock service.
+The CR sets the <codeph>ptp4lOpts</codeph> field to an empty string to prevent the <codeph>ptp4l</codeph> process from running.
+The CR adds profiles for the <codeph>ptp4l</codeph> configurations under the <codeph>spec.profile.ptpSettings.haProfiles</codeph> key and passes the kernel socket path of those profiles to the <codeph>phc2sys</codeph> service.
+When a <codeph>ptp4l</codeph> failure occurs, the <codeph>phc2sys</codeph> service switches to the backup <codeph>ptp4l</codeph> configuration.
+When the primary profile becomes active again, the <codeph>phc2sys</codeph> service reverts to the original state.</p>
+      <note type="important">
+        <p>Ensure that you set <codeph>spec.recommend.priority</codeph> to the same value for all three <codeph>PtpConfig</codeph> CRs that you use to configure HA.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create two separate <codeph>PtpConfig</codeph> CRs, one for each NIC, using the CRs in "Configuring linuxptp services as boundary clocks for dual-NIC hardware" as a reference for each CR.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create the <codeph>ha-ptp-config-nic1.yaml</codeph> file, specifying an empty string for the <codeph>phc2sysOpts</codeph> field.
+For example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: ptp.openshift.io/v1
+kind: PtpConfig
+metadata:
+  name: ha-ptp-config-nic1
+  namespace: openshift-ptp
+spec:
+  profile:
+  - name: "ha-ptp-config-profile1"
+    ptp4lOpts: "-2 --summary_interval -4"
+    ptp4lConf: |
+      [ens5f1]
+      masterOnly 1
+      [ens5f0]
+      masterOnly 0
+    #...
+    phc2sysOpts: ""</codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>ptp4lConf</codeph>
+                    </dt>
+                    <dd>Specifies the required interfaces to start <codeph>ptp4l</codeph> as a boundary clock. For example, <codeph>ens5f0</codeph> synchronizes from a grandmaster clock and <codeph>ens5f1</codeph> synchronizes connected devices.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>phc2sysOpts: ""</codeph>
+                    </dt>
+                    <dd>Sets <codeph>phc2sysOpts</codeph> with an empty string.
+These values are populated from the <codeph>spec.profile.ptpSettings.haProfiles</codeph> field of the <codeph>PtpConfig</codeph> CR that configures high availability.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>PtpConfig</codeph> CR for NIC 1 by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f ha-ptp-config-nic1.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>ha-ptp-config-nic2.yaml</codeph> file, specifying an empty string for the <codeph>phc2sysOpts</codeph> field.
+For example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: ptp.openshift.io/v1
+kind: PtpConfig
+metadata:
+  name: ha-ptp-config-nic2
+  namespace: openshift-ptp
+spec:
+  profile:
+  - name: "ha-ptp-config-profile2"
+    ptp4lOpts: "-2 --summary_interval -4"
+    ptp4lConf: |
+      [ens7f1]
+      masterOnly 1
+      [ens7f0]
+      masterOnly 0
+    #...
+    phc2sysOpts: ""</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the <codeph>PtpConfig</codeph> CR for NIC 2 by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f ha-ptp-config-nic2.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Create the <codeph>PtpConfig</codeph> CR that configures the HA system clock.
+For example:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create the <codeph>ptp-config-for-ha.yaml</codeph> file.
+Set <codeph>haProfiles</codeph> to match the <codeph>metadata.name</codeph> fields that are set in the <codeph>PtpConfig</codeph> CRs that configure the two NICs.
+For example: <codeph>haProfiles: ha-ptp-config-nic1,ha-ptp-config-nic2</codeph></cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: ptp.openshift.io/v1
+kind: PtpConfig
+metadata:
+  name: boundary-ha
+  namespace: openshift-ptp
+  annotations: {}
+spec:
+  profile:
+    - name: "boundary-ha"
+      ptp4lOpts: ""
+      phc2sysOpts: "-a -r -n 24"
+      ptpSchedulingPolicy: SCHED_FIFO
+      ptpSchedulingPriority: 10
+      ptpSettings:
+        logReduce: "true"
+        haProfiles: "$profile1,$profile2"
+  recommend:
+    - profile: "boundary-ha"
+      priority: 4
+      match:
+        - nodeLabel: "node-role.kubernetes.io/$mcp"</codeblock>
+              <p>Set the <codeph>ptp4lOpts</codeph> field to an empty string.
+If it is not empty, the <codeph>p4ptl</codeph> process starts with a critical error.</p>
+              <note type="important">
+                <p>Do not apply the high availability <codeph>PtpConfig</codeph> CR before the <codeph>PtpConfig</codeph> CRs that configure the individual NICs.</p>
+              </note>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Apply the HA <codeph>PtpConfig</codeph> CR by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f ptp-config-for-ha.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the PTP Operator has applied the <codeph>PtpConfig</codeph> CRs correctly.
+Perform the following steps:
+<ol><li>Get the list of pods in the <codeph>openshift-ptp</codeph> namespace by running the following command:
+<codeblock outputclass="language-terminal">$ oc get pods -n openshift-ptp -o wide</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                            READY   STATUS    RESTARTS   AGE   IP               NODE
+linuxptp-daemon-4xkrb           1/1     Running   0          43m   10.1.196.24      compute-0.example.com
+ptp-operator-657bbq64c8-2f8sj   1/1     Running   0          43m   10.129.0.61      control-plane-1.example.com</codeblock><note type="note"><p>There should be only one <codeph>linuxptp-daemon</codeph> pod.</p></note></li><li>Check that the profile is correct by running the following command.
+Examine the logs of the <codeph>linuxptp</codeph> daemon that corresponds to the node you specified in the <codeph>PtpConfig</codeph> profile.
+<codeblock outputclass="language-terminal">$ oc logs linuxptp-daemon-4xkrb -n openshift-ptp -c linuxptp-daemon-container</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">I1115 09:41:17.117596 4143292 daemon.go:107] in applyNodePTPProfile
+I1115 09:41:17.117604 4143292 daemon.go:109] updating NodePTPProfile to:
+I1115 09:41:17.117607 4143292 daemon.go:110] ------------------------------------
+I1115 09:41:17.117612 4143292 daemon.go:102] Profile Name: ha-ptp-config-profile1
+I1115 09:41:17.117616 4143292 daemon.go:102] Interface:
+I1115 09:41:17.117620 4143292 daemon.go:102] Ptp4lOpts: -2
+I1115 09:41:17.117623 4143292 daemon.go:102] Phc2sysOpts: -a -r -n 24
+I1115 09:41:17.117626 4143292 daemon.go:116] ------------------------------------</codeblock></li></ol></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

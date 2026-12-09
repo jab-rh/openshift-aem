@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="js-volume-claim-policies">
+  <title>Configure volume claim policies for JobSet Operator</title>
+  <shortdesc>You can configure a JobSet to automatically create and manage shared persistent volume claims (PVCs) across multiple replicated jobs. This is useful for workloads that require shared access to datasets, models, or checkpoints.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have the JobSet Operator installed in your cluster.</li>
+        <li>You have set a default storage class or chosen a storage class for your workload.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Define the volume templates in the <codeph>spec.volumeClaimPolicies</codeph> section of your JobSet YAML file.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: jobset.x-k8s.io/v1alpha2
+kind: JobSet
+metadata:
+  name: &lt;job_name&gt;
+spec:
+  volumeClaimPolicies:
+    - templates:
+        - metadata:
+            name: &lt;persistent_volume_claim_name_prefix&gt;
+          spec:
+            accessModes: ["ReadWriteOnce"]
+            storageClassName: mystorageclass
+            resources:
+              requests:
+                storage: 1Gi
+      retentionPolicy:
+        whenDeleted: Retain</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;job_name&gt;</codeph>
+                </dt>
+                <dd>Specifies your unique identifier for your jobs within your namespace.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;persistent_volume_claim_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name for the PVC. The name used here will also be used as the <codeph>volumeMounts</codeph> name. A volume will be automatically added to the pod that will mount a PVC created with a name in the format of <codeph>&lt;persistent_volume_claim_name&gt;-&lt;job_name&gt;</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;deletion_retention_policy&gt;</codeph>
+                </dt>
+                <dd>Specifies the deletion retention policy. Optionally, you can keep data after the JobSet is deleted by setting this value to <codeph>Retain</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>In your <codeph>replicatedJobs</codeph> configuration, add a <codeph>volumeMount</codeph> that matches the template name you defined.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: jobset.x-k8s.io/v1alpha2
+kind: JobSet
+metadata:
+  name: &lt;job_name&gt;
+spec:
+  replicatedJobs:
+  - name: workers
+    template:
+      spec:
+        parallelism: 2
+        completions: 2
+        backoffLimit: 0
+        template:
+          spec:
+            imagePullSecrets:
+              - name: my-registry-secret
+            initContainers:
+              - name: prepare
+                image: docker.io/alpine/git:v2.52.0
+                args: ['clone', 'https://github.com/pytorch/examples']
+                volumeMounts:
+                  - name: &lt;persistent_volume_claim_name&gt;
+                    mountPath: /git/checkpoint
+#...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the JobSet configuration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f &lt;jobset_yaml&gt;</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that the PVCs were created using the naming convention <codeph>&lt;claim_name&gt;-&lt;jobset_name&gt;</codeph>:
+<codeblock outputclass="language-terminal">$ oc get pvc</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME          STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   AGE
+pvc-1       Bound    pvc-385996a0-70af-4791-aa8e-9e6459e6b123   3Gi        RWO            file-storage   3d
+pvc-2       Bound    pvc-8aeddd4d-aad5-4039-8d04-640a71c9a72d   12Gi       RWO            file-storage   3d
+pvc-3       Bound    pvc-0050144d-940c-4c4e-a23a-2a660a5490eb   12Gi       RWO            file-storage   3d</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

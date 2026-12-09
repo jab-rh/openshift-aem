@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cert-manager-configuring-routes">
+  <title>Configure certificates to secure routes in your cluster</title>
+  <shortdesc>To encrypt traffic between external clients and your applications, configure certificates for routes in your OpenShift Container Platform cluster. You can secure your routes by defining TLS termination types, such as edge, passthrough, or re-encrypt, to match your specific security policies.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed version 1.14.0 or later of the cert-manager Operator for Red Hat OpenShift.</li>
+        <li>You have <codeph>create</codeph> permission on the <codeph>routes/custom-host</codeph> sub-resource, which is used for both creating and updating routes.</li>
+        <li>You have a <codeph>Service</codeph> resource that you want to expose.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Create an <codeph>Issuer</codeph> to configure the HTTP-01 solver by running the following command. For other ACME issuer types, see "Configuring ACME an issuer".
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">$ oc create -f - &lt;&lt; EOF
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: letsencrypt-acme
+  namespace: &lt;namespace&gt;
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-acme-account-key
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: openshift-default
+EOF</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace where the <codeph>Issuer</codeph> is located. It must be the same as the route namespace.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Certificate</codeph> object for the route by running the following command. The <codeph>secretName</codeph> specifies the TLS secret that is going to be issued and managed by cert-manager and will also be referenced in your route in the following steps.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">$ oc create -f - &lt;&lt; EOF
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: example-route-cert
+  namespace: &lt;namespace&gt;
+spec:
+  commonName: &lt;common_host&gt;
+  dnsNames:
+    - &lt;hostname&gt;
+  usages:
+    - server auth
+  issuerRef:
+    kind: Issuer
+    name: letsencrypt-acme
+  secretName: &lt;secret_name&gt;
+EOF</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the <codeph>namespace</codeph> where the <codeph>Certificate</codeph> resource is located. It should be the same as the namespace of your route.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;common_host&gt;</codeph>
+              </dt>
+              <dd>Specifies the common name of your certificate by using the hostname of the route.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;hostname&gt;</codeph>
+              </dt>
+              <dd>Specifies the hostname of your route to the DNS names of your certificate.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;secret_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the secret that contains the certificate.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>Role</codeph> to provide the router service account permissions to read the referenced secret by using the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create role secret-reader \
+  --verb=get,list,watch \
+  --resource=secrets \
+  --resource-name=&lt;secret_name&gt; \
+  --namespace=&lt;namespace&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;secret_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the secret that you want to grant access to. It should be consistent with your <codeph>secretName</codeph> specified in the <codeph>Certificate</codeph> resource.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace where both your secret and route are located.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>RoleBinding</codeph> resource to bind the router service account with the newly created <codeph>Role</codeph> resource by using the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create rolebinding secret-reader-binding \
+  --role=secret-reader \
+  --serviceaccount=openshift-ingress:router \
+  --namespace=&lt;namespace&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace where both your secret and route are located.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a route for your service resource, that uses edge TLS termination and a custom hostname, by running the following command. The hostname is used when creating a <codeph>Certificate</codeph> resource in the next step.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create route edge &lt;route_name&gt; \
+  --service=&lt;service_name&gt; \
+  --hostname=&lt;hostname&gt; \
+  --namespace=&lt;namespace&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;route_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of your route.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;service_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the service you want to expose.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;hostname&gt;</codeph>
+              </dt>
+              <dd>Specifies the hostname of your route.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace where your route is located.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>To reference the secret and use the certificate issued by <codeph>cert-manager</codeph>, update the <codeph>.spec.tls.externalCertificate</codeph> field in the route by using the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch route &lt;route_name&gt; \
+  -n &lt;namespace&gt; \
+  --type=merge \
+  -p '{"spec":{"tls":{"externalCertificate":{"name":"&lt;secret_name&gt;"}}}}'</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>&lt;route_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of your route.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;namespace&gt;</codeph>
+              </dt>
+              <dd>Specifies the namespace where both your secret and route are located.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>&lt;secret_name&gt;</codeph>
+              </dt>
+              <dd>Specifies the name of the secret that contains the certificate.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the certificate is created and ready to use by running the following command:
+<codeblock outputclass="language-terminal">$ oc get certificate -n &lt;namespace&gt;
+$ oc get secret -n &lt;namespace&gt;</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;namespace&gt;</codeph></dt><dd>Specifies the namespace where both your secret and route are located.</dd></dlentry></dl></li>
+        <li>Verify that the router is using the referenced external certificate by running the following command. The command should return with the status code <codeph>200 OK</codeph>.
+<codeblock outputclass="language-terminal">$ curl -IsS https://&lt;hostname&gt;</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;hostname&gt;</codeph></dt><dd>Specifies the hostname of your route.</dd></dlentry></dl></li>
+        <li>Verify the <codeph>subject</codeph>, <codeph>subjectAltName</codeph>, and <codeph>issuer</codeph> fields of your server certificate are all as expected from the curl verbose outputs by running the following command:
+<codeblock outputclass="language-terminal">$ curl -v https://&lt;hostname&gt;</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;hostname&gt;</codeph></dt><dd>Specifies the hostname of your route.</dd></dlentry></dl></li>
+      </ol>
+      <p>The certificate from the referenced secret secures the route. The <codeph>cert-manager</codeph> component issues the certificate and automatically manages the certificate lifecycle.</p>
+    </result>
+  </taskbody>
+</task>

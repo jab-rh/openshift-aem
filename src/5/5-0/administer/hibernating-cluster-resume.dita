@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hibernating-cluster-resume">
+  <title>Resuming a hibernated cluster</title>
+  <shortdesc>Resume a hibernated cluster by starting the cluster virtual machines and approving certificate signing requests (CSRs) as needed. This process restores the cluster to a ready state within the supported 90-day window.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You hibernated your cluster less than 90 days ago.</li>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>It can take around 45 minutes for the cluster to resume, depending on the size of your cluster.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Within 90 days of cluster hibernation, resume the cluster virtual machines:
+</cmd>
+        <info>
+          <p>Use the tools native to the cloud environment of your cluster to resume the cluster virtual machines.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait about 5 minutes, depending on the number of nodes in your cluster.</cmd>
+      </step>
+      <step>
+        <cmd>Approve CSRs for the nodes:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Check that there is a CSR for each node in the <codeph>NotReady</codeph> state by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get csr</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME       AGE  SIGNERNAME                                   REQUESTOR                                                                  REQUESTEDDURATION  CONDITION
+csr-4dwsd  37m  kubernetes.io/kube-apiserver-client          system:node:ci-ln-812tb4k-72292-8bcj7-worker-c-q8mw2                       24h                Pending
+csr-4vrbr  49m  kubernetes.io/kube-apiserver-client          system:node:ci-ln-812tb4k-72292-8bcj7-master-1                             24h                Pending
+csr-4wk5x  51m  kubernetes.io/kubelet-serving                system:node:ci-ln-812tb4k-72292-8bcj7-master-1                             &lt;none&gt;             Pending
+csr-84vb6  51m  kubernetes.io/kube-apiserver-client-kubelet  system:serviceaccount:openshift-machine-config-operator:node-bootstrapper  &lt;none&gt;             Pending</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Approve each valid CSR by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm certificate approve &lt;csr_name&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that all necessary CSRs were approved by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get csr</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">NAME       AGE  SIGNERNAME                                   REQUESTOR                                                                  REQUESTEDDURATION  CONDITION
+csr-4dwsd  37m  kubernetes.io/kube-apiserver-client          system:node:ci-ln-812tb4k-72292-8bcj7-worker-c-q8mw2                       24h                Approved,Issued
+csr-4vrbr  49m  kubernetes.io/kube-apiserver-client          system:node:ci-ln-812tb4k-72292-8bcj7-master-1                             24h                Approved,Issued
+csr-4wk5x  51m  kubernetes.io/kubelet-serving                system:node:ci-ln-812tb4k-72292-8bcj7-master-1                             &lt;none&gt;             Approved,Issued
+csr-84vb6  51m  kubernetes.io/kube-apiserver-client-kubelet  system:serviceaccount:openshift-machine-config-operator:node-bootstrapper  &lt;none&gt;             Approved,Issued</codeblock>
+              <p>CSRs should show <codeph>Approved,Issued</codeph> in the <codeph>CONDITION</codeph> column.</p>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Verify that all nodes now show as ready by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                      STATUS  ROLES                 AGE   VERSION
+ci-ln-812tb4k-72292-8bcj7-master-0        Ready	  control-plane,master  32m   v1.36.3
+ci-ln-812tb4k-72292-8bcj7-master-1        Ready	  control-plane,master  32m   v1.36.3
+ci-ln-812tb4k-72292-8bcj7-master-2        Ready	  control-plane,master  32m   v1.36.3
+Ci-ln-812tb4k-72292-8bcj7-worker-a-zhdvk  Ready	  worker                19m   v1.36.3
+ci-ln-812tb4k-72292-8bcj7-worker-b-9hrmv  Ready	  worker                19m   v1.36.3
+ci-ln-812tb4k-72292-8bcj7-worker-c-q8mw2  Ready	  worker                19m   v1.36.3</codeblock>
+          <p>All nodes should show <codeph>Ready</codeph> in the <codeph>STATUS</codeph> column. It might take a few minutes for all nodes to become ready after approving the CSRs.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait for cluster Operators to restart to load the new certificates.
+</cmd>
+        <info>
+          <p>This might take 5 or 10 minutes.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that all cluster Operators are in a good state by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get clusteroperators</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                      VERSION   AVAILABLE  PROGRESSING  DEGRADED  SINCE   MESSAGE
+authentication            5.0.0-0  True       False        False     51m
+baremetal                 5.0.0-0  True       False        False     72m
+cloud-controller-manager  5.0.0-0  True       False        False     75m
+cloud-credential          5.0.0-0  True       False        False     77m
+cluster-api               5.0.0-0  True       False        False     42m
+cluster-autoscaler        5.0.0-0  True       False        False     72m
+config-operator           5.0.0-0  True       False        False     72m
+console                   5.0.0-0  True       False        False     55m
+...</codeblock>
+          <p>All cluster Operators should show <codeph>AVAILABLE</codeph>=<codeph>True</codeph>, <codeph>PROGRESSING</codeph>=<codeph>False</codeph>, and <codeph>DEGRADED</codeph>=<codeph>False</codeph>.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

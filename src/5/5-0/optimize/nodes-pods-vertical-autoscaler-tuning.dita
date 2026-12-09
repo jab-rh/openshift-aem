@@ -1,0 +1,536 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nodes-pods-vertical-autoscaler-tuning">
+  <title>Performance tuning the VPA Operator</title>
+  <shortdesc>As a cluster administrator, you can tune the performance of your Vertical Pod Autoscaler Operator (VPA) to limit the rate at which the VPA makes requests of the Kubernetes API server and to specify the CPU and memory resources for the VPA component pods.</shortdesc>
+  <conbody>
+    <p>You can also configure the VPA to monitor only those workloads a VPA custom resource (CR) manages. By default, the VPA monitors every workload in the cluster. As a result, the VPA accrues and stores 8 days of historical data for all workloads. The can be used by the VPA if a new VPA CR is created for a workload. However, this causes the VPA to use significant CPU and memory. This can cause the VPA to fail, particularly on larger clusters. By configuring the VPA to monitor only workloads with a VPA CR, you can save on CPU and memory resources. One tradeoff is that where you have a running workload and you create a VPA CR to manage that workload. The VPA does not have any historical data for that workload. As a result, the initial recommendations are not as useful as those after the workload is running for some time.</p>
+    <p>Use these tunings to ensure the VPA has enough resources to operate at peak efficiency and to prevent throttling, and a possible delay in pod admissions.</p>
+    <p>You can perform the following tunings on the VPA components by editing the <codeph>VerticalPodAutoscalerController</codeph> custom resource (CR):</p>
+    <ul>
+      <li>To prevent throttling and pod admission delays, set the queries per second (QPS) and burst rates for VPA requests of the Kubernetes API server by using the <codeph>kube-api-qps</codeph> and <codeph>kube-api-burst</codeph> parameters.</li>
+      <li>To ensure enough CPU and memory, set the CPU and memory requests for VPA component pods by using the standard <codeph>cpu</codeph> and <codeph>memory</codeph> resource requests.</li>
+      <li>To configure the VPA to monitor only workloads that the VPA CR manages, set the <codeph>memory-saver</codeph> parameter to <codeph>true</codeph> for the recommender component.</li>
+    </ul>
+    <p>For guidelines on the resources and rate limits that you could set for each VPA component, the following tables provide recommended baseline values, depending on the size of your cluster and other factors.</p>
+    <note type="important">
+      <p>These recommended values derive from internal Red Hat testing on clusters that are not necessarily representative of real-world clusters. Before you configure a production cluster, ensure you test these values in a non-production cluster.</p>
+    </note>
+    <table>
+      <title>Requests by containers in the cluster</title>
+      <tgroup cols="11">
+        <colspec colname="col_1" colwidth="5.2631*"/>
+        <colspec colname="col_2" colwidth="5.2631*"/>
+        <colspec colname="col_3" colwidth="5.2631*"/>
+        <colspec colname="col_4" colwidth="5.2631*"/>
+        <colspec colname="col_5" colwidth="5.2631*"/>
+        <colspec colname="col_6" colwidth="5.2631*"/>
+        <colspec colname="col_7" colwidth="5.2631*"/>
+        <colspec colname="col_8" colwidth="5.2631*"/>
+        <colspec colname="col_9" colwidth="5.2631*"/>
+        <colspec colname="col_10" colwidth="26.3157*"/>
+        <colspec colname="col_11" colwidth="26.3164*"/>
+        <thead>
+          <row>
+            <entry>Component</entry>
+            <entry nameend="col_3" namest="col_2">1-500 containers</entry>
+            <entry nameend="col_4" namest="col_3">500-1,000 containers</entry>
+            <entry nameend="col_5" namest="col_4">1,000-2,000 containers</entry>
+            <entry nameend="col_6" namest="col_5">2,000-4,000 containers</entry>
+            <entry nameend="col_7" namest="col_6">4,000+ containers</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry/>
+            <entry>
+              <p>
+                <b>CPU</b>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <b>Memory</b>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <b>CPU</b>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <b>Memory</b>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <b>CPU</b>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <b>Memory</b>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <b>CPU</b>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <b>Memory</b>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <b>CPU</b>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <b>Memory</b>
+              </p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <b>Admission</b>
+              </p>
+            </entry>
+            <entry>
+              <p>25m</p>
+            </entry>
+            <entry>
+              <p>50Mi</p>
+            </entry>
+            <entry>
+              <p>25m</p>
+            </entry>
+            <entry>
+              <p>75Mi</p>
+            </entry>
+            <entry>
+              <p>40m</p>
+            </entry>
+            <entry>
+              <p>150Mi</p>
+            </entry>
+            <entry>
+              <p>75m</p>
+            </entry>
+            <entry>
+              <p>260Mi</p>
+            </entry>
+            <entry>
+              <p>(0.03c)/2 + 10 <sup>[1]</sup></p>
+            </entry>
+            <entry>
+              <p>(0.1c)/2 + 50 <sup>[1]</sup></p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <b>Recommender</b>
+              </p>
+            </entry>
+            <entry>
+              <p>25m</p>
+            </entry>
+            <entry>
+              <p>100Mi</p>
+            </entry>
+            <entry>
+              <p>50m</p>
+            </entry>
+            <entry>
+              <p>160Mi</p>
+            </entry>
+            <entry>
+              <p>75m</p>
+            </entry>
+            <entry>
+              <p>275Mi</p>
+            </entry>
+            <entry>
+              <p>120m</p>
+            </entry>
+            <entry>
+              <p>420Mi</p>
+            </entry>
+            <entry>
+              <p>(0.05c)/2 + 50 <sup>[1]</sup></p>
+            </entry>
+            <entry>
+              <p>(0.15c)/2 + 120 <sup>[1]</sup></p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <b>Updater</b>
+              </p>
+            </entry>
+            <entry>
+              <p>25m</p>
+            </entry>
+            <entry>
+              <p>100Mi</p>
+            </entry>
+            <entry>
+              <p>50m</p>
+            </entry>
+            <entry>
+              <p>220Mi</p>
+            </entry>
+            <entry>
+              <p>80m</p>
+            </entry>
+            <entry>
+              <p>350Mi</p>
+            </entry>
+            <entry>
+              <p>150m</p>
+            </entry>
+            <entry>
+              <p>500Mi</p>
+            </entry>
+            <entry>
+              <p>(0.07c)/2 + 20 <sup>[1]</sup></p>
+            </entry>
+            <entry>
+              <p>(0.15c)/2 + 200 <sup>[1]</sup></p>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+    <ol>
+      <li><codeph>c</codeph> is the number of containers in the cluster.</li>
+    </ol>
+    <note type="note">
+      <p>It is recommended that you set the memory limit on your containers to at least double the recommended requests in the table. However, because CPU is a compressible resource, setting CPU limits for containers can throttle the VPA. As such, it is recommended that you do not set a CPU limit on your containers.</p>
+    </note>
+    <table>
+      <title>Rate limits by VPAs in the cluster</title>
+      <tgroup cols="9">
+        <colspec colname="col_1" colwidth="4.7619*"/>
+        <colspec colname="col_2" colwidth="14.2857*"/>
+        <colspec colname="col_3" colwidth="9.5238*"/>
+        <colspec colname="col_4" colwidth="14.2857*"/>
+        <colspec colname="col_5" colwidth="9.5238*"/>
+        <colspec colname="col_6" colwidth="14.2857*"/>
+        <colspec colname="col_7" colwidth="9.5238*"/>
+        <colspec colname="col_8" colwidth="14.2857*"/>
+        <colspec colname="col_9" colwidth="9.5239*"/>
+        <thead>
+          <row>
+            <entry>Component</entry>
+            <entry nameend="col_3" namest="col_2">1-150 VPAs</entry>
+            <entry nameend="col_4" namest="col_3">151-500 VPAs</entry>
+            <entry nameend="col_5" namest="col_4">501-2,000 VPAs</entry>
+            <entry nameend="col_6" namest="col_5">2,001-4,000 VPAs</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry/>
+            <entry>
+              <p>
+                <b>QPS Limit</b>
+                <sup>[1]</sup>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <b>Burst</b>
+                <sup>[2]</sup>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <b>QPS Limit</b>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <b>Burst</b>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <b>QPS Limit</b>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <b>Burst</b>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <b>QPS Limit</b>
+              </p>
+            </entry>
+            <entry>
+              <p>
+                <b>Burst</b>
+              </p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <b>Recommender</b>
+              </p>
+            </entry>
+            <entry>
+              <p>5</p>
+            </entry>
+            <entry>
+              <p>10</p>
+            </entry>
+            <entry>
+              <p>30</p>
+            </entry>
+            <entry>
+              <p>60</p>
+            </entry>
+            <entry>
+              <p>60</p>
+            </entry>
+            <entry>
+              <p>120</p>
+            </entry>
+            <entry>
+              <p>120</p>
+            </entry>
+            <entry>
+              <p>240</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <b>Updater</b>
+              </p>
+            </entry>
+            <entry>
+              <p>5</p>
+            </entry>
+            <entry>
+              <p>10</p>
+            </entry>
+            <entry>
+              <p>30</p>
+            </entry>
+            <entry>
+              <p>60</p>
+            </entry>
+            <entry>
+              <p>60</p>
+            </entry>
+            <entry>
+              <p>120</p>
+            </entry>
+            <entry>
+              <p>120</p>
+            </entry>
+            <entry>
+              <p>240</p>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+    <ol>
+      <li>QPS specifies the queries per second (QPS) limit when making requests to Kubernetes API server. The default for the updater and recommender pods is <codeph>5.0</codeph>.</li>
+      <li>Burst specifies the burst limit when making requests to Kubernetes API server. The default for the updater and recommender pods is <codeph>10.0</codeph>.</li>
+    </ol>
+    <note type="note">
+      <p>If you have more than 4,000 VPAs in your cluster, it is recommended that you start performance tuning with the values in the table and slowly increase the values until you achieve the required recommender and updater latency and performance. Adjust these values slowly because increased QPS and Burst can affect cluster health and slow down the Kubernetes API server if too many API requests are sent to the API server from the VPA components.</p>
+    </note>
+    <p>The following example VPA controller CR is for a cluster with 1,000 to 2,000 containers and a pod creation surge of 26 to 50. The CR sets the following values:</p>
+    <ul>
+      <li>The container memory and CPU requests for all three VPA components</li>
+      <li>The container memory limit for all three VPA components</li>
+      <li>The QPS and burst rates for all three VPA components</li>
+      <li>The <codeph>memory-saver</codeph> parameter to <codeph>true</codeph> for the VPA recommender component</li>
+    </ul>
+    <p>
+      <b>Example <codeph>VerticalPodAutoscalerController</codeph> CR</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: autoscaling.openshift.io/v1
+kind: VerticalPodAutoscalerController
+metadata:
+  name: default
+  namespace: openshift-vertical-pod-autoscaler
+spec:
+  deploymentOverrides:
+    admission:
+      container:
+        args:
+          - '--kube-api-qps=50.0'
+          - '--kube-api-burst=100.0'
+        resources:
+          requests:
+            cpu: 40m
+            memory: 150Mi
+          limits:
+            memory: 300Mi
+    recommender:
+      container:
+        args:
+          - '--kube-api-qps=60.0'
+          - '--kube-api-burst=120.0'
+          - '--memory-saver=true'
+        resources:
+          requests:
+            cpu: 75m
+            memory: 275Mi
+          limits:
+            memory: 550Mi
+    updater:
+      container:
+        args:
+          - '--kube-api-qps=60.0'
+          - '--kube-api-burst=120.0'
+        resources:
+          requests:
+            cpu: 80m
+            memory: 350M
+          limits:
+            memory: 700Mi
+  minReplicas: 2
+  podMinCPUMillicores: 25
+  podMinMemoryMb: 250
+  recommendationOnly: false
+  safetyMarginFraction: 0.15</codeblock>
+    <p>where:</p>
+    <dl>
+      <dlentry>
+        <dt>
+          <codeph>spec.deploymentOverrides.admission</codeph>
+        </dt>
+        <dd>Specifies the tuning parameters for the VPA admission controller.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.deploymentOverrides.admission.container.args</codeph>
+        </dt>
+        <dd>
+          <p>Specifies the API QPS and burst rates for the VPA admission controller.</p>
+          <div>
+            <ul>
+              <li><codeph>kube-api-qps</codeph>: Specifies the queries per second (QPS) limit when making requests to Kubernetes API server. The default is <codeph>5.0</codeph>.</li>
+              <li><codeph>kube-api-burst</codeph>: Specifies the burst limit when making requests to Kubernetes API server. The default is <codeph>10.0</codeph>.</li>
+            </ul>
+          </div>
+        </dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.deploymentOverrides.admission.container.resources.requests</codeph>
+        </dt>
+        <dd>Specifies the resource requests and limits for the VPA admission controller pod.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.deploymentOverrides.recommender</codeph>
+        </dt>
+        <dd>Specifies the tuning parameters for the VPA recommender.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.deploymentOverrides.recommender.container.args.memory-saver</codeph>
+        </dt>
+        <dd>When <codeph>true</codeph>, specifies that the VPA Operator monitors only workloads with a VPA CR. The default is <codeph>false</codeph>.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.deploymentOverrides.updater</codeph>
+        </dt>
+        <dd>Specifies the tuning parameters for the VPA updater.</dd>
+      </dlentry>
+    </dl>
+    <p>You can verify that the settings were applied to each VPA component pod.</p>
+    <p>
+      <b>Example updater pod</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: vpa-updater-default-d65ffb9dc-hgw44
+  namespace: openshift-vertical-pod-autoscaler
+# ...
+spec:
+  containers:
+  - args:
+    - --logtostderr
+    - --v=1
+    - --min-replicas=2
+    - --kube-api-qps=60.0
+    - --kube-api-burst=120.0
+# ...
+    resources:
+      requests:
+        cpu: 80m
+        memory: 350M
+# ...</codeblock>
+    <p>
+      <b>Example admission controller pod</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: vpa-admission-plugin-default-756999448c-l7tsd
+  namespace: openshift-vertical-pod-autoscaler
+# ...
+spec:
+  containers:
+  - args:
+    - --logtostderr
+    - --v=1
+    - --tls-cert-file=/data/tls-certs/tls.crt
+    - --tls-private-key=/data/tls-certs/tls.key
+    - --client-ca-file=/data/tls-ca-certs/service-ca.crt
+    - --webhook-timeout-seconds=10
+    - --kube-api-qps=50.0
+    - --kube-api-burst=100.0
+# ...
+    resources:
+      requests:
+        cpu: 40m
+        memory: 150Mi
+# ...</codeblock>
+    <p>
+      <b>Example recommender pod</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: vpa-recommender-default-74c979dbbc-znrd2
+  namespace: openshift-vertical-pod-autoscaler
+# ...
+spec:
+  containers:
+  - args:
+    - --logtostderr
+    - --v=1
+    - --recommendation-margin-fraction=0.15
+    - --pod-recommendation-min-cpu-millicores=25
+    - --pod-recommendation-min-memory-mb=250
+    - --kube-api-qps=60.0
+    - --kube-api-burst=120.0
+    - --memory-saver=true
+# ...
+    resources:
+      requests:
+        cpu: 75m
+        memory: 275Mi
+# ...</codeblock>
+  </conbody>
+</concept>

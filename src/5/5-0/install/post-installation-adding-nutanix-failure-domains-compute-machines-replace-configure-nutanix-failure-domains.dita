@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="post-installation-adding-nutanix-failure-domains-compute-machines-replace_configure-nutanix-failure-domains">
+  <title>Replacing compute machine sets to implement failure domains</title>
+  <shortdesc>To distribute compute machines across Nutanix failure domains by replacing a compute machine set, you create a new compute machine set with your configuration, wait for the machines that it creates to start, and then delete the old compute machine set.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have configured the failure domains in the cluster’s Infrastructure custom resource (CR).</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Run the following command to view the cluster’s Infrastructure CR.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe infrastructures.config.openshift.io cluster</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>For each failure domain (<codeph>platformSpec.nutanix.failureDomains</codeph>), note the cluster’s UUID, name, and subnet object UUID. These values are required to add a failure domain to a compute machine set.</cmd>
+      </step>
+      <step>
+        <cmd>List the compute machine sets in your cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get machinesets -n openshift-machine-api</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">NAME                            DESIRED   CURRENT   READY   AVAILABLE   AGE
+&lt;original_machine_set_name_1&gt;   1         1         1       1           55m
+&lt;original_machine_set_name_2&gt;   1         1         1       1           55m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Note the names of the existing compute machine sets.</cmd>
+      </step>
+      <step>
+        <cmd>Create a YAML file that contains the values for your new compute machine set custom resource (CR) by using one of the following methods:
+</cmd>
+        <info>
+          <ul>
+            <li>Copy an existing compute machine set configuration into a new file by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machineset &lt;original_machine_set_name_1&gt; \
+  -n openshift-machine-api -o yaml &gt; &lt;new_machine_set_name_1&gt;.yaml</codeblock><p>You can edit this YAML file with your preferred text editor.</p></li>
+            <li>Create a blank YAML file named <codeph>&lt;new_machine_set_name_1&gt;.yaml</codeph> with your preferred text editor and include the required values for your new compute machine set.
+<p>If you are not sure which value to set for a specific field, you can view values of an existing compute machine set CR by running the following command:</p><codeblock outputclass="language-terminal">$ oc get machineset &lt;original_machine_set_name_1&gt; \
+  -n openshift-machine-api -o yaml</codeblock><div><p>The command returns output similar to the following example:</p><codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+metadata:
+  labels:
+    machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+  name: &lt;infrastructure_id&gt;-&lt;role&gt;
+  namespace: openshift-machine-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+      machine.openshift.io/cluster-api-machineset: &lt;infrastructure_id&gt;-&lt;role&gt;
+  template:
+    metadata:
+      labels:
+        machine.openshift.io/cluster-api-cluster: &lt;infrastructure_id&gt;
+        machine.openshift.io/cluster-api-machine-role: &lt;role&gt;
+        machine.openshift.io/cluster-api-machine-type: &lt;role&gt;
+        machine.openshift.io/cluster-api-machineset: &lt;infrastructure_id&gt;-&lt;role&gt;
+    spec:
+      providerSpec:
+        ...</codeblock><p>where:</p><dl><dlentry><dt><codeph>&lt;infrastructure_id&gt;</codeph></dt><dd>Specifies the cluster infrastructure ID.</dd></dlentry><dlentry><dt><codeph>&lt;role&gt;</codeph></dt><dd>Specifies a default node label.</dd></dlentry><dlentry><dt><codeph>providerSpec</codeph></dt><dd>Specifies the values in the <codeph>providerSpec</codeph> section of the compute machine set CR are platform-specific. For more information about <codeph>providerSpec</codeph> parameters in the CR, see the sample compute machine set CR configuration for your provider.</dd></dlentry></dl><note type="note"><p>For clusters that have user-provisioned infrastructure, a compute machine set can only create machines with a <codeph>worker</codeph> or <codeph>infra</codeph> role.</p></note></div></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the new compute machine set to use the first failure domain by updating or adding the following to the <codeph>spec.template.spec.providerSpec.value</codeph> stanza in the <codeph>&lt;new_machine_set_name_1&gt;.yaml</codeph> file.
+</cmd>
+        <info>
+          <note type="note">
+            <p>Be sure that the values you specify for the <codeph>cluster</codeph> and <codeph>subnets</codeph> fields match the values that were configured in the <codeph>failureDomains</codeph> stanza in the cluster’s Infrastructure CR.</p>
+          </note>
+          <p>
+            <b>Example compute machine set with Nutanix failure domains</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1
+kind: MachineSet
+metadata:
+  creationTimestamp: null
+  labels:
+    machine.openshift.io/cluster-api-cluster: &lt;cluster_name&gt;
+  name: &lt;new_machine_set_name_1&gt;
+  namespace: openshift-machine-api
+spec:
+  replicas: 2
+# ...
+  template:
+    spec:
+# ...
+      providerSpec:
+        value:
+          apiVersion: machine.openshift.io/v1
+          failureDomain:
+            name: &lt;failure_domain_name_1&gt;
+          cluster:
+            type: uuid
+            uuid: &lt;prism_element_uuid_1&gt;
+          subnets:
+          - type: uuid
+            uuid: &lt;prism_element_network_uuid_1&gt;
+# ...</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Save your changes.</cmd>
+      </step>
+      <step>
+        <cmd>Create a compute machine set CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;new_machine_set_name_1&gt;.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>As required, continue to create compute machine sets to reference the additional failure domains that are available to the deployment.</cmd>
+      </step>
+      <step>
+        <cmd>List the machines that are managed by the new compute machine sets by running the following command for each new compute machine set:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get -n openshift-machine-api machines -l machine.openshift.io/cluster-api-machineset=&lt;new_machine_set_name_1&gt;</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-text">NAME                             PHASE          TYPE   REGION    ZONE                 AGE
+&lt;machine_from_new_1&gt;             Provisioned    AHV    Unnamed   Development-STS   25s
+&lt;machine_from_new_2&gt;             Provisioning   AHV    Unnamed   Development-STS   25s</codeblock>
+          <p>When the new machines are in the <codeph>Running</codeph> phase, you can delete the old compute machine sets that do not include the failure domain configuration.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>When you have verified that the new machines are in the <codeph>Running</codeph> phase, delete the old compute machine sets by running the following command for each:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete machineset &lt;original_machine_set_name_1&gt; -n openshift-machine-api</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>To verify that the compute machine sets without the updated configuration are deleted, list the compute machine sets in your cluster by running the following command:
+<codeblock outputclass="language-terminal">$ oc get machinesets -n openshift-machine-api</codeblock><p><b>Example output</b></p><codeblock outputclass="language-text">NAME                       DESIRED   CURRENT   READY   AVAILABLE   AGE
+&lt;new_machine_set_name_1&gt;   1         1         1       1           4m12s
+&lt;new_machine_set_name_2&gt;   1         1         1       1           4m12s</codeblock></li>
+        <li>To verify that the compute machines without the updated configuration are deleted, list the machines in your cluster by running the following command:
+<codeblock outputclass="language-terminal">$ oc get -n openshift-machine-api machines</codeblock><p><b>Example output while deletion is in progress</b></p><codeblock outputclass="language-text">NAME                        PHASE           TYPE     REGION      ZONE                 AGE
+&lt;machine_from_new_1&gt;        Running         AHV      Unnamed     Development-STS   5m41s
+&lt;machine_from_new_2&gt;        Running         AHV      Unnamed     Development-STS   5m41s
+&lt;machine_from_original_1&gt;   Deleting        AHV      Unnamed     Development-STS   4h
+&lt;machine_from_original_2&gt;   Deleting        AHV      Unnamed     Development-STS   4h</codeblock><p><b>Example output when deletion is complete</b></p><codeblock outputclass="language-text">NAME                        PHASE           TYPE     REGION      ZONE                 AGE
+&lt;machine_from_new_1&gt;        Running         AHV      Unnamed     Development-STS   6m30s
+&lt;machine_from_new_2&gt;        Running         AHV      Unnamed     Development-STS   6m30s</codeblock></li>
+        <li>To verify that a machine created by the new compute machine set has the correct configuration, examine the relevant fields in the CR for one of the new machines by running the following command:
+<codeblock outputclass="language-terminal">$ oc describe machine &lt;machine_from_new_1&gt; -n openshift-machine-api</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="migrating-between-capi-mapi">
+  <title>Migrating a Cluster API resource to use the Machine API</title>
+  <shortdesc>You can migrate individual Cluster API objects to equivalent Machine API objects.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have deployed an OpenShift Container Platform cluster on a supported infrastructure type.</li>
+        <li>You have enabled the <codeph>MachineAPIMigration</codeph> feature gate in the <codeph>TechPreviewNoUpgrade</codeph> feature set.</li>
+        <li>You have access to the cluster using an account with <codeph>cluster-admin</codeph> permissions.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Migrating a Cluster API resource to use the Machine API is a Technology Preview feature only.</p>
+      <note type="important">
+        <p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p>
+        <p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Identify the Cluster API resource that you want to migrate to a Machine API resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get &lt;resource_kind&gt; -n openshift-cluster-api</codeblock>
+          <div>
+            <p>where <codeph>&lt;resource_kind&gt;</codeph> is one of the following values:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>machine.cluster.x-k8s.io</codeph>
+                </dt>
+                <dd>The fully qualified name of the resource kind for a compute or control plane machine.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>machineset.cluster.x-k8s.io</codeph>
+                </dt>
+                <dd>The fully qualified name of the resource kind for a compute machine set.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit the resource specification by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit &lt;resource_kind&gt;/&lt;resource_name&gt; -n openshift-machine-api</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;resource_kind&gt;</codeph>
+                </dt>
+                <dd>Specifies a compute machine with <codeph>machine.machine.openshift.io</codeph> or compute machine set with <codeph>machineset.machine.openshift.io</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;resource_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name of the Machine API resource that corresponds to the Cluster API resource that you want to migrate to the Machine API.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>In the resource specification, update the value of the <codeph>spec.authoritativeAPI</codeph> field:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: &lt;resource_kind&gt;
+metadata:
+  name: &lt;resource_name&gt;
+  [...]
+spec:
+  authoritativeAPI: MachineAPI
+  [...]
+status:
+  authoritativeAPI: ClusterAPI
+  [...]</codeblock>
+          <div>
+            <p>where:</p>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>kind</codeph>
+                </dt>
+                <dd>Specifies the resource kind of the resource that you want to migrate.
+For example, the resource kind for a compute machine set is <codeph>MachineSet</codeph> and the resource kind for a compute machine is <codeph>Machine</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>metadata.name</codeph>
+                </dt>
+                <dd>Specifies the name of the resource that you want to migrate.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.authoritativeAPI</codeph>
+                </dt>
+                <dd>Specifies the authoritative API that you want this resource to use.
+For example, to start migrating a Cluster API resource to the Machine API, specify <codeph>MachineAPI</codeph>.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>status.authoritativeAPI</codeph>
+                </dt>
+                <dd>Specifies the value for the current authoritative API.
+This value indicates which API currently manages this resource.
+Do not change the value in this part of the specification.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <note type="important">
+            <p>Do not change other values when you update the value of the <codeph>spec.authoritativeAPI</codeph> field.
+Because other controllers might process updates to other values before the synchronization controller processes the <codeph>spec.authoritativeAPI</codeph> field update, changing other values can cause unexpected behavior.</p>
+            <p>For more information, see "Unexpected behavior when changing resource configurations".</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Check the status of the conversion by running the following command:
+<codeblock outputclass="language-terminal">$ oc -n openshift-machine-api get &lt;resource_kind&gt;/&lt;resource_name&gt; -o json | jq .status.authoritativeAPI</codeblock><div><p>where:</p><dl><dlentry><dt><codeph>&lt;resource_kind&gt;</codeph></dt><dd>Specifies a compute machine with <codeph>machine.machine.openshift.io</codeph> or compute machine set with <codeph>machineset.machine.openshift.io</codeph>.</dd></dlentry><dlentry><dt><codeph>&lt;resource_name&gt;</codeph></dt><dd>Specifies the name of the Machine API resource that corresponds to the Cluster API resource that you want to migrate to the Machine API.</dd></dlentry></dl></div><div><ul><li>While the conversion progresses, this command returns a value of <codeph>Migrating</codeph>.
+If this value persists for a long time, check the logs for the <codeph>cluster-capi-operator</codeph> deployment in the <codeph>openshift-cluster-api</codeph> namespace for more information and to identify potential issues.</li><li>When the conversion is complete, this command returns a value of <codeph>MachineAPI</codeph>.</li></ul></div><note type="important"><p>Do not delete any nonauthoritative resource that does not use the current authoritative API unless you want to delete the corresponding resource that does use the current authoritative API.</p><p>When you delete a nonauthoritative resource that does not use the current authoritative API, the synchronization controller deletes the corresponding resource that does use the current authoritative API.
+For more information, see "Unexpected resource deletion behavior" in the <i>Troubleshooting resource migration</i> content.</p></note></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

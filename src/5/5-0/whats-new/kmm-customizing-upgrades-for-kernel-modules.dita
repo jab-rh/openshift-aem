@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="kmm-customizing-upgrades-for-kernel-modules">
+  <title>Customize upgrades for kernel modules</title>
+  <shortdesc>The Kernel Module Management (KMM) Operator periodically upgrades <codeph>Module</codeph> resources in the cluster, typically during a cluster upgrade.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Before upgrading, set the <codeph>kmm.node.kubernetes.io/version-module.&lt;module_namespace&gt;.&lt;module_name&gt;=$moduleVersion</codeph> label on all the nodes that are used by the kernel module.</li>
+        <li>End all user application workloads on the node or move them to another node.</li>
+        <li>Unload the currently loaded kernel module.</li>
+        <li>Ensure that the user workload (the application running in the cluster that is accessing kernel module) is not running on the node before the kernel module unloads and that the workload is back running on the node after the new kernel module version has been loaded.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Use this procedure to upgrade the kernel module while running maintenance operations on the node, including rebooting the node, if needed. To minimize the impact on the workloads running in the cluster, run the kernel upgrade process sequentially, one node at a time.</p>
+      <note type="note">
+        <p>This procedure requires knowledge of the workload using the kernel module and must be managed by the cluster administrator.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Ensure that the device plugin managed by KMM on the node is unloaded.</cmd>
+      </step>
+      <step>
+        <cmd>Update the following fields in the <codeph>Module</codeph> custom resource (CR):
+</cmd>
+        <info>
+          <ul>
+            <li><codeph>containerImage</codeph> (to the appropriate kernel version)</li>
+            <li>
+              <codeph>version</codeph>
+              <p>The update should be atomic; that is, both the <codeph>containerImage</codeph> and <codeph>version</codeph> fields must be updated simultaneously.</p>
+            </li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>End any workload using the kernel module on the node being upgraded.</cmd>
+      </step>
+      <step>
+        <cmd>Remove the <codeph>kmm.node.kubernetes.io/version-module.&lt;module_namespace&gt;.&lt;module_name&gt;</codeph> label on the node.
+Run the following command to unload the kernel module from the node:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label node/&lt;node_name&gt; kmm.node.kubernetes.io/version-module.&lt;module_namespace&gt;.&lt;module_name&gt;-</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>If required, as the cluster administrator, perform any additional maintenance required on the node for the kernel module upgrade.
+</cmd>
+        <info>
+          <p>If no additional upgrading is needed, you can skip Steps 3 through 6 by updating the <codeph>kmm.node.kubernetes.io/version-module.&lt;module_namespace&gt;.&lt;module_name&gt;</codeph> label value to the new <codeph>$moduleVersion</codeph> as set in the <codeph>Module</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Run the following command to add the <codeph>kmm.node.kubernetes.io/version-module.&lt;module_namespace&gt;.&lt;module_name&gt;=$moduleVersion</codeph> label to the node. The <codeph>$moduleVersion</codeph> must be equal to the new value of the <codeph>version</codeph> field in the <codeph>Module</codeph> CR.
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label node/&lt;node_name&gt; kmm.node.kubernetes.io/version-module.&lt;module_namespace&gt;.&lt;module_name&gt;=&lt;desired_version&gt;</codeblock>
+          <note type="note">
+            <p>Because of Kubernetes limitations in label names, the combined length of <codeph>Module</codeph> name and namespace must not exceed 39 characters.</p>
+          </note>
+          <p>The Operator labels the node with a <codeph>version.ready</codeph> label to indicate that the new version of the kernel module is loaded and is ready to be used:</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">`kmm.node.kubernetes.io/&lt;module-namespace&gt;.&lt;module-name&gt;.version.ready=&lt;module-version&gt;`</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Restore any workload that leverages the kernel module on the node.</cmd>
+      </step>
+      <step>
+        <cmd>Reload the device plugin managed by KMM on the node.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

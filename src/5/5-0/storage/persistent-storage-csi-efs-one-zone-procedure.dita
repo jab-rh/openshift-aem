@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="efs-one-zone-procedure">
+  <title>Setting up One Zone file systems with STS</title>
+  <shortdesc>Configure separate credential requests and role ARNs for the controller and driver nodes to use AWS Elastic File System (EFS) One Zone file systems with Security Token Service (STS) authentication.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to the cluster as a user with the cluster-admin role.</li>
+        <li>AWS account credentials</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The following procedure explains how to set up AWS One Zone file systems with Security Token Service (STS).</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create <b>two</b><codeph>CredentialsRequests</codeph> in the <codeph>credrequests</codeph> directory following the procedure under Section <i>Obtaining a role Amazon Resource Name for Security Token Service</i>:
+</cmd>
+        <info>
+          <div>
+            <ul>
+              <li>For the <b>controller</b><codeph>CredentialsRequest</codeph>, follow the procedure without any changes.</li>
+              <li>For the <b>driver node</b><codeph>CredentialsRequest</codeph> use the following example file:
+<p><b>Example CredentialsRequest YAML file for driver node</b></p><codeblock outputclass="language-yaml">apiVersion: cloudcredential.openshift.io/v1
+kind: CredentialsRequest
+metadata:
+  annotations:
+    credentials.openshift.io/role-arns-vars: NODE_ROLEARN
+  name: openshift-aws-efs-csi-driver-node
+  namespace: openshift-cloud-credential-operator
+spec:
+  providerSpec:
+    apiVersion: cloudcredential.openshift.io/v1
+    kind: AWSProviderSpec
+    statementEntries:
+    - action:
+      - elasticfilesystem:DescribeMountTargets
+      - ec2:DescribeAvailabilityZones
+      effect: Allow
+      resource: '*'
+  secretRef:
+    name: node-aws-efs-cloud-credentials
+    namespace: openshift-cluster-csi-drivers
+  serviceAccountNames:
+  - aws-efs-csi-driver-node-sa</codeblock><p>Set <codeph>metadata.annotations.credentials.openshift.io/role-arns-vars</codeph> to <codeph>NODE_ROLEARN</codeph>.</p><p><b>Example <codeph>ccoctl</codeph> output</b></p><codeblock outputclass="language-terminal">2025/08/26 14:05:24 Role arn:aws:iam::269733383066:role/my-arn-1-blll6-openshift-cluster-csi-drivers-aws-efs-cloud-cre created
+2025/08/26 14:05:24 Saved credentials configuration to: /home/my-arn/project/go/src/github.com/openshift/myinst/aws-sts-compact-1/manifests/openshift-cluster-csi-drivers-aws-efs-cloud-credentials-credentials.yaml
+2025/08/26 14:05:24 Updated Role policy for Role my-arn-1-blll6-openshift-cluster-csi-drivers-aws-efs-cloud-cre
+2025/08/26 14:05:24 Role arn:aws:iam::269733383066:role/my-arn-1-blll6-openshift-cluster-csi-drivers-node-aws-efs-clou created
+2025/08/26 14:05:24 Saved credentials configuration to: manifests/openshift-cluster-csi-drivers-node-aws-efs-cloud-credentials-credentials.yaml
+2025/08/26 14:05:24 Updated Role policy for Role my-arn-1-blll6-openshift-cluster-csi-drivers-node-aws-efs-clou</codeblock><p>In this example:</p></li>
+              <li>The first line shows the Controller Amazon Resource Name (ARN).</li>
+              <li>The fifth line shows the  Driver node ARN.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Install the AWS EFS CSI driver using the controller ARN created earlier in this procedure.</cmd>
+      </step>
+      <step>
+        <cmd>Edit the operator’s subscription and add <codeph>NODE_ROLEARN</codeph> with the driver node’s ARN by running a command similar to the following:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-cluster-csi-drivers edit subscription aws-efs-csi-driver-operator
+...
+  config:
+    env:
+    - name: ROLEARN
+      value: arn:aws:iam::269733383066:role/my-arn-1-blll6-openshift-cluster-csi-drivers-aws-efs-cloud-cre
+    - name: NODE_ROLEARN
+      value: arn:aws:iam::269733383066:role/my-arn-1-blll6-openshift-cluster-csi-drivers-node-aws-efs-clou
+...</codeblock>
+          <ul>
+            <li><codeph>ROLEARN</codeph><codeph>value</codeph> is the Controller ARN, which already exists.</li>
+            <li><codeph>NODE_ROLEARN</codeph><codeph>value</codeph> is the Driver node ARN.</li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

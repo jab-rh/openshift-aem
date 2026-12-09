@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nw-metallb-configure-secondary-interface">
+  <title>Configure MetalLB with secondary networks</title>
+  <shortdesc>In environments with multiple network interfaces, you might need MetalLB to advertise load-balancer IP addresses on a secondary interface for network traffic segmentation. To route traffic using a secondary interface, you must do the following:</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed and configured MetalLB.</li>
+        <li>You identified the secondary network interface on each node.</li>
+        <li>You installed the Kubernetes NMState Operator.</li>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+      </ul>
+    </prereq>
+    <context>
+      <ul>
+        <li>Enable IP forwarding on the secondary interface so that the interface can forward packets to the pods.</li>
+        <li>Enable local gateway mode at the cluster level so that traffic uses the host networking stack.</li>
+      </ul>
+      <note type="note">
+        <p>From OpenShift Container Platform 4.14, IP forwarding is disabled by default on cluster nodes for improved security. Clusters upgraded from 4.13 might already have IP forwarding enabled because existing node settings are preserved during upgrade.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Enable local gateway mode by patching the Cluster Network Operator to set <codeph>routingViaHost</codeph> to <codeph>true</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch network.operator cluster -p '{"spec":{"defaultNetwork":{"ovnKubernetesConfig":{"gatewayConfig": {"routingViaHost": true} }}}}' --type=merge</codeblock>
+          <p>This setting routes traffic through the host networking stack, which is required for MetalLB to use secondary interfaces.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>NodeNetworkConfigurationPolicy</codeph> manifest to enable IP forwarding on the secondary interface, such as <codeph>eth1</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: enable-forwarding-eth1
+spec:
+  nodeSelector:
+    node-role.kubernetes.io/worker: ""
+  desiredState:
+    interfaces:
+    - name: eth1
+      type: ethernet
+      state: up
+      ipv4:
+        enabled: true
+        forwarding: true</codeblock>
+          <ul>
+            <li><codeph>interfaces.name</codeph> defines the name of the secondary interface on which to enable IP forwarding.</li>
+            <li><codeph>ipv4.forwarding</codeph> enables IPv4 forwarding on the interface.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the policy by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f enable-forwarding-eth1.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the policy was applied by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nncp</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">NAME                      STATUS      REASON
+enable-forwarding-eth1    Available   SuccessfullyConfigured</codeblock></li>
+        <li>Verify that IP forwarding is enabled on a node by running the following command, replacing <codeph>&lt;node_name&gt;</codeph> with the name of the node:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt; -- chroot /host sysctl net.ipv4.conf.eth1.forwarding</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">net.ipv4.conf.eth1.forwarding = 1</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

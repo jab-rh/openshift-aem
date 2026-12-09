@@ -1,0 +1,370 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-sigstore-configure-cluster-policy">
+  <title>Create a cluster image policy CR</title>
+  <shortdesc>A cluster administrator can use a <codeph>ClusterImagePolicy</codeph> custom resource (CR) to configure a sigstore signature verification policy for the entire cluster.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have a sigstore-supported public key infrastructure (PKI) key, a Bring Your Own Public Key Infrastructure (BYOPKI) certificate, or provide a <xref format="html" href="https://docs.sigstore.dev/cosign/signing/overview/" scope="external">Cosign public and private key pair</xref> for signing operations.</li>
+        <li>You have a signing process in place to sign your images.</li>
+        <li>You have access to a registry that supports Cosign signatures, if you are using Cosign signatures.</li>
+        <li>If a mirror registry is configured for the OpenShift Container Platform release image repositories, <codeph>quay.io/openshift-release-dev/ocp-release</codeph> and <codeph>quay.io/openshift-release-dev/ocp-v4.0-art-dev</codeph>, you must mirror the sigstore signatures for the OpenShift Container Platform release images into your mirror registry. Otherwise, the default <codeph>openshift</codeph> cluster image policy, which enforces signature verification for the release repository, blocks the ability of the Cluster Version Operator to move the CVO pod to new nodes, preventing the node update.
+<p>You can use the <codeph>oc image mirror</codeph> command to mirror the signatures. For example:</p><codeblock outputclass="language-terminal">$ oc image mirror quay.io/openshift-release-dev/ocp-release:sha256-1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef.sig \
+mirror.com/image/repo:sha256-1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef.sig</codeblock></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>When enabled, the Machine Config Operator (MCO) watches the <codeph>ClusterImagePolicy</codeph> object and updates the <codeph>/etc/containers/policy.json</codeph> and <codeph>/etc/containers/registries.d/sigstore-registries.yaml</codeph> files on all the nodes in the cluster.</p>
+      <p>The following example shows general guidelines on how to configure a <codeph>ClusterImagePolicy</codeph> object. For more details on the parameters, see "About cluster and image policy parameters."</p>
+      <note type="note">
+        <p>The default <codeph>ClusterImagePolicy</codeph> object, named <codeph>openshift</codeph>, provides sigstore support for the required OpenShift Container Platform images, which are stored in the <codeph>quay.io/openshift-release-dev/ocp-release</codeph> repository. You must not remove or modify this cluster image policy object. Cluster image policy names beginning with <codeph>openshift</codeph> are reserved for future system use.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a cluster image policy object similar to the following examples. See "About image policy parameters" for specific details on these parameters.
+</cmd>
+        <info>
+          <p>The following example cluster image policy object uses a public key policy and the <codeph>MatchRepoDigestOrExact</codeph> match policy:</p>
+          <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: ClusterImagePolicy
+metadata:
+  name: p1
+spec:
+  scopes:
+    - example.com
+  policy:
+    rootOfTrust:
+      policyType: PublicKey
+      publicKey:
+        keyData: a2V5RGF0YQ==
+        rekorKeyData: cmVrb3JLZXlEYXRh
+    signedIdentity:
+      matchPolicy: MatchRepoDigestOrExact</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>kind</codeph>
+                </dt>
+                <dd>Specifies that the configuration is for a <codeph>ClusterImagePolicy</codeph> object.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.scopes</codeph>
+                </dt>
+                <dd>Specifies a list of repositories or images assigned to this policy. In a cluster image policy, make sure that the policy does not block the deployment of the OpenShift Container Platform images in the <codeph>quay.io/openshift-release-dev/ocp-release</codeph> and <codeph>quay.io/openshift-release-dev/ocp-v4.0-art-dev</codeph> repositories. Images in these repositories are required for cluster operation.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy</codeph>
+                </dt>
+                <dd>Specifies the parameters that define how the images are verified.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust</codeph>
+                </dt>
+                <dd>Specifies a root of trust for the policy.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust.policyType</codeph>
+                </dt>
+                <dd>Specifies the policy types that define the root of trust, either a public key, a BYOPKI certificate, or a <xref format="html" href="https://docs.sigstore.dev/certificate_authority/overview/" scope="external">Fulcio certificate</xref>. This example uses a public key with Rekor verification.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust.publicKey.keyData</codeph>
+                </dt>
+                <dd>For a public key policy, specifies a base64-encoded public key in the PEM format. The maximum length is 8192 characters.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust.publicKey.rekorKeyData</codeph>
+                </dt>
+                <dd>Specifies a base64-encoded Rekor public key in the PEM format. The maximum length is 8192 characters. This parameter is optional.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.signedIdentity</codeph>
+                </dt>
+                <dd>
+                  <p>Specifies the process to verify the identity in the signature and the actual image identity. This parameter is optional. Specify one of the following processes:</p>
+                  <ul>
+                    <li><codeph>MatchRepoDigestOrExact</codeph>.</li>
+                    <li><codeph>MatchRepository</codeph>.</li>
+                    <li><codeph>ExactRepository</codeph>. The <codeph>exactRepository</codeph> parameter must be specified.</li>
+                    <li><codeph>RemapIdentity</codeph>. The <codeph>prefix</codeph> and <codeph>signedPrefix</codeph> parameters must be specified.</li>
+                  </ul>
+                </dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>The following example cluster image policy object uses a BYOPKI policy and the <codeph>MatchRepository</codeph> match policy:</p>
+          <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: ClusterImagePolicy
+metadata:
+  name: pki-policy
+spec:
+  scopes:
+  - example.io
+  policy:
+    rootOfTrust:
+      policyType: PKI
+      pki:
+        caRootsData: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk....URS0tLS0t
+        caIntermediatesData: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1J....lDQVRFLS0tLS0=
+        pkiCertificateSubject:
+          email: email@example.com
+          hostname: myhost.example.com
+    signedIdentity:
+      matchPolicy: MatchRepository</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>kind</codeph>
+                </dt>
+                <dd>Specifies that the configuration is for a <codeph>ClusterImagePolicy</codeph> object.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.scopes</codeph>
+                </dt>
+                <dd>Specifies a list of repositories or images assigned to this policy. In a cluster image policy, make sure that the policy does not block the deployment of the OpenShift Container Platform images in the <codeph>quay.io/openshift-release-dev/ocp-release</codeph> and <codeph>quay.io/openshift-release-dev/ocp-v4.0-art-dev</codeph> repositories. Images in these repositories are required for cluster operation.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy</codeph>
+                </dt>
+                <dd>Specifies the parameters that define how the images are verified.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust</codeph>
+                </dt>
+                <dd>Specifies a root of trust for the policy.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust.policyType</codeph>
+                </dt>
+                <dd>Specifies the policy types that define the root of trust, either a public key, a BYOPKI certificate, or a Fulcio certificate. This example uses a BYOPKI certificate.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust.pki</codeph>
+                </dt>
+                <dd>For a BYOPKI certificate, specifies <codeph>caRootsData</codeph>. This parameter specifies a base64-encoded CA root certificate in the PEM format. The maximum length is 8192 characters. Optionally with <codeph>caIntermediatesData</codeph>, specifies a base64-encoded intermediate CA root certificate in the PEM format. The maximum length is 8192 characters.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust.pki.pkiCertificateSubject</codeph>
+                </dt>
+                <dd>
+                  <p>Specifies a subject alternative name (SAN) to authenticate the user’s identity by using a hostname and an email address:</p>
+                  <ul>
+                    <li><codeph>email</codeph>. Specifies the email address specified when the certificate was generated.</li>
+                    <li><codeph>hostname</codeph>. Specifies the hostname specified when the certificate was generated.</li>
+                  </ul>
+                </dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.signedIdentity.matchPolicy</codeph>
+                </dt>
+                <dd>For a BYOPKI certificate, specifies the <codeph>MatchRepository</codeph> parameter to verify the identity in the signature and the actual image identity. The default signed identity is <codeph>matchRepoDigestOrExact</codeph>, which requires a digest reference in the signature identity for verification. The signature identity in this case uses a repository reference, and does not include the image digest.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>The following example cluster image policy object uses a Fulcio certificate policy and the <codeph>remapIdentity</codeph> match policy:</p>
+          <codeblock outputclass="language-yaml">apiVersion: config.openshift.io/v1
+kind: ClusterImagePolicy
+metadata:
+  name: p1
+spec:
+  scopes:
+    - example.com
+  policy:
+    rootOfTrust:
+      policyType: FulcioCAWithRekor
+      fulcioCAWithRekor:
+        fulcioCAData: a2V5RGF0YQ==
+        fulcioSubject:
+          oidcIssuer: "https://expected.OIDC.issuer/"
+          signedEmail: "expected-signing-user@example.com"
+        rekorKeyData: cmVrb3JLZXlEYXRh
+    signedIdentity:
+      matchPolicy: RemapIdentity
+      remapIdentity:
+        prefix: example.com
+        signedPrefix: mirror-example.com</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>kind</codeph>
+                </dt>
+                <dd>Specifies that the configuration is for a <codeph>ClusterImagePolicy</codeph> object.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.scopes</codeph>
+                </dt>
+                <dd>Specifies a list of repositories or images assigned to this policy. In a cluster image policy, make sure that the policy does not block the deployment of the OpenShift Container Platform images in the <codeph>quay.io/openshift-release-dev/ocp-release</codeph> and <codeph>quay.io/openshift-release-dev/ocp-v4.0-art-dev</codeph> repositories. Images in these repositories are required for cluster operation.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy</codeph>
+                </dt>
+                <dd>Specifies the parameters that define how the images are verified.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust</codeph>
+                </dt>
+                <dd>Specifies a root of trust for the policy.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust.policyType</codeph>
+                </dt>
+                <dd>Specifies the policy types that define the root of trust, either a public key, a BYOPKI certificate, or a Fulcio certificate. This example uses a Fulcio certificate with required Rekor verification.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.rootOfTrust.fulcioCAWithRekor</codeph>
+                </dt>
+                <dd>
+                  <p>For a Fulcio certificate policy, the following parameters are required:</p>
+                  <ul>
+                    <li><codeph>fulcioCAData</codeph>: Specifies a base64-encoded Fulcio certificate in the PEM format. The maximum length is 8192 characters.</li>
+                    <li><codeph>fulcioSubject</codeph>: Specifies the OIDC issuer and the email of the Fulcio authentication configuration.</li>
+                    <li><codeph>rekorKeyData</codeph>: Specifies a base64-encoded Rekor public key in the PEM format. This parameter is required when the <codeph>policyType</codeph> is <codeph>FulcioCAWithRekor</codeph>. The maximum length is 8192 characters.</li>
+                  </ul>
+                </dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.signedIdentity.matchPolicy</codeph>
+                </dt>
+                <dd>
+                  <p>Specifies one of the following processes to verify the identity in the signature and the actual image identity. This parameter is optional.</p>
+                  <ul>
+                    <li><codeph>MatchRepoDigestOrExact</codeph>.</li>
+                    <li><codeph>MatchRepository</codeph>.</li>
+                    <li><codeph>ExactRepository</codeph>. The <codeph>exactRepository</codeph> parameter must be specified.</li>
+                    <li><codeph>RemapIdentity</codeph>. The <codeph>prefix</codeph> and <codeph>signedPrefix</codeph> parameters must be specified.</li>
+                  </ul>
+                </dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.signedIdentity.remapIdentity.prefix</codeph>
+                </dt>
+                <dd>For the <codeph>remapIdentity</codeph> match policy, specifies the prefix that should be matched against the scoped image prefix. If the two match, the scoped image prefix is replaced with the value of <codeph>signedPrefix</codeph>. The maximum length is 512 characters.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>spec.policy.signedIdentity.remapIdentity.signedPrefix</codeph>
+                </dt>
+                <dd>For the <codeph>remapIdentity</codeph> match policy, specifies the image prefix to be remapped, if needed. The maximum length is 512 characters.</dd>
+              </dlentry>
+            </dl>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the cluster image policy object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -f &lt;file_name&gt;.yaml</codeblock>
+          <p>The Machine Config Operator (MCO) updates the machine config pools (MCP) in your cluster. Scheduling on each node is disabled as the change is being applied.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>After the nodes in your cluster are updated, verify that the cluster image policy has been configured:
+<ol><li>Start a debug pod for the node by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock></li><li>Set <codeph>/host</codeph> as the root directory within the debug shell by running the following command:
+<codeblock outputclass="language-terminal">sh-5.1# chroot /host/</codeblock></li><li>Examine the <codeph>policy.json</codeph> file  by running the following command:
+<codeblock outputclass="language-terminal">sh-5.1# cat /etc/containers/policy.json</codeblock><p>The following example output shows the cluster image policy with a public key:</p><codeblock outputclass="language-json"># ...
+  "transports": {
+# ...
+    "docker": {
+      "example.com": [
+        {
+          "type": "sigstoreSigned",
+          "keyData": "a2V5RGF0YQ==",
+          "rekorPublicKeyData": "cmVrb3JLZXlEYXRh",
+          "signedIdentity": {
+            "type": "matchRepoDigestOrExact"
+          }
+        }
+      ],
+# ...</codeblock><p>The following example output shows the cluster image policy with a BYOPKI certificate:</p><codeblock outputclass="language-json"># ...
+  "transports": {
+# ...
+    "docker": {
+      "example.io": [
+        {
+          "type": "sigstoreSigned",
+          "pki": {
+            "caRootsData": "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk....URS0tLS0t",
+            "caIntermediatesData": "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1J....lDQVRFLS0tLS0=",
+            "subjectEmail": "email@example.com",
+            "subjectHostname": "myhost.example.com"
+          },
+          "signedIdentity": {
+            "type": "matchRepository"
+          }
+        }
+      ],</codeblock><p>The following example output shows the cluster image policy with a Fulcio certificate:</p><codeblock outputclass="language-json"># ...
+  "transports": {
+# ...
+    "docker": {
+      "example.com": [
+        {
+          "type": "sigstoreSigned",
+          "fulcio": {
+            "caData": "a2V5RGF0YQ==",
+            "oidcIssuer": "https://expected.OIDC.issuer/",
+            "subjectEmail": "expected-signing-user@example.com"
+          },
+          "rekorPublicKeyData": "cmVrb3JLZXlEYXRh",
+          "signedIdentity": {
+            "type": "remapIdentity",
+            "prefix": "example.com",
+            "signedPrefix": "mirror-example.com"
+          }
+        }
+      ],
+# ...</codeblock></li><li>Examine the <codeph>sigstore-registries.yaml</codeph> file  by running the following command:
+<codeblock outputclass="language-terminal">sh-5.1# cat /etc/containers/registries.d/sigstore-registries.yaml</codeblock><p>The following example output shows that the scoped registry was added:</p><codeblock outputclass="language-yaml">docker:
+  example.com:
+    use-sigstore-attachments: true
+  quay.io/openshift-release-dev/ocp-release:
+    use-sigstore-attachments: true</codeblock><p>where:</p><ul><li><codeph>docker.example.com.use-sigstore-attachments</codeph> — Specifies that sigstore signatures are read along with the image when set to <codeph>true</codeph>.</li></ul></li></ol></li>
+        <li>Verify that unsigned or incorrectly signed images are blocked from running:
+<ol><li>Create a test pod that uses an unsigned image from the scoped registry:
+<codeblock outputclass="language-terminal">$ oc run test-unsigned --image=&lt;scoped_registry&gt;/&lt;unsigned_image&gt;:&lt;tag&gt; --restart=Never</codeblock><p>where:</p><ul><li><codeph>&lt;scoped_registry&gt;</codeph> — Specifies the registry defined in your <codeph>ClusterImagePolicy</codeph> scope.</li><li><codeph>&lt;unsigned_image&gt;</codeph> — Specifies an image that does not have a valid sigstore signature.</li><li><codeph>&lt;tag&gt;</codeph> — Specifies the image tag.</li></ul></li><li>Check the pod status:
+<codeblock outputclass="language-terminal">$ oc get pod test-unsigned -o jsonpath='{.status.containerStatuses[0].state}'</codeblock><p>The following example output shows that the image was blocked:</p><codeblock outputclass="language-json">{ "waiting": { "message": "Back-off pulling image \"registry.example.com/example:v1\": SignatureValidationFailed: image pull failed for registry.example.com/example:v1 because the signature validation failed: unable to pull image or OCI artifact: pull image err: Source image rejected: A signature was required, but no signature exists; artifact err: image reference: reference is a container image, not an OCI artifact", "reason": "ImagePullBackOff" }}</codeblock><p>The <codeph>SignatureValidationFailed</codeph> error with a "Source image rejected" message confirms that the signature verification policy is blocking unsigned images.</p></li><li>Check the pod events for detailed error information:
+<codeblock outputclass="language-terminal">$ oc describe pod test-unsigned</codeblock><p>The following example output shows signature verification failure in the pod events:</p><codeblock outputclass="language-terminal">Events:
+  Type     Reason                    Age                     From     Message
+  ----     ------                    ----                    ----     -------
+...
+  Warning  Failed                    4m36s (x5 over 7m36s)   kubelet  spec.containers{sleep-container}: Failed to pull image "registry.example.com/my-namespace/unsigned-image:v1.0": SignatureValidationFailed: unable to pull image or OCI artifact: pull image err: Source image rejected: A signature was required, but no signature exists; artifact err: image reference: reference is a container image, not an OCI artifact
+  Warning  Failed                    4m36s (x5 over 7m36s)   kubelet  spec.containers{sleep-container}: Error: SignatureValidationFailed
+  Normal   BackOff                   2m28s (x21 over 7m35s)  kubelet  spec.containers{sleep-container}: Back-off pulling image "registry.example.com/my-namespace/unsigned-image:v1.0"
+  Warning  Failed                    2m28s (x21 over 7m35s)  kubelet  spec.containers{sleep-container}: Error: ImagePullBackOff</codeblock></li><li>Delete the test pod:
+<codeblock outputclass="language-terminal">$ oc delete pod test-unsigned --ignore-not-found</codeblock></li></ol></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

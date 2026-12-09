@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="spo-recording-profiles">
+  <title>Record profiles from workloads</title>
+  <shortdesc>The Security Profiles Operator can record system calls with <codeph>ProfileRecording</codeph> objects to create baseline profiles for applications.</shortdesc>
+  <taskbody>
+    <context>
+      <p>When using the log enricher for recording seccomp profiles, verify the log enricher feature is enabled. See <i>Additional resources</i> for more information.</p>
+      <note type="note">
+        <p>A container with <codeph>privileged: true</codeph> security context restraints prevents log-based recording. Privileged containers are not subject to seccomp policies, and log-based recording makes use of a special seccomp profile to record events.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a project by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc new-project my-namespace</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Label the namespace with <codeph>enable-recording=true</codeph> by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label ns my-namespace spo.x-k8s.io/enable-recording=true</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>ProfileRecording</codeph> object containing a <codeph>recorder: logs</codeph> variable:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: security-profiles-operator.x-k8s.io/v1alpha1
+kind: ProfileRecording
+metadata:
+  namespace: my-namespace
+  name: test-recording
+spec:
+  kind: SeccompProfile
+  recorder: logs
+  podSelector:
+    matchLabels:
+      app: my-app</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a workload to record:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  namespace: my-namespace
+  name: my-pod
+  labels:
+    app: my-app
+spec:
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: nginx
+      image: quay.io/security-profiles-operator/test-nginx-unprivileged:1.21
+      ports:
+        - containerPort: 8080
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+    - name: redis
+      image: quay.io/security-profiles-operator/redis:6.2.1
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm the pod is in a <codeph>Running</codeph> state by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n my-namespace get pods</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME     READY   STATUS    RESTARTS   AGE
+my-pod   2/2     Running   0          18s</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm the enricher indicates that it receives audit logs for those containers:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc -n openshift-security-profiles logs --since=1m --selector name=spod -c log-enricher</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">I0523 14:19:08.747313  430694 enricher.go:445] log-enricher "msg"="audit" "container"="redis" "executable"="/usr/local/bin/redis-server" "namespace"="my-namespace" "node"="xiyuan-23-5g2q9-worker-eastus2-6rpgf" "pid"=656802 "pod"="my-pod" "syscallID"=0 "syscallName"="read" "timestamp"="1684851548.745:207179" "type"="seccomp"</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Remove the pod:
+<codeblock outputclass="language-terminal">$ oc -n my-namespace delete pod my-pod</codeblock></li>
+        <li>Confirm the Security Profiles Operator reconciles the two seccomp profiles:
+<codeblock outputclass="language-terminal">$ oc get seccompprofiles -lspo.x-k8s.io/recording-id=test-recording</codeblock><p><b>Example output for seccomp profile</b></p><codeblock outputclass="language-terminal">NAME                   STATUS      AGE
+test-recording-nginx   Installed   2m48s
+test-recording-redis   Installed   2m48s</codeblock></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

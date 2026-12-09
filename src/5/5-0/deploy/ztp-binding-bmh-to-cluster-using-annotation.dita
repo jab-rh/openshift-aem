@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-binding-bmh-to-cluster-using-annotation">
+  <title>Bind bare-metal hosts to clusters using the cluster-reference annotation in GitOps ZTP deployments</title>
+  <shortdesc>In GitOps ZTP deployments, you can declaratively bind individual <codeph>BareMetalHost</codeph> resources from a shared <codeph>InfraEnv</codeph> pool to specific <codeph>ClusterDeployment</codeph> CRs by using the <codeph>bmac.agent-install.openshift.io/cluster-reference</codeph> annotation.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have logged in to the hub cluster as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have created an <codeph>InfraEnv</codeph> CR without a <codeph>clusterRef</codeph> field. If you use the SiteConfig Operator, verify that the generated <codeph>InfraEnv</codeph> does not include a <codeph>clusterRef</codeph> field.</li>
+        <li>You have <codeph>BareMetalHost</codeph> resources that reference the shared <codeph>InfraEnv</codeph>. These resources are either generated automatically by the SiteConfig Operator from a <codeph>ClusterInstance</codeph> CR, or created manually with the <codeph>infraenvs.agent-install.openshift.io</codeph> label set to the name of the <codeph>InfraEnv</codeph> CR.</li>
+        <li>You have booted the hosts from the discovery ISO and <codeph>Agent</codeph> CRs have been created automatically for the discovered hosts.</li>
+        <li>You have created the target <codeph>ClusterDeployment</codeph> and <codeph>AgentClusterInstall</codeph> CRs for the cluster that you want to bind hosts to.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>This approach is compatible with GitOps workflows because the binding is managed through annotations on the <codeph>BareMetalHost</codeph> resource rather than by patching <codeph>Agent</codeph> CRs directly.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Verify that the <codeph>InfraEnv</codeph> CR does not have a <codeph>clusterRef</codeph> field set:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get infraenv &lt;infraenv_name&gt; -n &lt;namespace&gt; -o jsonpath='{.spec.clusterRef}'</codeblock>
+          <p>If the command returns an empty result, the <codeph>InfraEnv</codeph> is configured for late binding.
+If a <codeph>clusterRef</codeph> value is returned, the <codeph>BareMetalHost</codeph> cluster-reference annotation is ignored and you must use the standard binding flow.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>Agent</codeph> CRs exist and are not bound to a cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get agents -n &lt;namespace&gt;</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                   CLUSTER   APPROVED   ROLE          STAGE
+aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb             false      auto-assign
+cccccccc-4444-5555-6666-dddddddddddd             false      auto-assign</codeblock>
+          <p>Agents that are not bound to a cluster have an empty <codeph>CLUSTER</codeph> column.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Add the <codeph>bmac.agent-install.openshift.io/cluster-reference</codeph> annotation to the <codeph>BareMetalHost</codeph> resource to bind it to the target <codeph>ClusterDeployment</codeph> CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc annotate bmh &lt;bmh_name&gt; -n &lt;namespace&gt; \
+    bmac.agent-install.openshift.io/cluster-reference=&lt;cluster_namespace&gt;/&lt;cluster_name&gt;</codeblock>
+          <p>Replace <codeph>&lt;cluster_namespace&gt;/&lt;cluster_name&gt;</codeph> with the namespace and name of the target <codeph>ClusterDeployment</codeph> CR.</p>
+          <p>Alternatively, you can set the annotation declaratively in the <codeph>BareMetalHost</codeph> YAML manifest:</p>
+          <codeblock outputclass="language-yaml">apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: worker-01
+  namespace: my-infraenv-ns
+  annotations:
+    bmac.agent-install.openshift.io/cluster-reference: my-cluster-ns/my-cluster
+  labels:
+    infraenvs.agent-install.openshift.io: my-infraenv
+spec:
+  online: true
+  bootMACAddress: 00:00:5E:00:53:01
+  bmc:
+    address: redfish-virtualmedia://192.0.2.10/redfish/v1/Systems/1
+    credentialsName: worker-01-bmc-secret</codeblock>
+          <p>The <codeph>bmac.agent-install.openshift.io/cluster-reference</codeph> annotation value uses the format <codeph>&lt;namespace&gt;/&lt;name&gt;</codeph>, referencing the target <codeph>ClusterDeployment</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify that the <codeph>Agent</codeph> CR is bound to the correct <codeph>ClusterDeployment</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get agents -n &lt;namespace&gt;</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                                   CLUSTER      APPROVED   ROLE          STAGE
+aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb   my-cluster   false      auto-assign</codeblock>
+          <p>The <codeph>CLUSTER</codeph> column shows the name of the target <codeph>ClusterDeployment</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the <codeph>Bound</codeph> condition on the <codeph>Agent</codeph> CR:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get agent &lt;agent_name&gt; -n &lt;namespace&gt; \
+    -o jsonpath='{.status.conditions[?(@.type=="Bound")]}'</codeblock>
+          <p>A successfully bound agent shows <codeph>status: "True"</codeph> and <codeph>reason: "Bound"</codeph> in the output.</p>
+          <note type="note">
+            <p>Agents discovered by using a <codeph>BareMetalHost</codeph> resource are automatically approved for installation when the <codeph>bootMACAddress</codeph> in the <codeph>BareMetalHost</codeph> matches a NIC in the inventory of the discovered host.
+You do not need to manually approve these agents.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: To unbind a host from a cluster before installation starts, set the annotation value to an empty string:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc annotate bmh &lt;bmh_name&gt; -n &lt;namespace&gt; \
+    bmac.agent-install.openshift.io/cluster-reference="" --overwrite</codeblock>
+          <p>The bare metal agent controller (BMAC) clears the <codeph>spec.clusterDeploymentName</codeph> field on the corresponding <codeph>Agent</codeph> CR, and the host returns to the unbound pool.</p>
+          <note type="important">
+            <p>You cannot unbind a host after cluster installation has started.
+If you try to unbind a host that is already installed or in an <codeph>error</codeph> or <codeph>canceled</codeph> state, the <codeph>Agent</codeph> CR <codeph>Bound</codeph> condition is set to <codeph>False</codeph> with the reason <codeph>UnbindingPendingUserAction</codeph>.
+For hosts discovered by using a <codeph>BareMetalHost</codeph> resource, the assisted controllers automatically use the <codeph>BareMetalHost</codeph> to boot the host back into the discovery ISO to complete the unbinding process.
+For hosts discovered without a <codeph>BareMetalHost</codeph> resource, you must manually reboot the host with the discovery ISO.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify that all agents are approved and bound to the correct cluster:
+<codeblock outputclass="language-terminal">$ oc get agents -n &lt;namespace&gt; -o custom-columns=NAME:.metadata.name,CLUSTER:.spec.clusterDeploymentName.name,APPROVED:.spec.approved</codeblock></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

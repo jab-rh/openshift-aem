@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="ztp-additional-worker-daemon-selector-comp">
+  <title>Ensuring PTP and SR-IOV daemon selector compatibility</title>
+  <shortdesc>If the DU profile was deployed using the GitOps Zero Touch Provisioning (ZTP) plugin version 4.11 or earlier, the PTP and SR-IOV Operators might be configured to place the daemons only on nodes labeled as <codeph>master</codeph>.</shortdesc>
+  <taskbody>
+    <context>
+      <p>This configuration prevents the PTP and SR-IOV daemons from operating on the worker node. If the PTP and SR-IOV daemon node selectors are incorrectly configured on your system, you must change the daemons before proceeding with the worker DU profile configuration.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Check the daemon node selector settings of the PTP Operator on one of the spoke clusters:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get ptpoperatorconfig/default -n openshift-ptp -ojsonpath='{.spec}' | jq</codeblock>
+          <p>The following is example output for the PTP Operator:</p>
+          <codeblock outputclass="language-json">{"daemonNodeSelector":{"node-role.kubernetes.io/master":""}}</codeblock>
+          <div>
+            <ul>
+              <li>If the node selector is set to <codeph>master</codeph>, the spoke was deployed with the version of the GitOps ZTP plugin that requires changes.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the daemon node selector settings of the SR-IOV Operator on one of the spoke clusters:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$  oc get sriovoperatorconfig/default -n \
+openshift-sriov-network-operator -ojsonpath='{.spec}' | jq</codeblock>
+          <p>The following is example output for the SR-IOV Operator:</p>
+          <codeblock outputclass="language-json">{"configDaemonNodeSelector":{"node-role.kubernetes.io/worker":""},"disableDrain":false,"enableInjector":true,"enableOperatorWebhook":true}</codeblock>
+          <div>
+            <ul>
+              <li>If the node selector is set to <codeph>master</codeph>, the spoke was deployed with the version of the GitOps ZTP plugin that requires changes.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>In the group policy, add the following <codeph>complianceType</codeph> and <codeph>spec</codeph> entries:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">spec:
+    - fileName: PtpOperatorConfig.yaml
+      policyName: "config-policy"
+      complianceType: mustonlyhave
+      spec:
+        daemonNodeSelector:
+          node-role.kubernetes.io/worker: ""
+    - fileName: SriovOperatorConfig.yaml
+      policyName: "config-policy"
+      complianceType: mustonlyhave
+      spec:
+        configDaemonNodeSelector:
+          node-role.kubernetes.io/worker: ""</codeblock>
+          <note type="important">
+            <p>Changing the <codeph>daemonNodeSelector</codeph> field causes temporary PTP synchronization loss and SR-IOV connectivity loss.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Commit the changes in Git, and then push to the Git repository being monitored by the GitOps ZTP ArgoCD application.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

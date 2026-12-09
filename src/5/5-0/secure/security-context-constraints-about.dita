@@ -1,0 +1,761 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="security-context-constraints-about">
+  <title>About security context constraints</title>
+  <shortdesc>You can use security context constraints (SCCs) to control permissions for pods by defining what actions a pod can perform, what resources it can access, and what conditions it must meet to be accepted into the system.</shortdesc>
+  <refbody>
+    <section>
+      <p>Security context constraints allow an administrator to control:</p>
+      <ul>
+        <li>Whether a pod can run privileged containers with the <codeph>allowPrivilegedContainer</codeph> flag</li>
+        <li>Whether a pod is constrained with the <codeph>allowPrivilegeEscalation</codeph> flag</li>
+        <li>The capabilities that a container can request</li>
+        <li>The use of host directories as volumes</li>
+        <li>The SELinux context of the container</li>
+        <li>The container user ID</li>
+        <li>The use of host namespaces and networking</li>
+        <li>The allocation of an <codeph>FSGroup</codeph> that owns the pod volumes</li>
+        <li>The configuration of allowable supplemental groups</li>
+        <li>Whether a container requires write access to its root file system</li>
+        <li>The usage of volume types</li>
+        <li>The configuration of allowable <codeph>seccomp</codeph> profiles</li>
+      </ul>
+      <note type="important">
+        <p>Do not set the <codeph>openshift.io/run-level</codeph> label on any namespaces in OpenShift Container Platform. This label is for use by internal OpenShift Container Platform components to manage the startup of major API groups, such as the Kubernetes API server and OpenShift API server. If the <codeph>openshift.io/run-level</codeph> label is set, no SCCs are applied to pods in that namespace, causing any workloads running in that namespace to be highly privileged.</p>
+      </note>
+    </section>
+    <section id="default-sccs">
+      <title>Default security context constraints</title>
+      <p>The cluster contains several default security context constraints (SCCs) as described in the table below. Additional SCCs might be installed when you install Operators or other components to OpenShift Container Platform.</p>
+      <note type="important">
+        <p>Do not modify the default SCCs. Customizing the default SCCs can lead to issues when some of the platform pods deploy or
+<ph product="openshift-enterprise openshift-origin openshift-dedicated openshift-rosa-hcp microshift">OpenShift Container Platform</ph><ph product="openshift-rosa">ROSA</ph>
+is upgraded. Additionally, the default SCC values are reset to the defaults during some cluster upgrades, which discards all customizations to those SCCs.</p>
+        <p product="openshift-enterprise openshift-origin openshift-dedicated openshift-rosa">Instead of modifying the default SCCs, create and modify your own SCCs as needed. For detailed steps, see <i>Creating security context constraints</i>.</p>
+      </note>
+      <p>The following table describes the default SCCs that are available in OpenShift Container Platform.</p>
+      <table product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift">
+        <tgroup cols="2">
+          <colspec colname="col_1" colwidth="25*"/>
+          <colspec colname="col_2" colwidth="75*"/>
+          <thead>
+            <row>
+              <entry>Security context constraint</entry>
+              <entry>Description</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>
+                  <codeph>anyuid</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Provides all features of the <codeph>restricted</codeph> SCC, but allows users to run with any UID and any GID.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>hostaccess</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Allows access to all host namespaces but still requires pods to be run with a UID and SELinux context that are allocated to the namespace.</p>
+                <note type="warning">
+                  <p>This SCC allows host access to namespaces, file systems, and PIDs. It should only be used by trusted pods. Grant with caution.</p>
+                </note>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>hostmount-anyuid</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Provides all the features of the <codeph>restricted</codeph> SCC, but allows host mounts and running as any UID and any GID on the system.</p>
+                <note type="warning">
+                  <p>This SCC allows host file system access as any UID, including UID 0. Grant with caution.</p>
+                </note>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>hostnetwork</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Allows using host networking and host ports but still requires pods to be run with a UID and SELinux context that are allocated to the namespace.</p>
+                <note type="warning">
+                  <p>If additional workloads are run on control plane hosts, use caution when providing access to <codeph>hostnetwork</codeph>. A workload that runs <codeph>hostnetwork</codeph> on a control plane host is effectively root on the cluster and must be trusted accordingly.</p>
+                </note>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>hostnetwork-v2</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Like the <codeph>hostnetwork</codeph> SCC, but with the following differences:</p>
+                <ul>
+                  <li><codeph>ALL</codeph> capabilities are dropped from containers.</li>
+                  <li>The <codeph>NET_BIND_SERVICE</codeph> capability can be added explicitly.</li>
+                  <li><codeph>seccompProfile</codeph> is set to <codeph>runtime/default</codeph> by default.</li>
+                  <li><codeph>allowPrivilegeEscalation</codeph> must be unset or set to <codeph>false</codeph> in security contexts.</li>
+                </ul>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>nested-container</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Like the <codeph>restricted-v2</codeph> SCC, but with the following differences:</p>
+                <ul>
+                  <li><codeph>seLinuxContext</codeph> is set to <codeph>MustRunAs</codeph> and <codeph>seLinuxOptions.type</codeph> is <codeph>container_engine_t</codeph>.</li>
+                  <li><codeph>runAsUser</codeph> is set to <codeph>MustRunAsRange</codeph>.</li>
+                  <li><codeph>requiredDropCapabilities</codeph> is set to <codeph>null</codeph>.</li>
+                  <li><codeph>userNamespaceLevel</codeph> is set to <codeph>RequirePodLevel</codeph>, which forces pods to be in a Linux user namespace (<codeph>hostUsers: false</codeph>).</li>
+                </ul>
+                <p>This SCC allows a user to run a container engine inside of an OpenShift Container Platform pod.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>node-exporter</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Used for the Prometheus node exporter.</p>
+                <note type="warning">
+                  <p>This SCC allows host file system access as any UID, including UID 0. Grant with caution.</p>
+                </note>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>nonroot</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Provides all features of the <codeph>restricted</codeph> SCC, but allows users to run with any non-root UID. The user must specify the UID or it must be specified in the manifest of the container runtime.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>nonroot-v2</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Like the <codeph>nonroot</codeph> SCC, but with the following differences:</p>
+                <ul>
+                  <li><codeph>ALL</codeph> capabilities are dropped from containers.</li>
+                  <li>The <codeph>NET_BIND_SERVICE</codeph> capability can be added explicitly.</li>
+                  <li><codeph>seccompProfile</codeph> is set to <codeph>runtime/default</codeph> by default.</li>
+                  <li><codeph>allowPrivilegeEscalation</codeph> must be unset or set to <codeph>false</codeph> in security contexts.</li>
+                </ul>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>privileged</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Allows access to all privileged and host features and the ability to run as any user, any group, any FSGroup, and with any SELinux context.</p>
+                <note type="warning">
+                  <p>This is the most relaxed SCC and should be used only for cluster administration. Grant with caution.</p>
+                </note>
+                <p>The <codeph>privileged</codeph> SCC allows:</p>
+                <ul>
+                  <li>Users to run privileged pods</li>
+                  <li>Pods to mount host directories as volumes</li>
+                  <li>Pods to run as any user</li>
+                  <li>Pods to run with any MCS label</li>
+                  <li>Pods to use the host’s IPC namespace</li>
+                  <li>Pods to use the host’s PID namespace</li>
+                  <li>Pods to use any FSGroup</li>
+                  <li>Pods to use any supplemental group</li>
+                  <li>Pods to use any seccomp profiles</li>
+                  <li>Pods to request any capabilities</li>
+                </ul>
+                <note type="note">
+                  <p>Setting <codeph>privileged: true</codeph> in the pod specification does not necessarily select the <codeph>privileged</codeph> SCC. The SCC that has <codeph>allowPrivilegedContainer: true</codeph> and has the highest prioritization will be chosen if the user has the permissions to use it.</p>
+                </note>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>restricted</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Denies access to all host features and requires pods to be run with a UID, and SELinux context that are allocated to the namespace.</p>
+                <p>The <codeph>restricted</codeph> SCC:</p>
+                <ul>
+                  <li>Ensures that pods cannot run as privileged</li>
+                  <li>Ensures that pods cannot mount host directory volumes</li>
+                  <li>Requires that a pod is run as a user in a pre-allocated range of UIDs</li>
+                  <li>Requires that a pod is run with a pre-allocated MCS label</li>
+                  <li>Requires that a pod is run with a preallocated FSGroup</li>
+                  <li>Allows pods to use any supplemental group</li>
+                </ul>
+                <p>In clusters that were upgraded from OpenShift Container Platform 4.10 or earlier, this SCC is available for use by any authenticated user. The <codeph>restricted</codeph> SCC is no longer available to users of new OpenShift Container Platform 4.11 or later installations, unless the access is explicitly granted.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>restricted-v2</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Like the <codeph>restricted</codeph> SCC, but with the following differences:</p>
+                <ul>
+                  <li><codeph>ALL</codeph> capabilities are dropped from containers.</li>
+                  <li>The <codeph>NET_BIND_SERVICE</codeph> capability can be added explicitly.</li>
+                  <li><codeph>seccompProfile</codeph> is set to <codeph>runtime/default</codeph> by default.</li>
+                  <li><codeph>allowPrivilegeEscalation</codeph> must be unset or set to <codeph>false</codeph> in security contexts.</li>
+                </ul>
+                <p>This SCC is used by default for authenticated users.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>restricted-v3</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Like the <codeph>restricted-v2</codeph> SCC, but with the following differences:</p>
+                <ul>
+                  <li><codeph>UserNamespaceLevel</codeph> is set to <codeph>RequirePodLevel</codeph>, which forces pods to be in a Linux user namespace (<codeph>hostUsers: false</codeph>).</li>
+                </ul>
+                <p>This is the most restrictive SCC provided by a new installation and will be used by default for authenticated users.</p>
+                <note type="note">
+                  <p>The <codeph>restricted-v3</codeph> SCC is the most restrictive of the SCCs that is included by default with the system. However, you can create a custom SCC that is even more restrictive. For example, you can create an SCC that restricts <codeph>readOnlyRootFilesystem</codeph> to <codeph>true</codeph>.</p>
+                </note>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <table product="openshift-dedicated">
+        <tgroup cols="2">
+          <colspec colname="col_1" colwidth="25*"/>
+          <colspec colname="col_2" colwidth="75*"/>
+          <thead>
+            <row>
+              <entry>Security context constraint</entry>
+              <entry>Description</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>
+                  <codeph>anyuid</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Provides all features of the <codeph>restricted</codeph> SCC, but allows users to run with any UID and any GID.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>nested-container</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Like the <codeph>restricted-v2</codeph> SCC, but with the following differences:</p>
+                <ul>
+                  <li><codeph>seLinuxContext</codeph> is set to <codeph>MustRunAs</codeph> and <codeph>seLinuxOptions.type</codeph> is <codeph>container_engine_t</codeph>.</li>
+                  <li><codeph>runAsUser</codeph> is set to <codeph>MustRunAsRange</codeph>.</li>
+                  <li><codeph>requiredDropCapabilities</codeph> is set to <codeph>null</codeph>.</li>
+                  <li><codeph>userNamespaceLevel</codeph> is set to <codeph>RequirePodLevel</codeph>, which forces pods to be in a Linux user namespace (<codeph>hostUsers: false</codeph>).</li>
+                </ul>
+                <p>This SCC allows a user to run a container engine inside of an OpenShift Container Platform pod.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>nonroot</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Provides all features of the <codeph>restricted</codeph> SCC, but allows users to run with any non-root UID. The user must specify the UID or it must be specified in the manifest of the container runtime.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>nonroot-v2</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Like the <codeph>nonroot</codeph> SCC, but with the following differences:</p>
+                <ul>
+                  <li><codeph>ALL</codeph> capabilities are dropped from containers.</li>
+                  <li>The <codeph>NET_BIND_SERVICE</codeph> capability can be added explicitly.</li>
+                  <li><codeph>seccompProfile</codeph> is set to <codeph>runtime/default</codeph> by default.</li>
+                  <li><codeph>allowPrivilegeEscalation</codeph> must be unset or set to <codeph>false</codeph> in security contexts.</li>
+                </ul>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>restricted</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Denies access to all host features and requires pods to be run with a UID, and SELinux context that are allocated to the namespace.</p>
+                <p>The <codeph>restricted</codeph> SCC:</p>
+                <ul>
+                  <li>Ensures that pods cannot run as privileged</li>
+                  <li>Ensures that pods cannot mount host directory volumes</li>
+                  <li>Requires that a pod is run as a user in a pre-allocated range of UIDs</li>
+                  <li>Requires that a pod is run with a pre-allocated MCS label</li>
+                  <li>Requires that a pod is run with a preallocated FSGroup</li>
+                  <li>Allows pods to use any supplemental group</li>
+                </ul>
+                <p>In clusters that were upgraded from OpenShift Container Platform 4.10 or earlier, this SCC is available for use by any authenticated user. The <codeph>restricted</codeph> SCC is no longer available to users of new OpenShift Container Platform 4.11 or later installations, unless the access is explicitly granted.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>restricted-v2</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Like the <codeph>restricted</codeph> SCC, but with the following differences:</p>
+                <ul>
+                  <li><codeph>ALL</codeph> capabilities are dropped from containers.</li>
+                  <li>The <codeph>NET_BIND_SERVICE</codeph> capability can be added explicitly.</li>
+                  <li><codeph>seccompProfile</codeph> is set to <codeph>runtime/default</codeph> by default.</li>
+                  <li><codeph>allowPrivilegeEscalation</codeph> must be unset or set to <codeph>false</codeph> in security contexts.</li>
+                </ul>
+                <p>This SCC is used by default for authenticated users.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>restricted-v3</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Like the <codeph>restricted-v2</codeph> SCC, but with the following differences:</p>
+                <ul>
+                  <li><codeph>UserNamespaceLevel</codeph> is set to <codeph>RequirePodLevel</codeph>, which forces pods to be in a Linux user namespace (<codeph>hostUsers: false</codeph>).</li>
+                </ul>
+                <p>This is the most restrictive SCC provided by a new installation and will be used by default for authenticated users.</p>
+                <note type="note">
+                  <p>The <codeph>restricted-v3</codeph> SCC is the most restrictive of the SCCs that is included by default with the system. However, you can create a custom SCC that is even more restrictive. For example, you can create an SCC that restricts <codeph>readOnlyRootFilesystem</codeph> to <codeph>true</codeph>.</p>
+                </note>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+    </section>
+    <section id="scc-settings">
+      <title>Security context constraints settings</title>
+      <p>Security context constraints (SCCs) are composed of settings and strategies that control the security features
+a pod has access to. These settings fall into three categories:</p>
+      <table>
+        <tgroup cols="2">
+          <colspec colname="col_1" colwidth="25*"/>
+          <colspec colname="col_2" colwidth="75*"/>
+          <thead>
+            <row>
+              <entry>Category</entry>
+              <entry>Description</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>Controlled by a boolean</p>
+              </entry>
+              <entry>
+                <p>Fields of this type default to the most restrictive value. For example,
+<codeph>AllowPrivilegedContainer</codeph> is always set to <codeph>false</codeph> if unspecified.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Controlled by an allowable set</p>
+              </entry>
+              <entry>
+                <p>Fields of this type are checked against the set to ensure their value is
+allowed.</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Controlled by a strategy</p>
+              </entry>
+              <entry>
+                <p>Items that have a strategy to generate a value provide:</p>
+                <ul>
+                  <li>A mechanism to generate the value, and</li>
+                  <li>A mechanism to ensure that a specified value falls into the set of allowable
+values.</li>
+                </ul>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <p>CRI-O has the following default list of capabilities that are allowed for each container of a pod:</p>
+      <ul>
+        <li>
+          <codeph>CHOWN</codeph>
+        </li>
+        <li>
+          <codeph>DAC_OVERRIDE</codeph>
+        </li>
+        <li>
+          <codeph>FSETID</codeph>
+        </li>
+        <li>
+          <codeph>FOWNER</codeph>
+        </li>
+        <li>
+          <codeph>SETGID</codeph>
+        </li>
+        <li>
+          <codeph>SETUID</codeph>
+        </li>
+        <li>
+          <codeph>SETPCAP</codeph>
+        </li>
+        <li>
+          <codeph>NET_BIND_SERVICE</codeph>
+        </li>
+        <li>
+          <codeph>KILL</codeph>
+        </li>
+      </ul>
+      <p>The containers use the capabilities from this default list, but pod manifest authors can alter the list by requesting additional capabilities or removing some of the default behaviors. Use the <codeph>allowedCapabilities</codeph>, <codeph>defaultAddCapabilities</codeph>, and <codeph>requiredDropCapabilities</codeph> parameters to control such requests from the pods. With these parameters you can specify which capabilities can be requested, which ones must be added to each container, and which ones must be forbidden, or dropped, from each container.</p>
+      <note type="note">
+        <p>You can drop all capabilites from containers by setting the <codeph>requiredDropCapabilities</codeph> parameter to <codeph>ALL</codeph>. This is what the <codeph>restricted-v2</codeph> SCC does.</p>
+      </note>
+    </section>
+    <section id="authorization-SCC-strategies">
+      <title>Security context constraints strategies</title>
+      <p>The following example shows the strategies that are available for the <codeph>RunAsUser</codeph> field.</p>
+      <ul>
+        <li><codeph>MustRunAs</codeph> - Requires a <codeph>runAsUser</codeph> to be configured. Uses the configured
+<codeph>runAsUser</codeph> as the default. Validates against the configured <codeph>runAsUser</codeph>.
+<p><b>Example <codeph>MustRunAs</codeph> snippet</b></p><codeblock outputclass="language-yaml">...
+runAsUser:
+  type: MustRunAs
+  uid: &lt;id&gt;
+...</codeblock></li>
+        <li><codeph>MustRunAsRange</codeph> - Requires minimum and maximum values to be defined if not
+using pre-allocated values. Uses the minimum as the default. Validates against
+the entire allowable range.
+<p><b>Example <codeph>MustRunAsRange</codeph> snippet</b></p><codeblock outputclass="language-yaml">...
+runAsUser:
+  type: MustRunAsRange
+  uidRangeMax: &lt;maxvalue&gt;
+  uidRangeMin: &lt;minvalue&gt;
+...</codeblock></li>
+        <li><codeph>MustRunAsNonRoot</codeph> - Requires that the pod be submitted with a non-zero
+<codeph>runAsUser</codeph> or have the <codeph>USER</codeph> directive defined in the image. No default
+provided.
+<p><b>Example <codeph>MustRunAsNonRoot</codeph> snippet</b></p><codeblock outputclass="language-yaml">...
+runAsUser:
+  type: MustRunAsNonRoot
+...</codeblock></li>
+        <li><codeph>RunAsAny</codeph> - No default provided. Allows any <codeph>runAsUser</codeph> to be specified.
+<p><b>Example <codeph>RunAsAny</codeph> snippet</b></p><codeblock outputclass="language-yaml">...
+runAsUser:
+  type: RunAsAny
+...</codeblock></li>
+      </ul>
+      <p>The following example shows the strategies that are available for the <codeph>seLinuxOptions</codeph> field.</p>
+      <ul>
+        <li><codeph>MustRunAs</codeph> - Requires <codeph>seLinuxOptions</codeph> to be configured if not using
+pre-allocated values. Uses <codeph>seLinuxOptions</codeph> as the default. Validates against
+<codeph>seLinuxOptions</codeph>.</li>
+        <li><codeph>RunAsAny</codeph> - No default provided. Allows any <codeph>seLinuxOptions</codeph> to be
+specified.</li>
+      </ul>
+      <p>The following example shows the strategies that are available for the <codeph>supplementalGroups</codeph> field.</p>
+      <ul>
+        <li><codeph>MustRunAs</codeph> - Requires at least one range to be specified if not using
+pre-allocated values. Uses the minimum value of the first range as the default.
+Validates against all ranges.</li>
+        <li><codeph>RunAsAny</codeph> - No default provided. Allows any <codeph>supplementalGroups</codeph> to be
+specified.</li>
+      </ul>
+      <p>The following example shows the strategies that are available for the <codeph>fsGroup</codeph> field.</p>
+      <ul>
+        <li><codeph>MustRunAs</codeph> - Requires at least one range to be specified if not using
+pre-allocated values. Uses the minimum value of the first range as the default.
+Validates against the first ID in the first range.</li>
+        <li><codeph>RunAsAny</codeph> - No default provided. Allows any <codeph>fsGroup</codeph> ID to be specified.</li>
+      </ul>
+    </section>
+    <section id="authorization-controlling-volumes">
+      <title>
+        <ph product="openshift-enterprise openshift-origin openshift-rosa openshift-rosa-hcp microshift">Controlling volumes</ph>
+        <ph product="openshift-dedicated">Controlling volumes for CCS clusters</ph>
+      </title>
+      <p>The usage of specific volume types
+<ph product="openshift-dedicated">for OpenShift Container Platform with Customer Cloud Subscription (CCS) clusters</ph>
+can be controlled by setting the <codeph>volumes</codeph>
+field of the SCC.</p>
+      <p>The allowable values of this field correspond to the volume
+sources that are defined when creating a volume:</p>
+      <ul>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#awselasticblockstore" scope="external">
+            <codeph>awsElasticBlockStore</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#azuredisk" scope="external">
+            <codeph>azureDisk</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#azurefile" scope="external">
+            <codeph>azureFile</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#cephfs" scope="external">
+            <codeph>cephFS</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#cinder" scope="external">
+            <codeph>cinder</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#configmap" scope="external">
+            <codeph>configMap</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/ephemeral-volumes/#csi-ephemeral-volumes" scope="external">
+            <codeph>csi</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#downwardapi" scope="external">
+            <codeph>downwardAPI</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#emptydir" scope="external">
+            <codeph>emptyDir</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#fc" scope="external">
+            <codeph>fc</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#flexvolume" scope="external">
+            <codeph>flexVolume</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#flocker" scope="external">
+            <codeph>flocker</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#gcepersistentdisk" scope="external">
+            <codeph>gcePersistentDisk</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/ephemeral-volumes/#generic-ephemeral-volumes" scope="external">
+            <codeph>ephemeral</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#gitrepo" scope="external">
+            <codeph>gitRepo</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#glusterfs" scope="external">
+            <codeph>glusterfs</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#hostpath" scope="external">
+            <codeph>hostPath</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#iscsi" scope="external">
+            <codeph>iscsi</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#nfs" scope="external">
+            <codeph>nfs</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#persistentvolumeclaim" scope="external">
+            <codeph>persistentVolumeClaim</codeph>
+          </xref>
+        </li>
+        <li>
+          <codeph>photonPersistentDisk</codeph>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#portworxvolume" scope="external">
+            <codeph>portworxVolume</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#projected" scope="external">
+            <codeph>projected</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#quobyte" scope="external">
+            <codeph>quobyte</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#rbd" scope="external">
+            <codeph>rbd</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#scaleio" scope="external">
+            <codeph>scaleIO</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#secret" scope="external">
+            <codeph>secret</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#storageos" scope="external">
+            <codeph>storageos</codeph>
+          </xref>
+        </li>
+        <li>
+          <xref format="html" href="https://kubernetes.io/docs/concepts/storage/volumes/#vspherevolume" scope="external">
+            <codeph>vsphereVolume</codeph>
+          </xref>
+        </li>
+        <li><b>*</b> (A special value to allow the use of all volume types.)</li>
+        <li><codeph>none</codeph> (A special value to disallow the use of all volumes types. Exists only for backwards compatibility.)</li>
+      </ul>
+      <p>The recommended minimum set of allowed volumes for new SCCs are <codeph>configMap</codeph>,
+<codeph>downwardAPI</codeph>, <codeph>emptyDir</codeph>, <codeph>persistentVolumeClaim</codeph>, <codeph>secret</codeph>, and <codeph>projected</codeph>.</p>
+      <note type="note">
+        <p>This list of allowable volume types is not exhaustive because new types are
+added with each release of OpenShift Container Platform.</p>
+      </note>
+      <note type="note">
+        <p>For backwards compatibility, the usage of <codeph>allowHostDirVolumePlugin</codeph> overrides
+settings in the <codeph>volumes</codeph> field. For example, if <codeph>allowHostDirVolumePlugin</codeph>
+is set to false but allowed in the <codeph>volumes</codeph> field, then the <codeph>hostPath</codeph>
+value will be removed from <codeph>volumes</codeph>.</p>
+      </note>
+    </section>
+    <section id="admission">
+      <title>Admission control</title>
+      <p><i>Admission control</i> with SCCs allows for control over the creation of resources
+based on the capabilities granted to a user.</p>
+      <p>In terms of the SCCs, this means that an admission controller can inspect the
+user information made available in the context to retrieve an appropriate set of
+SCCs. Doing so ensures the pod is authorized to make requests about its
+operating environment or to generate a set of constraints to apply to the pod.</p>
+      <p>The set of SCCs that admission uses to authorize a pod are determined by the
+user identity and groups that the user belongs to. Additionally, if the pod
+specifies a service account, the set of allowable SCCs includes any constraints
+accessible to the service account.</p>
+      <note type="note">
+        <p>When you create a workload resource, such as deployment, only the service account is used to find the SCCs and admit the pods when they are created.</p>
+      </note>
+      <p>Admission uses the following approach to create the final security context for
+the pod:</p>
+      <ol>
+        <li>Retrieve all SCCs available for use.</li>
+        <li>Generate field values for security context settings that were not specified
+on the request.</li>
+        <li>Validate the final settings against the available constraints.</li>
+      </ol>
+      <p>If a matching set of constraints is found, then the pod is accepted. If the
+request cannot be matched to an SCC, the pod is rejected.</p>
+      <p>A pod must validate every field against the SCC. The following are examples for
+just two of the fields that must be validated:</p>
+      <note type="note">
+        <p>These examples are in the context of a strategy using the pre-allocated values.</p>
+      </note>
+      <p>
+        <b>An FSGroup SCC strategy of <codeph>MustRunAs</codeph></b>
+      </p>
+      <p>If the pod defines a <codeph>fsGroup</codeph> ID, then that ID must equal the default
+<codeph>fsGroup</codeph> ID. Otherwise, the pod is not validated by that SCC and the next SCC
+is evaluated.</p>
+      <p>If the <codeph>SecurityContextConstraints.fsGroup</codeph> field has value <codeph>RunAsAny</codeph>
+and the pod specification omits the <codeph>Pod.spec.securityContext.fsGroup</codeph>,
+then this field is considered valid. Note that it is possible that during
+validation, other SCC settings will reject other pod fields and thus cause the
+pod to fail.</p>
+      <p>
+        <b>A <codeph>SupplementalGroups</codeph> SCC strategy of <codeph>MustRunAs</codeph></b>
+      </p>
+      <p>If the pod specification defines one or more <codeph>supplementalGroups</codeph> IDs, then
+the pod’s IDs must equal one of the IDs in the namespace’s
+<codeph>openshift.io/sa.scc.supplemental-groups</codeph> annotation. Otherwise, the pod is not
+validated by that SCC and the next SCC is evaluated.</p>
+      <p>If the <codeph>SecurityContextConstraints.supplementalGroups</codeph> field has value <codeph>RunAsAny</codeph>
+and the pod specification omits the <codeph>Pod.spec.securityContext.supplementalGroups</codeph>,
+then this field is considered valid. Note that it is possible that during
+validation, other SCC settings will reject other pod fields and thus cause the
+pod to fail.</p>
+    </section>
+    <section id="scc-prioritization">
+      <title>Security context constraints prioritization</title>
+      <p>Security context constraints (SCCs) have a priority field that affects the ordering when attempting to validate a request by the admission controller.</p>
+      <note type="warning">
+        <p>Setting an SCC priority greater than 0 for the default OpenShift Container Platform SCCs can cause critical cluster instability.</p>
+      </note>
+      <p>A priority value of <codeph>0</codeph> is the lowest possible priority. A nil priority is considered a <codeph>0</codeph>, or lowest, priority. Higher priority SCCs are moved to the front of the set when sorting.</p>
+      <p>When the complete set of available SCCs is determined, the SCCs are ordered in the following manner:</p>
+      <ol>
+        <li>The highest priority SCCs are ordered first.</li>
+        <li>If the priorities are equal, the SCCs are sorted from most restrictive to least restrictive.</li>
+        <li>If both the priorities and restrictions are equal, the SCCs are sorted by name.</li>
+      </ol>
+      <p>By default, the <codeph>anyuid</codeph> SCC granted to cluster administrators is given priority
+in their SCC set. This allows cluster administrators to run pods as any
+user by specifying <codeph>RunAsUser</codeph> in the pod’s <codeph>SecurityContext</codeph>.</p>
+    </section>
+  </refbody>
+</reference>

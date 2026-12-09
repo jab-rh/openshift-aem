@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="lvms-scaling-storage-of-clusters-using-rhacm">
+  <title>Scaling up the storage of clusters by using RHACM</title>
+  <shortdesc>Scale up worker node storage capacity when running out of space, adding new applications, or expanding cluster capacity by using RHACM to add new devices or worker nodes.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have access to the RHACM cluster using an account with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You have created an <codeph>LVMCluster</codeph> custom resource (CR) by using RHACM.</li>
+        <li>You have additional unused devices on each cluster to be used by Logical Volume Manager (LVM) Storage.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Log in to the RHACM CLI using your OpenShift Container Platform credentials.</cmd>
+      </step>
+      <step>
+        <cmd>Edit the <codeph>LVMCluster</codeph> CR that you created using RHACM by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit -f &lt;file_name&gt; -n &lt;namespace&gt;</codeblock>
+          <p>Replace <codeph>&lt;file_name&gt;</codeph> with the name of the <codeph>LVMCluster</codeph> CR.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>In the <codeph>LVMCluster</codeph> CR, add the path to the new device in the <codeph>deviceSelector</codeph> field.
+</cmd>
+        <info>
+          <p>
+            <b>Example <codeph>LVMCluster</codeph> CR</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: policy.open-cluster-management.io/v1
+kind: ConfigurationPolicy
+metadata:
+  name: lvms
+spec:
+  object-templates:
+     - complianceType: musthave
+       objectDefinition:
+         apiVersion: lvm.topolvm.io/v1alpha1
+         kind: LVMCluster
+         metadata:
+           name: my-lvmcluster
+           namespace: openshift-lvm-storage
+         spec:
+           storage:
+             deviceClasses:
+# ...
+               deviceSelector:
+                 paths:
+                 - /dev/disk/by-path/pci-0000:87:00.0-nvme-1
+                 optionalPaths:
+                 - /dev/disk/by-path/pci-0000:89:00.0-nvme-1
+# ...</codeblock>
+          <ul>
+            <li><codeph>deviceSelector</codeph>: Contains the configuration to specify the paths to the devices that you want to add to the LVM volume group.
+You can specify the device paths in the <codeph>paths</codeph> field, the <codeph>optionalPaths</codeph> field, or both. If you do not specify the device paths in both <codeph>paths</codeph> and <codeph>optionalPaths</codeph>, Logical Volume Manager (LVM) Storage adds the supported unused devices to the LVM volume group. LVM Storage adds the devices to the LVM volume group only if the following conditions are met:
+<ul><li>The device path exists.</li><li>The device is supported by LVM Storage. For information about unsupported devices, see "Devices not supported by LVM Storage".</li></ul></li>
+            <li><codeph>paths</codeph>: Specifies the device paths. If the device path specified in this field does not exist, or the device is not supported by LVM Storage, the <codeph>LVMCluster</codeph> CR moves to the <codeph>Failed</codeph> state.</li>
+            <li><codeph>optionalPaths</codeph>: Specifies the optional device paths. If the device path specified in this field does not exist, or the device is not supported by LVM Storage, LVM Storage ignores the device without causing an error.
+<note type="important"><p>After a device is added to the LVM volume group, it cannot be removed.</p></note></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the <codeph>LVMCluster</codeph> CR.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

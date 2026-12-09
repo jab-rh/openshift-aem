@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="migration-configuring-gcp">
+  <title>Configure Google Cloud</title>
+  <shortdesc>You configure Google Cloud for the OpenShift API for Data Protection (OADP).</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You must have the <codeph>gcloud</codeph> and <codeph>gsutil</codeph> CLI tools installed. See the <xref format="html" href="https://cloud.google.com/sdk/docs/" scope="external">Google cloud documentation</xref> for details.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Log in to Google Cloud:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud auth login</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the <codeph>BUCKET</codeph> variable:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ BUCKET=&lt;bucket&gt;</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>bucket</codeph>
+              </dt>
+              <dd>Specifies the bucket name.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the storage bucket:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gsutil mb gs://$BUCKET/</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the <codeph>PROJECT_ID</codeph> variable to your active project:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ PROJECT_ID=$(gcloud config get-value project)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a service account:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud iam service-accounts create velero \
+    --display-name "Velero service account"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>List your service accounts:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud iam service-accounts list</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Set the <codeph>SERVICE_ACCOUNT_EMAIL</codeph> variable to match its <codeph>email</codeph> value:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ SERVICE_ACCOUNT_EMAIL=$(gcloud iam service-accounts list \
+    --filter="displayName:Velero service account" \
+    --format 'value(email)')</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Attach the policies to give the <codeph>velero</codeph> user the minimum necessary permissions:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ROLE_PERMISSIONS=(
+    compute.disks.get
+    compute.disks.create
+    compute.disks.createSnapshot
+    compute.snapshots.get
+    compute.snapshots.create
+    compute.snapshots.useReadOnly
+    compute.snapshots.delete
+    compute.zones.get
+    storage.objects.create
+    storage.objects.delete
+    storage.objects.get
+    storage.objects.list
+    iam.serviceAccounts.signBlob
+)</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the <codeph>velero.server</codeph> custom role:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud iam roles create velero.server \
+    --project $PROJECT_ID \
+    --title "Velero Server" \
+    --permissions "$(IFS=","; echo "${ROLE_PERMISSIONS[*]}")"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Add IAM policy binding to the project:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud projects add-iam-policy-binding $PROJECT_ID \
+    --member serviceAccount:$SERVICE_ACCOUNT_EMAIL \
+    --role projects/$PROJECT_ID/roles/velero.server</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Update the IAM service account:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gsutil iam ch serviceAccount:$SERVICE_ACCOUNT_EMAIL:objectAdmin gs://${BUCKET}</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the IAM service account keys to the <codeph>credentials-velero</codeph> file in the current directory:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ gcloud iam service-accounts keys create credentials-velero \
+    --iam-account $SERVICE_ACCOUNT_EMAIL</codeblock>
+          <p>You use the <codeph>credentials-velero</codeph> file to create a <codeph>Secret</codeph> object for Google Cloud before you install the Data Protection Application.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="k8s-nmstate-creating-alternative-interface-names-by-identifier">
+  <title>Create alternative interface names by MAC address or PCI address</title>
+  <shortdesc>You can match network interfaces by MAC address or peripheral component interconnect (PCI) address to create configurations that target interfaces based on hardware identifiers rather than interface name.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed the Kubernetes NMState Operator.</li>
+        <li>You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li>You installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You identified the target interface by MAC address or PCI address.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>MAC address matching is useful when you want to target a specific network interface controller.
+PCI address matching is useful when interface names vary across nodes but hardware slot locations remain consistent.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a <codeph>NodeNetworkConfigurationPolicy</codeph> custom resource (CR) to define alternative names for a target interface by using one of the following methods:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>To target an interface by MAC address, create a file named <codeph>identifier-alt-names.yaml</codeph> with content similar to the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: mac-alt-names-policy
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: &lt;node_name&gt;
+  desiredState:
+    interfaces:
+      - name: &lt;interface_name&gt;
+        type: ethernet
+        identifier: mac-address
+        mac-address: &lt;mac_address&gt;
+        state: up
+        alt-names:
+          - name: &lt;alternative_name_1&gt;
+          - name: &lt;alternative_name_2&gt;</codeblock>
+              <p>where:</p>
+              <ul>
+                <li><codeph>&lt;node_name&gt;</codeph> is the target node name.</li>
+                <li><codeph>&lt;interface_name&gt;</codeph> is any identifier because the interface is matched by MAC address.</li>
+                <li><codeph>&lt;mac_address&gt;</codeph> is the MAC address of the target interface.</li>
+                <li><codeph>&lt;alternative_name_1&gt;</codeph> and <codeph>&lt;alternative_name_2&gt;</codeph> are the alternative names you want to assign.</li>
+              </ul>
+            </info>
+          </substep>
+          <substep>
+            <cmd>To target an interface by PCI address, create a file named <codeph>identifier-alt-names.yaml</codeph> with content similar to the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: pci-alt-names-policy
+spec:
+  nodeSelector:
+    node-role.kubernetes.io/worker: ""
+  desiredState:
+    interfaces:
+      - name: &lt;interface_name&gt;
+        type: ethernet
+        state: up
+        identifier: pci-address
+        pci-address: &lt;pci_address&gt;
+        alt-names:
+          - name: &lt;alternative_name_1&gt;
+          - name: &lt;alternative_name_2&gt;</codeblock>
+              <p>where:</p>
+              <ul>
+                <li><codeph>&lt;interface_name&gt;</codeph> is any identifier because the interface is matched by PCI address.</li>
+                <li><codeph>&lt;pci_address&gt;</codeph> is the PCI address of the target interface in the format <codeph>domain:bus:device.function</codeph>, for example, <codeph>0000:01:00.0</codeph>.</li>
+                <li><codeph>&lt;alternative_name_1&gt;</codeph> and <codeph>&lt;alternative_name_2&gt;</codeph> are the alternative names you want to assign.
+<note type="note"><p>This example uses <codeph>node-role.kubernetes.io/worker: ""</codeph> to target all worker nodes. Use this only when all workers have the same PCI slot configuration. For heterogeneous clusters, use <codeph>kubernetes.io/hostname: &lt;node_name&gt;</codeph> or hardware-specific labels.</p></note></li>
+              </ul>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Apply the policy to the cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f identifier-alt-names.yaml</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify that the policy was applied successfully by running the following command:
+<codeblock outputclass="language-terminal">$ oc get nncp &lt;policy_name&gt; -o yaml</codeblock><p>Check the <codeph>status</codeph> section to confirm the policy state is <codeph>Available</codeph>:</p><codeblock outputclass="language-yaml">status:
+  conditions:
+  - lastTransitionTime: "2026-03-31T12:00:00Z"
+    message: 3/3 nodes successfully configured
+    reason: SuccessfullyConfigured
+    status: "True"
+    type: Available</codeblock></li>
+        <li>Create a debug pod on the target node and open a shell to the node filesystem by running the following command:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;</codeblock></li>
+        <li>Verify that the alternative names are configured on the interface by running the following command:
+<codeblock outputclass="language-terminal">sh-4.4# ip link show &lt;interface_name&gt;</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">2: ens1f0: &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 1500 qdisc mq state UP mode DEFAULT group default qlen 1000
+    link/ether 00:11:22:33:44:55 brd ff:ff:ff:ff:ff:ff
+    altname production-uplink
+    altname external-interface</codeblock><p>The <codeph>altname</codeph> entries show the configured alternative names.</p></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

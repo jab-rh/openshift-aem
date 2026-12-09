@@ -1,0 +1,430 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="checking-mco-node-status">
+  <title>About node status during updates</title>
+  <shortdesc>If you make changes to a machine config pool (MCP) that results in a new machine config, for example by using a <codeph>MachineConfig</codeph> or <codeph>KubeletConfig</codeph> object, you can get detailed information about the progress of the node updates by using the machine config nodes custom resource.</shortdesc>
+  <conbody>
+    <p>This information can be helpful if issues arise during the update and you need to troubleshoot a node.</p>
+    <p>The <codeph>MachineConfigNode</codeph> custom resource allows you to monitor the progress of individual node updates as they move through the update phases. This information can be helpful with troubleshooting if one of the nodes has an issue during the update. The custom resource reports where in the update process the node is at the moment, the phases that have completed, and the phases that are remaining.</p>
+    <p>The node update process consists of the following phases and subphases that are tracked by the machine config node custom resource, explained with more detail later in this section:</p>
+    <ul>
+      <li><b>Update Prepared</b>. The MCO stops the configuration drift monitoring process and verifies that the newly-created machine config can be applied to a node.</li>
+      <li><b>Update Executed</b>. The MCO cordons and drains the node and applies the new machine config to the node files and operating system, as needed. It contains the following sub-phases:
+<ul><li><b>Cordoned</b>. The MCO cordoned the node.</li><li><b>Drained</b>. The MCO drained the node.</li><li><b>AppliedFilesAndOS</b>. The MCO has updated the node files and operating system.</li><li><b>AppliedFiles</b>. The MCO has updated the node files.</li><li><b>AppliedOSImage</b>. The MCO has updated the operating system.
+<p>In order to see <b>AppliedFiles</b> and <b>AppliedOSImage</b> in the output, you must enable the <codeph>TechPreviewNoUpgrade</codeph> feature set on the cluster. These conditions replace <b>AppliedFilesAndOS</b>. For more information, see "Enabling features using feature gates".</p><note type="note"><p>Enabling the <codeph>TechPreviewNoUpgrade</codeph> feature set cannot be undone and prevents minor version updates. These feature sets are not recommended on production clusters.</p></note><div><p>The <codeph>AppliedFiles</codeph> and <codeph>AppliedOSImage</codeph> condition is a Technology Preview feature only.</p><note type="important"><p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p><p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p></note></div></li></ul></li>
+      <li><b>PinnedImageSetsProgressing</b> The MCO is performing the steps needed to pin and pre-load container images.</li>
+      <li><b>PinnedImageSetsDegraded</b> The pinned image process failed. You can view the reason for the failure by using the <codeph>oc describe machineconfignode</codeph> command, as described later in this section.</li>
+      <li><b>NodeDegraded</b> The node update failed. You can view the reason for the failure by using the <codeph>oc describe machineconfignode</codeph> command, as described later in this section.</li>
+      <li><b>Update Post update action</b> The MCO is reloading CRI-O, as needed.</li>
+      <li><b>Rebooted Node</b> The MCO is rebooting the node, as needed.</li>
+      <li><b>Update Complete</b>. The MCO is uncordoning the node, updating the node state to the cluster, and resumes producing node metrics. It contains the following sub-phase:
+<ul><li><b>Uncordoned</b></li></ul></li>
+      <li><b>Updated</b> The MCO completed a node update and the current config version of the node is equal to the desired updated version.</li>
+      <li><b>Resumed</b>. The MCO restarted the config drift monitor process and the node returns to operational state.</li>
+      <li><b>ImagePulledFromRegistry</b>. The MCO has pulled the desired custom layered image. This condition applies only to nodes on which on-cluster image mode has been configured.
+<p>In order to see <b>ImagePulledFromRegistry</b> in the output, you must enable the <codeph>TechPreviewNoUpgrade</codeph> feature set on the cluster. For more information, see "Enabling features using feature gates".</p><note type="note"><p>Enabling the <codeph>TechPreviewNoUpgrade</codeph> feature set cannot be undone and prevents minor version updates. These feature sets are not recommended on production clusters.</p></note><div><p>The <codeph>ImagePulledFromRegistry</codeph> condition is a Technology Preview feature only.</p><note type="important"><p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p><p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p></note></div></li>
+    </ul>
+    <p>As the update moves through these phases, you can query the <codeph>MachineConfigNode</codeph> custom resource, which reports one of the following conditions for each phase:</p>
+    <ul>
+      <li><codeph>True</codeph>. The phase is complete on that node.</li>
+      <li><codeph>False</codeph>.  The phase has not yet started or will not be executed on that node.</li>
+      <li><codeph>Unknown</codeph>. The phase is either being executed on that node or has an error. If the phase has an error, you can use the <codeph>oc describe machineconfignodes</codeph> command for more information, as described later in this section.</li>
+    </ul>
+    <p>For example, consider a cluster with a newly-created machine config:</p>
+    <codeblock outputclass="language-terminal">$ oc get machineconfig</codeblock>
+    <p>
+      <b>Example output</b>
+    </p>
+    <codeblock outputclass="language-text">NAME                                               GENERATEDBYCONTROLLER                      IGNITIONVERSION   AGE
+# ...
+rendered-master-23cf200e4ee97daa6e39fdce24c9fb67   c00e2c941bc6e236b50e0bf3988e6c790cf2bbb2   3.5.0             6d15h
+rendered-master-a386c2d1550b927d274054124f58be68   c00e2c941bc6e236b50e0bf3988e6c790cf2bbb2   3.5.0             7m26s
+# ...
+rendered-worker-01f27f752eb84eba917450e43636b210   c00e2c941bc6e236b50e0bf3988e6c790cf2bbb2   3.5.0             6d15h
+rendered-worker-f351f6947f15cd0380514f4b1c89f8f2   c00e2c941bc6e236b50e0bf3988e6c790cf2bbb2   3.5.0             7m26s
+# ...</codeblock>
+    <p>In this example, the current machine config for the worker nodes is listed before the newly-created machine config, which is being applied to the worker nodes.</p>
+    <p>You can watch as the nodes are updated with the new machine config:</p>
+    <codeblock outputclass="language-terminal">$ oc get machineconfignodes</codeblock>
+    <p>
+      <b>Example output</b>
+    </p>
+    <codeblock outputclass="language-text">NAME                                       POOLNAME      DESIREDCONFIG                                      CURRENTCONFIG                                      UPDATED   AGE
+ci-ln-ds73n5t-72292-9xsm9-master-0         master        rendered-master-a386c2d1550b927d274054124f58be68   rendered-master-a386c2d1550b927d274054124f58be68   True      27M
+ci-ln-ds73n5t-72292-9xsm9-master-1         master        rendered-master-a386c2d1550b927d274054124f58be68   rendered-master-23cf200e4ee97daa6e39fdce24c9fb67   False     27M
+ci-ln-ds73n5t-72292-9xsm9-master-2         master        rendered-master-23cf200e4ee97daa6e39fdce24c9fb67   rendered-master-23cf200e4ee97daa6e39fdce24c9fb67   True      27M
+ci-ln-ds73n5t-72292-9xsm9-worker-a-2d8tz   worker-cnf    rendered-worker-f351f6947f15cd0380514f4b1c89f8f2   rendered-worker-f351f6947f15cd0380514f4b1c89f8f2   True      20M
+ci-ln-ds73n5t-72292-9xsm9-worker-b-gw5sd   worker        rendered-worker-f351f6947f15cd0380514f4b1c89f8f2   rendered-worker-01f27f752eb84eba917450e43636b210   False     20M
+ci-ln-ds73n5t-72292-9xsm9-worker-c-t227w   worker        rendered-worker-01f27f752eb84eba917450e43636b210   rendered-worker-01f27f752eb84eba917450e43636b210   True      19M</codeblock>
+    <p>In this example, the <codeph>ci-ln-ds73n5t-72292-9xsm9-worker-a-2d8tz</codeph> node has been updated. The new machine config, <codeph>rendered-worker-f351f6947f15cd0380514f4b1c89f8f2</codeph>, is shown as the desired and current machine configs.</p>
+    <p>The <codeph>ci-ln-ds73n5t-72292-9xsm9-worker-b-gw5sd</codeph> node is currently being updated to the new machine config. The previous and new machine configs are shown as the desired and current machine configs, respectively.</p>
+    <p>The <codeph>ci-ln-ds73n5t-72292-9xsm9-worker-c-t227w</codeph> node has not yet been updated to the new machine config. The previous machine config is shown as the desired and current machine configs.</p>
+    <table>
+      <title>Basic machine config node fields</title>
+      <tgroup cols="2">
+        <colspec colname="col_1" colwidth="20*"/>
+        <colspec colname="col_2" colwidth="80*"/>
+        <thead>
+          <row>
+            <entry>Field</entry>
+            <entry>Meaning</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>
+              <p>
+                <codeph>NAME</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>The name of the node.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>POOLNAME</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>The name of the machine config pool associated with that node.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>DESIREDCONFIG</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>The name of the new machine config that the node updates to.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>CURRENTCONFIG</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>The name of the current machine configuration on that node.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>UPDATED</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Indicates if the node has been updated by using one of the following conditions:</p>
+              <ul>
+                <li>If <codeph>False</codeph>, the node is being updated to the new machine configuration shown in the <codeph>DESIREDCONFIG</codeph> field.</li>
+                <li>If <codeph>True</codeph>, and the <codeph>CURRENTCONFIG</codeph> matches the new machine configuration shown in the <codeph>DESIREDCONFIG</codeph> field, the node has been updated.</li>
+                <li>If <codeph>True</codeph>, and the <codeph>CURRENTCONFIG</codeph> matches the old machine configuration shown in the <codeph>DESIREDCONFIG</codeph> field, that node has not been updated yet.</li>
+              </ul>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>AGE</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>The age of the machine configuration node from when it was created. The age is not changed if the associated node is updated.</p>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+    <p>You can use the <codeph>-o wide</codeph> flag to display additional information about the updates:</p>
+    <codeblock outputclass="language-terminal">$ oc get machineconfignodes -o wide</codeblock>
+    <p>
+      <b>Example output</b>
+    </p>
+    <codeblock outputclass="language-text">NAME                                       POOLNAME    DESIREDCONFIG                                      CURRENTCONFIG                                         UPDATED   AGE   UPDATEPREPARED   UPDATEEXECUTED   UPDATEPOSTACTIONCOMPLETE   UPDATECOMPLETE   RESUMED   UPDATEDFILESANDOS   CORDONEDNODE   DRAINEDNODE   REBOOTEDNODE   UNCORDONEDNODE
+ci-ln-ds73n5t-72292-9xsm9-master-0         master      rendered-master-23cf200e4ee97daa6e39fdce24c9fb67   rendered-master-23cf200e4ee97daa6e39fdce24c9fb67      True      27M   False            False            False                      False            False     False               False          False         False          False
+ci-ln-ds73n5t-72292-9xsm9-master-1         master      rendered-master-23cf200e4ee97daa6e39fdce24c9fb67   rendered-master-23cf200e4ee97daa6e39fdce24c9fb67      True      27M   False            False            False                      False            False     False               False          False         False          False
+ci-ln-ds73n5t-72292-9xsm9-master-2         master      rendered-master-23cf200e4ee97daa6e39fdce24c9fb67   rendered-master-23cf200e4ee97daa6e39fdce24c9fb67      True      27M   False            False            False                      False            False     False               False          False         False          False
+ci-ln-ds73n5t-72292-9xsm9-worker-a-2d8tz   worker-cnf  rendered-worker-f351f6947f15cd0380514f4b1c89f8f2   rendered-worker-f351f6947f15cd0380514f4b1c89f8f2      True      20M   False            False            False                      False            False     False               False          False         False          False
+ci-ln-ds73n5t-72292-9xsm9-worker-b-gw5sd   worker      rendered-worker-f351f6947f15cd0380514f4b1c89f8f2   rendered-worker-01f27f752eb84eba917450e43636b210      False     20M   True             True             Unknown                    False            False     True                True           True          Unknown        False
+ci-ln-ds73n5t-72292-9xsm9-worker-c-t227w   worker      rendered-worker-01f27f752eb84eba917450e43636b210   rendered-worker-01f27f752eb84eba917450e43636b210      True      19M   False            False            False                      False            False     False               False          False         False          False</codeblock>
+    <p>In addition to the fields defined in the previous table, the <codeph>-o wide</codeph> output displays the following fields:</p>
+    <table>
+      <title>Machine config node fields in the <codeph>-o wide</codeph> output</title>
+      <tgroup cols="2">
+        <colspec colname="col_1" colwidth="20*"/>
+        <colspec colname="col_2" colwidth="80*"/>
+        <thead>
+          <row>
+            <entry>Phase Name</entry>
+            <entry>Definition</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>
+              <p>
+                <codeph>UPDATEPREPARED</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Indicates if the MCO is preparing to update the node.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>UPDATEEXECUTED</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Indicates if the MCO has completed the body of the update on the node.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>UPDATEPOSTACTIONCOMPLETE</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Indicates if the MCO has executed the post-update actions on the node.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>UPDATECOMPLETE</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Indicates if the MCO has completed the update on the node.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>RESUMED</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Indicates if the node has resumed normal processes.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>UPDATEDFILESANDOS</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Indicates if the MCO has updated the node files and operating system.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>CORDONEDNODE</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Indicates if the MCO has marked the node as not schedulable.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>DRAINEDNODE</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Indicates if the MCO has drained the node.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>REBOOTEDNODE</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Indicates if the MCO has restarted the node.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>UNCORDONEDNODE</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>Indicates if the MCO has marked the node as schedulable.</p>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+    <p>For more details on the update status, you can use the <codeph>oc describe machineconfignode</codeph> command:</p>
+    <codeblock outputclass="language-terminal">$ oc describe machineconfignode/&lt;machine_config_node_name&gt;</codeblock>
+    <p>
+      <b>Example output</b>
+    </p>
+    <codeblock outputclass="language-text">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfigNode
+metadata:
+  creationTimestamp: "2025-04-28T18:40:29Z"
+  generation: 3
+  name: &lt;machine_config_node_name&gt;
+# ...
+spec:
+  configVersion:
+    desired: rendered-master-34f96af2e41acb615410b97ce1c819e6
+  node:
+    name: ci-ln-921r7qk-72292-kxv95-master-0
+  pool:
+    name: master
+status:
+  conditions:
+  - lastTransitionTime: "2025-04-28T18:41:09Z"
+    message: All pinned image sets complete
+    reason: AsExpected
+    status: "False"
+    type: PinnedImageSetsProgressing
+  - lastTransitionTime: "2025-04-28T18:41:09Z"
+    message: This node has not yet entered the UpdatePrepared phase
+    reason: NotYetOccurred
+    status: "False"
+    type: UpdatePrepared
+  - lastTransitionTime: "2025-04-28T18:41:09Z"
+    message: This node has not yet entered the UpdateExecuted phase
+    reason: NotYetOccurred
+    status: "False"
+    type: UpdateExecuted
+  - lastTransitionTime: "2025-04-28T18:41:09Z"
+    message: This node has not yet entered the UpdatePostActionComplete phase
+    reason: NotYetOccurred
+    status: "False"
+    type: UpdatePostActionComplete
+  - lastTransitionTime: "2025-04-28T18:42:08Z"
+    message: 'Action during update to rendered-master-34f96af2e41acb615410b97ce1c819e6:
+      Uncordoned Node as part of completing upgrade phase'
+    reason: Uncordoned
+    status: "False"
+    type: UpdateComplete
+  - lastTransitionTime: "2025-04-28T18:42:08Z"
+    message: 'Action during update to rendered-master-34f96af2e41acb615410b97ce1c819e6:
+      In desired config . Resumed normal operations.'
+    reason: Resumed
+    status: "False"
+    type: Resumed
+  - lastTransitionTime: "2025-04-28T18:41:09Z"
+    message: This node has not yet entered the Drained phase
+    reason: NotYetOccurred
+    status: "False"
+    type: Drained
+  - lastTransitionTime: "2025-04-28T18:41:09Z"
+    message: This node has not yet entered the AppliedFilesAndOS phase
+    reason: NotYetOccurred
+    status: "False"
+    type: AppliedFilesAndOS
+  - lastTransitionTime: "2025-04-28T18:41:09Z"
+    message: This node has not yet entered the Cordoned phase
+    reason: NotYetOccurred
+    status: "False"
+    type: Cordoned
+  - lastTransitionTime: "2025-04-28T18:41:09Z"
+    message: This node has not yet entered the RebootedNode phase
+    reason: NotYetOccurred
+    status: "False"
+    type: RebootedNode
+  - lastTransitionTime: "2025-04-28T18:42:08Z"
+    message: Node ci-ln-921r7qk-72292-kxv95-master-0 Updated
+    reason: Updated
+    status: "True"
+    type: Updated
+  - lastTransitionTime: "2025-04-28T18:42:08Z"
+    message: 'Action during update to rendered-master-34f96af2e41acb615410b97ce1c819e6:
+      UnCordoned node. The node is reporting Unschedulable = false'
+    reason: UpdateCompleteUncordoned
+    status: "False"
+    type: Uncordoned
+  - lastTransitionTime: "2025-04-28T18:41:09Z"
+    message: This node has not yet entered the NodeDegraded phase
+    reason: NotYetOccurred
+    status: "False"
+    type: NodeDegraded
+  - lastTransitionTime: "2025-04-28T18:41:09Z"
+    message: All is good
+    reason: AsExpected
+    status: "False"
+    type: PinnedImageSetsDegraded
+  configVersion:
+    current: rendered-master-34f96af2e41acb615410b97ce1c819e6
+    desired: rendered-master-34f96af2e41acb615410b97ce1c819e6
+  observedGeneration: 4</codeblock>
+    <p>where:</p>
+    <dl>
+      <dlentry>
+        <dt>
+          <codeph>metadata.name</codeph>
+        </dt>
+        <dd>Specifies the <codeph>MachineConfigNode</codeph> object name.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>spec.configVersion.desired</codeph>
+        </dt>
+        <dd>Specifies the new machine configuration. This field updates after the MCO validates the machine config in the <codeph>UPDATEPREPARED</codeph> phase, and then the status adds the new configuration.</dd>
+      </dlentry>
+      <dlentry>
+        <dt>
+          <codeph>status.configVersion.current</codeph>
+        </dt>
+        <dd>Specifies the current machine config on the node.</dd>
+      </dlentry>
+    </dl>
+    <p>For clusters configured with on-cluster image mode, the machine config node output also includes the name of the custom layered image that was applied to affected nodes.</p>
+    <p>
+      <b>Example machine config node output</b>
+    </p>
+    <codeblock outputclass="language-terminal">Name:         ip-10-0-14-86.us-west-1.compute.internal
+API Version:  machineconfiguration.openshift.io/v1
+Kind:         MachineConfigNode
+# ...
+Spec:
+  Config Image:
+    Desired Image:  image-registry.openshift-image-registry.svc:5000/openshift-machine-config-operator/ocb-image@sha256:b485378fd8f7963ed74f14ce64f4f1e511e1601d49302b3046b1b78a83f539e3
+  Config Version:
+    Desired:  rendered-worker-d63c7736923b60b8b82492ae9a1eef40
+  Node:
+    Name:  ip-10-0-14-86.us-west-1.compute.internal
+  Pool:
+    Name:  worker
+# ...
+Status:
+  Conditions:
+# ...
+    Message:               Action during update to image-registry.openshift-image-registry.svc:5000/openshift-machine-config-operator/ocb-image@sha256:b485378fd8f7963ed74f14ce64f4f1e511e1601d49302b3046b1b78a83f539e3: Successfully pulled OS image image-registry.openshift-image-registry.svc:5000/openshift-machine-config-operator/ocb-image@sha256:b485378fd8f7963ed74f14ce64f4f1e511e1601d49302b3046b1b78a83f539e3 from registry
+    Reason:                ImagePulledFromRegistry
+    Status:                False
+    Type:                  ImagePulledFromRegistry
+# ...
+  Config Image:
+    Current Image:  image-registry.openshift-image-registry.svc:5000/openshift-machine-config-operator/ocb-image@sha256:b485378fd8f7963ed74f14ce64f4f1e511e1601d49302b3046b1b78a83f539e3
+    Desired Image:  image-registry.openshift-image-registry.svc:5000/openshift-machine-config-operator/ocb-image@sha256:b485378fd8f7963ed74f14ce64f4f1e511e1601d49302b3046b1b78a83f539e3
+# ...</codeblock>
+    <p>The digested image pull spec for the new custom layered image is in the <codeph>Spec.Config Image.Desired Image</codeph> parameter.</p>
+    <p>In order to see the custom layered image in the output, you must enable the <codeph>TechPreviewNoUpgrade</codeph> feature set on the cluster. For more information, see "Enabling features using feature gates".</p>
+    <note type="note">
+      <p>Enabling the <codeph>TechPreviewNoUpgrade</codeph> feature set cannot be undone and prevents minor version updates. These feature sets are not recommended on production clusters.</p>
+    </note>
+    <p>The custom layered image output is a Technology Preview feature only.</p>
+    <note type="important">
+      <p>Technology Preview features are not supported with Red Hat production service level agreements (SLAs) and might not be functionally complete. Red Hat does not recommend using them in production. These features provide early access to upcoming product features, enabling customers to test functionality and provide feedback during the development process.</p>
+      <p>For more information about the support scope of Red Hat Technology Preview features, see <xref format="html" href="https://access.redhat.com/support/offerings/techpreview/" scope="external">Technology Preview Features Support Scope</xref>.</p>
+    </note>
+  </conbody>
+</concept>

@@ -1,0 +1,317 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="cco-ccoctl-upgrading">
+  <title>Updating cloud provider resources with the Cloud Credential Operator utility</title>
+  <shortdesc>Update the cloud provider resources for your OpenShift Container Platform cluster by using the CCO utility (<codeph>ccoctl</codeph>). The process for upgrading these resources is similar to creating the resources during installation.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have extracted the <codeph>CredentialsRequest</codeph> custom resources (CRs) from the OpenShift Container Platform release image and ensured that a namespace that matches the text in the <codeph>spec.secretRef.namespace</codeph> field exists in the cluster.</li>
+        <li>You have extracted and configured the <codeph>ccoctl</codeph> binary from the release image.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="note">
+        <p>On AWS clusters, some <codeph>ccoctl</codeph> commands make AWS API calls to create or modify AWS resources. You can use the <codeph>--dry-run</codeph> flag to avoid making API calls. Using this flag creates JSON files on the local file system instead. You can review and modify the JSON files and then apply them with the AWS CLI tool using the <codeph>--cli-input-json</codeph> parameters.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create the output directory if it does not already exist by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ mkdir -p &lt;path_to_ccoctl_output_dir&gt;</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Extract the bound service account signing key from the cluster and save it to the output directory by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get secret bound-service-account-signing-key \
+  -n openshift-kube-apiserver \
+  -ojsonpath='{ .data.service-account\.pub }' | base64 \
+  -d &gt; &lt;path_to_ccoctl_output_dir&gt;/serviceaccount-signer.public</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Use the <codeph>ccoctl</codeph> tool to process all <codeph>CredentialsRequest</codeph> objects by running the command for your cloud provider. The following commands process <codeph>CredentialsRequest</codeph> objects:
+</cmd>
+        <info>
+          <p>
+            <b>Amazon Web Services (AWS)</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ ccoctl aws create-all \
+  --name=&lt;name&gt; \
+  --region=&lt;aws_region&gt; \
+  --credentials-requests-dir=&lt;path_to_credentials_requests_directory&gt; \
+  --output-dir=&lt;path_to_ccoctl_output_dir&gt; \
+  --public-key-file= \
+  &lt;path_to_ccoctl_output_dir&gt;/serviceaccount-signer.public \
+  --create-private-s3-bucket \
+  --permissions-boundary-arn=&lt;policy_arn&gt;</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name used to tag any cloud resources that are created for tracking.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;aws_region&gt;</codeph>
+                </dt>
+                <dd>Specifies the AWS region in which cloud resources will be created.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;path_to_credentials_requests_directory&gt;</codeph>
+                </dt>
+                <dd>Specifies the directory containing the files for the component <codeph>CredentialsRequest</codeph> objects.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;path_to_ccoctl_output_dir&gt;</codeph>
+                </dt>
+                <dd>Specifies the path to the output directory. For <codeph>--public-key-file</codeph>, this directory contains the <codeph>serviceaccount-signer.public</codeph> file that you extracted from the cluster.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;policy_arn&gt;</codeph>
+                </dt>
+                <dd>Optional: Specifies the Amazon Resource Name (ARN) of the AWS IAM policy to use as the permissions boundary for the IAM roles created by the <codeph>ccoctl</codeph> utility.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <note type="note">
+            <p>By default, the <codeph>ccoctl</codeph> utility stores the OpenID Connect (OIDC) configuration files in a public S3 bucket and uses the S3 URL as the public OIDC endpoint. To store the OIDC configuration in a private S3 bucket that is accessed by the IAM identity provider through a public CloudFront distribution URL instead, use the <codeph>--create-private-s3-bucket</codeph> parameter. This is an optional parameter.</p>
+          </note>
+          <note type="note">
+            <p>To create the AWS resources individually, use the "Creating AWS resources individually" procedure in the "Installing a cluster on AWS with customizations" content. This option might be useful if you need to review the JSON files that the <codeph>ccoctl</codeph> tool creates before modifying AWS resources, or if the process the <codeph>ccoctl</codeph> tool uses to create AWS resources automatically does not meet the requirements of your organization.</p>
+          </note>
+          <p>
+            <b>Google Cloud</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ ccoctl gcp create-all \
+  --name=&lt;name&gt; \
+  --region=&lt;gcp_region&gt; \
+  --project=&lt;gcp_project_id&gt; \
+  --credentials-requests-dir=&lt;path_to_credentials_requests_directory&gt; \
+  --output-dir=&lt;path_to_ccoctl_output_dir&gt; \
+  --public-key-file=&lt;path_to_ccoctl_output_dir&gt;/serviceaccount-signer.public \
+  --key-storage-method=&lt;key_storage_method&gt;</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;name&gt;</codeph>
+                </dt>
+                <dd>Specifies the user-defined name for all created Google Cloud resources used for tracking.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;gcp_region&gt;</codeph>
+                </dt>
+                <dd>Specifies the Google Cloud region in which cloud resources will be created.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;gcp_project_id&gt;</codeph>
+                </dt>
+                <dd>Specifies the Google Cloud project ID in which cloud resources will be created.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;path_to_credentials_requests_directory&gt;</codeph>
+                </dt>
+                <dd>Specifies the directory containing the files of <codeph>CredentialsRequest</codeph> manifests to create Google Cloud service accounts.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;path_to_ccoctl_output_dir&gt;</codeph>
+                </dt>
+                <dd>Specifies the path to the output directory. For <codeph>--public-key-file</codeph>, this directory contains the <codeph>serviceaccount-signer.public</codeph> file that you extracted from the cluster.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;key_storage_method&gt;</codeph>
+                </dt>
+                <dd>Optional: Specifies the method for storing OIDC JWK files. Accepted values are <codeph>public-bucket</codeph> and <codeph>pool-jwk-file</codeph>. The default value <codeph>public-bucket</codeph> creates a public GCS bucket to host the OIDC configuration and JWK files. The <codeph>pool-jwk-file</codeph> value attaches the JWK directly to the workload identity pool provider without creating a public bucket.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <note type="note">
+            <p>If your cluster was previously configured with the <codeph>public-bucket</codeph> method and you switch to <codeph>pool-jwk-file</codeph>, the existing GCS bucket is no longer used. You can delete the old <codeph>&lt;name&gt;-oidc</codeph> bucket from your Google Cloud project to avoid retaining an unnecessary public resource.</p>
+          </note>
+          <p>
+            <b>IBM Cloud</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ ccoctl ibmcloud create-service-id \
+  --credentials-requests-dir=&lt;path_to_credential_requests_directory&gt; \
+  --name=&lt;cluster_name&gt; \
+  --output-dir=&lt;installation_directory&gt; \
+  --resource-group-name=&lt;resource_group_name&gt;</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;path_to_credential_requests_directory&gt;</codeph>
+                </dt>
+                <dd>Specifies the directory containing the files for the component <codeph>CredentialsRequest</codeph> objects.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;cluster_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name of the OpenShift Container Platform cluster.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;installation_directory&gt;</codeph>
+                </dt>
+                <dd>Optional: Specifies the directory in which you want the <codeph>ccoctl</codeph> utility to create objects. By default, the utility creates objects in the directory in which the commands are run.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;resource_group_name&gt;</codeph>
+                </dt>
+                <dd>Optional: Specifies the name of the resource group used for scoping the access policies.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>
+            <b>Microsoft Azure</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ ccoctl azure create-managed-identities \
+  --name &lt;azure_infra_name&gt; \
+  --output-dir=&lt;path_to_ccoctl_output_dir&gt; \
+  --region &lt;azure_region&gt; \
+  --subscription-id &lt;azure_subscription_id&gt; \
+  --credentials-requests-dir &lt;path_to_directory_for_credentials_requests&gt; \
+  --issuer-url "${OIDC_ISSUER_URL}" \
+  --dnszone-resource-group-name &lt;azure_dns_zone_resourcegroup_name&gt; \
+  --installation-resource-group-name "${AZURE_INSTALL_RG}" \
+  --preserve-existing-roles</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;azure_infra_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the value of the <codeph>name</codeph> parameter used to create an Azure resource group.
+To use an existing Azure resource group instead of creating a new one, specify the <codeph>--oidc-resource-group-name</codeph> argument with the existing group name as its value.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;path_to_ccoctl_output_dir&gt;</codeph>
+                </dt>
+                <dd>Specifies the path to the output directory.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;azure_region&gt;</codeph>
+                </dt>
+                <dd>Specifies the region of the existing cluster.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;azure_subscription_id&gt;</codeph>
+                </dt>
+                <dd>Specifies the subscription ID of the existing cluster.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;path_to_directory_for_credentials_requests&gt;</codeph>
+                </dt>
+                <dd>Specifies the directory containing the files for the component <codeph>CredentialsRequest</codeph> objects.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>"${OIDC_ISSUER_URL}"</codeph>
+                </dt>
+                <dd>
+                  <p>Specifies the OIDC issuer URL from the existing cluster.
+You can obtain this value by running the following command:</p>
+                  <codeblock outputclass="language-terminal">$ oc get authentication cluster \
+  -o jsonpath \
+  --template='{ .spec.serviceAccountIssuer }'</codeblock>
+                </dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;azure_dns_zone_resourcegroup_name&gt;</codeph>
+                </dt>
+                <dd>Specifies the name of the resource group that contains the DNS zone.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>"${AZURE_INSTALL_RG}"</codeph>
+                </dt>
+                <dd>
+                  <p>Specifies the Azure resource group name.
+You can obtain this value by running the following command:</p>
+                  <codeblock outputclass="language-terminal">$ oc get infrastructure cluster \
+  -o jsonpath \
+  --template '{ .status.platformStatus.azure.resourceGroupName }'</codeblock>
+                </dd>
+              </dlentry>
+            </dl>
+            <note type="note">
+              <p>Specifying the flag <codeph>ccoctl.azure.create-managed-identities.preserve-existing-roles</codeph> ensures that any custom role assignments you define on managed identities are not removed during OpenShift Container Platform updates. This flag is optional.</p>
+            </note>
+          </div>
+          <p>
+            <b>Nutanix</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ ccoctl nutanix create-shared-secrets \
+  --credentials-requests-dir=&lt;path_to_credentials_requests_directory&gt; \
+  --output-dir=&lt;ccoctl_output_dir&gt; \
+  --credentials-source-filepath=&lt;path_to_credentials_file&gt;</codeblock>
+          <p>where:</p>
+          <div>
+            <dl>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;path_to_credentials_requests_directory&gt;</codeph>
+                </dt>
+                <dd>Specifies the path to the directory that contains the files for the component <codeph>CredentialsRequests</codeph> objects.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;ccoctl_output_dir&gt;</codeph>
+                </dt>
+                <dd>Optional: Specifies the directory in which you want the <codeph>ccoctl</codeph> utility to create objects. By default, the utility creates objects in the directory in which the commands are run.</dd>
+              </dlentry>
+              <dlentry>
+                <dt>
+                  <codeph>&lt;path_to_credentials_file&gt;</codeph>
+                </dt>
+                <dd>Optional: Specifies the directory that contains the credentials data YAML file. By default, <codeph>ccoctl</codeph> expects this file to be in <codeph>&lt;home_directory&gt;/.nutanix/credentials</codeph>.</dd>
+              </dlentry>
+            </dl>
+          </div>
+          <p>For each <codeph>CredentialsRequest</codeph> object, <codeph>ccoctl</codeph> creates the required provider resources and a permissions policy as defined in each <codeph>CredentialsRequest</codeph> object from the OpenShift Container Platform release image.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the secrets to your cluster by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ls &lt;path_to_ccoctl_output_dir&gt;/manifests/*-credentials.yaml | xargs -I{} oc apply -f {}</codeblock>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <p>You can verify that the required provider resources and permissions policies are created by querying the cloud provider. For more information, refer to your cloud provider documentation on listing roles or service accounts.</p>
+    </result>
+    <postreq>
+      <ul>
+        <li>Update the <codeph>upgradeable-to</codeph> annotation to indicate that the cluster is ready to upgrade.</li>
+      </ul>
+    </postreq>
+  </taskbody>
+</task>

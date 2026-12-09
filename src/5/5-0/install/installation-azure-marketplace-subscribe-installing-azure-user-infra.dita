@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="installation-azure-marketplace-subscribe_installing-azure-user-infra">
+  <title>Using the Azure Marketplace offering</title>
+  <shortdesc>You can use the Azure Marketplace offering to deploy an OpenShift Container Platform cluster, which is billed on pay-per-use basis (hourly, per core) through Azure, while still being supported directly by Red Hat.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the Azure CLI client <codeph>(az)</codeph>.</li>
+        <li>Your Azure account is entitled for the offer and you have logged into this account with the Azure CLI client.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>To deploy an OpenShift Container Platform cluster using the Azure Marketplace offering, you must first obtain the Azure Marketplace image. The installation program uses this image to deploy worker or control plane nodes. When obtaining your image, consider the following:</p>
+      <ul>
+        <li>While the images are the same, the Azure Marketplace publisher is different depending on your region. If you are located in North America, specify <codeph>redhat</codeph> as the publisher. If you are located in EMEA, specify <codeph>redhat-limited</codeph> as the publisher.</li>
+        <li>The offer includes a <codeph>rh-ocp-worker</codeph> SKU and a <codeph>rh-ocp-worker-gen1</codeph> SKU. The <codeph>rh-ocp-worker</codeph> SKU represents a Hyper-V generation version 2 VM image. The default instance types used in OpenShift Container Platform are version 2 compatible. If you plan to use an instance type that is only version 1 compatible, use the image associated with the <codeph>rh-ocp-worker-gen1</codeph> SKU. The <codeph>rh-ocp-worker-gen1</codeph> SKU represents a Hyper-V version 1 VM image.</li>
+      </ul>
+      <note type="important">
+        <p>Installing images with the Azure marketplace is not supported on clusters with 64-bit ARM instances.</p>
+        <p>You should only modify the RHCOS image for compute machines to use an Azure Marketplace image. Control plane machines and infrastructure nodes do not require an OpenShift Container Platform subscription and use the public RHCOS default image by default, which does not incur subscription costs on your Azure bill. Therefore, you should not modify the cluster default boot image or the control plane boot images. Applying the Azure Marketplace image to them will incur additional licensing costs that cannot be recovered.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Display all of the available OpenShift Container Platform images by running one of the following commands:
+</cmd>
+        <info>
+          <div>
+            <ul>
+              <li>North America:
+<codeblock outputclass="language-terminal">$  az vm image list --all --offer rh-ocp-worker --publisher redhat -o table</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Offer          Publisher       Sku                 Urn                                                             Version
+-------------  --------------  ------------------  --------------------------------------------------------------  -----------------
+rh-ocp-worker  RedHat          rh-ocp-worker       RedHat:rh-ocp-worker:rh-ocp-worker:4.17.2024100419              4.17.2024100419
+rh-ocp-worker  RedHat          rh-ocp-worker-gen1  RedHat:rh-ocp-worker:rh-ocp-worker-gen1:4.17.2024100419         4.17.2024100419</codeblock></li>
+              <li>EMEA:
+<codeblock outputclass="language-terminal">$  az vm image list --all --offer rh-ocp-worker --publisher redhat-limited -o table</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">Offer          Publisher       Sku                 Urn                                                                     Version
+-------------  --------------  ------------------  --------------------------------------------------------------          -----------------
+rh-ocp-worker  redhat-limited  rh-ocp-worker       redhat-limited:rh-ocp-worker:rh-ocp-worker:4.17.2024100419              4.17.2024100419
+rh-ocp-worker  redhat-limited  rh-ocp-worker-gen1  redhat-limited:rh-ocp-worker:rh-ocp-worker-gen1:4.17.2024100419         4.17.2024100419</codeblock></li>
+            </ul>
+          </div>
+          <note type="note">
+            <p>Use the latest image that is available for compute and control plane nodes. If required, your VMs are automatically upgraded as part of the installation process.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Inspect the image for your offer by running one of the following commands:
+</cmd>
+        <info>
+          <ul>
+            <li>North America:
+<codeblock outputclass="language-terminal">$ az vm image show --urn redhat:rh-ocp-worker:rh-ocp-worker:&lt;version&gt;</codeblock></li>
+            <li>EMEA:
+<codeblock outputclass="language-terminal">$ az vm image show --urn redhat-limited:rh-ocp-worker:rh-ocp-worker:&lt;version&gt;</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Review the terms of the offer by running one of the following commands:
+</cmd>
+        <info>
+          <ul>
+            <li>North America:
+<codeblock outputclass="language-terminal">$ az vm image terms show --urn redhat:rh-ocp-worker:rh-ocp-worker:&lt;version&gt;</codeblock></li>
+            <li>EMEA:
+<codeblock outputclass="language-terminal">$ az vm image terms show --urn redhat-limited:rh-ocp-worker:rh-ocp-worker:&lt;version&gt;</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Accept the terms of the offering by running one of the following commands:
+</cmd>
+        <info>
+          <ul>
+            <li>North America:
+<codeblock outputclass="language-terminal">$ az vm image terms accept --urn redhat:rh-ocp-worker:rh-ocp-worker:&lt;version&gt;</codeblock></li>
+            <li>EMEA:
+<codeblock outputclass="language-terminal">$ az vm image terms accept --urn redhat-limited:rh-ocp-worker:rh-ocp-worker:&lt;version&gt;</codeblock></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Record the image details of your offer. If you use the Azure Resource Manager (ARM) template to deploy your compute nodes:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Update <codeph>storageProfile.imageReference</codeph> by deleting the <codeph>id</codeph> parameter and adding the <codeph>offer</codeph>, <codeph>publisher</codeph>, <codeph>sku</codeph>, and <codeph>version</codeph> parameters by using the values from your offer.</cmd>
+          </substep>
+          <substep>
+            <cmd>Specify a <codeph>plan</codeph> for the virtual machines (VMs).
+</cmd>
+            <info>
+              <p>
+                <b>Example <codeph>06_workers.json</codeph> ARM template with an updated <codeph>storageProfile.imageReference</codeph> object and a specified <codeph>plan</codeph></b>
+              </p>
+              <codeblock outputclass="language-json">...
+  "plan" : {
+    "name": "rh-ocp-worker",
+    "product": "rh-ocp-worker",
+    "publisher": "redhat"
+  },
+  "dependsOn" : [
+    "[concat('Microsoft.Network/networkInterfaces/', concat(variables('vmNames')[copyIndex()], '-nic'))]"
+  ],
+  "properties" : {
+...
+  "storageProfile": {
+    "imageReference": {
+    "offer": "rh-ocp-worker",
+    "publisher": "redhat",
+    "sku": "rh-ocp-worker",
+    "version": "413.92.2023101700"
+    }
+    ...
+   }
+...
+  }</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

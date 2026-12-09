@@ -1,0 +1,341 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nodes-scheduler-taints-tolerations-about">
+  <title>Understanding taints and tolerations</title>
+  <shortdesc>You can use a <i>taint</i> on a node to allow that node to refuse a pod to be scheduled unless that pod has a matching <i>toleration</i>.</shortdesc>
+  <conbody>
+    <p>You apply taints to a node through the <codeph>Node</codeph> specification (<codeph>NodeSpec</codeph>) and apply tolerations to a pod through the <codeph>Pod</codeph> specification (<codeph>PodSpec</codeph>). When you apply a taint to a node, the scheduler cannot place a pod on that node unless the pod can tolerate the taint.</p>
+    <p>
+      <b>Example taint in a node specification</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Node
+metadata:
+  name: my-node
+#...
+spec:
+  taints:
+  - effect: NoExecute
+    key: key1
+    value: value1
+#...</codeblock>
+    <p>
+      <b>Example toleration in a <codeph>Pod</codeph> spec</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: my-pod
+#...
+spec:
+  tolerations:
+  - key: "key1"
+    operator: "Equal"
+    value: "value1"
+    effect: "NoExecute"
+    tolerationSeconds: 3600
+#...</codeblock>
+    <p>Taints and tolerations consist of a key, value, and effect.</p>
+    <table id="taint-components-table">
+      <title>Taint and toleration components</title>
+      <tgroup cols="2">
+        <colspec colname="col_1" colwidth="27.2727*"/>
+        <colspec colname="col_2" colwidth="72.7273*"/>
+        <thead>
+          <row>
+            <entry>Parameter</entry>
+            <entry>Description</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>
+              <p>
+                <codeph>key</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>The <codeph>key</codeph> is any string, up to 253 characters. The key must begin with a letter or number, and may contain letters, numbers, hyphens, dots, and underscores.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>value</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>The <codeph>value</codeph> is any string, up to 63 characters. The value must begin with a letter or number, and may contain letters, numbers, hyphens, dots, and underscores.</p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>effect</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>The effect is one of the following:</p>
+              <p>
+              <table>
+                <tgroup cols="2">
+                  <colspec colname="col_1" colwidth="40*"/>
+                  <colspec colname="col_2" colwidth="60*"/>
+                  <tbody>
+                    <row>
+                      <entry>
+                        <p>
+                          <codeph>NoSchedule</codeph>
+                          <sup>[1]</sup>
+                        </p>
+                      </entry>
+                      <entry>
+                        <ul>
+                          <li>New pods that do not match the taint are not scheduled onto that node.</li>
+                          <li>Existing pods on the node remain.</li>
+                        </ul>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>
+                          <codeph>PreferNoSchedule</codeph>
+                        </p>
+                      </entry>
+                      <entry>
+                        <ul>
+                          <li>New pods that do not match the taint might be scheduled onto that node, but the scheduler tries not to.</li>
+                          <li>Existing pods on the node remain.</li>
+                        </ul>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>
+                          <codeph>NoExecute</codeph>
+                        </p>
+                      </entry>
+                      <entry>
+                        <ul>
+                          <li>New pods that do not match the taint cannot be scheduled onto that node.</li>
+                          <li>Existing pods on the node that do not have a matching toleration  are removed.</li>
+                        </ul>
+                      </entry>
+                    </row>
+                  </tbody>
+                </tgroup>
+              </table>
+              </p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>
+                <codeph>operator</codeph>
+              </p>
+            </entry>
+            <entry>
+              <p>
+              <table>
+                <tgroup cols="2">
+                  <colspec colname="col_1" colwidth="40*"/>
+                  <colspec colname="col_2" colwidth="60*"/>
+                  <tbody>
+                    <row>
+                      <entry>
+                        <p>
+                          <codeph>Equal</codeph>
+                        </p>
+                      </entry>
+                      <entry>
+                        <p>The <codeph>key</codeph>/<codeph>value</codeph>/<codeph>effect</codeph> parameters must match. This is the default.</p>
+                      </entry>
+                    </row>
+                    <row>
+                      <entry>
+                        <p>
+                          <codeph>Exists</codeph>
+                        </p>
+                      </entry>
+                      <entry>
+                        <p>The <codeph>key</codeph>/<codeph>effect</codeph> parameters must match. You must leave a blank <codeph>value</codeph> parameter, which matches any.</p>
+                      </entry>
+                    </row>
+                  </tbody>
+                </tgroup>
+              </table>
+              </p>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+    <div>
+      <ol>
+        <li>If you add a <codeph>NoSchedule</codeph> taint to a control plane node, the node must have the <codeph>node-role.kubernetes.io/master=:NoSchedule</codeph> taint, which is added by default.
+<p>For example:</p><codeblock outputclass="language-yaml">apiVersion: v1
+kind: Node
+metadata:
+  annotations:
+    machine.openshift.io/machine: openshift-machine-api/ci-ln-62s7gtb-f76d1-v8jxv-master-0
+    machineconfiguration.openshift.io/currentConfig: rendered-master-cdc1ab7da414629332cc4c3926e6e59c
+  name: my-node
+#...
+spec:
+  taints:
+  - effect: NoSchedule
+    key: node-role.kubernetes.io/master
+#...</codeblock></li>
+      </ol>
+    </div>
+    <p>A toleration matches a taint:</p>
+    <ul>
+      <li>If the <codeph>operator</codeph> parameter is set to <codeph>Equal</codeph>:
+<ul><li>the <codeph>key</codeph> parameters are the same;</li><li>the <codeph>value</codeph> parameters are the same;</li><li>the <codeph>effect</codeph> parameters are the same.</li></ul></li>
+      <li>If the <codeph>operator</codeph> parameter is set to <codeph>Exists</codeph>:
+<ul><li>the <codeph>key</codeph> parameters are the same;</li><li>the <codeph>effect</codeph> parameters are the same.</li></ul></li>
+    </ul>
+    <p>The following taints are built into OpenShift Container Platform:</p>
+    <ul>
+      <li><codeph>node.kubernetes.io/not-ready</codeph>: The node is not ready. This corresponds to the node condition <codeph>Ready=False</codeph>.</li>
+      <li><codeph>node.kubernetes.io/unreachable</codeph>: The node is unreachable from the node controller. This corresponds to the node condition <codeph>Ready=Unknown</codeph>.</li>
+      <li><codeph>node.kubernetes.io/memory-pressure</codeph>: The node has memory pressure issues. This corresponds to the node condition <codeph>MemoryPressure=True</codeph>.</li>
+      <li><codeph>node.kubernetes.io/disk-pressure</codeph>: The node has disk pressure issues. This corresponds to the node condition <codeph>DiskPressure=True</codeph>.</li>
+      <li><codeph>node.kubernetes.io/network-unavailable</codeph>: The node network is unavailable.</li>
+      <li><codeph>node.kubernetes.io/unschedulable</codeph>: The node is unschedulable.</li>
+      <li><codeph>node.cloudprovider.kubernetes.io/uninitialized</codeph>: When the node controller is started with an external cloud provider, this taint is set on a node to mark it as unusable. After a controller from the cloud-controller-manager initializes this node, the kubelet removes this taint.</li>
+      <li><codeph>node.kubernetes.io/pid-pressure</codeph>: The node has pid pressure. This corresponds to the node condition <codeph>PIDPressure=True</codeph>.
+<note type="important"><p>OpenShift Container Platform does not set a default pid.available <codeph>evictionHard</codeph>.</p></note></li>
+    </ul>
+    <section id="nodes-scheduler-taints-tolerations-about-seconds">
+      <title>Understanding how to use toleration seconds to delay pod evictions</title>
+      <p>You can specify how long a pod can remain bound to a node before being evicted by specifying the <codeph>tolerationSeconds</codeph> parameter in the <codeph>Pod</codeph> specification or <codeph>MachineSet</codeph> object. If a taint with the <codeph>NoExecute</codeph> effect is added to a node, a pod that does tolerate the taint, which has the <codeph>tolerationSeconds</codeph> parameter, the pod is not evicted until that time period expires.</p>
+      <p>
+        <b>Example output</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: my-pod
+#...
+spec:
+  tolerations:
+  - key: "key1"
+    operator: "Equal"
+    value: "value1"
+    effect: "NoExecute"
+    tolerationSeconds: 3600
+#...</codeblock>
+      <p>Here, if this pod is running but does not have a matching toleration, the pod stays bound to the node for 3,600 seconds and then be evicted. If the taint is removed before that time, the pod is not evicted.</p>
+    </section>
+    <section id="nodes-scheduler-taints-tolerations-about-multiple">
+      <title>Understanding how to use multiple taints</title>
+      <p>You can put multiple taints on the same node and multiple tolerations on the same pod. OpenShift Container Platform processes multiple taints and tolerations as follows:</p>
+      <ol>
+        <li>Process the taints for which the pod has a matching toleration.</li>
+        <li>The remaining unmatched taints have the indicated effects on the pod:
+<ul><li>If there is at least one unmatched taint with effect <codeph>NoSchedule</codeph>, OpenShift Container Platform cannot schedule a pod onto that node.</li><li>If there is no unmatched taint with effect <codeph>NoSchedule</codeph> but there is at least one unmatched taint with effect <codeph>PreferNoSchedule</codeph>, OpenShift Container Platform tries to not schedule the pod onto the node.</li><li>If there is at least one unmatched taint with effect <codeph>NoExecute</codeph>, OpenShift Container Platform evicts the pod from the node if it is already running on the node, or the pod is not scheduled onto the node if it is not yet running on the node.
+<ul><li>Pods that do not tolerate the taint are evicted immediately.</li><li>Pods that tolerate the taint without specifying <codeph>tolerationSeconds</codeph> in their <codeph>Pod</codeph> specification remain bound forever.</li><li>Pods that tolerate the taint with a specified <codeph>tolerationSeconds</codeph> remain bound for the specified amount of time.</li></ul></li></ul></li>
+      </ol>
+      <p>For example:</p>
+      <ul>
+        <li>Add the following taints to the node:
+<codeblock outputclass="language-terminal">$ oc adm taint nodes node1 key1=value1:NoSchedule</codeblock><codeblock outputclass="language-terminal">$ oc adm taint nodes node1 key1=value1:NoExecute</codeblock><codeblock outputclass="language-terminal">$ oc adm taint nodes node1 key2=value2:NoSchedule</codeblock></li>
+        <li>The pod has the following tolerations:
+<codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: my-pod
+#...
+spec:
+  tolerations:
+  - key: "key1"
+    operator: "Equal"
+    value: "value1"
+    effect: "NoSchedule"
+  - key: "key1"
+    operator: "Equal"
+    value: "value1"
+    effect: "NoExecute"
+#...</codeblock></li>
+      </ul>
+      <p>In this case, the pod cannot be scheduled onto the node, because there is no toleration matching the third taint. The pod continues running if it is already running on the node when the taint is added, because the third taint is the only
+one of the three that is not tolerated by the pod.</p>
+    </section>
+    <section id="nodes-scheduler-taints-tolerations-about-taintNodesByCondition">
+      <title>Understanding pod scheduling and node conditions (taint node by condition)</title>
+      <p>The Taint Nodes By Condition feature, which is enabled by default, automatically taints nodes that report conditions such as memory pressure and disk pressure. If a node reports a condition, a taint is added until the condition clears. The taints have the <codeph>NoSchedule</codeph> effect, which means no pod can be scheduled on the node unless the pod has a matching toleration.</p>
+      <p>The scheduler checks for these taints on nodes before scheduling pods. If the taint is present, the pod is scheduled on a different node. Because the scheduler checks for taints and not the actual node conditions, you configure the scheduler to ignore some of these node conditions by adding appropriate pod tolerations.</p>
+      <p>To ensure backward compatibility, the daemon set controller automatically adds the following tolerations to all daemons:</p>
+      <ul>
+        <li>node.kubernetes.io/memory-pressure</li>
+        <li>node.kubernetes.io/disk-pressure</li>
+        <li>node.kubernetes.io/unschedulable (1.10 or later)</li>
+        <li>node.kubernetes.io/network-unavailable (host network only)</li>
+      </ul>
+      <p>You can also add arbitrary tolerations to daemon sets.</p>
+      <note type="note">
+        <p>The control plane also adds the <codeph>node.kubernetes.io/memory-pressure</codeph> toleration on pods that have a QoS class. This is because Kubernetes manages pods in the <codeph>Guaranteed</codeph> or <codeph>Burstable</codeph> QoS classes. The new <codeph>BestEffort</codeph> pods do not get scheduled onto the affected node.</p>
+      </note>
+    </section>
+    <section id="nodes-scheduler-taints-tolerations-about-taintBasedEvictions">
+      <title>Understanding evicting pods by condition (taint-based evictions)</title>
+      <p>The Taint-Based Evictions feature, which is enabled by default, evicts pods from a node that experiences specific conditions, such as <codeph>not-ready</codeph> and <codeph>unreachable</codeph>.
+When a node experiences one of these conditions, OpenShift Container Platform automatically adds taints to the node, and starts evicting and rescheduling the pods on different nodes.</p>
+      <p>Taint Based Evictions have a <codeph>NoExecute</codeph> effect, where any pod that does not tolerate the taint is evicted immediately and any pod that does tolerate the taint will never be evicted, unless the pod uses the <codeph>tolerationSeconds</codeph> parameter.</p>
+      <p>The <codeph>tolerationSeconds</codeph> parameter allows you to specify how long a pod stays bound to a node that has a node condition. If the condition still exists after the <codeph>tolerationSeconds</codeph> period, the taint remains on the node and the pods with a matching toleration are evicted. If the condition clears before the <codeph>tolerationSeconds</codeph> period, pods with matching tolerations are not removed.</p>
+      <p>If you use the <codeph>tolerationSeconds</codeph> parameter with no value, pods are never evicted because of the not ready and unreachable node conditions.</p>
+      <note type="note">
+        <p>OpenShift Container Platform evicts pods in a rate-limited way to prevent massive pod evictions in scenarios such as the master becoming partitioned from the nodes.</p>
+        <p>By default, if more than 55% of nodes in a given zone are unhealthy, the node lifecycle controller changes that zone’s state to <codeph>PartialDisruption</codeph> and the rate of pod evictions is reduced. For small clusters (by default, 50 nodes or less) in this state, nodes in this zone are not tainted and evictions are stopped.</p>
+        <p>For more information, see "Rate limits on eviction" in the Kubernetes documentation.</p>
+      </note>
+      <p>OpenShift Container Platform automatically adds a toleration for <codeph>node.kubernetes.io/not-ready</codeph> and <codeph>node.kubernetes.io/unreachable</codeph> with <codeph>tolerationSeconds=300</codeph>, unless the <codeph>Pod</codeph> configuration specifies either toleration.</p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: my-pod
+#...
+spec:
+  tolerations:
+  - key: node.kubernetes.io/not-ready
+    operator: Exists
+    effect: NoExecute
+    tolerationSeconds: 300
+  - key: node.kubernetes.io/unreachable
+    operator: Exists
+    effect: NoExecute
+    tolerationSeconds: 300
+#...</codeblock>
+      <p>These tolerations ensure that the default pod behavior is to remain bound for five minutes after one of these node conditions problems is detected.</p>
+      <p>You can configure these tolerations as needed. For example, if you have an application with a lot of local state, you might want to keep the pods bound to node for a longer time in the event of network partition, allowing for the partition to recover and avoiding pod eviction.</p>
+      <p>Pods spawned by a daemon set are created with <codeph>NoExecute</codeph> tolerations for the following taints with no <codeph>tolerationSeconds</codeph>:</p>
+      <ul>
+        <li>
+          <codeph>node.kubernetes.io/unreachable</codeph>
+        </li>
+        <li>
+          <codeph>node.kubernetes.io/not-ready</codeph>
+        </li>
+      </ul>
+      <p>As a result, daemon set pods are never evicted because of these node conditions.</p>
+    </section>
+    <section id="nodes-scheduler-taints-tolerations-all">
+      <title>Tolerating all taints</title>
+      <p>You can configure a pod to tolerate all taints by adding an <codeph>operator: "Exists"</codeph> toleration with no <codeph>key</codeph> and <codeph>values</codeph> parameters.
+Pods with this toleration are not removed from a node that has taints.</p>
+      <p>
+        <b><codeph>Pod</codeph> spec for tolerating all taints</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: my-pod
+#...
+spec:
+  tolerations:
+  - operator: "Exists"
+#...</codeblock>
+    </section>
+  </conbody>
+</concept>

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="persistent-storage-csi-gcp-pd-encrypted-pv">
+  <title>Creating a custom-encrypted persistent volume</title>
+  <shortdesc>To enhance data security beyond default encryption, create persistent volumes with customer-managed encryption keys (CMEK) that use Google Cloud Key Management Service for encryption control.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You are logged in to a running OpenShift Container Platform cluster.</li>
+        <li>You have created a Cloud KMS key ring and key version.</li>
+      </ul>
+      <p>For more information about CMEK and Cloud KMS resources, see Google Cloud documentation "Using customer-managed encryption keys (CMEK)".</p>
+    </prereq>
+    <context>
+      <p>When you create a <codeph>PersistentVolumeClaim</codeph> object, OpenShift Container Platform provisions a new persistent volume (PV) and creates a <codeph>PersistentVolume</codeph> object. You can add a custom encryption key in Google Cloud Platform (GCP) to protect a PV in your cluster by encrypting the newly created PV.</p>
+      <p>For encryption, the newly attached PV that you create uses customer-managed encryption keys (CMEK) on a cluster by using a new or existing Google Cloud Key Management Service (KMS) key.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a storage class with the Cloud KMS key. The following example enables dynamic provisioning of encrypted volumes:
+</cmd>
+        <info>
+          <p>
+            <b>Example</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: csi-gce-pd-cmek
+provisioner: pd.csi.storage.gke.io
+volumeBindingMode: "WaitForFirstConsumer"
+allowVolumeExpansion: true
+parameters:
+  type: pd-standard
+  disk-encryption-kms-key: projects/&lt;key-project-id&gt;/locations/&lt;location&gt;/keyRings/&lt;key-ring&gt;/cryptoKeys/&lt;key&gt;</codeblock>
+          <p>The <codeph>parameters.disk-encryption-kms-key</codeph> field must be the resource identifier for the key that will be used to encrypt new disks. Values are case-sensitive. For more information about providing key ID values, see Google Cloud documentation "Retrieving a resource’s ID" and "Getting a Cloud KMS resource ID".</p>
+          <note type="note">
+            <p>You cannot add the <codeph>disk-encryption-kms-key</codeph> parameter to an existing storage class. However, you can delete the storage class and re-create it with the same name and a different set of parameters. If you do this, the provisioner of the existing class must be <codeph>pd.csi.storage.gke.io</codeph>.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Deploy the storage class on your OpenShift Container Platform cluster by using the <codeph>oc</codeph> command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc describe storageclass csi-gce-pd-cmek</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">Name:                  csi-gce-pd-cmek
+IsDefaultClass:        No
+Annotations:           None
+Provisioner:           pd.csi.storage.gke.io
+Parameters:            disk-encryption-kms-key=projects/key-project-id/locations/location/keyRings/ring-name/cryptoKeys/key-name,type=pd-standard
+AllowVolumeExpansion:  true
+MountOptions:          none
+ReclaimPolicy:         Delete
+VolumeBindingMode:     WaitForFirstConsumer
+Events:                none</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file named <codeph>pvc.yaml</codeph> that matches the name of your storage class object that you created in the previous step:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">kind: PersistentVolumeClaim
+apiVersion: v1
+metadata:
+  name: podpvc
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: csi-gce-pd-cmek
+  resources:
+    requests:
+      storage: 6Gi</codeblock>
+          <note type="note">
+            <p>If you marked the new storage class as default, you can omit the <codeph>storageClassName</codeph> field.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the PVC on your cluster:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f pvc.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Get the status of your PVC and verify that it is created and bound to a newly provisioned PV:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pvc</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME      STATUS    VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS     AGE
+podpvc    Bound     pvc-e36abf50-84f3-11e8-8538-42010a800002   10Gi       RWO            csi-gce-pd-cmek  9s</codeblock>
+          <note type="note">
+            <p>If your storage class has the <codeph>volumeBindingMode</codeph> field set to <codeph>WaitForFirstConsumer</codeph>, you must create a pod to use the PVC before you can verify it.</p>
+          </note>
+          <p>Your CMEK-protected PV is now ready to use with your OpenShift Container Platform cluster.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

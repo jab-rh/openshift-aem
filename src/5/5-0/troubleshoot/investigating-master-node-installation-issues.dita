@@ -1,0 +1,270 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="investigating-master-node-installation-issues">
+  <title>Investigating control plane node installation issues</title>
+  <shortdesc>If you experience control plane node installation issues, determine the control plane node OpenShift Container Platform software defined network (SDN), and network Operator status.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li product="openshift-enterprise openshift-origin openshift-rosa-hcp microshift">You have access to the cluster as a user with the <codeph>cluster-admin</codeph> role.</li>
+        <li product="openshift-rosa openshift-dedicated">You have access to the cluster as a user with the <codeph>dedicated-admin</codeph> role.</li>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You have SSH access to your hosts.</li>
+        <li>You have the fully qualified domain names of the bootstrap and control plane nodes.</li>
+        <li>If you are hosting Ignition configuration files by using an HTTP server, you must have the HTTP server’s fully qualified domain name and the port number. You must also have SSH access to the HTTP host.
+<note type="note"><p>The initial <codeph>kubeadmin</codeph> password can be found in <codeph>&lt;install_directory&gt;/auth/kubeadmin-password</codeph> on the installation host.</p></note></li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Collect <codeph>kubelet.service</codeph>, <codeph>crio.service</codeph> journald unit logs, and control plane node container logs for visibility into control plane node agent, CRI-O container runtime, and pod activity.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>If you have access to the console for the control plane node, monitor the console until the node reaches the login prompt. During the installation, Ignition log messages are output to the console.</cmd>
+      </step>
+      <step>
+        <cmd>Verify Ignition file configuration.
+</cmd>
+        <info>
+          <ul>
+            <li>If you are hosting Ignition configuration files by using an HTTP server.
+<ol><li>Verify the control plane node Ignition file URL. Replace <codeph>&lt;http_server_fqdn&gt;</codeph> with HTTP server’s fully qualified domain name:
+<codeblock outputclass="language-terminal">$ curl -I http://&lt;http_server_fqdn&gt;:&lt;port&gt;/master.ign</codeblock><p>The <codeph>-I</codeph> option returns the header only. If the Ignition file is available on the specified URL, the command returns <codeph>200 OK</codeph> status. If it is not available, the command returns <codeph>404 file not found</codeph>.</p></li><li>To verify that the Ignition file was received by the control plane node query the HTTP server logs on the serving host. For example, if you are using an Apache web server to serve Ignition files:
+<codeblock outputclass="language-terminal">$ grep -is 'master.ign' /var/log/httpd/access_log</codeblock><p>If the master Ignition file is received, the associated <codeph>HTTP GET</codeph> log message will include a <codeph>200 OK</codeph> success status, indicating that the request succeeded.</p></li><li>If the Ignition file was not received, check that it exists on the serving host directly. Ensure that the appropriate file and web server permissions are in place.</li></ol></li>
+            <li>If you are using a cloud provider mechanism to inject Ignition configuration files into hosts as part of their initial deployment.
+<ol><li>Review the console for the control plane node to determine if the mechanism is injecting the control plane node Ignition file correctly.</li></ol></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the availability of the storage device assigned to the control plane node.</cmd>
+      </step>
+      <step>
+        <cmd>Verify that the control plane node has been assigned an IP address from the DHCP server.</cmd>
+      </step>
+      <step>
+        <cmd>Determine control plane node status.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Query control plane node status:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get nodes</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If one of the control plane nodes does not reach a <codeph>Ready</codeph> status, retrieve a detailed node description:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc describe node &lt;master_node&gt;</codeblock>
+              <note type="note">
+                <p>It is not possible to run <codeph>oc</codeph> commands if an installation issue prevents the OpenShift Container Platform API from running or if the kubelet is not running yet on each node:</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Determine OVN-Kubernetes status.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Review <codeph>ovnkube-node</codeph> daemon set status, in the <codeph>openshift-ovn-kubernetes</codeph> namespace:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get daemonsets -n openshift-ovn-kubernetes</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If those resources are listed as <codeph>Not found</codeph>, review pods in the <codeph>openshift-ovn-kubernetes</codeph> namespace:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get pods -n openshift-ovn-kubernetes</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Review logs relating to failed OpenShift Container Platform OVN-Kubernetes pods in the <codeph>openshift-ovn-kubernetes</codeph> namespace:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc logs &lt;ovn-k_pod&gt; -n openshift-ovn-kubernetes</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Determine cluster network configuration status.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Review whether the cluster’s network configuration exists:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get network.config.openshift.io cluster -o yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If the installer failed to create the network configuration, generate the Kubernetes manifests again and review message output:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ./openshift-install create manifests</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Review the pod status in the <codeph>openshift-network-operator</codeph> namespace to determine whether the Cluster Network Operator (CNO) is running:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get pods -n openshift-network-operator</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Gather network Operator pod logs from the <codeph>openshift-network-operator</codeph> namespace:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc logs pod/&lt;network_operator_pod_name&gt; -n openshift-network-operator</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Monitor <codeph>kubelet.service</codeph> journald unit logs on control plane nodes, after they have booted. This provides visibility into control plane node agent activity.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Retrieve the logs using <codeph>oc</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm node-logs --role=master -u kubelet</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If the API is not functional, review the logs using SSH instead. Replace <codeph>&lt;master-node&gt;.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeph> with appropriate values:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ssh core@&lt;master-node&gt;.&lt;cluster_name&gt;.&lt;base_domain&gt; journalctl -b -f -u kubelet.service</codeblock>
+              <note type="note">
+                <p>OpenShift Container Platform 5.0 cluster nodes running Red Hat Enterprise Linux CoreOS (RHCOS) are immutable and rely on Operators to apply cluster changes. Accessing cluster nodes by using SSH is not recommended. Before attempting to collect diagnostic data over SSH, review whether the data collected by running <codeph>oc adm must gather</codeph> and other <codeph>oc</codeph> commands is sufficient instead. However, if the OpenShift Container Platform API is not available, or the kubelet is not properly functioning on the target node, <codeph>oc</codeph> operations will be impacted. In such situations, it is possible to access nodes using <codeph>ssh core@&lt;node&gt;.&lt;cluster_name&gt;.&lt;base_domain&gt;</codeph>.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Retrieve <codeph>crio.service</codeph> journald unit logs on control plane nodes, after they have booted. This provides visibility into control plane node CRI-O container runtime activity.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Retrieve the logs using <codeph>oc</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm node-logs --role=master -u crio</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If the API is not functional, review the logs using SSH instead:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ssh core@&lt;master-node&gt;.&lt;cluster_name&gt;.&lt;base_domain&gt; journalctl -b -f -u crio.service</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Collect logs from specific subdirectories under <codeph>/var/log/</codeph> on control plane nodes.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Retrieve a list of logs contained within a <codeph>/var/log/</codeph> subdirectory. The following example lists files in <codeph>/var/log/openshift-apiserver/</codeph> on all control plane nodes:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm node-logs --role=master --path=openshift-apiserver</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Inspect a specific log within a <codeph>/var/log/</codeph> subdirectory. The following example outputs <codeph>/var/log/openshift-apiserver/audit.log</codeph> contents from all control plane nodes:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc adm node-logs --role=master --path=openshift-apiserver/audit.log</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If the API is not functional, review the logs on each node using SSH instead. The following example tails <codeph>/var/log/openshift-apiserver/audit.log</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ssh core@&lt;master-node&gt;.&lt;cluster_name&gt;.&lt;base_domain&gt; sudo tail -f /var/log/openshift-apiserver/audit.log</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Review control plane node container logs using SSH.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>List the containers:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ssh core@&lt;master-node&gt;.&lt;cluster_name&gt;.&lt;base_domain&gt; sudo crictl ps -a</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Retrieve a container’s logs using <codeph>crictl</codeph>:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ssh core@&lt;master-node&gt;.&lt;cluster_name&gt;.&lt;base_domain&gt; sudo crictl logs -f &lt;container_id&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>If you experience control plane node configuration issues, verify that the MCO, MCO endpoint, and DNS record are functioning. The Machine Config Operator (MCO) manages operating system configuration during the installation procedure. Also verify system clock accuracy and certificate validity.
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Test whether the MCO endpoint is available. Replace <codeph>&lt;cluster_name&gt;</codeph> with appropriate values:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ curl https://api-int.&lt;cluster_name&gt;:22623/config/master</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If the endpoint is unresponsive, verify load balancer configuration. Ensure that the endpoint is configured to run on port 22623.</cmd>
+          </substep>
+          <substep>
+            <cmd>Verify that the MCO endpoint’s DNS record is configured and resolves to the load balancer.
+</cmd>
+            <info>
+              <ol>
+                <li>Run a DNS lookup for the defined MCO endpoint name:
+<codeblock outputclass="language-terminal">$ dig api-int.&lt;cluster_name&gt; @&lt;dns_server&gt;</codeblock></li>
+                <li>Run a reverse lookup to the assigned MCO IP address on the load balancer:
+<codeblock outputclass="language-terminal">$ dig -x &lt;load_balancer_mco_ip_address&gt; @&lt;dns_server&gt;</codeblock></li>
+              </ol>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Verify that the MCO is functioning from the bootstrap node directly. Replace <codeph>&lt;bootstrap_fqdn&gt;</codeph> with the bootstrap node’s fully qualified domain name:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ssh core@&lt;bootstrap_fqdn&gt; curl https://api-int.&lt;cluster_name&gt;:22623/config/master</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>System clock time must be synchronized between bootstrap, master, and worker nodes. Check each node’s system clock reference time and time synchronization statistics:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ ssh core@&lt;node&gt;.&lt;cluster_name&gt;.&lt;base_domain&gt; chronyc tracking</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Review certificate validity:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ openssl s_client -connect api-int.&lt;cluster_name&gt;:22623 | openssl x509 -noout -text</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="multi-architecture-scheduling-examples">
+  <title>Sample multi-architecture node workload deployments</title>
+  <shortdesc>Scheduling a workload to an appropriate node based on architecture works in the same way as scheduling based on any other node characteristic.</shortdesc>
+  <refbody>
+    <section>
+      <p product="openshift-enterprise openshift-origin microshift">Consider the following options when determining how to schedule your workloads.</p>
+      <dl>
+        <dlentry>
+          <dt>Using <codeph>nodeAffinity</codeph> to schedule nodes with specific architectures</dt>
+          <dd>
+            <p>You can allow a workload to be scheduled on only a set of nodes with architectures supported by its images. You can set the <codeph>spec.affinity.nodeAffinity</codeph> field in your pod’s template specification.</p>
+            <p>
+              <b>Example deployment with node affinity set</b>
+            </p>
+            <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata: # ...
+spec:
+   # ...
+  template:
+     # ...
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/arch
+                operator: In
+                values:
+                - amd64
+                - arm64
+# ...</codeblock>
+            <ul>
+              <li>The <codeph>values</codeph> parameter specifies the supported architectures. Valid values include <codeph>amd64</codeph>, <codeph>arm64</codeph>, or both values.</li>
+            </ul>
+          </dd>
+        </dlentry>
+      </dl>
+      <dl product="openshift-enterprise openshift-origin microshift">
+        <dlentry>
+          <dt>Tainting each node for a specific architecture</dt>
+          <dd>
+            <p>You can taint a node to avoid the node scheduling workloads that are incompatible with its architecture. When your cluster uses a <codeph>MachineSet</codeph> object, you can add parameters to the <codeph>.spec.template.spec.taints</codeph> field to avoid workloads being scheduled on nodes with non-supported architectures.</p>
+            <p>Before you add a taint to a node, you must scale down the <codeph>MachineSet</codeph> object or remove existing available machines. For more information, see <i>Modifying a compute machine set</i>.</p>
+            <p>
+              <b>Example machine set with taint set</b>
+            </p>
+            <codeblock outputclass="language-yaml">apiVersion: machine.openshift.io/v1beta1
+kind: MachineSet
+metadata: # ...
+spec:
+  # ...
+  template:
+    # ...
+    spec:
+      # ...
+      taints:
+      - effect: NoSchedule
+        key: multiarch.openshift.io/arch
+        value: arm64</codeblock>
+            <p>You can also set a taint on a specific node by running the following command:</p>
+            <codeblock outputclass="language-terminal">$ oc adm taint nodes &lt;node-name&gt; multiarch.openshift.io/arch=arm64:NoSchedule</codeblock>
+          </dd>
+        </dlentry>
+      </dl>
+      <dl product="openshift-enterprise openshift-origin microshift">
+        <dlentry>
+          <dt>Creating a default toleration in a namespace</dt>
+          <dd>
+            <p>When a node or machine set has a taint, only workloads that tolerate that taint can be scheduled. You can annotate a namespace so all of the workloads get the same default toleration by running the following command:</p>
+            <p>
+              <b>Example default toleration set on a namespace</b>
+            </p>
+            <codeblock outputclass="language-terminal">$ oc annotate namespace my-namespace \
+  'scheduler.alpha.kubernetes.io/defaultTolerations'='[{"operator": "Exists", "effect": "NoSchedule", "key": "multiarch.openshift.io/arch"}]'</codeblock>
+          </dd>
+        </dlentry>
+      </dl>
+      <dl product="openshift-enterprise openshift-origin microshift">
+        <dlentry>
+          <dt>Tolerating architecture taints in workloads</dt>
+          <dd>
+            <p>When a node or machine set has a taint, only workloads that tolerate that taint can be scheduled. You can configure your workload with a <codeph>toleration</codeph> so that it is scheduled on nodes with specific architecture taints.</p>
+            <p>
+              <b>Example deployment with toleration set</b>
+            </p>
+            <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata: # ...
+spec:
+  # ...
+  template:
+    # ...
+    spec:
+      tolerations:
+      - key: "multiarch.openshift.io/arch"
+        value: "arm64"
+        operator: "Equal"
+        effect: "NoSchedule"</codeblock>
+            <p>This example deployment can be scheduled on nodes and machine sets that have the <codeph>multiarch.openshift.io/arch=arm64</codeph> taint specified.</p>
+          </dd>
+        </dlentry>
+      </dl>
+      <dl product="openshift-enterprise openshift-origin microshift">
+        <dlentry>
+          <dt>Using node affinity with taints and tolerations</dt>
+          <dd>
+            <p>When a scheduler computes the set of nodes to schedule a pod, tolerations can broaden the set while node affinity restricts the set. If you set a taint on nodes that have a specific architecture, you must also add a toleration to workloads that you want to be scheduled there.</p>
+            <p>
+              <b>Example deployment with node affinity and toleration set</b>
+            </p>
+            <codeblock outputclass="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata: # ...
+spec:
+  # ...
+  template:
+    # ...
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/arch
+                operator: In
+                values:
+                - amd64
+                - arm64
+      tolerations:
+      - key: "multiarch.openshift.io/arch"
+        value: "arm64"
+        operator: "Equal"
+        effect: "NoSchedule"</codeblock>
+          </dd>
+        </dlentry>
+      </dl>
+    </section>
+  </refbody>
+</reference>

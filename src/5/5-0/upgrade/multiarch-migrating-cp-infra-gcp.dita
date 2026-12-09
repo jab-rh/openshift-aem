@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="multiarch-migrating-cp-infra-gcp">
+  <title>Migrating control plane or infra machine sets between architectures on Google Cloud</title>
+  <shortdesc>You can migrate the control plane or infra machine sets in your Google Cloud cluster between <codeph>x86</codeph> and <codeph>arm64</codeph> architectures.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have installed the OpenShift CLI (<codeph>oc</codeph>).</li>
+        <li>You logged in to <codeph>oc</codeph> as a user with <codeph>cluster-admin</codeph> privileges.</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Check the architecture of the control plane or infra nodes by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get nodes -o wide</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                          STATUS   ROLES                  AGE    VERSION   INTERNAL-IP EXTERNAL-IP   OS-IMAGE                                         KERNEL-VERSION                 CONTAINER-RUNTIME
+worker-001.example.com        Ready    infra                  100d   v1.30.7   10.x.x.x    &lt;none&gt;        Red Hat Enterprise Linux CoreOS 4xx.xx.xxxxx-0   5.x.x-xxx.x.x.el9_xx.x86_64    cri-o://1.30.x
+master-001.example.com        Ready    control-plane,master   120d   v1.30.7   10.x.x.x    &lt;none&gt;        Red Hat Enterprise Linux CoreOS 4xx.xx.xxxxx-0   5.x.x-xxx.x.x.el9_xx.x86_64    cri-o://1.30.x</codeblock>
+          <p>The <codeph>KERNEL-VERSION</codeph> field in the output indicates the architecture of the nodes.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check that your cluster uses the multi payload by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc adm release info -o jsonpath="{ .metadata.metadata}"</codeblock>
+          <p>If you see the following output, the cluster is multi-architecture compatible.</p>
+          <codeblock outputclass="language-terminal">{
+ "release.openshift.io/architecture": "multi",
+ "url": "https://access.redhat.com/errata/&lt;errata_version&gt;"
+}</codeblock>
+          <p>If the cluster is not using the multi payload, migrate the cluster to a multi-architecture cluster. For more information, see "Migrating to a cluster with multi-architecture compute machines".</p>
+        </info>
+      </step>
+      <step>
+        <cmd>If you use any custom image streams, update them from single-architecture to multi-architecture by running the following command for each image stream:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc import-image &lt;multiarch_image_stream_tag&gt;  --from=&lt;registry&gt;/&lt;project_name&gt;/&lt;image_name&gt; \
+--import-mode='PreserveOriginal'</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Select an instance type that matches the target architecture from <xref format="html" href="https://cloud.google.com/compute/docs/general-purpose-machines" scope="external">General-purpose machine family for Compute engine</xref> (Google documentation). Check the <xref format="html" href="https://cloud.google.com/compute/docs/regions-zones#available" scope="external">Available regions and zones</xref> table (Google documentation) to verify that the instance type is supported in your zone.</cmd>
+      </step>
+      <step>
+        <cmd>Select a supported disk type for the instance type that you selected from the "Supported disk types" section of <xref format="html" href="https://cloud.google.com/compute/docs/general-purpose-machines" scope="external">General-purpose machine family for Compute engine</xref> (Google documentation).</cmd>
+      </step>
+      <step>
+        <cmd>Determine the Google Cloud image that the machine set uses after migration by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get configmap/coreos-bootimages \
+  -n openshift-machine-config-operator \
+  -o jsonpath='{.data.stream}' | jq \
+  -r '.architectures.aarch64.images.gcp'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">"gcp": {
+    "release": "415.92.202309142014-0",
+    "project": "rhcos-cloud",
+    "name": "rhcos-415-92-202309142014-0-gcp-aarch64"
+  }</codeblock>
+          <p>Use the <codeph>project</codeph> and <codeph>name</codeph> parameters from the output to form the <codeph>image</codeph> parameter in the following format: <codeph>projects/&lt;project&gt;/global/images/&lt;name&gt;</codeph>.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>To migrate the control plane to another architecture, run the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit controlplanemachineset.machine.openshift.io cluster -n openshift-machine-api</codeblock>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Replace the <codeph>disks.type</codeph> parameter with the disk type that you selected.</cmd>
+          </substep>
+          <substep>
+            <cmd>Replace the <codeph>disks.image</codeph> parameter with the <codeph>image</codeph> parameter that you formed previously.</cmd>
+          </substep>
+          <substep>
+            <cmd>Replace the <codeph>machineType</codeph> parameter with the instance type that you selected.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>To migrate an infra machine set to another architecture, run the following command using the ID of an infra machine set:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc edit machineset &lt;infra-machine-set_id&gt; -n openshift-machine-api</codeblock>
+        </info>
+        <substeps>
+          <substep>
+            <cmd>Replace the <codeph>disks.type</codeph> parameter with the disk type that you selected.</cmd>
+          </substep>
+          <substep>
+            <cmd>Replace the <codeph>disks.image</codeph> parameter with the <codeph>image</codeph> parameter that you formed previously.</cmd>
+          </substep>
+          <substep>
+            <cmd>Replace the <codeph>machineType</codeph> parameter with the instance type that you selected.</cmd>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

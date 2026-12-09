@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="nodes-scheduler-pod-anti-affinity-configuring">
+  <title>Configure a pod anti-affinity rule</title>
+  <shortdesc>To specify a preference to prevent a pod from being scheduling with another pod, you can create a pod with a label and a pod that uses an anti-affinity preferred rule.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The following steps demonstrate a simple two-pod configuration that creates pod with a label and a pod that uses an anti-affinity preferred rule to attempt to prevent scheduling with that pod.</p>
+      <note type="note">
+        <p>You cannot add an affinity directly to a scheduled pod.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Create a pod with a specific label in the pod spec:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file with the following content:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: security-s1
+  labels:
+    security: S1
+spec:
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: security-s1
+    image: docker.io/ocpqe/hello-pod
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the pod.
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f &lt;pod-spec&gt;.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>When creating other pods, configure the following parameters:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file with the following content:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: security-s2-east
+# ...
+spec:
+# ...
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+            - key: security
+              values:
+              - S1
+              operator: In
+          topologyKey: kubernetes.io/hostname
+# ...</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.affinity.podAffinity</codeph>
+                  </dt>
+                  <dd>Specifies a stanza to configure pod affinity.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution</codeph>
+                  </dt>
+                  <dd>
+                    <p>Specifies the parameters for a <i>preferred</i> rule. Alternatively, you can configure a <i>required</i> rule by using the <codeph>requiredDuringSchedulingIgnoredDuringExecution</codeph> parameter.</p>
+                    <p>Configure a weight and the following <codeph>podAffinityTerm.labelSelector.matchExpressions</codeph> parameters. If you want the new pod to be scheduled with the other pod, use the same <codeph>key</codeph> and <codeph>values</codeph> parameters as the label on the first pod.</p>
+                    <div>
+                      <dl>
+                        <dlentry>
+                          <dt>
+                            <codeph>weight</codeph>
+                          </dt>
+                          <dd>For a preferred rule, specifies a weight for the node, as a number 1-100. The node with highest weight is preferred.</dd>
+                        </dlentry>
+                        <dlentry>
+                          <dt>
+                            <codeph>key</codeph>
+                          </dt>
+                          <dd>Specifies the key of the key/value pair (label) that must be matched to apply the rule.</dd>
+                        </dlentry>
+                        <dlentry>
+                          <dt>
+                            <codeph>value</codeph>
+                          </dt>
+                          <dd>Specifies the value of the key/value pair (label) that must be matched to apply the rule.</dd>
+                        </dlentry>
+                        <dlentry>
+                          <dt>
+                            <codeph>operator</codeph>
+                          </dt>
+                          <dd>Specifies the relationship between the label on the existing pod and the set of values in the <codeph>matchExpression</codeph> parameters in the specification for the new pod. Can be <codeph>In</codeph>, <codeph>NotIn</codeph>, <codeph>Exists</codeph>, or <codeph>DoesNotExist</codeph>.</dd>
+                        </dlentry>
+                        <dlentry>
+                          <dt>
+                            <codeph>topologyKey</codeph>
+                          </dt>
+                          <dd>Specifies a prepopulated Kubernetes label that the system uses to denote such a topology domain.</dd>
+                        </dlentry>
+                      </dl>
+                    </div>
+                  </dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the pod.
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f &lt;pod-spec&gt;.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="gateway-api-deployment-topologies">
+  <title>Gateway API deployment topologies</title>
+  <shortdesc>Select an appropriate cluster deployment topology to organize and secure your routing infrastructure. Gateway API accommodates shared gateways or dedicated gateways. Choose a topology based on its distinct advantages and security implications.</shortdesc>
+  <conbody>
+    <section id="dedicated-gateway">
+      <title>Dedicated gateway</title>
+      <p>Routes and any load balancers or proxies are served from the same namespace. The <codeph>Gateway</codeph> object restricts routes to a particular application namespace. This is the default topology when deploying a Gateway API resource in OpenShift Container Platform.</p>
+      <p>The following example shows a dedicated <codeph>Gateway</codeph> resource, <codeph>fin-gateway</codeph>:</p>
+      <p>
+        <b>Example dedicated <codeph>Gateway</codeph> resource</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: fin-gateway
+  namespace: openshift-ingress
+spec:
+  gatewayClassName: openshift-default
+  listeners:
+  - name: http
+    protocol: HTTP
+    port: 80
+    hostname: "*.example.com"</codeblock>
+      <p>If you do not set <codeph>spec.listeners[].allowedRoutes</codeph> for a <codeph>Gateway</codeph> resource, the system implicitly sets the <codeph>namespaces.from</codeph> field to the value of <codeph>Same</codeph>.</p>
+      <p>The following example shows the associated <codeph>HTTPRoute</codeph> resource, <codeph>sales-db</codeph>, which attaches to the dedicated <codeph>Gateway</codeph> object:</p>
+      <p>
+        <b>Example <codeph>HTTPRoute</codeph> resource</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: sales-db
+  namespace: openshift-ingress
+spec:
+  parentRefs:
+  - name: fin-gateway
+  hostnames:
+  - sales-db.example.com
+  rules:
+    - backendRefs:
+        - name: sales-db
+          port: 8080</codeblock>
+      <p>The <codeph>HTTPRoute</codeph> resource must have the name of the <codeph>Gateway</codeph> object as the value for its <codeph>parentRefs</codeph> field to attach to the gateway. The system implicitly assumes that the route exists in the same namespace as the <codeph>Gateway</codeph> object.</p>
+    </section>
+    <section id="shared-gateway">
+      <title>Shared gateway</title>
+      <p>Routes are served from multiple namespaces or multiple hostnames. The <codeph>Gateway</codeph> object allows routes from application namespaces by using the <codeph>spec.listeners.allowedRoutes.namespaces</codeph> field.</p>
+      <p>The following example shows a <codeph>Gateway</codeph> resource, <codeph>devops-gateway</codeph>, that has a <codeph>spec.listeners.allowedRoutes.namespaces</codeph> label selector set to match any namespaces containing <codeph>shared-gateway-access: "true"</codeph>:</p>
+      <p>
+        <b>Example shared <codeph>Gateway</codeph> resource</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: devops-gateway
+  namespace: openshift-ingress
+spec:
+  gatewayClassName: openshift-default
+  listeners:
+  - name: http
+    protocol: HTTP
+    port: 80
+    hostname: "*.example.com"
+    allowedRoutes:
+      namespaces:
+        from: Selector
+        selector:
+          matchLabels:
+            shared-gateway-access: "true"</codeblock>
+      <p>The following examples show the allowed namespaces for the <codeph>devops-gateway</codeph> resource:</p>
+      <p>
+        <b>Example <codeph>Namespace</codeph> resources</b>
+      </p>
+      <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Namespace
+metadata:
+  name: dev
+  labels:
+    shared-gateway-access: "true"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ops
+  labels:
+    shared-gateway-access: "true"</codeblock>
+      <p>In this example, two <codeph>HTTPRoute</codeph> resources, <codeph>dev-portal</codeph> and <codeph>ops-home</codeph>, are in different namespaces but are attached to the shared gateway:</p>
+      <codeblock outputclass="language-yaml">apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: dev-portal
+  namespace: dev
+spec:
+  parentRefs:
+  - name: devops-gateway
+    namespace: openshift-ingress
+  rules:
+  - backendRefs:
+    - name: dev-portal
+      port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ops-home
+  namespace: ops
+spec:
+  parentRefs:
+  - name: devops-gateway
+    namespace: openshift-ingress
+  rules:
+  - backendRefs:
+    - name: ops-home
+      port: 8080</codeblock>
+      <p>With a shared gateway topology, the routes must specify the namespace of the <codeph>Gateway</codeph> object it wants to attach to. Multiple <codeph>Gateway</codeph> objects can be deployed and shared across namespaces. When there are multiple shared gateways, this topology becomes conceptually similar to Ingress Controller sharding.</p>
+    </section>
+  </conbody>
+</concept>

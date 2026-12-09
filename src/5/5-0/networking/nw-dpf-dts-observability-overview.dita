@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nw-dpf-dts-observability-overview">
+  <title>DPU telemetry observability with DOCA Telemetry Service</title>
+  <shortdesc>The DOCA Telemetry Service (DTS) exposes DPU hardware telemetry, such as PCIe link speed, uplink throughput, packets, errors, and NIC channel activity, as Prometheus metrics.
+You can view these metrics by using the OpenShift Container Platform web console or a Grafana dashboard.</shortdesc>
+  <conbody>
+    <note type="note">
+      <p>In a standard DPF installation, the DTS deployment objects are applied automatically during the postinstallation step.
+Apply them manually only when you are adding DTS to an existing cluster.</p>
+    </note>
+    <note type="note">
+      <p>Neither the DPF Operator nor the DTS <codeph>DPUService</codeph> installs Grafana on OpenShift Container Platform.
+Red Hat does not offer a certified Grafana Operator. The community Grafana Operator from OperatorHub is the standard way to run Grafana on OpenShift Container Platform.</p>
+    </note>
+    <p>DTS runs on every DPU in the hosted cluster and collects counters from sysfs and ethtool providers.
+OpenShift Container Platform includes a built-in Prometheus instance, so you do not need to deploy a separate monitoring stack to scrape DTS metrics.</p>
+    <section id="_how_dpf_exposes_dts_metrics_to_the_management_cluster">
+      <title>How DPF exposes DTS metrics to the management cluster</title>
+      <p>DTS runs on the DPU hosted cluster, but Prometheus runs on the management cluster.
+DPF bridges this gap with a built-in port-mirroring mechanism.</p>
+      <p>When a <codeph>DPUService</codeph> resource declares a port in its <codeph>configPorts</codeph> field, DPF performs the following actions:</p>
+      <ul>
+        <li>Publishes the service port as a <codeph>NodePort</codeph> on the DPU hosted cluster.</li>
+        <li>Creates a mirror <codeph>Service</codeph> on the management cluster, labeled with <codeph>dpu.nvidia.com/exposed-port-for-dpucluster</codeph>.</li>
+      </ul>
+      <p>The management-cluster Prometheus then scrapes the mirror service.
+This mechanism requires no additional configuration beyond the standard DTS deployment objects.</p>
+    </section>
+    <section id="_dts_deployment_objects">
+      <title>DTS deployment objects</title>
+      <p>DTS is deployed through three standard DPF resources:</p>
+      <dl>
+        <dlentry>
+          <dt>
+            <codeph>DPUServiceTemplate</codeph>
+          </dt>
+          <dd>Defines the Helm chart for the DOCA Telemetry Service, the DTS container image, and the metrics port. The <codeph>configMapData.prometheus.port</codeph> field is set to <codeph>9189</codeph>.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>DPUServiceConfiguration</codeph>
+          </dt>
+          <dd>Declares the service port <codeph>httpserverport: 9189</codeph> under <codeph>configPorts</codeph>.
+This declaration triggers the management-cluster port-mirroring mechanism described previously.</dd>
+        </dlentry>
+        <dlentry>
+          <dt>
+            <codeph>DPUDeployment</codeph>
+          </dt>
+          <dd>References the template and configuration so that DTS is rolled out to the DPUs as a <codeph>DaemonSet</codeph> on the DPU hosted cluster.
+DTS defaults to the <codeph>sysfs</codeph> and <codeph>ethtool</codeph> providers.</dd>
+        </dlentry>
+      </dl>
+    </section>
+  </conbody>
+</concept>

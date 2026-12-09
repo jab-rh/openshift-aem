@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="persistent-storage-csi-azure-file-static-provisioning-procedure">
+  <title>Static provisioning for Azure File</title>
+  <shortdesc>Use static provisioning to manually create persistent volumes (PVs) for existing Azure File shares. Create a secret with storage credentials, define a PV that references the share, and create a persistent volume claim (PVC) to consume the storage.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to an OpenShift Container Platform cluster with administrator rights</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>If you have not yet created a secret for the Azure storage account, create it now:
+</cmd>
+        <info>
+          <p>This secret must contain the Azure Storage Account name and key with the following very specific format with two key-value pairs:</p>
+          <ul>
+            <li><codeph>azurestorageaccountname</codeph>: &lt;storage_account_name&gt;</li>
+            <li><codeph>azurestorageaccountkey</codeph>: &lt;account_key&gt;
+<p>To create a secret named <codeph>azure-secret</codeph>, run the following command:</p><codeblock outputclass="language-terminal">oc create secret generic azure-secret  -n &lt;namespace_name&gt; --type=Opaque --from-literal=azurestorageaccountname="&lt;storage_account_name&gt;" --from-literal=azurestorageaccountkey="&lt;account_key&gt;"</codeblock><ul><li>Set <codeph>&lt;namespace_name&gt;</codeph> to the namespace where the PV is consumed.</li><li>Provide your values for <codeph>&lt;storage_account_name&gt;</codeph> and <codeph>&lt;account_key&gt;</codeph>.</li></ul></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a PV by using the following example YAML file:
+</cmd>
+        <info>
+          <p>
+            <b>Example PV YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: PersistentVolume
+metadata:
+  annotations:
+    pv.kubernetes.io/provisioned-by: file.csi.azure.com
+  name: pv-azurefile
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: &lt;sc-name&gt;
+  mountOptions:
+    - dir_mode=0777
+    - file_mode=0777
+    - uid=0
+    - gid=0
+    - cache=strict
+    - nosharesock
+    - actimeo=30
+    - nobrl
+  csi:
+    driver: file.csi.azure.com
+    volumeHandle: "{resource-group-name}#{account-name}#{file-share-name}"
+    volumeAttributes:
+      shareName: EXISTING_FILE_SHARE_NAME
+    nodeStageSecretRef:
+      name: azure-secret
+      namespace: &lt;my-namespace&gt;</codeblock>
+          <ul>
+            <li><codeph>spec.capacity.storage</codeph>: Specifies the Volume size.</li>
+            <li><codeph>spec.accessModes</codeph>: Defines the read/write and mount permissions. For more information, see "Access modes".</li>
+            <li><codeph>spec.persistentVolumeReclaimPolicy</codeph>: Specifies the Reclaim policy, which tells the cluster what to do with the volume after it is released. Accepted values are <codeph>Retain</codeph>, <codeph>Recycle</codeph>, or <codeph>Delete</codeph>.</li>
+            <li><codeph>spec.storageClassName</codeph>: Specifies the storage class name. This name is used by the PVC to bind to this specific PV. For static provisioning, a <codeph>StorageClass</codeph> object does not need to exist, but the name in the PV and PVC must match.</li>
+            <li><codeph>spec.mountOPtions.dir_mode=0777</codeph>: Modify this permission if you want to enhance the security.</li>
+            <li><codeph>spec.mountOPtions.cache</codeph>: Specifies the cache mode. Accepted values are <codeph>none</codeph>, <codeph>strict</codeph>, and <codeph>loose</codeph>. The default is <codeph>strict</codeph>.</li>
+            <li><codeph>spec.mountOPtions..nosharesock</codeph>: Use to reduce the probability of a reconnect race.</li>
+            <li><codeph>spec.mountOPtions.actimeo</codeph>: Specifies the time (in seconds) that the CIFS client caches attributes of a file or directory before it requests attribute information from a server.</li>
+            <li><codeph>spec.mountOPtions.nobrl</codeph>: Disables sending byte range lock requests to the server, and for applications which have challenges with POSIX locks.</li>
+            <li><codeph>csi.volumeHandle</codeph>: Specifies the <codeph>volumeHandle</codeph>. Ensure that <codeph>volumeHandle</codeph> is unique across the cluster. The <codeph>resource-group-name</codeph> is the Azure resource group where the storage account resides.</li>
+            <li><codeph>csi.volumeAttributes.shareName</codeph>: Specifies the file share name. Use only the file share name; do not use full path.</li>
+            <li><codeph>csi.nodeStageSecretRef.name</codeph>: Provide the name of the secret created in step 1 of this procedure. In this example, it is <codeph>azure-secret</codeph>.</li>
+            <li><codeph>csi.nodeStageSecretRef.namespace</codeph>: Specifies the namespace that the secret was created in. This must be the namespace where the PV is consumed.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a PVC that references the PV using the following example file:
+</cmd>
+        <info>
+          <p>
+            <b>Example PVC YAML file</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: &lt;pvc-name&gt;
+  namespace: &lt;my-namespace&gt;
+spec:
+  volumeName: pv-azurefile
+  storageClassName: &lt;sc-name&gt;
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 5Gi</codeblock>
+          <ul>
+            <li><codeph>metadata.name</codeph>: Specifies the PVC name.</li>
+            <li><codeph>metadata.namespace</codeph>: Specifies the namespace for the PVC.</li>
+            <li><codeph>spec.volumeName</codeph>: Specifies the name of the PV that you created in the previous step.</li>
+            <li><codeph>spec.storageClassName</codeph>: Specifies the storage class name. This name is used by the PVC to bind to this specific PV. For static provisioning, a <codeph>StorageClass</codeph> object does not need to exist, but the name in the PV and PVC must match.</li>
+            <li><codeph>spec.accessModes</codeph>: Specifies the access mode. Defines the requested read/write access for the PVC. Claims use the same conventions as volumes when requesting storage with specific access modes. For more information, see "Access modes".</li>
+            <li><codeph>spec.resources.requests.storage</codeph>: Specifies the PVC size.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Ensure that the PVC is created and in <codeph>Bound</codeph> status after a while by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pvc &lt;pvc-name&gt;</codeblock>
+          <p>Where <codeph>&lt;pvc-name&gt;</codeph> is the name of your PVC.</p>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME       STATUS    VOLUME         CAPACITY   ACCESS MODES   STORAGECLASS   AGE
+pvc-name   Bound     pv-azurefile   5Gi        ReadWriteMany  my-sc          7m2s</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

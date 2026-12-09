@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="configure-network-components-to-run-on-the-control-plane_installing-vsphere-installer-provisioned-customizations">
+  <title>Configuring network components to run on the control plane</title>
+  <shortdesc>You can configure networking components to run exclusively on the control plane nodes.</shortdesc>
+  <taskbody>
+    <context>
+      <p>By default, OpenShift Container Platform allows any node in the machine config pool to host the <codeph>ingressVIP</codeph> virtual IP address. However, some environments deploy compute nodes in separate subnets from the control plane nodes, which requires configuring the <codeph>ingressVIP</codeph> virtual IP address to run on the control plane nodes.</p>
+      <note type="note">
+        <p>You can scale the remote nodes by creating a compute machine set in a separate subnet.</p>
+      </note>
+      <note type="important">
+        <p>When deploying remote nodes in separate subnets, you must place the <codeph>ingressVIP</codeph> virtual IP address exclusively with the control plane nodes.</p>
+      </note>
+      <image href="../images/325_OpenShift_vSphere_Deployment_updates_0323.png" placement="break">
+        <alt>Installer-provisioned networking</alt>
+      </image>
+    </context>
+    <steps>
+      <step>
+        <cmd>Change to the directory storing the <codeph>install-config.yaml</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cd ~/clusterconfigs</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Switch to the <codeph>manifests</codeph> subdirectory:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cd manifests</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a file named <codeph>cluster-network-avoid-workers-99-config.yaml</codeph>:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ touch cluster-network-avoid-workers-99-config.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Open the <codeph>cluster-network-avoid-workers-99-config.yaml</codeph> file in an editor and enter a custom resource (CR) that describes the Operator configuration:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  name: 50-worker-fix-ipi-rwn
+  labels:
+    machineconfiguration.openshift.io/role: worker
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+    storage:
+      files:
+        - path: /etc/kubernetes/manifests/keepalived.yaml
+          mode: 0644
+          contents:
+            source: data:,</codeblock>
+          <p>This manifest places the <codeph>ingressVIP</codeph> virtual IP address on the control plane nodes. Additionally, this manifest deploys the following processes on the control plane nodes only:</p>
+          <ul>
+            <li>
+              <codeph>openshift-ingress-operator</codeph>
+            </li>
+            <li>
+              <codeph>keepalived</codeph>
+            </li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Save the <codeph>cluster-network-avoid-workers-99-config.yaml</codeph> file.</cmd>
+      </step>
+      <step>
+        <cmd>Create a <codeph>manifests/cluster-ingress-default-ingresscontroller.yaml</codeph> file:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: operator.openshift.io/v1
+kind: IngressController
+metadata:
+  name: default
+  namespace: openshift-ingress-operator
+spec:
+  nodePlacement:
+    nodeSelector:
+      matchLabels:
+        node-role.kubernetes.io/master: ""</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Consider backing up the <codeph>manifests</codeph> directory. The installation program deletes the <codeph>manifests/</codeph> directory when creating the cluster.</cmd>
+      </step>
+      <step>
+        <cmd>Modify the <codeph>cluster-scheduler-02-config.yml</codeph> manifest to make the control plane nodes schedulable by setting the <codeph>mastersSchedulable</codeph> field to <codeph>true</codeph>. Control plane nodes are not schedulable by default. For example:
+</cmd>
+        <info>
+          <codeblock>$ sed -i "s;mastersSchedulable: false;mastersSchedulable: true;g" clusterconfigs/manifests/cluster-scheduler-02-config.yml</codeblock>
+          <note type="note">
+            <p>If control plane nodes are not schedulable after completing this procedure, deploying the cluster will fail.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

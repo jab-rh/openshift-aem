@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="commatrix-generate-butane_configure-firewall-rules-for-installation">
+  <title>Generate nftables firewall rules in Butane format</title>
+  <shortdesc>You can generate <codeph>nftables</codeph> firewall rules in Butane format by using the <codeph>commatrix</codeph> plugin.
+The generated Butane configs contain <codeph>nftables</codeph> rules that allow the ingress flows defined in the communication matrix and block all other ingress flows.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You installed the OpenShift CLI (oc).</li>
+        <li>You logged in as a user with <codeph>cluster-admin</codeph> privileges.</li>
+        <li>You installed Podman.</li>
+        <li>You installed the <codeph>commatrix</codeph> plugin.</li>
+        <li>You installed the <codeph>butane</codeph> CLI.</li>
+        <li>For custom node groups, you need an existing machine config pool that you can target using node label selectors.</li>
+      </ul>
+    </prereq>
+    <context>
+      <note type="warning">
+        <p>Errors in <codeph>nftables</codeph> rules can block legitimate traffic and isolate nodes from the cluster.
+Review all generated rules before applying them.</p>
+      </note>
+    </context>
+    <steps>
+      <step>
+        <cmd>Generate firewall rules in Butane format by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc commatrix generate --format butane</codeblock>
+          <p>By default, the plugin writes the output files to the <codeph>communication-matrix</codeph> directory in your current working directory.</p>
+          <p>The plugin generates one Butane config file per node pool, named <codeph>butane-&lt;pool_name&gt;.yaml</codeph>, and a <codeph>node-disruption-policy.yaml</codeph> patch file, for example:</p>
+          <codeblock outputclass="language-terminal">communication-matrix/
+├── butane-master.yaml
+├── butane-worker.yaml
+└── node-disruption-policy.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Review the generated Butane config files by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat communication-matrix/butane-&lt;pool_name&gt;.yaml</codeblock>
+          <p>See the following example of the <codeph>butane-master.yaml</codeph> file.</p>
+          <note type="note">
+            <p>You can adjust the generated firewall rules in your YAML file to suit your network environment.</p>
+          </note>
+          <codeblock outputclass="language-yaml">variant: openshift
+version: 4.22.0
+metadata:
+  name: 98-nftables-commatrix-master
+  labels:
+    machineconfiguration.openshift.io/role: master
+systemd:
+  units:
+    - name: "nftables.service"
+      enabled: true
+      contents: |
+        # ... systemd unit configuration ...
+storage:
+  files:
+    - path: /etc/sysconfig/nftables.conf
+      mode: 0600
+      overwrite: true
+      contents:
+        inline: |
+          table inet openshift_filter {
+              chain OPENSHIFT {
+                  type filter hook input priority 1; policy accept;
+
+                  # Allow loopback traffic
+                  iif lo accept
+
+                  # Allow established and related traffic
+                  ct state established,related accept
+
+                  # Allow ICMP on ipv4
+                  ip protocol icmp accept
+                  ip6 nexthdr ipv6-icmp accept
+
+                  # Allow specific TCP and UDP ports
+                  tcp dport { 22, 6443, 9100, 10250, 30000-60999 } accept
+                  udp dport { 6081, 30000-60999 } accept
+
+                  # Drop broadcast traffic with rate-limited logging
+                  ip daddr 255.255.255.255 jump { limit rate 1/minute log prefix "firewall "; drop; }
+
+                  # Rate-limited logging and default drop
+                  jump { limit rate 1/minute log prefix "firewall "; drop; }
+              }
+          }</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Review the generated <codeph>NodeDisruptionPolicy</codeph> patch by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ cat communication-matrix/node-disruption-policy.yaml</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Check whether your cluster already defines <codeph>NodeDisruptionPolicy</codeph> entries by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get -o yaml machineconfiguration cluster</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>NodeDisruptionPolicy</codeph> patch:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>If the <codeph>MachineConfiguration</codeph> resource does not define any <codeph>nodeDisruptionPolicy</codeph> entries, run the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc patch machineconfiguration cluster --type=merge --patch-file=communication-matrix/node-disruption-policy.yaml</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>If the <codeph>MachineConfiguration</codeph> resource already contains <codeph>nodeDisruptionPolicy</codeph> entries, manually add the entries from <codeph>node-disruption-policy.yaml</codeph> to the existing <codeph>.spec.nodeDisruptionPolicy.units</codeph> and <codeph>.spec.nodeDisruptionPolicy.files</codeph> lists by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc edit machineconfiguration cluster</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Convert each Butane config to a <codeph>MachineConfig</codeph> resource by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ butane --strict -o mc-&lt;pool_name&gt;.yaml communication-matrix/butane-&lt;pool_name&gt;.yaml</codeblock>
+          <ul>
+            <li><codeph>&lt;pool_name&gt;</codeph> is the name of the target node pool.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Apply the <codeph>MachineConfig</codeph> resources by running the following command for each node pool:
+</cmd>
+        <info>
+          <note type="important">
+            <p>You must apply the <codeph>NodeDisruptionPolicy</codeph> patch before applying <codeph>MachineConfig</codeph> resources.
+If you apply <codeph>MachineConfig</codeph> resources without the <codeph>NodeDisruptionPolicy</codeph> in place, the Machine Config Operator triggers a full node reboot.</p>
+          </note>
+          <codeblock outputclass="language-terminal">$ oc apply -f mc-&lt;pool_name&gt;.yaml</codeblock>
+          <p>The plugin generates <codeph>MachineConfig</codeph> resources with the naming pattern <codeph>98-nftables-commatrix-&lt;pool_name&gt;</codeph>.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Open a debug shell on a target node by running the following commands:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt;
+sh-5.1# chroot /host</codeblock><ul><li><codeph>&lt;node_name&gt;</codeph> is the name of a cluster node.</li><li><codeph>chroot /host</codeph> accesses the host filesystem.</li></ul></li>
+        <li>Verify that the <codeph>nftables</codeph> rules are active on a node by running the following command:
+<codeblock outputclass="language-terminal">sh-5.1# nft list ruleset</codeblock><codeblock outputclass="language-terminal">...
+table inet openshift_filter {
+	chain OPENSHIFT {
+		type filter hook input priority filter + 1; policy accept;
+		iif "lo" accept
+		ct state established,related accept
+		ip protocol icmp accept
+		ip6 nexthdr ipv6-icmp accept
+		tcp dport { 22, 111, 2379-2380, 6080, 6443, 9001, 9099-9100, 9103-9105, 9107-9108, 9192, 9258, 9443, 9637, 9978-9980, 10250, 10256-10259, 17697, 22623-22624, 30000-60999 } accept
+		udp dport { 111, 6081, 30000-60999 } accept
+		ip daddr 255.255.255.255 jump {
+			limit rate 1/minute burst 5 packets log prefix "firewall "
+			drop
+		}
+		jump {
+			limit rate 1/minute burst 5 packets log prefix "firewall "
+			drop
+		}
+	}
+}
+...</codeblock></li>
+        <li>Verify that denied traffic is logged with rate limiting by checking the node journal:
+<codeblock outputclass="language-terminal">$ oc debug node/&lt;node_name&gt; -- chroot /host journalctl -k --grep firewall</codeblock><p>Denied packets are logged, but log entries are rate-limited to one per minute with an initial burst of five entries.</p></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="network-observability-virtualization-config">
+  <title>Configure virtual machine (VM) secondary network interfaces for Network Observability</title>
+  <shortdesc>Configure the <codeph>FlowCollector</codeph> to monitor VM secondary network traffic by setting the eBPF agent to <codeph>privileged</codeph> mode and defining the indexing for secondary networks, enabling the capture and enrichment of flows from OpenShift Virtualization.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Network flows coming from VMs that are connected to the default internal pod network are automatically captured by network observability.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Get information about the virtual machine launcher pod by running the following command. This information is used in Step 5:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pod virt-launcher-&lt;vm_name&gt;-&lt;suffix&gt; -n &lt;namespace&gt; -o yaml</codeblock>
+          <codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  annotations:
+    k8s.v1.cni.cncf.io/network-status: |-
+      [{
+        "name": "ovn-kubernetes",
+        "interface": "eth0",
+        "ips": [
+          "10.129.2.39"
+        ],
+        "mac": "0a:58:0a:81:02:27",
+        "default": true,
+        "dns": {}
+      },
+      {
+        "name": "my-vms/l2-network",
+        "interface": "podc0f69e19ba2",
+        "ips": [
+          "10.10.10.15"
+        ],
+        "mac": "02:fb:f8:00:00:12",
+        "dns": {}
+      }]
+  name: virt-launcher-fedora-aqua-fowl-13-zr2x9
+  namespace: my-vms
+spec:
+#  ...
+status:
+#  ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>name</codeph>
+              </dt>
+              <dd>Specifies the name of the secondary network.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>interface</codeph>
+              </dt>
+              <dd>Specifies the network interface of the secondary network.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>ips</codeph>
+              </dt>
+              <dd>Specifies the list of IP addresses used by the secondary network.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>mac</codeph>
+              </dt>
+              <dd>Specifies the MAC address used for the secondary network.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+      <step>
+        <cmd>In the web console, navigate to <b>Ecosystem</b> → <b>Installed Operators</b>.</cmd>
+      </step>
+      <step>
+        <cmd>Under the <b>Provided APIs</b> heading for the <b>NetObserv Operator</b>, select <b>Flow Collector</b>.</cmd>
+      </step>
+      <step>
+        <cmd>Select <b>cluster</b> and then select the <b>YAML</b> tab.</cmd>
+      </step>
+      <step>
+        <cmd>Configure <codeph>FlowCollector</codeph> based on the information you found from the additional network investigation:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: flows.netobserv.io/v1beta2
+kind: FlowCollector
+metadata:
+  name: cluster
+spec:
+  agent:
+    ebpf:
+      privileged: true
+  processor:
+    advanced:
+      secondaryNetworks:
+      - index:
+        - MAC
+        name: my-vms/l2-network
+# ...</codeblock>
+          <p>where:</p>
+          <dl>
+            <dlentry>
+              <dt>
+                <codeph>spec.agent.ebpf.privileged</codeph>
+              </dt>
+              <dd>Specifies that the eBPF agent runs in <codeph>privileged</codeph> mode, which is required to collect flows from secondary network interfaces on virtual machine launcher pods.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.processor.advanced.secondaryNetworks.index</codeph>
+              </dt>
+              <dd>Specifies the fields to use for indexing the virtual machine launcher pods. It is recommended to use the <codeph>MAC</codeph> address as the indexing field to get network flows enrichment for secondary interfaces. If you have overlapping MAC addresses between pods, then additional indexing fields, such as <codeph>IP</codeph> and <codeph>Interface</codeph>, can be added to ensure accurate enrichment.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>MAC</codeph>
+              </dt>
+              <dd>Specifies the MAC address as an indexing field value. Add <codeph>MAC</codeph> to the <codeph>index</codeph> field list if your additional network information includes a MAC address.</dd>
+            </dlentry>
+            <dlentry>
+              <dt>
+                <codeph>spec.processor.advanced.secondaryNetworks.name</codeph>
+              </dt>
+              <dd>Specifies the name of the secondary network as found in the <codeph>k8s.v1.cni.cncf.io/network-status</codeph> annotation of the virtual machine launcher pod. The format is typically <codeph>&lt;namespace&gt;/&lt;network_attachment_definition_name&gt;</codeph>.</dd>
+            </dlentry>
+          </dl>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Observe VM traffic:
+<ol><li>Navigate to the <b>Network Traffic</b> page.</li><li>Filter by <b>Source</b> IP using your virtual machine IP found in <codeph>k8s.v1.cni.cncf.io/network-status</codeph> annotation.</li><li>View both <b>Source</b> and <b>Destination</b> fields, which should be enriched, and identify the VM launcher pods and the VM instance as owners.</li></ol></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

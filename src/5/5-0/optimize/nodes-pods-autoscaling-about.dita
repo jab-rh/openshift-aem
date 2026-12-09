@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="nodes-pods-autoscaling-about">
+  <title>Understanding horizontal pod autoscalers</title>
+  <shortdesc>You can create a horizontal pod autoscaler to specify the minimum and maximum number of pods you want to run and the CPU usage or memory usage your pods should target.</shortdesc>
+  <conbody>
+    <p>After you create a horizontal pod autoscaler, OpenShift Container Platform begins to query the CPU, memory, or both resource metrics on the pods. When these metrics are available, the horizontal pod autoscaler computes the ratio of the current metric use with the intended metric use, and scales up or down as needed. The query and scaling occurs at a regular interval, but can take one to two minutes before metrics become available.</p>
+    <p>For replication controllers, this scaling corresponds directly to the replicas of the replication controller. For deployment, scaling corresponds directly to the replica count of the deployment. Note that autoscaling applies only to the latest deployment in the <codeph>Complete</codeph> phase.</p>
+    <p>OpenShift Container Platform automatically accounts for resources and prevents unnecessary autoscaling during resource spikes, such as during start up. Pods in the <codeph>unready</codeph> state have <codeph>0 CPU</codeph> usage when scaling up and the autoscaler ignores the pods when scaling down. Pods without known metrics have <codeph>0% CPU</codeph> usage when scaling up and <codeph>100% CPU</codeph> when scaling down. This allows for more stability during the HPA decision. To use this feature, you must configure readiness checks to determine if a new pod is ready for use.</p>
+    <p product="openshift-enterprise openshift-origin">To use horizontal pod autoscalers, your cluster administrator must have properly configured cluster metrics.</p>
+    <p>The following metrics are supported by horizontal pod autoscalers:</p>
+    <table>
+      <title>Supported metrics</title>
+      <tgroup cols="3">
+        <colspec colname="col_1" colwidth="23.0769*"/>
+        <colspec colname="col_2" colwidth="38.4615*"/>
+        <colspec colname="col_3" colwidth="38.4616*"/>
+        <thead>
+          <row>
+            <entry>Metric</entry>
+            <entry>Description</entry>
+            <entry>API version</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>
+              <p>CPU utilization</p>
+            </entry>
+            <entry>
+              <p>Number of CPU cores used. You can use this to calculate a percentage of the pod’s requested CPU.</p>
+            </entry>
+            <entry>
+              <p><codeph>autoscaling/v1</codeph>, <codeph>autoscaling/v2</codeph></p>
+            </entry>
+          </row>
+          <row>
+            <entry>
+              <p>Memory utilization</p>
+            </entry>
+            <entry>
+              <p>Amount of memory used. You can use this to calculate a percentage of the pod’s requested memory.</p>
+            </entry>
+            <entry>
+              <p>
+                <codeph>autoscaling/v2</codeph>
+              </p>
+            </entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+    <note type="important">
+      <p>For memory-based autoscaling, memory usage must increase and decrease proportionally to the replica count. On average:</p>
+      <ul>
+        <li>An increase in replica count must lead to an overall decrease in memory
+(working set) usage per-pod.</li>
+        <li>A decrease in replica count must lead to an overall increase in per-pod memory usage.</li>
+      </ul>
+      <p>Use the OpenShift Container Platform web console to check the memory behavior of your application and ensure that your application meets these requirements before using memory-based autoscaling.</p>
+    </note>
+    <p>The following example shows autoscaling for the <codeph>hello-node</codeph><codeph>Deployment</codeph> object. The initial deployment requires 3 pods. The HPA object increases the minimum to 5. If CPU usage on the pods reaches 75%, the pods increase to 7:</p>
+    <codeblock outputclass="language-terminal">$ oc autoscale deployment/hello-node --min=5 --max=7 --cpu-percent=75</codeblock>
+    <p>
+      <b>Example output</b>
+    </p>
+    <codeblock outputclass="language-terminal">horizontalpodautoscaler.autoscaling/hello-node autoscaled</codeblock>
+    <p>
+      <b>Sample YAML to create an HPA for the <codeph>hello-node</codeph> deployment object with <codeph>minReplicas</codeph> set to 3</b>
+    </p>
+    <codeblock outputclass="language-yaml">apiVersion: autoscaling/v1
+kind: HorizontalPodAutoscaler
+metadata:
+  name: hello-node
+  namespace: default
+spec:
+  maxReplicas: 7
+  minReplicas: 3
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: hello-node
+  targetCPUUtilizationPercentage: 75
+status:
+  currentReplicas: 5
+  desiredReplicas: 0</codeblock>
+    <p>After you create the HPA, you can view the new state of the deployment by running the following command:</p>
+    <codeblock outputclass="language-terminal">$ oc get deployment hello-node</codeblock>
+    <p>There are now 5 pods in the deployment:</p>
+    <p>
+      <b>Example output</b>
+    </p>
+    <codeblock outputclass="language-terminal">NAME         REVISION   DESIRED   CURRENT   TRIGGERED BY
+hello-node   1          5         5         config</codeblock>
+  </conbody>
+</concept>

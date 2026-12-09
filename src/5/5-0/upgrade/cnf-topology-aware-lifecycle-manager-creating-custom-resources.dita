@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="talm-prechache-user-specified-images-preparing-crs">
+  <title>Creating the custom resources for precaching</title>
+  <shortdesc>You must create the <codeph>PreCachingConfig</codeph> CR before or concurrently with the <codeph>ClusterGroupUpgrade</codeph> CR.</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Create the <codeph>PreCachingConfig</codeph> CR with the list of additional images you want to precache.
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: PreCachingConfig
+metadata:
+  name: exampleconfig
+  namespace: default
+spec:
+# ...
+  spaceRequired: 30Gi
+  additionalImages:
+    - quay.io/exampleconfig/application1@sha256:3d5800990dee7cd4727d3fe238a97e2d2976d3808fc925ada29c559a47e2e1ef
+    - quay.io/exampleconfig/application2@sha256:3d5800123dee7cd4727d3fe238a97e2d2976d3808fc925ada29c559a47adfaef
+    - quay.io/exampleconfig/applicationN@sha256:4fe1334adfafadsf987123adfffdaf1243340adfafdedga0991234afdadfsa09</codeblock>
+          <div>
+            <ul>
+              <li><codeph>namespace</codeph> must be accessible to the hub cluster.</li>
+              <li><codeph>spaceRequired</codeph> - It is recommended to set the minimum disk space required field to ensure that there is sufficient storage space for the precached images.</li>
+            </ul>
+          </div>
+        </info>
+      </step>
+      <step>
+        <cmd>Create a <codeph>ClusterGroupUpgrade</codeph> CR with the <codeph>preCaching</codeph> field set to <codeph>true</codeph> and specify the <codeph>PreCachingConfig</codeph> CR created in the previous step:
+</cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: ran.openshift.io/v1alpha1
+kind: ClusterGroupUpgrade
+metadata:
+  name: cgu
+  namespace: default
+spec:
+  clusters:
+  - sno1
+  - sno2
+  preCaching: true
+  preCachingConfigRef:
+  - name: exampleconfig
+    namespace: default
+  managedPolicies:
+    - du-upgrade-platform-upgrade
+    - du-upgrade-operator-catsrc-policy
+    - common-subscriptions-policy
+  remediationStrategy:
+    timeout: 240</codeblock>
+          <note type="warning">
+            <p>Once you install the images on the cluster, you cannot change or delete them.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>When you want to start precaching the images, apply the <codeph>ClusterGroupUpgrade</codeph> CR by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f cgu.yaml</codeblock>
+          <p>TALM verifies the <codeph>ClusterGroupUpgrade</codeph> CR.
+From this point, you can continue with the TALM precaching workflow.</p>
+          <note type="note">
+            <p>All sites are precached concurrently.</p>
+          </note>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Check the precaching status on the hub cluster where the <codeph>ClusterGroupUpgrade</codeph> CR is applied by running the following command:
+<codeblock outputclass="language-terminal">$ oc get cgu &lt;cgu_name&gt; -n &lt;cgu_namespace&gt; -oyaml</codeblock><p>The following example shows the derived precaching specification.
+The <codeph>platformImage</codeph> and <codeph>operatorsIndexes</codeph> values come from the managed policies, not from <codeph>PreCachingConfig</codeph> overrides.</p><codeblock outputclass="language-yaml">  precaching:
+    spec:
+      platformImage: quay.io/openshift-release-dev/ocp-release@sha256:3d5800990dee7cd4727d3fe238a97e2d2976d3808fc925ada29c559a47e2e1ef
+      operatorsIndexes:
+        - registry.example.com:5000/custom-redhat-operators:1.0.0
+      operatorsPackagesAndChannels:
+        - local-storage-operator: stable
+        - ptp-operator: stable
+        - sriov-network-operator: stable
+      excludePrecachePatterns:
+        - aws
+        - vsphere
+      additionalImages:
+        - quay.io/exampleconfig/application1@sha256:3d5800990dee7cd4727d3fe238a97e2d2976d3808fc925ada29c559a47e2e1ef
+        - quay.io/exampleconfig/application2@sha256:3d5800123dee7cd4727d3fe238a97e2d2976d3808fc925ada29c559a47adfaef
+        - quay.io/exampleconfig/applicationN@sha256:4fe1334adfafadsf987123adfffdaf1243340adfafdedga0991234afdadfsa09
+      spaceRequired: "30"
+    status:
+      sno1: Starting
+      sno2: Starting</codeblock><p>The precaching configurations are validated by checking if the managed policies exist.
+Valid configurations of the <codeph>ClusterGroupUpgrade</codeph> and the <codeph>PreCachingConfig</codeph> CRs result in the following statuses:</p><p>The following example shows the output of valid CRs:</p><codeblock outputclass="language-yaml">- lastTransitionTime: "2023-01-01T00:00:01Z"
+  message: All selected clusters are valid
+  reason: ClusterSelectionCompleted
+  status: "True"
+  type: ClusterSelected
+- lastTransitionTime: "2023-01-01T00:00:02Z"
+  message: Completed validation
+  reason: ValidationCompleted
+  status: "True"
+  type: Validated
+- lastTransitionTime: "2023-01-01T00:00:03Z"
+  message: Precaching spec is valid and consistent
+  reason: PrecacheSpecIsWellFormed
+  status: "True"
+  type: PrecacheSpecValid
+- lastTransitionTime: "2023-01-01T00:00:04Z"
+  message: Precaching in progress for 1 clusters
+  reason: InProgress
+  status: "False"
+  type: PrecachingSucceeded</codeblock><p>The following example shows an invalid <codeph>PreCachingConfig</codeph> CR:</p><codeblock outputclass="language-yaml">Type:    "PrecacheSpecValid"
+Status:  False,
+Reason:  "PrecacheSpecIncomplete"
+Message: "Precaching spec is incomplete: failed to get PreCachingConfig resource due to PreCachingConfig.ran.openshift.io "&lt;precaching_cr_name&gt;" not found"</codeblock></li>
+        <li>You can find the precaching job by running the following command on the managed cluster:
+<codeblock outputclass="language-terminal">$ oc get jobs -n openshift-talo-pre-cache</codeblock><p>The following example shows a precaching job in progress:</p><codeblock outputclass="language-terminal">NAME        COMPLETIONS       DURATION      AGE
+pre-cache   0/1               1s            1s</codeblock></li>
+        <li>You can check the status of the pod created for the precaching job by running the following command:
+<codeblock outputclass="language-terminal">$ oc describe pod pre-cache -n openshift-talo-pre-cache</codeblock><p>The following example shows a precaching job in progress:</p><codeblock outputclass="language-terminal">Type        Reason              Age    From              Message
+Normal      SuccesfulCreate     19s    job-controller    Created pod: pre-cache-abcd1</codeblock></li>
+        <li>You can get live updates on the status of the job by running the following command:
+<codeblock outputclass="language-terminal">$ oc logs -f pre-cache-abcd1 -n openshift-talo-pre-cache</codeblock></li>
+        <li>To verify the precache job is successfully completed, run the following command:
+<codeblock outputclass="language-terminal">$ oc describe pod pre-cache -n openshift-talo-pre-cache</codeblock><p>The following example shows a completed precache job:</p><codeblock outputclass="language-terminal">Type        Reason              Age    From              Message
+Normal      SuccesfulCreate     5m19s  job-controller    Created pod: pre-cache-abcd1
+Normal      Completed           19s    job-controller    Job completed</codeblock></li>
+        <li>To verify that the images are successfully precached on the single-node OpenShift, do the following:
+<ol><li>Enter into the node in debug mode:
+<codeblock outputclass="language-terminal">$ oc debug node/cnfdf00.example.lab</codeblock></li><li>Change root to <codeph>host</codeph>:
+<codeblock outputclass="language-terminal">$ chroot /host/</codeblock></li><li>Search for the required images:
+<codeblock outputclass="language-terminal">$ sudo podman images | grep &lt;operator_name&gt;</codeblock></li></ol></li>
+      </ol>
+    </result>
+  </taskbody>
+</task>

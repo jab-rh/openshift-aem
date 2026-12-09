@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="compliance-results">
+  <title>Obtain Compliance Operator raw results from a persistent volume</title>
+  <shortdesc>You can view the results of Compliance Operator scans for auditing purposes. The Operator stores the raw results in a persistent volume in Asset Reporting Format (ARF).</shortdesc>
+  <taskbody>
+    <steps>
+      <step>
+        <cmd>Explore the <codeph>ComplianceSuite</codeph> object:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get compliancesuites nist-moderate-modified \
+-o json -n openshift-compliance | jq '.status.scanStatuses[].resultsStorage'</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-json">{
+     "name": "ocp4-moderate",
+     "namespace": "openshift-compliance"
+}
+{
+     "name": "nist-moderate-modified-master",
+     "namespace": "openshift-compliance"
+}
+{
+     "name": "nist-moderate-modified-worker",
+     "namespace": "openshift-compliance"
+}</codeblock>
+          <p>This shows the persistent volume claims where the raw results are accessible.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Verify the raw data location by using the name and namespace of one of the results:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc get pvc -n openshift-compliance rhcos4-moderate-worker</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">NAME                 	STATUS   VOLUME                                 	CAPACITY   ACCESS MODES   STORAGECLASS   AGE
+rhcos4-moderate-worker   Bound	pvc-548f6cfe-164b-42fe-ba13-a07cfbc77f3a   1Gi    	RWO        	gp2        	92m</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Fetch the raw results by spawning a pod that mounts the volume and copying the results:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create -n openshift-compliance -f pod.yaml</codeblock>
+          <p>
+            <b>Example pod.yaml</b>
+          </p>
+          <codeblock outputclass="language-yaml">apiVersion: "v1"
+kind: Pod
+metadata:
+  name: pv-extract
+spec:
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: pv-extract-pod
+      image: registry.access.redhat.com/ubi9/ubi
+      command: ["sleep", "3000"]
+      volumeMounts:
+      - mountPath: "/workers-scan-results"
+        name: workers-scan-vol
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+  volumes:
+    - name: workers-scan-vol
+      persistentVolumeClaim:
+        claimName: rhcos4-moderate-worker</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>After the pod is running, download the results:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc cp pv-extract:/workers-scan-results -n openshift-compliance .</codeblock>
+          <note type="important">
+            <p>Spawning a pod that mounts the persistent volume will keep the claim as <codeph>Bound</codeph>. If the volume’s storage class in use has permissions set to <codeph>ReadWriteOnce</codeph>, the volume is only mountable by one pod at a time. You must delete the pod upon completion, or it will not be possible for the Operator to schedule a pod and continue storing results in this location.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>After the extraction is complete, the pod can be deleted:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc delete pod pv-extract -n openshift-compliance</codeblock>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

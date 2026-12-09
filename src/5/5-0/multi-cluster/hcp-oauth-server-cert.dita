@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="hcp-oauth-server-cert">
+  <title>Configure OAuth server certificates for a hosted cluster</title>
+  <shortdesc>If you want to use certificates from a trusted certificate authority (CA) to access a hosted cluster, you can configure OAuth server certificates.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>You have a running hosted cluster.</li>
+        <li>You have <codeph>cluster-admin</codeph> access to the management cluster.</li>
+        <li>You have access to modify the <codeph>HostedCluster</codeph> resource.</li>
+        <li>You have a TLS secret that contains your signed certificate and private key in the hosted cluster namespace with the following keys:
+<ul><li><codeph>tls.crt</codeph></li><li><codeph>tls.key</codeph></li></ul></li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Identify your hosted cluster namespace:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Export the namespace where your hosted cluster is running by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export HC_NAMESPACE=&lt;hosted_cluster_namespace&gt;</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Export the hosted cluster name by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export CLUSTER_NAME=&lt;hosted_cluster_name&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Discover the correct OAuth route:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Use the management cluster <codeph>kubeconfig</codeph> file to enter the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc get route oauth -n ${HC_NAMESPACE}-${CLUSTER_NAME}</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Prepare to extract the OAuth route host by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ export OAUTH_HOST=$(oc get route oauth \
+  -n ${HC_NAMESPACE}-${CLUSTER_NAME} \
+  -o jsonpath='{.spec.host}')</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Extract the OAuth route host by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ echo "${OAUTH_HOST}"</codeblock>
+              <p>
+                <b>Example output</b>
+              </p>
+              <codeblock outputclass="language-terminal">oauth-&lt;hosted_cluster_namespace&gt;-&lt;hosted_cluster_name&gt;.apps.&lt;management_cluster_name&gt;.&lt;base_domain&gt;</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Generate a quick test certificate by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  -keyout tls.key \
+  -out tls.crt \
+  -subj "/CN=openshift-oauth" \
+  -addext "subjectAltName=DNS:${OAUTH_HOST}"</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Confirm that the file exists by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ ls tls.crt tls.key</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>If you have not already created the TLS secret in the hosted cluster namespace, create the secret by entering the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc create secret tls my-oauth-cert-secret \
+  --cert=tls.crt \
+  --key=tls.key \
+  -n $HC_NAMESPACE</codeblock>
+          <p>
+            <b>Example output</b>
+          </p>
+          <codeblock outputclass="language-terminal">secret/my-oauth-cert-secret created</codeblock>
+          <note type="note">
+            <p>Although the OAuth server runs in the hosted control plane namespace, the serving certificate must exist in the hosted cluster namespace. Secrets that are created in the hosted control plane namespace are not picked up.</p>
+          </note>
+        </info>
+      </step>
+      <step>
+        <cmd>Edit the <codeph>HostedCluster</codeph> resource:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Open the <codeph>HostedCluster</codeph> resource for editing by entering the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc edit hostedcluster $CLUSTER_NAME -n $HC_NAMESPACE</codeblock>
+            </info>
+          </substep>
+          <substep>
+            <cmd>In the resource, configure the named certificates by adding the <codeph>servingCerts.namedCertificates</codeph> stanza to the <codeph>spec.configuration.apiServer</codeph> section:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: hypershift.openshift.io/v1beta1
+kind: HostedCluster
+metadata:
+  name: &lt;hosted_cluster_name&gt;
+  namespace: &lt;hosted_cluster_namespace&gt;
+spec:
+  configuration:
+    apiServer:
+      audit:
+        profile: Default
+      servingCerts:
+        namedCertificates:
+        - names:
+          - oauth-&lt;hosted_cluster_namespace&gt;-&lt;hosted_cluster_name&gt;.apps.&lt;management_cluster_name&gt;.&lt;base_domain&gt;
+          servingCertificate:
+            name: my-oauth-cert-secret
+# ...</codeblock>
+              <p>where:</p>
+              <dl>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.configuration.apiServer.servingCerts.namedCertificates.names</codeph>
+                  </dt>
+                  <dd>Specifies the actual host name of your OAuth route.</dd>
+                </dlentry>
+                <dlentry>
+                  <dt>
+                    <codeph>spec.configuration.apiServer.servingCerts.servingCertificate.name</codeph>
+                  </dt>
+                  <dd>Specifies the name of your TLS secret. This secret must exist in the hosted cluster namespace.</dd>
+                </dlentry>
+              </dl>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Save and apply the changes. The Control Plane Operator reconciles the changes, the configuration propagates to the control plane, and the OAuth server begins serving the new certificate.
+</cmd>
+            <info>
+              <note type="important">
+                <p>No separate OAuth certificate configuration field exists for a hosted cluster.</p>
+              </note>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Verify the certificate being served by the route by entering the following command:
+<codeblock outputclass="language-terminal">$ echo | openssl s_client \
+  -connect "${OAUTH_HOST}:443" \
+  -servername "${OAUTH_HOST}" \
+  2&gt;/dev/null \
+  | openssl x509 -noout -subject -issuer -ext subjectAltName</codeblock><p><b>Example output</b></p><codeblock outputclass="language-terminal">subject=CN=openshift-oauth
+issuer=CN=openshift-oauth
+X509v3 Subject Alternative Name:
+    DNS:oauth-&lt;hosted_cluster_namespace&gt;-&lt;hosted_cluster_name&gt;.apps.&lt;management_cluster_name&gt;.&lt;base_domain&gt;</codeblock><p>The output shows that the OAuth route is serving the custom certificate and the certificate comes from the <codeph>my-oauth-cert-secret</codeph> secret.</p></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>
