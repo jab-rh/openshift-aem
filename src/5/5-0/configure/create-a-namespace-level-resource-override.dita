@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "technicalContent/dtd/task.dtd">
+<task id="GUID-1ff0f79d-a7b3-4e54-b706-d7e70709e82c">
+  <title>Create a namespace-level resource override</title>
+  <shortdesc>You can create a namespace-scoped <codeph>ResourceOverride</codeph> custom resource (CR) if selected pods in a namespace need ratios that differ from the cluster-wide <codeph>ClusterResourceOverride</codeph> object.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The Cluster Resource Override Operator is installed.</li>
+        <li>A <codeph>ClusterResourceOverride</codeph> CR named <codeph>cluster</codeph> exists.</li>
+        <li>You have the <codeph>admin</codeph> or <codeph>edit</codeph> role on the project.</li>
+        <li>To use the <codeph>memoryRequestToLimitPercent</codeph>, <codeph>cpuRequestToLimitPercent</codeph>, or <codeph>limitCPUToMemoryPercent</codeph> parameters, the containers must have a memory or CPU limit in the pod specification or from a <codeph>LimitRange</codeph> object.</li>
+        <li>To use the <codeph>cpuRequestToRequestPercent</codeph> parameter, the containers must have a CPU request in the pod specification or from a <codeph>LimitRange</codeph> object.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>Any new pods created in that namespace that have a matching pod selector receive the ratios specified in the resource override object, rather than the cluster-wide ratios. The namespace must have the <codeph>ClusterResourceOverride</codeph> label assigned to it.</p>
+      <p>New pods in the namespace that do not match the pod selector receive the cluster-wide ratios. Pods that existed before adding the cluster-wide ratios do not change.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Add the Cluster Resource Override opt-in label to the project by running the following command:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc label namespace &lt;namespace_name&gt; clusterresourceoverrides.admission.autoscaling.openshift.io/enabled=true</codeblock>
+          <p>Replace <codeph>&lt;namespace_name&gt;</codeph> with the name of the project to apply the label.</p>
+          <p>
+            <b>Example command</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ oc label namespace my-namespace clusterresourceoverrides.admission.autoscaling.openshift.io/enabled=true</codeblock>
+          <p>If the project already has the label, the command reports that the namespace was not labeled. You can continue to the next step.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>In that same project, create a <codeph>ResourceOverride</codeph> object by using the following steps:
+</cmd>
+        <substeps>
+          <substep>
+            <cmd>Create a YAML file similar to the following example:
+</cmd>
+            <info>
+              <codeblock outputclass="language-yaml">apiVersion: autoscaling.openshift.io/v1
+kind: ResourceOverride
+metadata:
+  name: stateless
+  namespace: my-namespace
+spec:
+  podResourceOverride:
+    memoryRequestToLimitPercent: 25
+    cpuRequestToLimitPercent: 10
+    limitCPUToMemoryPercent: 150
+    cpuRequestToRequestPercent: 50
+  podSelector:
+    matchLabels:
+      tier: stateless</codeblock>
+              <p>where:</p>
+              <div>
+                <dl>
+                  <dlentry>
+                    <dt>
+                      <codeph>apiVersion</codeph>
+                    </dt>
+                    <dd>Specifies <codeph>autoscaling.openshift.io/v1</codeph>.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>metadata.name</codeph>
+                    </dt>
+                    <dd>Specifies the name of the object. The name must be unique in the namespace.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>metadata.namespace</codeph>
+                    </dt>
+                    <dd>Specifies the namespace for this object. A <codeph>ResourceOverride</codeph> object belongs to one namespace. A namespace can have more than one <codeph>ResourceOverride</codeph> object.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.podResourceOverride.memoryRequestToLimitPercent</codeph>
+                    </dt>
+                    <dd>If a container memory limit has been specified or defaulted, the memory request is overridden to this percentage of the limit, from 1 to 100. This parameter is optional.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.podResourceOverride.cpuRequestToLimitPercent</codeph>
+                    </dt>
+                    <dd>If a container CPU limit has been specified or defaulted, the CPU request is overridden to this percentage of the limit, from 1 to 100. This parameter is optional.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.podResourceOverride.limitCPUToMemoryPercent</codeph>
+                    </dt>
+                    <dd>If a container memory limit has been specified or defaulted, the CPU limit is overridden to a percentage of the memory limit. Scaling 1Gi of RAM at 100 percent is equal to 1 CPU core. The webhook processes this parameter before it overrides the CPU request. This parameter is optional.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.podResourceOverride.cpuRequestToRequestPercent</codeph>
+                    </dt>
+                    <dd>Specifies the percentage of the submitted container CPU request to use as the CPU request, from 1 to 100. For example, <codeph>50</codeph> changes a request of <codeph>2000m</codeph> to <codeph>1000m</codeph>. The webhook applies this parameter after the <codeph>cpuRequestToLimitPercent</codeph> parameter and replaces the CPU request that parameter set. This parameter is optional.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.podSelector</codeph>
+                    </dt>
+                    <dd>Optional label selector for pods in the same namespace. If you omit the <codeph>podSelector</codeph> parameter, or leave the <codeph>matchLabels</codeph> or <codeph>matchExpressions</codeph> values empty, the object matches every pod in the namespace. If the selector is not a valid label selector, the webhook ignores the object.</dd>
+                  </dlentry>
+                  <dlentry>
+                    <dt>
+                      <codeph>spec.podSelector.matchLabels</codeph>
+                    </dt>
+                    <dd>A map of labels. A pod must include every label in the map to match. You can use a <codeph>matchLabels</codeph> or <codeph>matchExpressions</codeph> parameter.</dd>
+                  </dlentry>
+                </dl>
+              </div>
+            </info>
+          </substep>
+          <substep>
+            <cmd>Create the <codeph>ResourceOverride</codeph> object by running the following command:
+</cmd>
+            <info>
+              <codeblock outputclass="language-terminal">$ oc create -f &lt;file_name&gt;.yaml</codeblock>
+              <p>
+                <b>Example</b>
+              </p>
+              <codeblock outputclass="language-terminal">$ oc create -f ro-cr.yaml</codeblock>
+            </info>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>In that same namespace, set a matching label on your workload object, such as a deployment, so every new pod gets the label by running a command similar to the following:
+</cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc patch deployment &lt;name&gt; -n &lt;namespace_name&gt; --type=merge -p '{"spec":{"template":{"metadata":{"labels":{"&lt;key&gt;":"&lt;value&gt;"}}}}}'</codeblock>
+          <p>Replace <codeph>&lt;name&gt;</codeph> with the workload name, <codeph>&lt;namespace_name&gt;</codeph> with the namespace where the workload is deployed, and <codeph>&lt;key&gt;/&lt;value&gt;</codeph> with the pod selector.</p>
+          <p>
+            <b>Example command</b>
+          </p>
+          <codeblock outputclass="language-terminal">$ oc patch deployment my-deployment -n my-namespace --type=merge -p '{"spec":{"template":{"metadata":{"labels":{"tier":"stateless"}}}}}'</codeblock>
+          <p>Any new workload pods with a label that matches the resource override label receive the ratios in the resource override object.</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Confirm that the <codeph>ResourceOverride</codeph> object exists by running a command similar to the following:
+<codeblock outputclass="language-terminal">$ oc get resourceoverride &lt;name&gt; -n &lt;namespace_name&gt;</codeblock><p>Replace <codeph>&lt;name&gt;</codeph> with the name of the resource override object and <codeph>&lt;namespace_name&gt;</codeph> with the name of namespace where the object should be applied.</p><p><b>Example command</b></p><codeblock outputclass="language-terminal">$ oc get resourceoverride stateless -n my-namespace</codeblock></li>
+        <li>Check that the resource override ratios are applied to a new pod in the namespace:
+<ol><li>In the workload, check the original container CPU request and memory limit by running a command similar to the following:
+<p><b>Example command</b></p><codeblock outputclass="language-terminal">$ oc get deployment &lt;workload_name&gt; -n &lt;namespace_name&gt; -o jsonpath='{.spec.template.spec.containers[*].resources}{"\n"}'</codeblock><p>Replace <codeph>&lt;workload_name&gt;</codeph> with the name of your workload and <codeph>&lt;namespace_name&gt;</codeph> with the name of namespace where the deployment is deployed.</p><p><b>Example output</b></p><codeblock outputclass="language-terminal">{"limits":{"cpu":"500m","memory":"128Mi"},"requests":{"cpu":"100m"}}</codeblock></li><li>Check the CPU request and memory limit values from new pods in that workload that have the appropriate pod selector, created after the resource override object was created, by running a command similar to the following:
+<p><b>Example command</b></p><codeblock outputclass="language-terminal">$ oc get pods -n &lt;namespace_name&gt; -l &lt;key&gt;=&lt;value&gt; -o custom-columns=NAME:.metadata.name,REQUESTS:.spec.containers[*].resources.requests,LIMITS:.spec.containers[*].resources.limits</codeblock><p><b>Example pod output</b></p><codeblock outputclass="language-terminal">NAME                               REQUESTS                   LIMITS
+my-deployment-2-6857c84855-25xxk   map[cpu:50m memory:32Mi]   map[cpu:187m memory:128Mi]
+my-deployment-2-6857c84855-97qqp   map[cpu:50m memory:32Mi]   map[cpu:187m memory:128Mi]
+my-deployment-749f9646fc-xjgnq     map[cpu:50m memory:64Mi]   map[cpu:250m memory:128Mi]</codeblock><p>For the <codeph>my-deployment-2-*</codeph> pods, the deployment submits a CPU request of <codeph>100m</codeph>, a CPU limit of <codeph>500m</codeph>, and a memory limit of <codeph>128Mi</codeph>. The <codeph>cpuRequestToRequestPercent: 50</codeph> parameter sets the CPU request to <codeph>50m</codeph>. The <codeph>memoryRequestToLimitPercent: 25</codeph> parameter sets the memory request to <codeph>32Mi</codeph>. The <codeph>limitCPUToMemoryPercent: 150</codeph> parameter sets the CPU limit to <codeph>187m</codeph> from that memory limit.</p><p>The <codeph>cpuRequestToLimitPercent: 10</codeph> parameter is applied first and would set the CPU request to <codeph>18m</codeph>. The <codeph>cpuRequestToRequestPercent</codeph> parameter is applied after the other override parameters and replaces that request with <codeph>50m</codeph>.</p><p>The <codeph>my-deployment-749f9646fc-xjgnq</codeph> pod has the same submitted CPU request of <codeph>100m</codeph> and memory limit of <codeph>128Mi</codeph>, but it does not match the <codeph>ResourceOverride</codeph> selector. The webhook applies the <codeph>ClusterResourceOverride</codeph> object named <codeph>cluster</codeph>. With the ratios in the cluster object example in this section, the <codeph>memoryRequestToLimitPercent: 50</codeph> and <codeph>limitCPUToMemoryPercent: 200</codeph> parameters set the memory request to <codeph>64Mi</codeph> and the CPU limit to <codeph>250m</codeph>. The <codeph>cpuRequestToLimitPercent: 25</codeph> parameter would set the CPU request to <codeph>62m</codeph>, and the <codeph>cpuRequestToRequestPercent: 50</codeph> parameter then sets it to <codeph>50m</codeph>.</p><p>If the <codeph>cpuRequestToRequestPercent</codeph> parameter is set in the resource override, the <codeph>clusterresourceoverrides.admission.autoscaling.openshift.io/original-cpu-request-&lt;container_name&gt;</codeph> annotation is added to the pod. The annotation records the submitted CPU request, which is <codeph>100m</codeph> in this example:</p><p><b>Example pod spec</b></p><codeblock outputclass="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  annotations:
+    clusterresourceoverrides.admission.autoscaling.openshift.io/original-cpu-request-hello-openshift: 100m
+  generateName: my-deployment-2-6857c84855-
+# ...</codeblock></li></ol></li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

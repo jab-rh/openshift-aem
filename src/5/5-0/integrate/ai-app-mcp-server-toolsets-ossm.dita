@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "technicalContent/dtd/task.dtd">
+<task id="GUID-a0715ded-81db-489d-9f9b-bf3564123d86">
+  <title><codeph>OSSM</codeph> (Service Mesh) toolset</title>
+  <shortdesc>Enable and configure the <codeph>ossm</codeph> (Kiali) toolset so that an assistant can query a live OpenShift Service Mesh, and optionally change its configuration, by using tools that Kiali already provides.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>The MCP server for Red Hat OpenShift is installed.</li>
+        <li>OpenShift Service Mesh is installed, and the MCP server can reach the Kiali route.</li>
+        <li>The OpenShift identity that starts the MCP server can list namespaces and read the mesh resources the assistant should see.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>The assistant does not connect to Kiali directly. It connects to the MCP server for Red Hat OpenShift, and that server calls Kiali with the caller’s token.</p>
+      <p>Enable the toolset as <codeph>ossm</codeph>. Tool names use the <codeph>ossm_</codeph> prefix.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>To enable the <codeph>ossm</codeph> toolset, add or update the <codeph>config.toml</codeph> file to include the <codeph>ossm</codeph> toolset:
+</cmd>
+        <info>
+          <p outputclass="title">
+            <b>Adding <codeph>ossm</codeph> toolset</b>
+          </p>
+          <codeblock outputclass="language-toml">toolsets = ["core", "ossm"]</codeblock>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the <codeph>ossm</codeph> toolset similar to the following:
+</cmd>
+        <info>
+          <p outputclass="title">
+            <b>Adding <codeph>ossm</codeph> toolset configuration</b>
+          </p>
+          <codeblock outputclass="language-toml">[toolset_configs.kiali]
+url = "https://&lt;kiali_route&gt;"
+# insecure = true
+# certificate_authority = "/path/to/ca.crt"</codeblock>
+          <note type="important">
+            <p>If the table is missing or invalid, the server does not start.</p>
+          </note>
+          <ul>
+            <li>The <codeph>ossm</codeph> toolset reads its settings from <codeph>[toolset_configs.kiali]</codeph>.</li>
+            <li><codeph>url</codeph> is required.
+<p>Use an <codeph>http://</codeph> or <codeph>https://</codeph> URL that includes a host. When <codeph>url</codeph> is <codeph>https://</codeph> and <codeph>insecure</codeph> is <codeph>false</codeph>, set <codeph>certificate_authority</codeph> to the CA file for the Kiali certificate. A relative CA path is resolved from the directory that contains the TOML file.</p></li>
+            <li>Outside production, <codeph>insecure = true</codeph> skips certificate verification.</li>
+            <li><codeph>read_only = true</codeph> (default) hides <codeph>ossm_manage_istio_config</codeph>:
+<p>To set the assistant’s permission to create, update, or delete the mesh configuration:</p><ul><li><i>Not allowed</i>: set <codeph>read_only</codeph> = <codeph>true</codeph>.</li><li><i>Is allowed</i>: leave <codeph>read_only</codeph> unset, or set it to <codeph>false</codeph>.
+<p>For information about how to apply configuration changes, see "Applying configuration changes to the MCP server for Red Hat OpenShift".</p></li></ul></li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Bind the caller’s identity to the operator-provided <codeph>kiali-viewer</codeph> (read) or <codeph>kiali</codeph> (read/write) <codeph>ClusterRole</codeph>.
+</cmd>
+        <info>
+          <p>The server uses your existing Kubernetes credentials (from <codeph>kubeconfig</codeph> or in-cluster) to set a bearer token for Kiali calls. An HTTP Authorization header passed to the MCP HTTP endpoint is not required for Kiali; Kiali calls use the server’s configured token.</p>
+          <p>Kiali enforces access with that token (namespace get/list and, for writes and logs, resource RBAC). Tools advertise this as RBAC metadata:</p>
+          <ul>
+            <li>Bounded for tools whose Kubernetes checks are derivable from arguments or a finite kind enum (logs, resource details, Istio config read/write, metrics/traces namespace gate, traffic graph). On Red Hat OpenShift, resource/graph declarations also include <codeph>deploymentconfigs</codeph> and <codeph>routes</codeph> from the operator’s viewer role.</li>
+            <li>Unbounded for mesh-wide status and mesh cluster listing, where Kiali aggregates control-plane and observability backends that cannot be expressed as a finite Kubernetes requirement set.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: Set up multi-cluster support.
+</cmd>
+        <info>
+          <p>Kiali can manage multiple clusters within an Istio service mesh. Most Kiali tools accept an optional <codeph>meshCluster</codeph> parameter to target a specific mesh cluster. When a tool does not name a cluster, Kiali uses the home cluster, which is the cluster where Kiali runs.</p>
+          <p>To discover available mesh cluster names before calling other tools, use <codeph>ossm_list_mesh_clusters</codeph>. The name field from that response is the only valid value for <codeph>meshCluster</codeph>.</p>
+          <p><codeph>ossm</codeph> tools do not take an OpenShift <codeph>context</codeph>. Use the mesh cluster name from <codeph>ossm_list_mesh_clusters</codeph>.
+Core tools on the same MCP server still use <codeph>context</codeph> when multi-cluster mode is enabled.</p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

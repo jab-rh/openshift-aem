@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "technicalContent/dtd/task.dtd">
+<task id="GUID-c1a829af-0a08-4053-9711-0e8819bf3e3f">
+  <title>Configure MCP server authentication to the cluster</title>
+  <shortdesc>Configure how the MCP server for Red Hat OpenShift authenticates to the Red Hat OpenShift API server by passing the user’s token through or exchanging it for a token the cluster accepts, so that requests run with the user’s identity.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to OpenShift console with admin rights.</li>
+        <li>MCP gateway is installed.</li>
+        <li>MCP Lifecycle Operator is enabled.</li>
+        <li>The MCP server is installed.</li>
+        <li>MCP gateway is configured and verified.</li>
+        <li>MCP-compatible client connected.</li>
+        <li>RBAC is configured.</li>
+        <li>You have revoked access to specific Custom Resources (CRs) as needed.</li>
+        <li>MCP gateway authentication is configured.</li>
+        <li>For passthrough: the cluster trusts the IdP as an external OIDC provider.</li>
+      </ul>
+    </prereq>
+    <context>
+      <p>There are two methods:</p>
+      <ul>
+        <li><i>Passthrough</i> (default): the server forwards the user’s token directly to the cluster. Used when the cluster accepts the user’s token as-is.
+          <p><codeph>cluster_auth_mode</codeph> = "passthrough"</p>
+          <p>This is the default when <codeph>cluster_auth_mode</codeph> is unset.</p>
+        </li>
+        <li><i>Token exchange</i>: the server exchanges the token for one the cluster accepts (audience mismatch), preserving per-user identity. Exchange happens within passthrough when a [token_exchange] block is present.</li>
+      </ul>
+    </context>
+    <steps-unordered>
+      <step>
+        <cmd>To set up passthrough token exchange, add the following content to the <codeph>config.toml</codeph><codeph>ConfigMap</codeph> for either Keycload or Entra: </cmd>
+        <info>
+          <ul id="ul_1">
+            <li>Keycloak (RFC 8693)
+              <codeblock outputclass="language-toml">[token_exchange]
+strategy = "rfc8693"
+audience = "openshift"
+scopes = ["mcp:openshift"]
+
+[token_exchange.client_auth]
+method = "client_secret_basic"
+client_id = "mcp-server"
+client_secret = "&lt;client_secret&gt;"</codeblock>
+            </li>
+            <li>Entra (On-Behalf-Of)
+              <codeblock>[Token_exchange]
+strategy = "entra-obo"
+scopes = ["api://&lt;downstream_api_app_id&gt;/.default"]
+
+[token_exchange.client_auth]
+method = "private_key_jwt"   # certificate (recommended)
+client_id = "&lt;client_id&gt;"
+certificate_file = "/path/to/client.crt"
+private_key_file = "/path/to/client.key"</codeblock>
+            </li>
+          </ul>
+          <note type="note">
+            <p>While <codeph>[token_exchange]</codeph> and <codeph>oauth_*/require_oauth</codeph> are reloadable, changes to the configuration do not take effect automatically. For information about how to apply configuration changes, see "Applying configuration changes to the MCP server for Red Hat OpenShift".</p>
+          </note>
+        </info>
+      </step>
+    </steps-unordered>
+    <result>
+      <ul>
+        <li>Confirm the server reaches the cluster API as the user, for example, a tool call that needs cluster access succeeds, or check the server logs for the auth mode/exchange.</li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

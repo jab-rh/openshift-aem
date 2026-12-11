@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "technicalContent/dtd/reference.dtd">
+<reference id="GUID-5399c058-b407-4a73-b2bd-4d424d697b60">
+  <title>Release notes for Red Hat Windows Machine Config Operator 11.0.0</title>
+  <shortdesc>You can review the following release notes to learn about the new features and bug fixes in the Windows Machine Config Operator (WMCO) version 11.0.0.</shortdesc>
+  <refbody>
+    <section>
+    <p>Issued: 03 November 2026</p>
+    <p>The components of the WMCO version 11.0.0 were released in <xref format="html" href="https://access.redhat.com/errata/RHSA-2026:94562" scope="external">RHSA-2026:94562</xref>.</p>
+    </section>
+      <section id="wmco-11-0-0-new-features">
+      <title>New features and improvements</title>
+      <dl>
+        <dlentry>
+          <dt>WMCO metrics server follows the cluster TLS security profile</dt>
+          <dd>
+            <p>The WMCO metrics server uses the TLS security profile configured for the cluster when the <codeph>spec.tlsAdherence</codeph> parameter is set to <codeph>StrictAllComponents</codeph>. When you change the cluster TLS profile or the adherence policy, the Operator pod restarts and applies the new settings. This keeps the metrics server aligned with the cluster TLS policy, including a custom profile.</p>
+            <p>To use this feature, you must enable the <codeph>TechPreviewNoUpgrade</codeph> feature set. For more information, see "Understanding feature gates".</p>
+            <note type="important">
+              <p>Enabling this feature set cannot be undone and prevents minor version updates.</p>
+            </note>
+          </dd>
+        </dlentry>
+      </dl>
+      <p>For more information, see <xref href="../deploy/enabling-windows-container-workloads-overview.dita#wmco-tls-security-profile_enabling-windows-container-workloads">Configure a cluster TLS security profile for the Windows Machine Config Operator metrics server</xref>.</p>
+      <dl>
+        <dlentry>
+          <dt>Kubernetes upgrade</dt>
+          <dd>The WMCO now uses Kubernetes version 1.36.</dd>
+        </dlentry>
+      </dl>
+    </section>
+    <section id="wmco-11-0-0-bug-fixes">
+      <title>Bug fixes</title>
+      <ul>
+        <li>Before this update, old <codeph>ovnkube-client-*.pem</codeph> certificate files would accumulate indefinitely in the <codeph>C:\k\cni\config</codeph> directory, because the <codeph>hybrid-overlay</codeph> service generates a new time-stamped certificate daily during certificate rotation. As a consequence, the accumulated certificates could cause unnecessary disk usage growth over time. With this release, the Windows Instance Config Daemon (WICD) now has cleanup logic for older files, which runs during the normal reconciliation loop, every two minutes, and keeps only the two most recent certificates, deleting any older certificates. As a result, old <codeph>ovnkube-client-.pem</codeph> certificate files are now automatically pruned, so that only the latest required certificates remain and disk usage no longer grows unbounded from stale cert files. (<xref format="html" href="https://issues.redhat.com/browse/OCPBUGS-86246" scope="external">OCPBUGS-86246</xref>)</li>
+        <li>Before this update, the Windows Prometheus recording rule for the <codeph>instance:node_cpu_utilisation:rate1m</codeph> metric recorded the <codeph>CPU idle</codeph> rate. The Linux recording rule with the same name records CPU utilization. As a consequence, the OpenShift Virtualization <codeph>HighCPUWorkload</codeph> alert fired for Windows nodes that had low CPU utilization, because the alert treated idle time as utilization. With this release, the Windows recording rule records CPU utilization. As a result, the <codeph>instance:node_cpu_utilisation:rate1m</codeph> metric reports CPU utilization for Windows nodes, and the HighCPUWorkload alert fires when a Windows node is highly utilized. (<xref format="html" href="https://issues.redhat.com/browse/OCPBUGS-85061" scope="external">OCPBUGS-85061</xref>)</li>
+        <li>Before this update, the SSH connection between the WMCO and a Windows node would terminate when the WMCO rebooted the node after a configuration update. As a consequence, the WMCO incorrectly treated the SSH disconnection as a reboot failure, preventing the Windows node from completing required reboots. With this release, the reboot validation process is modified to ignore SSH termination errors and instead verify a successful reboot by using explicit node reachability checks and SSH reconnection. As a result, Windows nodes successfully reboot upon node configuration changes. (<xref format="html" href="https://issues.redhat.com/browse/OCPBUGS-90077" scope="external">OCPBUGS-90077</xref>)</li>
+        <li>Before this update, the CRI plug-in in the WMCO containerd 1.7.27 runtime copied <codeph>image-config</codeph> labels onto the container and treated them like the CRI labels, including labels in the reserved <codeph>containerd.io/</codeph> and <codeph>io.cri-containerd</codeph> namespaces. As a consequence, a crafted image label could have reached the <codeph>restart-monitor</codeph> logger and caused the logger to run a command with <codeph>host-root</codeph> privileges from that label on the Windows node. With this release, the WMCO updates the Windows containerd runtime from 1.7.27 to 1.7.33. The updated runtime filters those reserved namespaces from <codeph>image-config</codeph> labels and preserves ordinary image labels and labels supplied by the CRI request. As a result, a label in a reserved containerd or CRI namespace does not reach the <codeph>restart-monitor</codeph> logger. (<xref format="html" href="https://issues.redhat.com/browse/OCPBUGS-123789" scope="external">OCPBUGS-123789</xref>)</li>
+        <li>Before this update, if a Windows node or the WICD submitted a certificate signing request (CSR), the WMCO only checked that the expected organization, such as <codeph>system:nodes</codeph> or <codeph>system:wicd-nodes</codeph>, was present in the CSR subject. The validation did not require that organization to be the only one listed. As a consequence, a CSR could include the required organization plus additional organizations and still pass validation. WMCO approved and signed those CSRs, issuing certificates that did not strictly match the expected node identity constraints. With this release, the validation now requires that the CSR subject contain exactly one organization, and the CSR must match the expected group for the certificate type, such as <codeph>WICD</codeph>, <codeph>kubelet client</codeph>, or <codeph>kubelet serving</codeph>. As a result, CSRs with extra, missing, or incorrect organizations are rejected. (<xref format="html" href="https://issues.redhat.com/browse/WINC-1942" scope="external">WINC-1942</xref>)</li>
+      </ul>
+    </section>
+  </refbody>
+</reference>

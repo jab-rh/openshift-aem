@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "technicalContent/dtd/task.dtd">
+<task id="GUID-e348ae4e-e694-4056-b174-dabac1ae2218">
+<title>Using metrics to monitor the MCP server for Red Hat OpenShift</title>
+  <shortdesc>The MCP server for Red Hat OpenShift exposes metrics that you can collect with OpenTelemetry Protocol (OTLP) export or Prometheus to monitor server health, request rates, and toolset activity.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>MCP server for Red Hat OpenShift is installed and running.</li>
+      </ul>
+    </prereq>
+    <context>
+      <table>
+        <title>Available metric capturing methods</title>
+        <tgroup cols="4">
+          <colspec colname="col_1" colwidth="20*"/>
+          <colspec colname="col_2" colwidth="20*"/>
+          <colspec colname="col_3" colwidth="40*"/>
+          <colspec colname="col_4" colwidth="20*"/>
+          <thead>
+            <row>
+              <entry>Mechanism</entry>
+              <entry>Direction</entry>
+              <entry>Method</entry>
+              <entry>Endpoint/config</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>OTLP export</p>
+              </entry>
+              <entry>
+                <p>Push</p>
+              </entry>
+              <entry>
+                <p>Server pushes metrics every 30 seconds to a configured OTLP endpoint</p>
+              </entry>
+              <entry>
+                <p><codeph>[telemetry]</codeph> in <codeph>config.toml</codeph></p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>Prometheus</p>
+              </entry>
+              <entry>
+                <p>Pull</p>
+              </entry>
+              <entry>
+                <p>Prometheus scrapes the server</p>
+              </entry>
+              <entry>
+                <p><codeph>/metrics</codeph> endpoint and ServiceMonitor</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+      <note type="note">
+        <p>The MCP server also exposes a Prometheus-compatible <codeph>/metrics</codeph> endpoint in OpenMetrics format on its HTTP port. If you prefer pull-based collection, create a ServiceMonitor that targets the server’s metrics port. Use the labels:</p>
+        <ul>
+          <li>app: <codeph>mcp-server</codeph> and <codeph>mcp-server</codeph>: <codeph>&lt;name of MCP server in the MCPServer CR&gt;</codeph></li>
+          <li>port: <codeph>mcp</codeph></li>
+        </ul>
+        <p>For more information, see "About Red Hat OpenShift monitoring".</p>
+      </note>
+      <table>
+        <title>Available metrics</title>
+        <tgroup cols="3">
+          <colspec colname="col_1" colwidth="25*"/>
+          <colspec colname="col_2" colwidth="25*"/>
+          <colspec colname="col_3" colwidth="50*"/>
+          <thead>
+            <row>
+              <entry>Metric</entry>
+              <entry>Type</entry>
+              <entry>Description</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>
+                <p>
+                  <codeph>k8s_mcp_tool_calls_total</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Counter</p>
+              </entry>
+              <entry>
+                <p>Total MCP tool calls (labeled by <codeph>tool_name</codeph>)</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>k8s_mcp_tool_errors_total</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Counter</p>
+              </entry>
+              <entry>
+                <p>Total MCP tool errors (labeled by <codeph>tool_name</codeph>)</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>k8s_mcp_tool_duration_seconds</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Histogram</p>
+              </entry>
+              <entry>
+                <p>Tool call duration in seconds</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>k8s_mcp_http_requests_total</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Counter</p>
+              </entry>
+              <entry>
+                <p>HTTP requests (labeled by <codeph>method</codeph>/<codeph>path</codeph>/<codeph>status</codeph> class)</p>
+              </entry>
+            </row>
+            <row>
+              <entry>
+                <p>
+                  <codeph>k8s_mcp_server_info</codeph>
+                </p>
+              </entry>
+              <entry>
+                <p>Gauge</p>
+              </entry>
+              <entry>
+                <p>Server info (labeled by version, <codeph>go_version</codeph>)</p>
+              </entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </table>
+    </context>
+    <steps>
+      <step>
+        <cmd>In the MCP server <codeph>config.toml</codeph> file, add a <codeph>[telemetry]</codeph> section that sets the OTLP endpoint and transport protocol as per the following example:
+</cmd>
+        <info>
+          <codeblock outputclass="language-toml">[telemetry]
+endpoint = "http://&lt;otlp_endpoint&gt;:4317"
+protocol = "grpc"</codeblock>
+          <ul>
+            <li><codeph>endpoint</codeph>: The URL of your OTLP backend. Telemetry is enabled automatically when you set <codeph>endpoint</codeph>.</li>
+            <li><codeph>protocol</codeph>: Either <codeph>grpc</codeph> (the default, on port 4317) or <codeph>http/protobuf</codeph> (on port 4318). Set the port to match the protocol.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Optional: For a secure (TLS) endpoint, use an https:// URL and, for a self-signed CA, provide the CA certificate.</cmd>
+      </step>
+      <step>
+        <cmd>Apply the updated configuration and restart or redeploy the MCP server so that it loads the new <codeph>[telemetry]</codeph> settings.
+</cmd>
+        <info>
+          <p>For information about how to apply configuration changes, see "Applying configuration changes to the MCP server for Red Hat OpenShift".</p>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ul>
+        <li>Confirm that metrics arrive in your OTLP backend. The server exports metrics every 30 seconds, so allow at least that much time before checking.</li>
+      </ul>
+    </result>
+  </taskbody>
+</task>

@@ -1,0 +1,247 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "technicalContent/dtd/task.dtd">
+<task id="GUID-27657021-0ced-4a59-a0f5-a3fe1208c956">
+  <title>Set up MCP gateway authentication</title>
+  <shortdesc>To ensure that only verified users can access MCP server for Red Hat OpenShift tools and cluster resources, set up OAuth-based authentication for the Model Context Protocol (MCP) gateway.</shortdesc>
+  <taskbody>
+    <prereq>
+      <ul>
+        <li>Access to OpenShift console with admin rights.</li>
+        <li>MCP gateway is installed.</li>
+        <li>MCP Lifecycle Operator is enabled.</li>
+        <li>The MCP server is installed.</li>
+        <li>MCP gateway is configured and verified.</li>
+        <li>MCP-compatible client connected.</li>
+        <li>RBAC is configured.</li>
+        <li>You have revoked access to specific Custom Resources (CRs) as needed.</li>
+        <li>You have access to an identity provider (IdP): Entra ID or Keycloak.</li>
+        <li>The Red Hat OpenShift cluster is configured to trust your IdP as an external OIDC provider (see "Enabling direct authentication with an external OIDC identity provider").</li>
+      </ul>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Configure OAuth metadata discovery by setting environment variables on the MCP gateway broker-router deployment by running the following command: </cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc set env mcp-gateway/gateway-namespace -n mcp-system\
+OAUTH_RESOURCE_NAME="MCP Server" \
+OAUTH_RESOURCE="https://&lt;mcp_gateway_host&gt;/mcp" \
+OAUTH_AUTHORIZATION_SERVERS=&lt;authorization_server_url&gt; \
+OAUTH_BEARER_METHODS_SUPPORTED="header" \
+OAUTH_SCOPES_SUPPORTED=&lt;oauth-scopes-supported&gt;</codeblock>
+          <note type="note">
+            <p>These environment variables enable the OAuth 2.0 Protected Resource Metadata endpoint that clients use for authentication discovery.</p>
+          </note>
+          <ul>
+            <li>For <codeph>&lt;oauth-scopes-supported&gt;</codeph> use either:
+              <ul>
+                <li>For Entra ID: "api://<codeph>&lt;MCP_SERVER_CLIENT_ID&gt;</codeph>/mcp-server"</li>
+                <li>For Keycloak: "mcp-server"</li>
+              </ul>
+            </li>
+            <li>For <codeph>&lt;authorization_server_url&gt;</codeph> use either:
+              <ul>
+                <li>Entra ID: <xref format="html" href="https://login.microsoftonline.com/" scope="external">https://login.microsoftonline.com/</xref><codeph>&lt;tenant-id&gt;</codeph>/v2.0</li>
+                <li>Keycloak: https://<codeph>&lt;keycloak_host&gt;</codeph>/realms/<codeph>&lt;realm&gt;</codeph></li>
+              </ul>
+            </li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Create the HTTPRoute for OAuth discovery by running the following command: </cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f - &lt;&lt;EOF
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mcp-gateway-oauth-metadata
+  namespace: gateway-namespace
+spec:
+  parentRefs:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    name: mcp-gateway
+    namespace: gateway-namespace
+    sectionName: mcp
+  hostnames:
+  - ${MCP_GATEWAY_HOST}
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /.well-known/oauth-protected-resource
+    backendRefs:
+    - name: mcp-gateway
+      port: 8080
+EOF</codeblock>
+          <p><codeph>${MCP_GATEWAY_HOST}</codeph> is the fully qualified domain name for your MCP gateway (for example, <codeph>mcp.127-0-0-1.sslip.io</codeph>).</p>
+          <p>This route enables clients to discover OAuth metadata, which is required for the authentication flow. Without this route, clients receive a 404 error when attempting OAuth discovery.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the IdP (Entra ID or Keycloak) App Registration: </cmd>
+        <info>
+          <ul>
+            <li>For <i>Entra ID</i>:
+              <ol>
+                <li>In the Azure Portal or Entra admin center, go to your Entra ID App Registration.</li>
+                <li>Under <b>Expose an API</b>, add a custom scope named <codeph>mcp-server</codeph>.</li>
+                <li>Ensure that the following scopes are available: <codeph>openid</codeph>, <codeph>offline_access</codeph>, and <codeph>mcp-server</codeph>.</li>
+                <li>If required by your organization, grant admin consent for these scopes.
+                  <p>For more information about configuring Entra ID app registrations, see "Microsoft Entra ID".</p>
+                </li>
+              </ol>
+            </li>
+            <li>For <i>Keycloak</i>:
+              <ol>
+                <li>Ensure that the following required scopes exist in your Keycloak realm:
+                  <ul>
+                    <li>openid (built-in)</li>
+                    <li>offline_access (built-in)</li>
+                    <li>mcp-server (custom — create it if it does not exist)</li>
+                  </ul>
+                </li>
+                <li>In the admin console, go to <b>Realm Settings</b> &gt; <b>Client Registration</b> &gt; <b>Authenticated Access Policies</b>, and add these scopes to the realm’s DCR Allowed Client Scopes policy.
+                  <p>For more information about Keycloak, see "Red Hat build of Keycloak".</p>
+                </li>
+              </ol>
+            </li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure certificate trust for JWT validation by mounting the IdP’s CA certificate into the Authorino deployment by running the following commands: </cmd>
+        <info>
+          <note type="important">
+            <p>Skip this step if the IdP uses a publicly trusted certificate.</p>
+          </note>
+          <codeblock outputclass="language-terminal">$ oc create configmap idp-ca --from-file=ca.crt=/path/to/idp-ca.crt -n kuadrant-system</codeblock>
+          <codeblock outputclass="language-terminal">$ oc patch deployment authorino -n kuadrant-system --type=json -p='[
+  {
+    "op": "add",
+    "path": "/spec/template/spec/volumes/-",
+    "value": {"name": "idp-ca", "configMap": {"name": "idp-ca"}}
+  },
+  {
+    "op": "add",
+    "path": "/spec/template/spec/containers/0/volumeMounts/-",
+    "value": {"name": "idp-ca", "mountPath": "/etc/ssl/certs/idp-ca.crt", "subPath": "ca.crt"}
+  }
+]'</codeblock>
+          <p>This ensures that Authorino can verify JWT token signatures from the IdP.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Configure the MCP gateway authentication by applying the authentication policy that validates JWT tokens by running the following command: </cmd>
+        <info>
+          <codeblock outputclass="language-terminal">$ oc apply -f - &lt;&lt;EOF
+apiVersion: kuadrant.io/v1
+kind: AuthPolicy
+metadata:
+  name: mcp-auth-policy
+  namespace: gateway-namespace
+spec:
+  targetRef:
+    group: gateway.networking.k8s.io
+    kind: Gateway
+    name: mcp-gateway
+    sectionName: mcp
+  defaults:
+    when:
+      - predicate: "!request.path.contains('/.well-known')"
+    rules:
+      authentication:
+        'idp':
+          jwt:
+            issuerUrl: &lt;authorization_server_url&gt;
+      response:
+        unauthenticated:
+          code: 401
+          headers:
+            'WWW-Authenticate':
+              value: Bearer resource_metadata=https://&lt;mcp_gateway_host&gt;/.well-known/oauth-protected-resource/mcp
+            body:
+              value: |
+                {
+                  "error": "Unauthorized",
+                  "message": "Authentication required."
+                }
+
+        success:
+          headers:
+            authorization:
+              plain:
+                expression: "request.headers['authorization']"
+
+EOF</codeblock>
+          <ul>
+            <li>For <codeph>&lt;authorization_server_url&gt;</codeph> use either:
+              <ul>
+                <li>Entra ID: <xref format="html" href="http://login.microsoftonline.com/" scope="external">http://login.microsoftonline.com/</xref><codeph>&lt;tenant-id&gt;</codeph>/v2.0</li>
+                <li>Keycloak: https://<codeph>&lt;keycloak_host&gt;</codeph>/realms/<codeph>&lt;realm&gt;</codeph></li>
+              </ul>
+            </li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Grant the authenticated user permissions on the cluster by creating a <codeph>ClusterRoleBinding</codeph> by using a file similar to the following: </cmd>
+        <info>
+          <codeblock outputclass="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: oidc-mcp-cluster-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: User
+  name: &lt;issuer_url&gt;#&lt;username&gt;</codeblock>
+          <ul>
+            <li><codeph>name</codeph>: The user subject, in the format <codeph>&lt;issuer_url&gt;#&lt;username&gt;</codeph>.</li>
+            <li>Adjust the <codeph>ClusterRole</codeph> (for example, <codeph>view</codeph>) to the level of access the user requires.</li>
+          </ul>
+        </info>
+      </step>
+    </steps>
+    <result>
+      <ol>
+        <li>Verify OAuth Discovery by testing that the broker now serves OAuth discovery information by running the following command:
+          <codeblock outputclass="language-terminal">curl ${MCP_GATEWAY_HOST}/.well-known/oauth-protected-resource</codeblock>
+          <p>For <codeph>${MCP_GATEWAY_HOST}</codeph> use your MCP gateway domain.</p>
+          <p>The command should show OAuth 2.0 Protected Resource Metadata similar to the following:</p>
+          <p outputclass="title"><b>Example</b></p>
+          <codeblock outputclass="language-terminal">{
+  "resource_name": "MCP Server",
+  "resource": "http://mcp.127-0-0-1.sslip.io:8001/mcp",
+  "authorization_servers": [
+    "https://login.microsoftonline.com/&lt;tenant-id&gt;/v2.0"
+  ],
+  "bearer_methods_supported": [
+    "header"
+  ],
+  "scopes_supported": [
+    "mcp-server",
+  ]
+}</codeblock>
+        </li>
+        <li>Test that protected endpoints now require authentication by running the following command:
+          <codeblock outputclass="language-terminal">$ curl -v ${MCP_GATEWAY_HOST}/mcp \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}'</codeblock>
+          <ul>
+            <li>For <codeph>${MCP_GATEWAY_HOST}</codeph> use your MCP gateway domain.
+              <p outputclass="title"><b>Example</b></p>
+              <codeblock outputclass="language-terminal">{
+  "error": "Unauthorized",
+  "message": "Authentication required."
+}</codeblock>
+            </li>
+          </ul>
+        </li>
+      </ol>
+    </result>
+  </taskbody>
+</task>
